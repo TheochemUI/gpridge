@@ -601,9 +601,15 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
 }
 
 bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
-                                             bool hook_certified)
+                                             bool hook_certified,
+                                             bool true_pes_saddle_energy_ok)
 {
-    return hook_converged && !hook_certified;
+    // Keep second-order MMF geometry when the energy-axis certificate holds
+    // (true local max on the path). Only roll back when that certificate
+    // fails — otherwise neighbor force work undoes a certified saddle and
+    // the band thrash-loops at the outer cap with a correct barrier but
+    // Converged:no.
+    return hook_converged && !hook_certified && !true_pes_saddle_energy_ok;
 }
 
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
@@ -5177,7 +5183,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // check looped forever on a saddle that is converged by the standard
             // criterion (confirmed by the standalone gprd: 301 dimer phases ->
             // max component 0.049, L2 0.082).
-            const double ci_force_now =
+            double ci_force_now =
                 (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
                  path.nebForce(conv_ci_idx).size() > 0)
                     ? path.nebForce(conv_ci_idx).cwiseAbs().maxCoeff()
@@ -5244,14 +5250,81 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol &&
-                detail::ciAdjacentPerpendicularForceConverged(
-                    path, conv_ci_idx, model_noise_tol)) {
-                result.converged = true;
-                result.convergence_status =
-                    detail::convergenceStatusForCurrentTolerance(config);
-                converged_worst_idx = conv_ci_idx;
-                break;
+                ci_force_now < model_noise_tol) {
+                // Non-vacuous adj cert: fill missing CI-adjacent true
+                // gradients before deciding (same stencil as OCI handoff /
+                // hook accept). Without this the certificate fails by
+                // missing evidence and never re-tries once the CI force is
+                // already below tolerance.
+                std::vector<char> conv_image_evaluated(
+                    static_cast<std::size_t>(path.numImages()), 0);
+                std::vector<char> conv_image_observed_current(
+                    static_cast<std::size_t>(path.numImages()), 0);
+                for (int i = 0; i < path.numImages(); ++i) {
+                    const auto& img = path.image(i);
+                    if (img.evaluated && img.gradient.size() > 0) {
+                        conv_image_evaluated[static_cast<std::size_t>(i)] = 1;
+                        conv_image_observed_current
+                            [static_cast<std::size_t>(i)] = 1;
+                    }
+                }
+                const auto missing_conv_stencil =
+                    detail::selectOciHandoffStencilOracleTargets(
+                        conv_ci_idx, path.numImages(), conv_image_evaluated,
+                        conv_image_observed_current);
+                if (!missing_conv_stencil.empty()) {
+                    std::vector<Eigen::VectorXd> stencil_positions;
+                    stencil_positions.reserve(missing_conv_stencil.size());
+                    std::vector<NEBOracleEvaluationContext> stencil_contexts;
+                    stencil_contexts.reserve(missing_conv_stencil.size());
+                    for (const int stencil_idx: missing_conv_stencil) {
+                        stencil_positions.push_back(
+                            path.image(stencil_idx).positions);
+                        NEBOracleEvaluationContext ctx;
+                        ctx.image_index = stencil_idx;
+                        ctx.force_quality = true;
+                        ctx.current_chain_certificate = true;
+                        ctx.force_stencil = true;
+                        stencil_contexts.push_back(ctx);
+                    }
+                    const auto stencil_results = parallelEvaluate(
+                        stencil_positions, oracle, &stencil_contexts,
+                        config.oracle_evaluation_context);
+                    result.oracle_calls +=
+                        static_cast<int>(missing_conv_stencil.size());
+                    result.oracle_calls_outer +=
+                        static_cast<int>(missing_conv_stencil.size());
+                    for (std::size_t k = 0; k < missing_conv_stencil.size();
+                         ++k) {
+                        const int image_idx = missing_conv_stencil[k];
+                        const double e_oracle = stencil_results[k].energy;
+                        const Eigen::VectorXd& g_oracle =
+                            stencil_results[k].gradient;
+                        path.image(image_idx).energy = e_oracle;
+                        path.image(image_idx).gradient = g_oracle;
+                        path.image(image_idx).evaluated = true;
+                        if (session) {
+                            session->appendObservation(
+                                image_idx, path.image(image_idx).positions,
+                                e_oracle, g_oracle);
+                        }
+                    }
+                    path.computeNEBForces();
+                    if (conv_ci_idx > 0 &&
+                        conv_ci_idx < path.numImages() - 1) {
+                        ci_force_now = path.nebForce(conv_ci_idx).norm();
+                    }
+                }
+                if (std::isfinite(ci_force_now) &&
+                    ci_force_now < model_noise_tol &&
+                    detail::ciAdjacentPerpendicularForceConverged(
+                        path, conv_ci_idx, model_noise_tol)) {
+                    result.converged = true;
+                    result.convergence_status =
+                        detail::convergenceStatusForCurrentTolerance(config);
+                    converged_worst_idx = conv_ci_idx;
+                    break;
+                }
             }
             if (n_uneval == 0) {
                 // Every intermediate image carries oracle-grade data at its
@@ -5412,13 +5485,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
                 bool hook_certified = false;
+                const bool hook_energy_ok =
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              hook_ci_idx);
                 // Hook acceptance must not rely on a vacuous adjacent-force
                 // certificate. If interior CI-neighbors lack current true-PES
                 // gradients, fill them now with the same stencil targets the
                 // OCI handoff uses, then decide on evidence.
-                if (hook_converged &&
-                    detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              hook_ci_idx)) {
+                if (hook_converged && hook_energy_ok) {
                     std::vector<char> hook_image_evaluated(
                         static_cast<std::size_t>(path.numImages()), 0);
                     std::vector<char> hook_image_observed_current(
@@ -5493,8 +5567,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         break;
                     }
                 }
+                // Restore only when energy cert failed. Neighbor-force failure
+                // keeps the second-order MMF climbing-image geometry.
                 if (detail::shouldRestoreRejectedOieHookConvergence(
-                        hook_converged, hook_certified)) {
+                        hook_converged, hook_certified, hook_energy_ok)) {
                     restorePathPositions(pre_hook_positions);
                     path.computeNEBForces();
                     hook_converged = false;

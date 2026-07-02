@@ -2025,12 +2025,20 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
 
 TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
 {
+    // Energy-axis failure: restore (off-path / non-maximum critical point).
     EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/false));
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/false));
+    // Energy ok, only neighbor cert pending: keep MMF geometry.
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/true));
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/false, /*hook_certified=*/false));
+        /*hook_converged=*/true, /*hook_certified=*/true,
+        /*true_pes_saddle_energy_ok=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/false));
 }
 
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
