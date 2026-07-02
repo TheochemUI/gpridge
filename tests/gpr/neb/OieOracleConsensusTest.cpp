@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "../../../gpr/linalg/DistributedState.h"
@@ -280,4 +281,45 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleConstructsOnlyOnCallerRank)
 #endif
     EXPECT_EQ(total_constructs, 1);
     EXPECT_GE(oracle_seconds, 0.0);
+}
+
+TEST(OieOracleConsensusTest, LazyPotentialOracleNoiseGateSkipsVarianceMean)
+{
+    int oracle_calls = 0;
+    double oracle_noise_mean = 0.0;
+    bool record_noise = true;
+    auto variance_value = std::make_shared<double>(10.0);
+    const std::vector<int> atomic_numbers = {1};
+    const std::array<double, 9> box = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                       0.0,  0.0, 0.0, 10.0};
+
+    auto oracle = gpr::neb::makeLazyPotentialOracle(
+        [variance_value]() {
+            return pot::PotentialWrapper(
+                [variance_value](long N, const double* R, const int*,
+                                 double* F, double* U, double* variance,
+                                 const double*) {
+                    for (long i = 0; i < 3 * N; ++i) F[i] = -R[i];
+                    if (U) *U = 0.0;
+                    if (variance) *variance = *variance_value;
+                });
+        },
+        atomic_numbers, box, oracle_calls, nullptr, &oracle_noise_mean,
+        &record_noise);
+
+    Eigen::VectorXd x(3);
+    x << 1.0, 0.0, 0.0;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(oracle_noise_mean, 10.0);
+
+    *variance_value = 100.0;
+    record_noise = false;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(oracle_noise_mean, 10.0);
+
+    *variance_value = 4.0;
+    record_noise = true;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(oracle_noise_mean, 7.0);
+    EXPECT_EQ(oracle_calls, 3);
 }

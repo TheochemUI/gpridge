@@ -45,7 +45,8 @@ inline NEBOracle makeLazyPotentialOracle(
     std::function<pot::PotentialWrapper()> potential_factory,
     std::vector<int> atomic_numbers, std::array<double, 9> box,
     int& oracle_call_counter, double* oracle_seconds = nullptr,
-    double* oracle_variance_mean = nullptr)
+    double* oracle_variance_mean = nullptr,
+    const bool* oracle_variance_updates_enabled = nullptr)
 {
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory));
@@ -78,7 +79,11 @@ inline NEBOracle makeLazyPotentialOracle(
                     .count();
         }
         ++oracle_call_counter;
-        if (oracle_variance_mean && std::isfinite(variance) &&
+        const bool record_variance =
+            !oracle_variance_updates_enabled ||
+            *oracle_variance_updates_enabled;
+        if (record_variance && oracle_variance_mean &&
+            std::isfinite(variance) &&
             variance > 0.0) {
             ++state->variance_samples;
             const double n = static_cast<double>(state->variance_samples);
