@@ -69,9 +69,7 @@ def transfer(u, s2, ell=1, a=1):
         return (-(1 / ell**2) + p**2 / ell**4) * mp.e ** (-(p**2) / (2 * ell**2))
 
     def d2k01(p):
-        return (3 * p / ell**4 - p**3 / ell**6) * mp.e ** (
-            -(p**2) / (2 * ell**2)
-        )
+        return (3 * p / ell**4 - p**3 / ell**6) * mp.e ** (-(p**2) / (2 * ell**2))
 
     c = sum(alpha[j] * d2k00(pts[j]) for j in range(n)) + sum(
         alpha[n + j] * d2k01(pts[j]) for j in range(n)
