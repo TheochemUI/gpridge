@@ -784,13 +784,17 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // force 63). On the MEP the PERPENDICULAR true force vanishes at every
     // image; the parallel (spring-balanced) component is excluded, so this does
     // not re-introduce the image-count-dependent whole-band spring stranding
-    // (01_hcn). Check only evaluated CI-adjacent images: missing true
-    // gradients carry no off-path evidence, while an evaluated neighbor with a
-    // high perpendicular true force rejects the certificate.
+    // (01_hcn).
+    //
+    // Interior CI-adjacent images MUST carry current true-PES gradients: a
+    // missing neighbor used to be skipped, which made the certificate pass
+    // vacuously under the softened OIE gate and let hook acceptance lock on
+    // an off-path or false stationary point. Endpoints (fixed reactant /
+    // product) are not intermediates and remain excluded from the check.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& img = path.image(j);
-        if (!img.evaluated || img.gradient.size() == 0) continue;
+        if (!img.evaluated || img.gradient.size() == 0) return false;
         Eigen::VectorXd tau = path.tangentAt(j);
         const double tn = tau.norm();
         Eigen::VectorXd f_perp = -img.gradient;
@@ -5405,16 +5409,85 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (hook_moved_chain) {
                     hook_reparam_anchor_idx = hook_ci_idx;
                 }
+                // Hook acceptance must not rely on a vacuous adjacent-force
+                // certificate. If interior CI-neighbors lack current true-PES
+                // gradients, fill them now with the same stencil targets the
+                // OCI handoff uses, then decide on evidence.
                 if (hook_converged &&
                     detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              hook_ci_idx) &&
-                    detail::ciAdjacentPerpendicularForceConverged(
-                        path, hook_ci_idx, model_noise_tol)) {
-                    result.converged = true;
-                    result.convergence_status =
-                        detail::convergenceStatusForCurrentTolerance(config);
-                    converged_worst_idx = hook_ci_idx;
-                    break;
+                                                              hook_ci_idx)) {
+                    std::vector<char> hook_image_evaluated(
+                        static_cast<std::size_t>(path.numImages()), 0);
+                    std::vector<char> hook_image_observed_current(
+                        static_cast<std::size_t>(path.numImages()), 0);
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        const auto& img = path.image(i);
+                        if (img.evaluated && img.gradient.size() > 0) {
+                            hook_image_evaluated[static_cast<std::size_t>(i)] =
+                                1;
+                            hook_image_observed_current
+                                [static_cast<std::size_t>(i)] = 1;
+                        }
+                    }
+                    const auto missing_stencil =
+                        detail::selectOciHandoffStencilOracleTargets(
+                            hook_ci_idx, path.numImages(),
+                            hook_image_evaluated,
+                            hook_image_observed_current);
+                    // Fill only CI-adjacent missing rows (not re-oracling CI
+                    // itself if already true); stencil helper also lists CI
+                    // when missing, which we still want for a complete local
+                    // force certificate before accepting.
+                    if (!missing_stencil.empty()) {
+                        std::vector<Eigen::VectorXd> stencil_positions;
+                        stencil_positions.reserve(missing_stencil.size());
+                        std::vector<NEBOracleEvaluationContext>
+                            stencil_contexts;
+                        stencil_contexts.reserve(missing_stencil.size());
+                        for (const int stencil_idx: missing_stencil) {
+                            stencil_positions.push_back(
+                                path.image(stencil_idx).positions);
+                            NEBOracleEvaluationContext ctx;
+                            ctx.image_index = stencil_idx;
+                            ctx.force_quality = true;
+                            ctx.current_chain_certificate = true;
+                            ctx.force_stencil = true;
+                            stencil_contexts.push_back(ctx);
+                        }
+                        const auto stencil_results = parallelEvaluate(
+                            stencil_positions, oracle, &stencil_contexts,
+                            config.oracle_evaluation_context);
+                        result.oracle_calls +=
+                            static_cast<int>(missing_stencil.size());
+                        result.oracle_calls_outer +=
+                            static_cast<int>(missing_stencil.size());
+                        for (std::size_t k = 0; k < missing_stencil.size();
+                             ++k) {
+                            const int image_idx = missing_stencil[k];
+                            const double e_oracle = stencil_results[k].energy;
+                            const Eigen::VectorXd& g_oracle =
+                                stencil_results[k].gradient;
+                            path.image(image_idx).energy = e_oracle;
+                            path.image(image_idx).gradient = g_oracle;
+                            path.image(image_idx).evaluated = true;
+                            if (session) {
+                                session->appendObservation(
+                                    image_idx,
+                                    path.image(image_idx).positions, e_oracle,
+                                    g_oracle);
+                            }
+                        }
+                        path.computeNEBForces();
+                    }
+                    if (detail::ciAdjacentPerpendicularForceConverged(
+                            path, hook_ci_idx, model_noise_tol)) {
+                        result.converged = true;
+                        result.convergence_status =
+                            detail::convergenceStatusForCurrentTolerance(
+                                config);
+                        converged_worst_idx = hook_ci_idx;
+                        break;
+                    }
                 }
                 const Eigen::VectorXd hook_ci_force_vector =
                     (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1)

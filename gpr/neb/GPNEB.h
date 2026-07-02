@@ -650,6 +650,13 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
                                                      int saddle_index);
 
+/// MEP certificate: every interior CI-adjacent image must carry a current
+/// true-PES gradient whose perpendicular component is below ~conv_tol~.
+/// Missing true gradients fail the certificate (never vacuous by skip).
+[[nodiscard]] bool ciAdjacentPerpendicularForceConverged(const NEBPath& path,
+                                                         int ci_idx,
+                                                         double conv_tol);
+
 class GlobalLBFGSOptimizer;
 
 struct OieClimbingImageMarkerRefreshState {
