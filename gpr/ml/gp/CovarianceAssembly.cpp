@@ -8,6 +8,7 @@
 // extractCoordinatesByIndex, removeColumn, extractUniqueIndices).
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -43,9 +44,8 @@ namespace {
 // stored blocks, evaluates each one at the current theta via
 // SexpatCF::evaluateCrossBlockGeometry, and accumulates into Ktemp
 // via the same assignBlockToMatrix pattern as the live applyCovariance-
-// Function. The serial_per_rank flag is passed through but the live
-// distributed-block-ownership pattern (GPR_OWN_BLOCK) is replicated
-// here so that np > 1 stays bit-equivalent.
+// Function. The serial_per_rank flag is passed through and ownsBlock
+// (gpr/ml/BlockOwnership.h) is used so that np > 1 stays bit-equivalent.
 [[nodiscard]] bool assembleSexpatCovFromGeometry(
     GaussianProcessRegression& gpr, const TrainingKernelGeometry& geom,
     SexpatCF& sexpat_cf, const Eigen::VectorXd& ind_Ddim, EigenMatrix& Ktemp,
@@ -76,16 +76,15 @@ namespace {
     mpi_st.initialize();
     const int mpi_rank = mpi_st.myrank();
     const int mpi_np = mpi_st.nprocs();
-    int mpi_blk = 0;
-#define GPR_OWN_BLOCK_GEOM() \
-    (serial_per_rank ? true : (mpi_blk++ % mpi_np == mpi_rank))
 #else
-    (void)serial_per_rank;
-#define GPR_OWN_BLOCK_GEOM() true
+    const int mpi_rank = 0;
+    const int mpi_np = 1;
 #endif
+    int mpi_blk = 0;
 
     for (const auto& block: geom.blocks) {
-        const bool own = GPR_OWN_BLOCK_GEOM();
+        const bool own =
+            ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;
 
         if (!sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
@@ -132,7 +131,6 @@ namespace {
 #else
     (void)do_reduce;
 #endif
-#undef GPR_OWN_BLOCK_GEOM
     return true;
 }
 
@@ -708,7 +706,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
 
-    // applyCrossCovarianceFunction's GPR_OWN_BLOCK gating already
+    // applyCrossCovarianceFunction's ownsBlock gating already
     // becomes a no-op when do_reduce=false (see the inl-side macro);
     // the do_reduce=false branch also skips the trailing MPI_Allreduce.
     // serial_per_rank=true therefore translates to do_reduce=false
