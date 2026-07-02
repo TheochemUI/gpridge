@@ -90,7 +90,9 @@ def check_block_psd_shape() -> None:
     z = sp.Matrix([z0, z1])
     lifted = B.T * z
 
-    require_zero("block_psd_quadratic_form", (z.T * Kobs * z)[0] - (lifted.T * Kuu * lifted)[0])
+    require_zero(
+        "block_psd_quadratic_form", (z.T * Kobs * z)[0] - (lifted.T * Kuu * lifted)[0]
+    )
 
     # The force/gradient observation block is just another row family in B.
     # For multiple Cartesian dimensions, stack one dW row per derivative
@@ -99,8 +101,7 @@ def check_block_psd_shape() -> None:
     z4 = sp.Matrix([z0, z1, z2, z3])
     require_zero(
         "stacked_derivative_rows_psd_shape",
-        (z4.T * B4 * Kuu * B4.T * z4)[0] -
-        ((B4.T * z4).T * Kuu * (B4.T * z4))[0],
+        (z4.T * B4 * Kuu * B4.T * z4)[0] - ((B4.T * z4).T * Kuu * (B4.T * z4))[0],
     )
 
 

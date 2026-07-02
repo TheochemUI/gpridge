@@ -19,7 +19,7 @@ namespace {
 struct GaussianSampler {
     uint64_t state;
 
-    explicit GaussianSampler(uint64_t seed) : state(seed != 0 ? seed : 1ULL) {}
+    explicit GaussianSampler(uint64_t seed) : state(seed != 0 ? seed : 1ULL) { }
 
     [[nodiscard]] double next() noexcept
     {
@@ -34,8 +34,8 @@ struct GaussianSampler {
         z2 = (z2 ^ (z2 >> 27)) * 0x94D049BB133111EBULL;
         z2 ^= z2 >> 31;
         // Box-Muller; +1e-12 keeps u1 strictly positive for log.
-        const double u1 = static_cast<double>(z1 & 0xFFFFFFFFULL)
-                          / 4294967296.0 + 1e-12;
+        const double u1 =
+            static_cast<double>(z1 & 0xFFFFFFFFULL) / 4294967296.0 + 1e-12;
         const double u2 = static_cast<double>(z2 >> 32) / 4294967296.0;
         return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * M_PI * u2);
     }

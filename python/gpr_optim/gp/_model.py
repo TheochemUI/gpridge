@@ -19,6 +19,7 @@ each ``fit()`` call (cache-free per the project's "no hidden state"
 rule). Most ASE workflows use the constructor's ``uncertainty=``
 options; advanced code can pass an explicit ``chain=`` object.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ import numpy as np
 # isinstance(calc, Calculator) accept the GP transparently.
 try:
     from ase.calculators.calculator import Calculator as _AseCalculator
+
     _CALC_BASE = _AseCalculator
 except ImportError:  # pragma: no cover
     _CALC_BASE = object
@@ -166,9 +168,7 @@ class GaussianProcess(_CALC_BASE):
             if psis is not None:
                 raise ValueError("psis requires uncertainty='laplace'")
             if not psis_deterministic:
-                raise ValueError(
-                    "psis_deterministic requires uncertainty='laplace'"
-                )
+                raise ValueError("psis_deterministic requires uncertainty='laplace'")
             chain = Surrogate.map()
         elif mode in ("laplace", "laplace-slice", "slice", "production"):
             chain = Surrogate(
@@ -180,9 +180,7 @@ class GaussianProcess(_CALC_BASE):
             if psis is not None:
                 raise ValueError("psis requires uncertainty='laplace'")
             if not psis_deterministic:
-                raise ValueError(
-                    "psis_deterministic requires uncertainty='laplace'"
-                )
+                raise ValueError("psis_deterministic requires uncertainty='laplace'")
             chain = Surrogate(uncertainty_mode=mode)
         else:
             raise ValueError(
@@ -241,13 +239,9 @@ class GaussianProcess(_CALC_BASE):
         """
         if self._template_atoms is None:
             self._template_atoms = atoms.copy()
-        self._positions.append(
-            atoms.get_positions().reshape(-1).astype(np.float64)
-        )
+        self._positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
         self._energies.append(float(energy))
-        self._gradients.append(
-            (-np.asarray(forces, dtype=np.float64)).reshape(-1)
-        )
+        self._gradients.append((-np.asarray(forces, dtype=np.float64)).reshape(-1))
 
     def fit_from_atoms(self, atoms_list: Sequence) -> "GaussianProcess":
         """Convenience: ``add_observation`` for each + ``fit``.
@@ -275,13 +269,10 @@ class GaussianProcess(_CALC_BASE):
                 self.observe(atoms)
 
         if not self._positions:
-            raise RuntimeError(
-                "no observations accumulated; call add_observation()"
-            )
+            raise RuntimeError("no observations accumulated; call add_observation()")
         if self._template_atoms is None:
             raise RuntimeError(
-                "template_atoms unknown; pass at __init__ or via "
-                "add_observation"
+                "template_atoms unknown; pass at __init__ or via add_observation"
             )
 
         n_obs = len(self._positions)
@@ -296,21 +287,16 @@ class GaussianProcess(_CALC_BASE):
         atom_types = atoms.get_atomic_numbers().tolist()
         unique_types = sorted(set(atom_types))
         type_map = {t: i for i, t in enumerate(unique_types)}
-        mapped = np.array(
-            [type_map[t] for t in atom_types], dtype=np.uint32
-        )
+        mapped = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
 
         cfg = AtomsConfiguration()
-        cfg.positions = atoms.get_positions().reshape(1, -1).astype(
-            np.float64
-        )
+        cfg.positions = atoms.get_positions().reshape(1, -1).astype(np.float64)
         cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
         cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
-        cfg.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(
-            1, n_atoms
-        )
+        cfg.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(1, n_atoms)
         initialize_atoms_config(
-            cfg, mapped,
+            cfg,
+            mapped,
             cfg.positions.copy(),
             float(self._gpr_params.get("actdist_fro", -1.0)),
             len(unique_types),
@@ -373,10 +359,9 @@ class GaussianProcess(_CALC_BASE):
 
     def _empty_query_observation(self, atoms):
         if not self._is_fit:
-            raise RuntimeError(
-                "GP not fit yet; call add_observation()+fit() first"
-            )
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
         from gpr_optim._core import Observation
+
         n_atoms = len(atoms)
         obs = Observation()
         obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)

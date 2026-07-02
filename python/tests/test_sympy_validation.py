@@ -12,8 +12,6 @@ import numpy as np
 import pytest
 import sympy as sp
 
-import gpr_optim
-
 
 # -- Squared Exponential Atom-Type Distance ----------------------------------
 #
@@ -54,10 +52,22 @@ class TestSexpatDistanceSymbolic:
         x2_flat = np.array([0.0, 0.0, 0.0, 1.5, 0.0, 0.0])
 
         # SymPy symbolic computation of the distance
-        x1_sym = [sp.Rational(0), sp.Rational(0), sp.Rational(0),
-                  sp.Rational(1), sp.Rational(0), sp.Rational(0)]
-        x2_sym = [sp.Rational(0), sp.Rational(0), sp.Rational(0),
-                  sp.Rational(3, 2), sp.Rational(0), sp.Rational(0)]
+        x1_sym = [
+            sp.Rational(0),
+            sp.Rational(0),
+            sp.Rational(0),
+            sp.Rational(1),
+            sp.Rational(0),
+            sp.Rational(0),
+        ]
+        x2_sym = [
+            sp.Rational(0),
+            sp.Rational(0),
+            sp.Rational(0),
+            sp.Rational(3, 2),
+            sp.Rational(0),
+            sp.Rational(0),
+        ]
         l_sym = sp.Rational(1)  # unit lengthscale
 
         dist_sym = self._sympy_sexpat_distance_1pair(x1_sym, x2_sym, l_sym)
@@ -88,8 +98,10 @@ class TestGaussianPriorSymbolic:
         """Check the Gaussian prior formula against a known value."""
         mu = sp.Rational(0)
         s2 = sp.Rational(1)
-        x_vals = [sp.Rational(888953211438594, 10**18),
-                  sp.Rational(888953211438594, 10**18)]
+        x_vals = [
+            sp.Rational(888953211438594, 10**18),
+            sp.Rational(888953211438594, 10**18),
+        ]
 
         lp_sym = self._sympy_gaussian_log_prior(x_vals, mu, s2)
         lp_expected = float(lp_sym.evalf())
@@ -106,8 +118,10 @@ class TestGaussianPriorSymbolic:
         """Check the gradient formula against a known value."""
         mu = sp.Rational(0)
         s2 = sp.Rational(1)
-        x_vals = [sp.Rational(888953211438594, 10**18),
-                  sp.Rational(888953211438594, 10**18)]
+        x_vals = [
+            sp.Rational(888953211438594, 10**18),
+            sp.Rational(888953211438594, 10**18),
+        ]
 
         grad = self._sympy_gaussian_log_prior_gradient(x_vals, mu, s2)
         grad_float = [float(g.evalf()) for g in grad]

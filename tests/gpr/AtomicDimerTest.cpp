@@ -1111,8 +1111,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsNewBestForceCandidate)
     }
     setObservedDataAndFitGPR(observed_data);
 
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.pre_oracle_emd_near_skip = true;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1148,8 +1147,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
     }
     setObservedDataAndFitGPR(observed_data);
 
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.pre_oracle_emd_near_skip = true;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1182,8 +1180,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleUsesDimerStencilDiameter)
     setObservedDataAndFitGPR(observed_data);
     setDimerForceToleranceForTest(1e-12);
 
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.pre_oracle_emd_near_skip = true;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1214,8 +1211,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsConvergenceCandidate)
     setObservedDataAndFitGPR(observed_data);
     setDimerForceToleranceForTest(1e6);
 
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.pre_oracle_emd_near_skip = true;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1235,8 +1231,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsConvergenceCandidate)
 TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
 {
     initializeDimerForFirstStepTrustTest(dimer);
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.imspe_history_size = 0;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1258,16 +1253,14 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
     certificate.G(0, 2) = 0.06;
     certificate.G(0, 5) = -0.06;
 
-    const auto rows_before =
-        dimer.getEnergyForAllObservationPointsRef().rows();
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
     ASSERT_TRUE(appendObservationIfInformativeForTest(certificate));
     ASSERT_EQ(consecutiveDegenerateProbesForTest(),
               static_cast<gpr::Index_t>(0));
 
     appendConvergenceCertificateObservationForTest(certificate);
 
-    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
-              rows_before);
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
     const gpr::Coord& observed =
         dimer.getMidPointCoordForAllObservationPointsRef();
     const gpr::FieldMatrixd& gradients =
@@ -1360,8 +1353,7 @@ TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
 TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
 {
     initializeDimerForFirstStepTrustTest(dimer);
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.imspe_history_size = 0;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1388,11 +1380,9 @@ TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
     probe.G(0, 2) = 0.06;
     probe.G(0, 5) = -0.06;
 
-    const auto rows_before =
-        dimer.getEnergyForAllObservationPointsRef().rows();
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
     EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
-    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
-              rows_before);
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
 
     const gpr::Coord& observed =
         dimer.getMidPointCoordForAllObservationPointsRef();
@@ -1420,8 +1410,7 @@ TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
 TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
 {
     initializeDimerForFirstStepTrustTest(dimer);
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.imspe_history_size = 0;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1445,17 +1434,16 @@ TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
     probe.G(0, 2) = 0.06;
     probe.G(0, 5) = -0.06;
 
-    const auto rows_before =
-        dimer.getEnergyForAllObservationPointsRef().rows();
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
     EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
     ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
               rows_before + 1);
-    EXPECT_DOUBLE_EQ(dimer.getGradientForAllObservationPointsRef()(
-                         rows_before, 2),
-                     probe.G(0, 2));
-    EXPECT_DOUBLE_EQ(dimer.getGradientForAllObservationPointsRef()(
-                         rows_before, 5),
-                     probe.G(0, 5));
+    EXPECT_DOUBLE_EQ(
+        dimer.getGradientForAllObservationPointsRef()(rows_before, 2),
+        probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(
+        dimer.getGradientForAllObservationPointsRef()(rows_before, 5),
+        probe.G(0, 5));
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
               static_cast<gpr::Index_t>(0));
 }
@@ -1463,8 +1451,7 @@ TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
 TEST_F(AtomicDimerTest, ExactDuplicateOracleRowRemainsRejected)
 {
     initializeDimerForFirstStepTrustTest(dimer);
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
     cfg.imspe_history_size = 0;
     dimer.setVarianceGateConfig(cfg);
 
@@ -1489,11 +1476,9 @@ TEST_F(AtomicDimerTest, ExactDuplicateOracleRowRemainsRejected)
     probe.G(0, 2) = 3.5 - 2.9;
     probe.G(0, 5) = -(3.5 - 2.9);
 
-    const auto rows_before =
-        dimer.getEnergyForAllObservationPointsRef().rows();
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
     EXPECT_FALSE(appendObservationIfInformativeForTest(probe));
-    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
-              rows_before);
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
               static_cast<gpr::Index_t>(1));
 }
@@ -1570,8 +1555,8 @@ TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
         R_current, R_trial, R_reference, R_projected));
 
     gpr::Index_t projected_es1 = 0;
-    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_projected, R_reference,
-                                             projected_es1));
+    EXPECT_FALSE(
+        isInterAtomicDistanceTooBig(R_projected, R_reference, projected_es1));
     EXPECT_EQ(projected_es1, static_cast<gpr::Index_t>(0));
     EXPECT_GT((R_projected - R_current).norm(), 0.0);
     EXPECT_LT((R_projected - R_trial).norm(), (R_current - R_trial).norm());
@@ -2019,8 +2004,7 @@ TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
     constexpr double dimer_sep = 0.01;
     approx_obs.R.resize(2, reference.cols());
     approx_obs.R.row(0) = reference.row(0);
-    approx_obs.R.row(1) =
-        reference.row(0) + dimer_sep * orient.row(0);
+    approx_obs.R.row(1) = reference.row(0) + dimer_sep * orient.row(0);
     approx_obs.G.resize(2, reference.cols());
     approx_obs.G.row(0).setZero();
     approx_obs.G.row(1) =
@@ -2595,23 +2579,21 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     dimer.setAlignmentAbortTol(0.85);
 
     const Eigen::VectorXd curvature =
-        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6,
-         0.7, 0.5, 1.4, -0.9)
+        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7,
+         0.5, 1.4, -0.9)
             .finished();
-    pot::PotentialWrapper quadratic(
-        [reference, curvature](long N, const double* R,
-                               const int* /*atomicNrs*/, double* F,
-                               double* U, double* /*variance*/,
-                               const double* /*box*/) {
-            const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
-            const Eigen::VectorXd displacement =
-                x - reference.row(0).transpose();
-            const Eigen::VectorXd gradient =
-                curvature.cwiseProduct(displacement);
-            U[0] = 0.5 * displacement.dot(gradient);
-            for (long i = 0; i < 3 * N; ++i)
-                F[i] = gradient(i);
-        });
+    pot::PotentialWrapper quadratic([reference, curvature](
+                                        long N, const double* R,
+                                        const int* /*atomicNrs*/, double* F,
+                                        double* U, double* /*variance*/,
+                                        const double* /*box*/) {
+        const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+        U[0] = 0.5 * displacement.dot(gradient);
+        for (long i = 0; i < 3 * N; ++i)
+            F[i] = gradient(i);
+    });
 
     dimer.execute(quadratic);
 
@@ -2722,8 +2704,8 @@ TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
 
     gp->resetHssvdHessianVectorCallsForTesting();
     const auto [potential_delta, hvp_delta] =
-        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
-            reference, orient);
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
 
     (void)potential_delta;
     EXPECT_GT(hvp_delta, certificate_hvp);
@@ -2771,8 +2753,8 @@ TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
 
     gp->resetHssvdHessianVectorCallsForTesting();
     const auto [potential_delta, hvp_delta] =
-        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
-            reference, orient);
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
 
     EXPECT_GT(potential_delta, 0u);
     EXPECT_GT(hvp_delta, 0u);
@@ -2828,8 +2810,8 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
     const auto [potential_delta, hvp_delta] =
-        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
-            reference, orient);
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
     const std::string output = testing::internal::GetCapturedStdout() +
                                testing::internal::GetCapturedStderr();
 
@@ -2895,8 +2877,8 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
     const auto [potential_delta, hvp_delta] =
-        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
-            reference, orient);
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
     const std::string output = testing::internal::GetCapturedStdout() +
                                testing::internal::GetCapturedStderr();
 

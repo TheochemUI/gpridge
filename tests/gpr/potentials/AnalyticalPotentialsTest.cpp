@@ -18,7 +18,8 @@ TEST(LennardJonesTest, MinimumEnergy)
     auto [e, g] = gpr::potentials::lj_energy_gradient(x);
     EXPECT_NEAR(e, -1.0, 1e-10);
     double max_g = 0;
-    for (double gi : g) max_g = std::max(max_g, std::abs(gi));
+    for (double gi: g)
+        max_g = std::max(max_g, std::abs(gi));
     EXPECT_LT(max_g, 1e-10) << "Gradient should vanish at minimum";
 }
 

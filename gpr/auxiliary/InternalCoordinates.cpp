@@ -20,7 +20,8 @@ constexpr double kPi = 3.141592653589793238462643383279502884;
 void validateAtomIndex(int atom, int n_atoms)
 {
     if (atom < 0 || atom >= n_atoms) {
-        throw std::invalid_argument("internal coordinate atom index is invalid");
+        throw std::invalid_argument(
+            "internal coordinate atom index is invalid");
     }
 }
 
@@ -36,7 +37,8 @@ void validateMovingAtoms(int n_atoms, const std::vector<char>& moving_atoms)
 void validateGeometryPositions(int n_atoms, const Eigen::VectorXd& positions)
 {
     if (n_atoms < 0) {
-        throw std::invalid_argument("internal coordinate atom count is invalid");
+        throw std::invalid_argument(
+            "internal coordinate atom count is invalid");
     }
     if (positions.size() != static_cast<Eigen::Index>(3 * n_atoms) ||
         !positions.allFinite()) {
@@ -215,12 +217,10 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             const Eigen::Vector3d dn1 = ddx1.cross(dx2) + dx1.cross(ddx2);
             const Eigen::Vector3d dn2 = ddx2.cross(dx3) + dx2.cross(ddx3);
             const double dnumer =
-                ddx2.dot(n1.cross(n2)) +
-                dx2.dot(dn1.cross(n2) + n1.cross(dn2));
+                ddx2.dot(n1.cross(n2)) + dx2.dot(dn1.cross(n2) + n1.cross(dn2));
             const double dnorm_dx2 = dx2.dot(ddx2) / dx2_norm;
             const double ddenom =
-                dnorm_dx2 * n1.dot(n2) +
-                dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
+                dnorm_dx2 * n1.dot(n2) + dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
             gradient(3 * atoms[static_cast<std::size_t>(local_atom)] + dim) =
                 (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
         }
@@ -236,7 +236,8 @@ double wrapAngularResidual(double value)
 std::pair<int, int> normalizedBond(int a, int b)
 {
     if (a == b) {
-        throw std::invalid_argument("internal coordinate bond is self-referential");
+        throw std::invalid_argument(
+            "internal coordinate bond is self-referential");
     }
     return (a < b) ? std::make_pair(a, b) : std::make_pair(b, a);
 }
@@ -284,7 +285,8 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
     int n_atoms, const std::vector<std::pair<int, int>>& bonds)
 {
     if (n_atoms < 0) {
-        throw std::invalid_argument("internal coordinate atom count is invalid");
+        throw std::invalid_argument(
+            "internal coordinate atom count is invalid");
     }
 
     std::set<std::pair<int, int>> unique_bonds;
@@ -302,7 +304,8 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
         neighbours[static_cast<std::size_t>(bond.first)].push_back(bond.second);
         neighbours[static_cast<std::size_t>(bond.second)].push_back(bond.first);
     }
-    for (auto& atoms: neighbours) std::sort(atoms.begin(), atoms.end());
+    for (auto& atoms: neighbours)
+        std::sort(atoms.begin(), atoms.end());
 
     for (int center = 0; center < n_atoms; ++center) {
         const auto& atoms = neighbours[static_cast<std::size_t>(center)];
@@ -329,8 +332,8 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
         }
     }
     for (const auto& atoms: unique_dihedrals) {
-        primitives.push_back(PrimitiveInternal::dihedral(
-            atoms[0], atoms[1], atoms[2], atoms[3]));
+        primitives.push_back(PrimitiveInternal::dihedral(atoms[0], atoms[1],
+                                                         atoms[2], atoms[3]));
     }
 
     return primitives;
@@ -384,8 +387,9 @@ std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
 int countBonds(const std::vector<PrimitiveInternal>& primitives)
 {
     return static_cast<int>(std::count_if(
-        primitives.begin(), primitives.end(),
-        [](const PrimitiveInternal& p) { return p.kind == PrimitiveKind::Bond; }));
+        primitives.begin(), primitives.end(), [](const PrimitiveInternal& p) {
+            return p.kind == PrimitiveKind::Bond;
+        }));
 }
 
 int countAngles(const std::vector<PrimitiveInternal>& primitives)
@@ -412,7 +416,8 @@ InternalCoordinateSet::InternalCoordinateSet(
       primitives_(std::move(primitives))
 {
     if (n_atoms_ < 0) {
-        throw std::invalid_argument("internal coordinate atom count is invalid");
+        throw std::invalid_argument(
+            "internal coordinate atom count is invalid");
     }
     validateMovingAtoms(n_atoms_, moving_atoms_);
     for (const auto& primitive: primitives_) {
@@ -424,9 +429,8 @@ InternalCoordinateSet::InternalCoordinateSet(
 
     active_columns_.reserve(static_cast<std::size_t>(3 * n_atoms_));
     for (int atom = 0; atom < n_atoms_; ++atom) {
-        const bool moving =
-            moving_atoms_.empty() ||
-            moving_atoms_[static_cast<std::size_t>(atom)] != 0;
+        const bool moving = moving_atoms_.empty() ||
+                            moving_atoms_[static_cast<std::size_t>(atom)] != 0;
         if (!moving) continue;
         for (int dim = 0; dim < 3; ++dim) {
             active_columns_.push_back(3 * atom + dim);
@@ -444,21 +448,21 @@ void InternalCoordinateSet::validatePositions(
     }
 }
 
-Eigen::VectorXd
-InternalCoordinateSet::values(const Eigen::VectorXd& positions) const
+Eigen::VectorXd InternalCoordinateSet::values(
+    const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
     Eigen::VectorXd out(static_cast<Eigen::Index>(primitives_.size()));
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
-        out(row) = primitiveValue(
-            primitives_[static_cast<std::size_t>(row)], positions);
+        out(row) = primitiveValue(primitives_[static_cast<std::size_t>(row)],
+                                  positions);
     }
     return out;
 }
 
-Eigen::MatrixXd
-InternalCoordinateSet::jacobian(const Eigen::VectorXd& positions) const
+Eigen::MatrixXd InternalCoordinateSet::jacobian(
+    const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
@@ -467,15 +471,15 @@ InternalCoordinateSet::jacobian(const Eigen::VectorXd& positions) const
     Eigen::VectorXd gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
-        primitiveGradient(primitives_[static_cast<std::size_t>(row)],
-                          positions, gradient);
+        primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
+                          gradient);
         J.row(row) = gradient.transpose();
     }
     return J;
 }
 
-Eigen::MatrixXd
-InternalCoordinateSet::activeJacobian(const Eigen::VectorXd& positions) const
+Eigen::MatrixXd InternalCoordinateSet::activeJacobian(
+    const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
@@ -484,8 +488,8 @@ InternalCoordinateSet::activeJacobian(const Eigen::VectorXd& positions) const
     Eigen::VectorXd full_gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
-        primitiveGradient(primitives_[static_cast<std::size_t>(row)],
-                          positions, full_gradient);
+        primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
+                          full_gradient);
         for (Eigen::Index col = 0;
              col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
             J(row, col) =
@@ -495,8 +499,8 @@ InternalCoordinateSet::activeJacobian(const Eigen::VectorXd& positions) const
     return J;
 }
 
-Eigen::VectorXd
-InternalCoordinateSet::activeStep(const Eigen::VectorXd& full_step) const
+Eigen::VectorXd InternalCoordinateSet::activeStep(
+    const Eigen::VectorXd& full_step) const
 {
     if (full_step.size() != static_cast<Eigen::Index>(3 * n_atoms_) ||
         !full_step.allFinite()) {
@@ -553,9 +557,8 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             for (Eigen::Index col = 0;
                  col < static_cast<Eigen::Index>(active_columns_.size());
                  ++col) {
-                active_gradient(col) =
-                    full_gradient(
-                        active_columns_[static_cast<std::size_t>(col)]);
+                active_gradient(col) = full_gradient(
+                    active_columns_[static_cast<std::size_t>(col)]);
             }
             regular_rows.push_back(row);
             target_values.push_back(value + active_gradient.dot(active_step));
@@ -583,8 +586,7 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                out(row) =
-                    primitiveValue(primitives_[primitive_row], pos);
+                out(row) = primitiveValue(primitives_[primitive_row], pos);
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -629,8 +631,7 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
     if (!subsetValues(x, current_values)) return best;
     double best_residual = subsetResidual(current_values).norm();
     const double residual_tol =
-        std::numeric_limits<double>::epsilon() *
-        std::max(1.0, target.norm()) *
+        std::numeric_limits<double>::epsilon() * std::max(1.0, target.norm()) *
         std::max<double>(
             1.0, static_cast<double>(target.size() + active_columns_.size()));
     if (best_residual <= residual_tol) return best;
@@ -686,16 +687,15 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
     return best;
 }
 
-Eigen::MatrixXd
-constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
+Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
 {
     if (constraint_jacobian.cols() == 0) return Eigen::MatrixXd();
     if (constraint_jacobian.rows() == 0) {
         return Eigen::MatrixXd::Identity(constraint_jacobian.cols(),
                                          constraint_jacobian.cols());
     }
-    Eigen::JacobiSVD<Eigen::MatrixXd> svd(
-        constraint_jacobian, Eigen::ComputeFullV);
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(constraint_jacobian,
+                                          Eigen::ComputeFullV);
     const Eigen::VectorXd singular = svd.singularValues();
     int rank = 0;
     if (singular.size() > 0) {

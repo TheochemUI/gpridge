@@ -16,6 +16,7 @@ Levers analysed:
   (B) Randomized range finder (HMT)                -> NEUTRAL at small nobs.
   (C) Pivoted Cholesky / Nystrom on the EXACT K    -> WINS iff K is low-rank.
 """
+
 import numpy as np
 import sympy as sp
 from math import comb
@@ -60,7 +61,7 @@ d, max_degree = 3, 24
 # d dims; the SMALLEST sqrt_lam at total degree D puts all degree on one axis
 # (sqrt(r)^D), the LARGEST is the constant mode (degree 0).
 sl_max = (np.sqrt(lam0)) ** d  # n=(0,0,0)
-sl_min_tail = (np.sqrt(lam0)) ** d * sqrt_r ** max_degree  # e.g. (24,0,0)
+sl_min_tail = (np.sqrt(lam0)) ** d * sqrt_r**max_degree  # e.g. (24,0,0)
 ratio = sl_min_tail / sl_max
 n_modes = comb(max_degree + d, d)
 print(f"  N_modes (graded, degree<=24, d=3) = {n_modes}")
@@ -95,12 +96,14 @@ for i, x in enumerate(Xs[:, 0]):
     hs = np.polynomial.hermite.hermval(b1 * x, np.eye(deg)) if False else None
     for n in range(deg):
         Phi[i, n] = np.exp(-d2 * x * x) * np.cos(n * np.arctan(x))  # proxy basis
-sl = lam1 ** 0.5 * (r1 ** 0.5) ** np.arange(deg)
+sl = lam1**0.5 * (r1**0.5) ** np.arange(deg)
 A_proxy = Phi * sl[None, :]
 sv = np.linalg.svd(A_proxy, compute_uv=False)
 nr = int((sv > 1e-13 * sv[0]).sum())
-print(f"  proxy design {A_proxy.shape}: numerical rank {nr} from Phi correlations"
-      f" (sqrt_lam spans {sl[0]/sl[-1]:.1e}); rank != mode count -> need SVD/pivot")
+print(
+    f"  proxy design {A_proxy.shape}: numerical rank {nr} from Phi correlations"
+    f" (sqrt_lam spans {sl[0] / sl[-1]:.1e}); rank != mode count -> need SVD/pivot"
+)
 
 # ---------------------------------------------------------------------------
 # (B) Randomized range finder cost regime (HMT).
@@ -114,9 +117,9 @@ print("\n=== (B) Randomized range finder regime ===")
 for nobs in (96, 2000, 50000):
     rank, p = 39, 10
     l = rank + p
-    det = nobs ** 2 * 2925
+    det = nobs**2 * 2925
     rnd = 3 * nobs * 2925 * l  # ~3 passes (Y, power, B)
-    print(f"  nobs={nobs:6d}: det~{det:.2e}  rand~{rnd:.2e}  speedup x{det/rnd:.2f}")
+    print(f"  nobs={nobs:6d}: det~{det:.2e}  rand~{rnd:.2e}  speedup x{det / rnd:.2f}")
 print("  -> randomized wins only for nobs >> l. At nobs=96 it does not. NEUTRAL.")
 
 # ---------------------------------------------------------------------------
@@ -135,7 +138,7 @@ s2 = sp.symbols("sigma2", positive=True)
 L = sp.MatrixSymbol("L", 4, 2)
 Im = sp.Identity(4)
 Ir = sp.Identity(2)
-lhs = (L * L.T + s2 * Im)
+lhs = L * L.T + s2 * Im
 rhs = (sp.Rational(1, 1) / s2) * (Im - L * (s2 * Ir + L.T * L).inverse() * L.T)
 prod = sp.simplify((lhs * rhs).doit().as_explicit())
 ident = sp.simplify(prod - sp.eye(4))
@@ -143,6 +146,7 @@ ok_wb = ident.is_zero_matrix or sp.simplify(ident).is_zero_matrix
 print(f"  Woodbury identity (L L^T + s2 I)(rhs) == I : {bool(ok_wb)}")
 if not ok_wb:
     fail("Woodbury identity did not simplify to I")
+
 
 # Numeric: rank reduction needs a LOW-RANK (correlated) kernel. Contrast random
 # vs smooth-manifold gradient-enhanced kernels.
@@ -162,7 +166,9 @@ def grad_kernel(X, eps=1.0, magn=1.0):
                 K[gi(i, b), k] = -2 * e2 * v[b] * kij
             for a in range(dd):
                 for b in range(dd):
-                    K[gi(i, a), gi(k, b)] = (2 * e2 * (a == b) - 4 * e2 * e2 * v[a] * v[b]) * kij
+                    K[gi(i, a), gi(k, b)] = (
+                        2 * e2 * (a == b) - 4 * e2 * e2 * v[a] * v[b]
+                    ) * kij
     return K
 
 
@@ -173,10 +179,14 @@ def numrank(K, s2v=1e-7):
 
 X_rand = rng.standard_normal((24, 3))
 t = np.linspace(0, 1, 24)[:, None]
-X_band = np.hstack([t, t ** 2, np.sin(2 * t)]) + 0.02 * rng.standard_normal((24, 3))
-print(f"  rank(K random X)  = {numrank(grad_kernel(X_rand))} / 96"
-      f"   -> ~full rank, pivoted Cholesky gives NO reduction")
-print(f"  rank(K smooth band) = {numrank(grad_kernel(X_band))} / 96"
-      f"   -> low rank, pivoted Cholesky reduces; validate on real d016 dimer")
+X_band = np.hstack([t, t**2, np.sin(2 * t)]) + 0.02 * rng.standard_normal((24, 3))
+print(
+    f"  rank(K random X)  = {numrank(grad_kernel(X_rand))} / 96"
+    f"   -> ~full rank, pivoted Cholesky gives NO reduction"
+)
+print(
+    f"  rank(K smooth band) = {numrank(grad_kernel(X_band))} / 96"
+    f"   -> low rank, pivoted Cholesky reduces; validate on real d016 dimer"
+)
 
 print(f"\nRANK_REDUCTION_DERIVATION_PASS={int(PASS)}")

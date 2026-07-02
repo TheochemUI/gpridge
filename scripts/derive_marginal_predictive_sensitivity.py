@@ -63,7 +63,7 @@ RNG = np.random.default_rng(0xDEC0_FFEE)
 def se_kernel(Q1, Q2, log_sigma2, log_eps2):
     sigma2 = np.exp(log_sigma2)
     eps2 = np.exp(log_eps2)
-    d2 = (np.sum(Q1**2, 1)[:, None] - 2 * Q1 @ Q2.T + np.sum(Q2**2, 1)[None, :])
+    d2 = np.sum(Q1**2, 1)[:, None] - 2 * Q1 @ Q2.T + np.sum(Q2**2, 1)[None, :]
     return sigma2 * np.exp(-eps2 * d2), d2
 
 
@@ -78,18 +78,17 @@ def build(Q, y, qstar, theta, noise):
     alpha = Ginv @ y
     mu = kstar @ alpha
     var = kss - kstar @ (Ginv @ kstar)
-    return dict(K=K, G=G, Ginv=Ginv, alpha=alpha, kstar=kstar, kss=kss,
-                mu=mu, var=var)
+    return dict(K=K, G=G, Ginv=Ginv, alpha=alpha, kstar=kstar, kss=kss, mu=mu, var=var)
 
 
 def dG_dtheta(st, theta, Q):
     """dG/dtheta_m, m in {log_sigma2, log_eps2}. Hadamard structure."""
     log_sigma2, log_eps2 = theta
     eps2 = np.exp(log_eps2)
-    d2 = (np.sum(Q**2, 1)[:, None] - 2 * Q @ Q.T + np.sum(Q**2, 1)[None, :])
+    d2 = np.sum(Q**2, 1)[:, None] - 2 * Q @ Q.T + np.sum(Q**2, 1)[None, :]
     K = st["K"]
-    dG_dlogsig = K.copy()                       # d/d log_sigma2: K * 1
-    dG_dlogeps = K * (-eps2 * d2)               # d/d log_eps2: K * (-eps2 d2)
+    dG_dlogsig = K.copy()  # d/d log_sigma2: K * 1
+    dG_dlogeps = K * (-eps2 * d2)  # d/d log_eps2: K * (-eps2 d2)
     return [dG_dlogsig, dG_dlogeps]
 
 
@@ -130,10 +129,13 @@ def part1_dmu_dvar_closed_form() -> None:
     h = 1e-6
     g_fd = np.zeros(2)
     for m in range(2):
-        tp = theta.copy(); tp[m] += h
-        tm = theta.copy(); tm[m] -= h
-        g_fd[m] = (build(Q, y, qstar, tp, noise)["mu"]
-                   - build(Q, y, qstar, tm, noise)["mu"]) / (2 * h)
+        tp = theta.copy()
+        tp[m] += h
+        tm = theta.copy()
+        tm[m] -= h
+        g_fd[m] = (
+            build(Q, y, qstar, tp, noise)["mu"] - build(Q, y, qstar, tm, noise)["mu"]
+        ) / (2 * h)
     rel = np.max(np.abs(g_an - g_fd) / (np.abs(g_fd) + 1e-12))
     print(f"[1] d mu*/d theta: analytic vs FD rel = {rel:.2e}  g = {g_an}")
     assert rel < 1e-6, "analytic mean-sensitivity mismatch"
@@ -142,20 +144,32 @@ def part1_dmu_dvar_closed_form() -> None:
 
 def nlml_hessian_fd(Q, y, theta, noise):
     """NLML Hessian H by finite difference (the fold computes this analytically)."""
+
     def nlml(th):
         K, _ = se_kernel(Q, Q, th[0], th[1])
         G = K + noise * np.eye(len(Q))
         L = np.linalg.cholesky(G)
         a = np.linalg.solve(L, y)
-        return 0.5 * a @ a + np.sum(np.log(np.diag(L))) + 0.5 * len(y) * np.log(2 * np.pi)
+        return (
+            0.5 * a @ a + np.sum(np.log(np.diag(L))) + 0.5 * len(y) * np.log(2 * np.pi)
+        )
+
     h = 1e-4
     H = np.zeros((2, 2))
     for i in range(2):
         for j in range(2):
-            tpp = theta.copy(); tpp[i] += h; tpp[j] += h
-            tpm = theta.copy(); tpm[i] += h; tpm[j] -= h
-            tmp = theta.copy(); tmp[i] -= h; tmp[j] += h
-            tmm = theta.copy(); tmm[i] -= h; tmm[j] -= h
+            tpp = theta.copy()
+            tpp[i] += h
+            tpp[j] += h
+            tpm = theta.copy()
+            tpm[i] += h
+            tpm[j] -= h
+            tmp = theta.copy()
+            tmp[i] -= h
+            tmp[j] += h
+            tmm = theta.copy()
+            tmm[i] -= h
+            tmm[j] -= h
             H[i, j] = (nlml(tpp) - nlml(tpm) - nlml(tmp) + nlml(tmm)) / (4 * h * h)
     return 0.5 * (H + H.T)
 
@@ -169,17 +183,21 @@ def part2_dropped_variance_term() -> None:
     noise = 0.05
     H = nlml_hessian_fd(Q, y, theta, noise)
     evals = np.linalg.eigvalsh(H)
-    print(f"[2] NLML Hessian eigenvalues = {evals}  (SPD at a min: {np.all(evals>0)})")
+    print(
+        f"[2] NLML Hessian eigenvalues = {evals}  (SPD at a min: {np.all(evals > 0)})"
+    )
     Hinv = np.linalg.inv(H)
     worst_drop = 0.0
     for _ in range(200):
         qstar = RNG.standard_normal(d) * 1.5
         st = build(Q, y, qstar, theta, noise)
         g = analytic_dmu(st, theta, Q, qstar)
-        drop = g @ (Hinv @ g)               # Var_theta[mu*]  (leading order)
+        drop = g @ (Hinv @ g)  # Var_theta[mu*]  (leading order)
         worst_drop = max(worst_drop, drop / max(st["var"], 1e-12))
-    print(f"[2] OK  dropped term Var_theta[mu*]=g^T H^-1 g > 0; up to "
-          f"{100*worst_drop:.1f}% of the MAP variance at off-data x*.")
+    print(
+        f"[2] OK  dropped term Var_theta[mu*]=g^T H^-1 g > 0; up to "
+        f"{100 * worst_drop:.1f}% of the MAP variance at off-data x*."
+    )
 
 
 def part3_map_underconfident() -> None:
@@ -201,8 +219,10 @@ def part3_map_underconfident() -> None:
         if var_corr < var_map - 1e-12:
             bad += 1
     assert bad == 0
-    print("[3] OK  corrected variance >= MAP variance at all 500 test points; "
-          "MAP systematically under-states uncertainty -> over-confident acquisition.")
+    print(
+        "[3] OK  corrected variance >= MAP variance at all 500 test points; "
+        "MAP systematically under-states uncertainty -> over-confident acquisition."
+    )
 
 
 def main() -> int:
@@ -210,8 +230,10 @@ def main() -> int:
     part1_dmu_dvar_closed_form()
     part2_dropped_variance_term()
     part3_map_underconfident()
-    print("All parts verified. The fold's H feeds the law-of-total-variance "
-          "correction the acquisition needs.")
+    print(
+        "All parts verified. The fold's H feeds the law-of-total-variance "
+        "correction the acquisition needs."
+    )
     return 0
 
 

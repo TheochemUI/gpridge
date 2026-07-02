@@ -50,8 +50,6 @@ Run: pytest python/tests/test_sympy_laplace_tcov_second_order.py
 from __future__ import annotations
 
 import numpy as np
-import pytest
-import sympy as sp
 
 
 def _build_sexpat_kernel(X, ls_vec, magn, sn2):
@@ -83,8 +81,9 @@ def test_U1_first_order_d_mu_matches_FD():
     ls_star = np.exp(log_ls)
     sn2_star = np.exp(2 * log_sn)
 
-    K_star = magn_star * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls_star) ** 2) \
-             + sn2_star * np.eye(n)
+    K_star = magn_star * np.exp(
+        -0.5 * ((X[:, None] - X[None, :]) / ls_star) ** 2
+    ) + sn2_star * np.eye(n)
     alpha_star = np.linalg.solve(K_star, y)
 
     # Cross-cov k_star(x*) and analytical derivatives w.r.t. log theta
@@ -97,7 +96,7 @@ def test_U1_first_order_d_mu_matches_FD():
     # d k / d log magn = k_smooth = k_star
     k_dmagn = k_star.copy()
     # d k / d log ls   = k * (x_q - X)^2 / ls^2
-    k_dls = k_star * ((x_star_query - X) ** 2 / ls_star ** 2)
+    k_dls = k_star * ((x_star_query - X) ** 2 / ls_star**2)
     # d k / d log sn   = 0 for off-diagonal (query not in training)
     k_dsn = np.zeros(n)
 
@@ -130,23 +129,31 @@ def test_U1_first_order_d_mu_matches_FD():
 
     def mu_at(theta):
         magn, ls, sn2 = np.exp(theta[0]), np.exp(theta[1]), np.exp(2 * theta[2])
-        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(n)
+        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(
+            n
+        )
         alpha = np.linalg.solve(K, y)
         k_q = magn * np.exp(-0.5 * ((x_star_query - X) / ls) ** 2)
         return k_q @ alpha
 
-    for i, (analytic, name) in enumerate([
-        (dmu_dmagn_analytic, "magn"),
-        (dmu_dls_analytic, "ls"),
-        (dmu_dsn_analytic, "sn"),
-    ]):
+    for i, (analytic, name) in enumerate(
+        [
+            (dmu_dmagn_analytic, "magn"),
+            (dmu_dls_analytic, "ls"),
+            (dmu_dsn_analytic, "sn"),
+        ]
+    ):
         e = np.zeros(3)
         e[i] = eps
         fd = (mu_at(theta_star + e) - mu_at(theta_star - e)) / (2 * eps)
         rel_err = abs(analytic - fd) / (abs(fd) + 1e-16)
-        assert rel_err < 1e-5, f"U1 {name}: analytic={analytic} FD={fd} rel_err={rel_err}"
+        assert rel_err < 1e-5, (
+            f"U1 {name}: analytic={analytic} FD={fd} rel_err={rel_err}"
+        )
 
-    print("  U1 passed: d mu / d theta_i closed-form matches central-difference to machine precision")
+    print(
+        "  U1 passed: d mu / d theta_i closed-form matches central-difference to machine precision"
+    )
 
 
 def test_U3_second_order_d2_mu_non_vanishing():
@@ -166,7 +173,9 @@ def test_U3_second_order_d2_mu_non_vanishing():
 
     def mu_at(theta):
         magn, ls, sn2 = np.exp(theta[0]), np.exp(theta[1]), np.exp(2 * theta[2])
-        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(n)
+        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(
+            n
+        )
         alpha = np.linalg.solve(K, y)
         k_q = magn * np.exp(-0.5 * ((x_star_query - X) / ls) ** 2)
         return k_q @ alpha
@@ -178,7 +187,9 @@ def test_U3_second_order_d2_mu_non_vanishing():
     for i in range(3):
         e = np.zeros(3)
         e[i] = eps
-        d2_diag[i] = (mu_at(theta_star + e) - 2 * mu_at(theta_star) + mu_at(theta_star - e)) / eps ** 2
+        d2_diag[i] = (
+            mu_at(theta_star + e) - 2 * mu_at(theta_star) + mu_at(theta_star - e)
+        ) / eps**2
 
     # Assert none are vanishing (otherwise the 2nd-order correction = 0
     # and we regress to 1st-order TCOV-INLA)
@@ -223,13 +234,15 @@ def test_U5_mixture_mean_correction_is_non_trivial():
             z[i] = sign * f0
             grid_z.append(z)
     for bits in range(1 << p):
-        z = np.array([(+1 if (bits >> i) & 1 else -1) * f0 / np.sqrt(p) for i in range(p)])
+        z = np.array(
+            [(+1 if (bits >> i) & 1 else -1) * f0 / np.sqrt(p) for i in range(p)]
+        )
         grid_z.append(z)
 
     # CCD weights (uniform non-centre, centre gets the complement)
     K_nodes = len(grid_z)
     # CCD weight derivation: Sum_k w_k z_k z_k^T = I, and w_0 + (n-1) delta = 1
-    delta = 1 / (2 * f0 ** 2 * (1 + 2 ** (p - 1) / p))
+    delta = 1 / (2 * f0**2 * (1 + 2 ** (p - 1) / p))
     w = np.full(K_nodes, delta)
     w[0] = 1 - (K_nodes - 1) * delta
 
@@ -239,7 +252,9 @@ def test_U5_mixture_mean_correction_is_non_trivial():
     # Mu at each grid point (direct)
     def mu_at(theta):
         magn, ls, sn2 = np.exp(theta[0]), np.exp(theta[1]), np.exp(2 * theta[2])
-        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(n)
+        K = magn * np.exp(-0.5 * ((X[:, None] - X[None, :]) / ls) ** 2) + sn2 * np.eye(
+            n
+        )
         alpha = np.linalg.solve(K, y)
         k_q = magn * np.exp(-0.5 * ((x_star_query - X) / ls) ** 2)
         return k_q @ alpha
@@ -259,10 +274,14 @@ def test_U5_mixture_mean_correction_is_non_trivial():
     for i in range(p):
         e = np.zeros(p)
         e[i] = eps
-        d2_diag[i] = (mu_at(theta_star + e) - 2 * mu_MAP + mu_at(theta_star - e)) / eps ** 2
+        d2_diag[i] = (
+            mu_at(theta_star + e) - 2 * mu_MAP + mu_at(theta_star - e)
+        ) / eps**2
 
     predicted_shift = 0.5 * sum(H_inv[i, i] * d2_diag[i] for i in range(p))
-    print(f"  U5: predicted shift from 0.5 tr(diag(H_mu) diag(H^-1)) = {predicted_shift:.6e}")
+    print(
+        f"  U5: predicted shift from 0.5 tr(diag(H_mu) diag(H^-1)) = {predicted_shift:.6e}"
+    )
 
     # Predicted and actual shifts should agree in ORDER OF MAGNITUDE
     # (the Taylor 2nd-order is the dominant correction, but there are

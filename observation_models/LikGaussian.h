@@ -67,7 +67,10 @@ public:
      *        the energy diagonal of the training kernel by
      *        evaluateTrainingCovarianceMatrix).
      */
-    [[nodiscard]] inline double getSigma2() const noexcept { return sigma2; }
+    [[nodiscard]] inline double getSigma2() const noexcept
+    {
+        return sigma2;
+    }
 
     inline void setPriorParametersGaussian(const PriorBase& prior);
 

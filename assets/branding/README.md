@@ -1,6 +1,6 @@
 # gpridge branding assets
 
-**Chosen name:** `gpridge`  
+**Chosen name:** `gpridge`
 **Chosen visual direction:** Gaussian Ridge (kernel field + crisp ridge line with observation points + local curvature accent)
 
 ## Files

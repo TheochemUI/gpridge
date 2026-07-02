@@ -43,10 +43,12 @@ using cusolverDnDestroy_t = cusolverStatus_t (*)(cusolverDnHandle_t);
 using cusolverDnDsyevd_bufferSize_t = cusolverStatus_t (*)(
     cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/,
     const double* /*A*/, int /*lda*/, const double* /*W*/, int* /*lwork*/);
-using cusolverDnDsyevd_t = cusolverStatus_t (*)(
-    cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/, double* /*A*/,
-    int /*lda*/, double* /*W*/, double* /*work*/, int /*lwork*/,
-    int* /*devInfo*/);
+using cusolverDnDsyevd_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                                int /*jobz*/, int /*uplo*/,
+                                                int /*n*/, double* /*A*/,
+                                                int /*lda*/, double* /*W*/,
+                                                double* /*work*/, int /*lwork*/,
+                                                int* /*devInfo*/);
 
 }  // namespace
 
@@ -88,10 +90,15 @@ struct CusolverEighLib::Impl {
         // time, and pre-loading the direct dependencies below (RTLD_GLOBAL)
         // gives the loader the matching versions from the conda env first.
         const int flags = RTLD_LAZY | RTLD_GLOBAL;
-        const char* deps[] = {"libnvJitLink.so.12", "libnvJitLink.so",
-                              "libcublas.so.12",     "libcublas.so",
-                              "libcublasLt.so.12",   "libcublasLt.so", nullptr};
-        for (int i = 0; deps[i] != nullptr; ++i) dlopen(deps[i], flags);
+        const char* deps[] = {"libnvJitLink.so.12",
+                              "libnvJitLink.so",
+                              "libcublas.so.12",
+                              "libcublas.so",
+                              "libcublasLt.so.12",
+                              "libcublasLt.so",
+                              nullptr};
+        for (int i = 0; deps[i] != nullptr; ++i)
+            dlopen(deps[i], flags);
 
         const char* cudart_libs[] = {"libcudart.so", "libcudart.so.12",
                                      "libcudart.so.11.0", "libcudart.so.11",
@@ -118,8 +125,8 @@ struct CusolverEighLib::Impl {
         cudaMalloc = sym<cudaMalloc_t>(cudart_handle, "cudaMalloc");
         cudaFree = sym<cudaFree_t>(cudart_handle, "cudaFree");
         cudaMemcpy = sym<cudaMemcpy_t>(cudart_handle, "cudaMemcpy");
-        cudaDeviceSynchronize =
-            sym<cudaDeviceSynchronize_t>(cudart_handle, "cudaDeviceSynchronize");
+        cudaDeviceSynchronize = sym<cudaDeviceSynchronize_t>(
+            cudart_handle, "cudaDeviceSynchronize");
         cudaGetDeviceCount =
             sym<cudaGetDeviceCount_t>(cudart_handle, "cudaGetDeviceCount");
         cudaSetDevice = sym<cudaSetDevice_t>(cudart_handle, "cudaSetDevice");
@@ -185,8 +192,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 {
     if (!available()) return false;
     if (sym.rows() != sym.cols()) return false;
-    if (sym.rows() >
-        static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+    if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
         return false;
 
     const int n = static_cast<int>(sym.rows());
@@ -198,15 +204,14 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
     Impl& d = *impl_;
 
-    // cusolverDnDsyevd overwrites A (column-major, lower triangle read) with the
-    // orthonormal eigenvectors as columns and fills W with ascending
+    // cusolverDnDsyevd overwrites A (column-major, lower triangle read) with
+    // the orthonormal eigenvectors as columns and fills W with ascending
     // eigenvalues -- identical layout/order to Eigen SelfAdjointEigenSolver and
     // LAPACK dsyevr range 'A'. EigenMatrix is ColMajor so the host buffer maps
     // 1:1 onto the device column-major array.
     Eigen::MatrixXd a = sym;  // working copy, overwritten with eigenvectors
-    const std::size_t bytes_a =
-        static_cast<std::size_t>(n) * static_cast<std::size_t>(n) *
-        sizeof(double);
+    const std::size_t bytes_a = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(n) * sizeof(double);
     const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
 
     cusolverDnHandle_t handle = nullptr;
@@ -282,8 +287,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
         if (!chk("cusolverDnDsyevd",
                  d.cusolverDnDsyevd(handle, kCusolverEigModeVector,
-                                    kCublasFillModeLower, n, d_a, n, d_w, d_work,
-                                    lwork, d_info),
+                                    kCublasFillModeLower, n, d_a, n, d_w,
+                                    d_work, lwork, d_info),
                  kCusolverStatusSuccess))
             break;
         if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),

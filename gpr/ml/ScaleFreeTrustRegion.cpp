@@ -40,10 +40,10 @@ double medianPairwiseDistance(const EigenMatrix& R_train)
 
 void ScaleFreeTrustRegion::initFromTrainingSpread(double median_pairwise_spread)
 {
-    spread_ = (std::isfinite(median_pairwise_spread) &&
-               median_pairwise_spread > 0.0)
-                  ? median_pairwise_spread
-                  : 0.0;
+    spread_ =
+        (std::isfinite(median_pairwise_spread) && median_pairwise_spread > 0.0)
+            ? median_pairwise_spread
+            : 0.0;
     const double raw = cfg_.tau * spread_;
     radius_ = std::min(cfg_.radius_ceiling, std::max(cfg_.radius_floor, raw));
 }
@@ -90,7 +90,7 @@ SaddleCertificate certifyFinalSaddle(
                     true_pes_saddle_force < conv_tol;
 
     bool var_ok = !per_image_variance.empty();
-    for (const double v : per_image_variance) {
+    for (const double v: per_image_variance) {
         const double vv =
             std::isfinite(v) ? std::max(0.0, v) : variance_envelope + 1.0;
         if (vv > variance_envelope) {

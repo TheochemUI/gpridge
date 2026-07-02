@@ -75,8 +75,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const double y_mean = y.head(n_e).mean();
         y_var = (y.head(n_e).array() - y_mean).square().mean();
     }
-    const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
-                                                    : 1.0;
+    const double signal_variance =
+        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
     const double max_log_magnSigma2 =
         std::max(std::log(2.0), std::log(100.0 * signal_variance));
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
@@ -125,8 +125,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             energy += bayes_prior_weight *
                       (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
                        0.5 * w_current(0));
-            gradient(0) += bayes_prior_weight *
-                           (sigma_m_sq / denom - 0.5);
+            gradient(0) += bayes_prior_weight * (sigma_m_sq / denom - 0.5);
         }
 
         for (Eigen::Index i = 1; i < w_current.size(); ++i) {
@@ -135,13 +134,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             if (denom_ls > 0.0) {
                 energy += bayes_prior_weight *
                           (student_t_norm *
-                               std::log1p(
-                                   ell_sq /
-                                   (student_t_nu * student_t_sigma_sq)) -
+                               std::log1p(ell_sq /
+                                          (student_t_nu * student_t_sigma_sq)) -
                            w_current(i));
-                gradient(i) += bayes_prior_weight *
-                               ((2.0 * student_t_norm) * ell_sq / denom_ls -
-                                1.0);
+                gradient(i) +=
+                    bayes_prior_weight *
+                    ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
             }
         }
 
@@ -158,8 +156,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (settings.use_tail_lower_barrier && w_current.size() > 1) {
             for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double gap =
-                    w_current(i) - settings.tail_lower_barrier;
+                const double gap = w_current(i) - settings.tail_lower_barrier;
                 if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
                                                   energy, &gradient(i))) {
                     energy = std::numeric_limits<double>::infinity();
@@ -244,10 +241,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 const double denom_ls_step =
                     student_t_nu * student_t_sigma_sq + ell_sq_step;
                 if (denom_ls_step > 0.0) {
-                    const double ls_curv =
-                        4.0 * student_t_nu * student_t_norm *
-                        student_t_sigma_sq * ell_sq_step /
-                        (denom_ls_step * denom_ls_step);
+                    const double ls_curv = 4.0 * student_t_nu * student_t_norm *
+                                           student_t_sigma_sq * ell_sq_step /
+                                           (denom_ls_step * denom_ls_step);
                     barrier_curvature +=
                         bayes_prior_weight * ls_curv * p(i) * p(i);
                 }
@@ -260,9 +256,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
-                    barrier_curvature +=
-                        detail::logBarrierDirectionalCurvature(
-                            gap, p(i), barrier_strength);
+                    barrier_curvature += detail::logBarrierDirectionalCurvature(
+                        gap, p(i), barrier_strength);
                 }
             }
 

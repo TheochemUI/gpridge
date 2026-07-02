@@ -15,8 +15,8 @@
 #include "../linalg/CutlassGemm.h"
 #include "../linalg/DenseLLTInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
-#include "../linalg/ScalapackPDPotrfInverse.h"
 #include "../linalg/DistributedState.h"
+#include "../linalg/ScalapackPDPotrfInverse.h"
 #endif
 
 // Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF

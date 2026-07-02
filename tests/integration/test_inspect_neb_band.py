@@ -11,9 +11,7 @@ INSPECT_NEB_BAND = ROOT / "scripts/inspect_neb_band.py"
 
 
 def _load_inspector() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "inspect_neb_band", INSPECT_NEB_BAND
-    )
+    spec = importlib.util.spec_from_file_location("inspect_neb_band", INSPECT_NEB_BAND)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)

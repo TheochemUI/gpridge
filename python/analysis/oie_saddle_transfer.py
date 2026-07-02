@@ -31,6 +31,7 @@ Consequences for the OIE loop:
 
 Run: python oie_saddle_transfer.py  (needs mpmath)
 """
+
 import mpmath as mp
 
 mp.mp.dps = 50
@@ -77,7 +78,9 @@ def transfer(u, s2, l=1, a=1):
 
 
 if __name__ == "__main__":
-    print(f"{'u=d/l':>7} {'s2=1e-8':>12} {'s2=1e-6':>12} {'s2=1e-4':>12} {'s2=1e-2':>12}")
+    print(
+        f"{'u=d/l':>7} {'s2=1e-8':>12} {'s2=1e-6':>12} {'s2=1e-4':>12} {'s2=1e-2':>12}"
+    )
     for u in (0.05, 0.1, 0.25, 0.5, 1.0, 2.0):
         row = [transfer(u, mp.mpf(s)) for s in ("1e-8", "1e-6", "1e-4", "1e-2")]
         print(f"{u:>7} " + " ".join(f"{mp.nstr(v, 6):>12}" for v in row))

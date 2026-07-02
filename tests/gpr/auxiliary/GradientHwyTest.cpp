@@ -69,8 +69,7 @@ TEST(GradientHwy, BatchedPairtypeMatchesScalarReference)
     std::vector<double> deriv2(static_cast<size_t>(n2));
     for (int64_t i = 0; i < n2; ++i) {
         invr2[static_cast<size_t>(i)] = 0.4 + 0.07 * static_cast<double>(i);
-        deriv2[static_cast<size_t>(i)] =
-            -0.5 + 0.11 * static_cast<double>(i);
+        deriv2[static_cast<size_t>(i)] = -0.5 + 0.11 * static_cast<double>(i);
     }
 
     std::vector<double> d1 = filled(size, 0.1);
@@ -90,10 +89,9 @@ TEST(GradientHwy, BatchedPairtypeMatchesScalarReference)
         d1.data(), d2.data(), d12.data(), d1pt.data(), d2pt.data(),
         d12pt.data(), d_cols, n1, invr1.data(), deriv_x1.data(), invr2.data(),
         deriv2.data(), c, n2);
-    add_reference(ref_d1.data(), ref_d2.data(), ref_d12.data(),
-                  ref_d1pt.data(), ref_d2pt.data(), ref_d12pt.data(), d_cols,
-                  n1, invr1.data(), deriv_x1.data(), invr2.data(),
-                  deriv2.data(), c, n2);
+    add_reference(ref_d1.data(), ref_d2.data(), ref_d12.data(), ref_d1pt.data(),
+                  ref_d2pt.data(), ref_d12pt.data(), d_cols, n1, invr1.data(),
+                  deriv_x1.data(), invr2.data(), deriv2.data(), c, n2);
 
     expect_near_vectors(d1, ref_d1);
     expect_near_vectors(d2, ref_d2);
@@ -122,8 +120,8 @@ TEST(GradientHwy, BatchedPairtypeSupportsPartialFields)
     std::vector<double> ref_d12pt = d12pt;
 
     gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
-        d1.data(), nullptr, nullptr, nullptr, nullptr, d12pt.data(), d_cols,
-        n1, invr1.data(), deriv_x1.data(), invr2.data(), deriv2.data(), c, n2);
+        d1.data(), nullptr, nullptr, nullptr, nullptr, d12pt.data(), d_cols, n1,
+        invr1.data(), deriv_x1.data(), invr2.data(), deriv2.data(), c, n2);
     add_reference(ref_d1.data(), nullptr, nullptr, nullptr, nullptr,
                   ref_d12pt.data(), d_cols, n1, invr1.data(), deriv_x1.data(),
                   invr2.data(), deriv2.data(), c, n2);

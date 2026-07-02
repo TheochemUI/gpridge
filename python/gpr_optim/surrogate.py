@@ -17,6 +17,7 @@ Example::
     Surrogate.laplace_slice().delta()
     Surrogate.laplace_slice().delta().rff(512)
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -75,9 +76,7 @@ class Surrogate:
         Hessian is very poorly conditioned.
         """
         if self.uncertainty_mode != "laplace-slice":
-            raise ValueError(
-                "delta() requires Surrogate.laplace_slice() base"
-            )
+            raise ValueError("delta() requires Surrogate.laplace_slice() base")
         kwargs = {"use_delta_method": True}
         if uh_min_diag is not None:
             kwargs["delta_uh_min_diag"] = float(uh_min_diag)
@@ -88,18 +87,15 @@ class Surrogate:
     def psis(self, *, deterministic: bool = True) -> "Surrogate":
         if self.uncertainty_mode != "laplace-slice":
             raise ValueError("psis() requires Surrogate.laplace_slice() base")
-        return replace(self, use_psis_laplace=True,
-                       use_psis_deterministic=bool(deterministic))
+        return replace(
+            self, use_psis_laplace=True, use_psis_deterministic=bool(deterministic)
+        )
 
     def rff(self, n_features: int) -> "Surrogate":
         if n_features < 0:
-            raise ValueError(
-                f"rff features must be >= 0, got {n_features}"
-            )
+            raise ValueError(f"rff features must be >= 0, got {n_features}")
         if n_features > 0 and self.uncertainty_mode != "laplace-slice":
-            raise ValueError(
-                "rff() requires Surrogate.laplace_slice() base"
-            )
+            raise ValueError("rff() requires Surrogate.laplace_slice() base")
         return replace(self, rff_features=int(n_features))
 
     def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
@@ -182,12 +178,8 @@ class Surrogate:
             gp.set_delta_max_ratio(self.delta_max_ratio)
         gp.set_rff_features_requested(self.rff_features)
         gp.set_hssvd_backend(self.use_hssvd_backend)
-        gp.set_disable_output_normalization(
-            self.disable_output_normalization
-        )
-        gp.set_hyperparameter_optimization_mode(
-            hopt_map[self.hyperparameter_mode]
-        )
+        gp.set_disable_output_normalization(self.disable_output_normalization)
+        gp.set_hyperparameter_optimization_mode(hopt_map[self.hyperparameter_mode])
 
     @staticmethod
     def _enum_tables():
@@ -195,6 +187,7 @@ class Surrogate:
             HyperparameterOptimizationMode,
             UncertaintyMode,
         )
+
         return (
             {
                 "map": UncertaintyMode.MAP,

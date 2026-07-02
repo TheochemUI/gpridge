@@ -80,8 +80,7 @@ def main() -> None:
     )
     require_zero(
         "trust_line_projection_endpoint_identity",
-        (line_point.subs(alpha, 1) - ax1) +
-        (line_point.subs(alpha, 0) - ax0),
+        (line_point.subs(alpha, 1) - ax1) + (line_point.subs(alpha, 0) - ax0),
     )
 
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
@@ -100,9 +99,7 @@ def main() -> None:
     ]:
         require_zero(name, sp.diff(q, coord) - expected)
 
-    dax, day, daz, dbx, dby, dbz = sp.symbols(
-        "dax day daz dbx dby dbz", real=True
-    )
+    dax, day, daz, dbx, dby, dbz = sp.symbols("dax day daz dbx dby dbz", real=True)
     row = sp.Matrix(
         [rx / r**3, ry / r**3, rz / r**3, -rx / r**3, -ry / r**3, -rz / r**3]
     )

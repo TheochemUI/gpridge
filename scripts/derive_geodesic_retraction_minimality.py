@@ -47,36 +47,49 @@ def main() -> None:
     # orthonormal nullspace basis N (columns span null(J)): x + y = 0, and z free.
     N = sp.Matrix([[1, 0], [-1, 0], [0, 1]]) * sp.Matrix.diag(1 / sp.sqrt(2), 1)
     require("nullspace_in_kernel", sp.simplify(J * N) == sp.zeros(1, 2))
-    require("nullspace_orthonormal",
-            sp.simplify(N.T * N - sp.eye(2)) == sp.zeros(2, 2))
+    require("nullspace_orthonormal", sp.simplify(N.T * N - sp.eye(2)) == sp.zeros(2, 2))
 
     # (1) minimum-norm (geodesic) step via the pseudoinverse.
     x_min = J.pinv() * sp.Matrix([dq])
-    require("min_norm_realizes_change", sp.simplify(J * x_min - sp.Matrix([dq])) == sp.zeros(1, 1))
-    require("min_norm_has_no_nullspace_component",
-            sp.simplify(N.T * x_min) == sp.zeros(2, 1))
+    require(
+        "min_norm_realizes_change",
+        sp.simplify(J * x_min - sp.Matrix([dq])) == sp.zeros(1, 1),
+    )
+    require(
+        "min_norm_has_no_nullspace_component",
+        sp.simplify(N.T * x_min) == sp.zeros(2, 1),
+    )
 
     # (2) step-following retraction keeps the requested nullspace projection.
     P_null = N * N.T
     x_sf = x_min + P_null * s
-    require("step_following_realizes_change",
-            sp.simplify(J * x_sf - sp.Matrix([dq])) == sp.zeros(1, 1))
-    require("step_following_keeps_requested_nullspace",
-            sp.simplify(N.T * x_sf - N.T * s) == sp.zeros(2, 1))
+    require(
+        "step_following_realizes_change",
+        sp.simplify(J * x_sf - sp.Matrix([dq])) == sp.zeros(1, 1),
+    )
+    require(
+        "step_following_keeps_requested_nullspace",
+        sp.simplify(N.T * x_sf - N.T * s) == sp.zeros(2, 1),
+    )
 
     # (3) Pythagoras: ||x_sf||^2 = ||x_min||^2 + ||P_null s||^2 (cross term zero).
     cross = sp.simplify((x_min.T * (P_null * s))[0])
     require("orthogonal_decomposition_cross_term_zero", cross == 0)
-    excess = sp.simplify((x_sf.T * x_sf)[0] - (x_min.T * x_min)[0]
-                         - ((P_null * s).T * (P_null * s))[0])
+    excess = sp.simplify(
+        (x_sf.T * x_sf)[0] - (x_min.T * x_min)[0] - ((P_null * s).T * (P_null * s))[0]
+    )
     require("pythagorean_length_split", excess == 0)
     # the excess length is exactly the nullspace mass, >= 0, zero iff N^T s = 0.
     null_mass = sp.simplify(((P_null * s).T * (P_null * s))[0])
     require("excess_is_nonneg", null_mass.is_nonnegative)
-    require("geodesic_strictly_shorter_when_nullspace_mass",
-            sp.simplify(null_mass.subs({s1: 1, s2: -1, s3: 0})) > 0)
-    require("equality_iff_no_nullspace_mass",
-            sp.simplify(null_mass.subs({s1: 1, s2: 1, s3: 0})) == 0)
+    require(
+        "geodesic_strictly_shorter_when_nullspace_mass",
+        sp.simplify(null_mass.subs({s1: 1, s2: -1, s3: 0})) > 0,
+    )
+    require(
+        "equality_iff_no_nullspace_mass",
+        sp.simplify(null_mass.subs({s1: 1, s2: 1, s3: 0})) == 0,
+    )
 
     print("ALL_CHECKS_PASS")
 

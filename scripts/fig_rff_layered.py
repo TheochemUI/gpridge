@@ -17,6 +17,7 @@ Reads bench_data/rff_layered/summary.txt produced by
 scripts/bench_rff_layered.sh and writes paper-ready PDF figures into
 the JCIM paper figures/ directory.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -31,17 +32,17 @@ import numpy as np
 matplotlib.use("Agg")
 
 COLOR = {
-    "map":      "#004D40",  # teal (reference)
-    "delta":    "#7E57C2",  # purple (layer 2 baseline)
-    "rff_256":  "#FFB74D",  # amber light (RFF underfit)
-    "rff_512":  "#FF655D",  # coral (winning D_rff)
+    "map": "#004D40",  # teal (reference)
+    "delta": "#7E57C2",  # purple (layer 2 baseline)
+    "rff_256": "#FFB74D",  # amber light (RFF underfit)
+    "rff_512": "#FF655D",  # coral (winning D_rff)
     "rff_1024": "#F1DB4B",  # yellow (D_rff overshoot)
 }
 LABEL = {
-    "map":      "MAP",
-    "delta":    "INLA-Delta",
-    "rff_256":  "+ RFF $D_{rff}=256$",
-    "rff_512":  "+ RFF $D_{rff}=512$",
+    "map": "MAP",
+    "delta": "INLA-Delta",
+    "rff_256": "+ RFF $D_{rff}=256$",
+    "rff_512": "+ RFF $D_{rff}=512$",
     "rff_1024": "+ RFF $D_{rff}=1024$",
 }
 FONT = "Jost"
@@ -66,15 +67,15 @@ def parse_summary(path: pathlib.Path) -> List[dict]:
             try:
                 row["np"] = int(row["np"])
                 row["rep"] = int(row["rep"])
-                row["wall_s"] = (float(row["wall_s"])
-                                 if row["wall_s"] != "TIMEOUT"
-                                 else float("nan"))
-                row["endpoint_eV"] = (float(row["endpoint_eV"])
-                                       if row["endpoint_eV"] != "NA"
-                                       else float("nan"))
-                row["n_img"] = (int(row["n_img"])
-                                 if row["n_img"] != "NA"
-                                 else -1)
+                row["wall_s"] = (
+                    float(row["wall_s"]) if row["wall_s"] != "TIMEOUT" else float("nan")
+                )
+                row["endpoint_eV"] = (
+                    float(row["endpoint_eV"])
+                    if row["endpoint_eV"] != "NA"
+                    else float("nan")
+                )
+                row["n_img"] = int(row["n_img"]) if row["n_img"] != "NA" else -1
             except ValueError:
                 continue
             rows.append(row)
@@ -108,13 +109,18 @@ def fig_three_layer_wall(agg, out_path: pathlib.Path) -> None:
         keys_present = {k[0] for k in agg}
         if cfg not in keys_present:
             continue
-        walls = [agg.get((cfg, np_), {}).get("wall_mean", float("nan"))
-                 for np_ in nps]
+        walls = [agg.get((cfg, np_), {}).get("wall_mean", float("nan")) for np_ in nps]
         errs = [agg.get((cfg, np_), {}).get("wall_std", 0.0) for np_ in nps]
         ax.errorbar(
-            nps, walls, yerr=errs, marker="o", linewidth=1.5,
-            markersize=7, color=COLOR.get(cfg, "black"),
-            label=LABEL.get(cfg, cfg), capsize=3,
+            nps,
+            walls,
+            yerr=errs,
+            marker="o",
+            linewidth=1.5,
+            markersize=7,
+            color=COLOR.get(cfg, "black"),
+            label=LABEL.get(cfg, cfg),
+            capsize=3,
         )
     ax.set_xlabel("MPI ranks", fontname=FONT, fontsize=11)
     ax.set_ylabel("Saddle-search wall (s)", fontname=FONT, fontsize=11)
@@ -141,11 +147,22 @@ def fig_rff_dimension_sweep(agg, out_path: pathlib.Path) -> None:
     delta_wall = agg.get(("delta", np_target), {}).get("wall_mean", float("nan"))
 
     # Reference horizontal lines
-    ax.axhline(map_wall, color=COLOR["map"], linestyle="--",
-               linewidth=1.0, alpha=0.7, label=f"MAP ({map_wall:.2f}s)")
-    ax.axhline(delta_wall, color=COLOR["delta"], linestyle="--",
-               linewidth=1.0, alpha=0.7,
-               label=f"INLA-Delta ({delta_wall:.2f}s)")
+    ax.axhline(
+        map_wall,
+        color=COLOR["map"],
+        linestyle="--",
+        linewidth=1.0,
+        alpha=0.7,
+        label=f"MAP ({map_wall:.2f}s)",
+    )
+    ax.axhline(
+        delta_wall,
+        color=COLOR["delta"],
+        linestyle="--",
+        linewidth=1.0,
+        alpha=0.7,
+        label=f"INLA-Delta ({delta_wall:.2f}s)",
+    )
 
     # RFF sweep
     d_rffs = []
@@ -166,18 +183,31 @@ def fig_rff_dimension_sweep(agg, out_path: pathlib.Path) -> None:
         order = np.argsort(d_rffs)
         d_arr = np.array(d_rffs)[order]
         w_arr = np.array(walls)[order]
-        ax.plot(d_arr, w_arr, marker="o", linewidth=1.5, markersize=7,
-                color=COLOR["rff_512"], label="+ RFF (sweep)")
+        ax.plot(
+            d_arr,
+            w_arr,
+            marker="o",
+            linewidth=1.5,
+            markersize=7,
+            color=COLOR["rff_512"],
+            label="+ RFF (sweep)",
+        )
         # Highlight the winning D_rff
         win_idx = int(np.argmin(w_arr))
-        ax.scatter([d_arr[win_idx]], [w_arr[win_idx]], s=160,
-                   color=COLOR["rff_512"], marker="*", zorder=10,
-                   edgecolor="black", linewidth=0.8,
-                   label=f"sweet spot $D_{{rff}}={int(d_arr[win_idx])}$")
+        ax.scatter(
+            [d_arr[win_idx]],
+            [w_arr[win_idx]],
+            s=160,
+            color=COLOR["rff_512"],
+            marker="*",
+            zorder=10,
+            edgecolor="black",
+            linewidth=0.8,
+            label=f"sweet spot $D_{{rff}}={int(d_arr[win_idx])}$",
+        )
 
     ax.set_xlabel("RFF feature count $D_{rff}$", fontname=FONT, fontsize=11)
-    ax.set_ylabel(f"Wall at $n_p={np_target}$ (s)",
-                  fontname=FONT, fontsize=11)
+    ax.set_ylabel(f"Wall at $n_p={np_target}$ (s)", fontname=FONT, fontsize=11)
     ax.set_xscale("log", base=2)
     ax.set_xticks([256, 512, 1024])
     ax.set_xticklabels(["256", "512", "1024"])
@@ -208,21 +238,45 @@ def fig_speedup_bar(agg, out_path: pathlib.Path) -> None:
         rff_speedup.append(m / r if r > 0 else float("nan"))
 
     x = np.arange(len(nps))
-    ax.bar(x - width / 2, delta_speedup, width,
-           color=COLOR["delta"], label="INLA-Delta", edgecolor="black",
-           linewidth=0.5)
-    ax.bar(x + width / 2, rff_speedup, width,
-           color=COLOR["rff_512"], label="+ RFF $D_{rff}=512$",
-           edgecolor="black", linewidth=0.5)
+    ax.bar(
+        x - width / 2,
+        delta_speedup,
+        width,
+        color=COLOR["delta"],
+        label="INLA-Delta",
+        edgecolor="black",
+        linewidth=0.5,
+    )
+    ax.bar(
+        x + width / 2,
+        rff_speedup,
+        width,
+        color=COLOR["rff_512"],
+        label="+ RFF $D_{rff}=512$",
+        edgecolor="black",
+        linewidth=0.5,
+    )
     ax.axhline(1.0, color="black", linewidth=0.6, linestyle=":")
     for i, (d_s, r_s) in enumerate(zip(delta_speedup, rff_speedup)):
         if not np.isnan(d_s):
-            ax.text(i - width / 2, d_s + 0.02, f"{d_s:.2f}×",
-                    ha="center", fontname=FONT, fontsize=8)
+            ax.text(
+                i - width / 2,
+                d_s + 0.02,
+                f"{d_s:.2f}×",
+                ha="center",
+                fontname=FONT,
+                fontsize=8,
+            )
         if not np.isnan(r_s):
-            ax.text(i + width / 2, r_s + 0.02, f"{r_s:.2f}×",
-                    ha="center", fontname=FONT, fontsize=8,
-                    fontweight="bold")
+            ax.text(
+                i + width / 2,
+                r_s + 0.02,
+                f"{r_s:.2f}×",
+                ha="center",
+                fontname=FONT,
+                fontsize=8,
+                fontweight="bold",
+            )
     ax.set_xticks(x)
     ax.set_xticklabels([str(n) for n in nps])
     ax.set_xlabel("MPI ranks", fontname=FONT, fontsize=11)
@@ -250,8 +304,10 @@ def main() -> None:
         "--out-dir",
         type=pathlib.Path,
         default=pathlib.Path("bench_data/rff_layered/figures"),
-        help=("Where to write the PDFs. The JCIM paper build copies "
-              "from this in-tree directory at paper-build time."),
+        help=(
+            "Where to write the PDFs. The JCIM paper build copies "
+            "from this in-tree directory at paper-build time."
+        ),
     )
     args = parser.parse_args()
 

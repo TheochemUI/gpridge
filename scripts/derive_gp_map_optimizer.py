@@ -50,13 +50,11 @@ def check_gp_nlml_gradient_identity() -> None:
     alpha = C.inv() * y
     C_theta = C.diff(theta)
 
-    nlml = sp.Rational(1, 2) * (y.T * C.inv() * y)[0] + sp.Rational(
-        1, 2
-    ) * sp.log(C.det())
-    direct_grad = sp.diff(nlml, theta)
-    trace_grad = sp.Rational(1, 2) * sp.trace(
-        (C.inv() - alpha * alpha.T) * C_theta
+    nlml = sp.Rational(1, 2) * (y.T * C.inv() * y)[0] + sp.Rational(1, 2) * sp.log(
+        C.det()
     )
+    direct_grad = sp.diff(nlml, theta)
+    trace_grad = sp.Rational(1, 2) * sp.trace((C.inv() - alpha * alpha.T) * C_theta)
 
     require_zero("gp_nlml_gradient_identity", direct_grad - trace_grad)
 
@@ -94,9 +92,7 @@ def check_bb_inverse_seed_identity() -> None:
 
 def check_nonmonotone_armijo_reduces_to_monotone() -> None:
     """GLL/Zhang-Hager reference equals Armijo when M_k = f_k."""
-    f_k, m_k, alpha, c, slope = sp.symbols(
-        "f_k m_k alpha c slope", real=True
-    )
+    f_k, m_k, alpha, c, slope = sp.symbols("f_k m_k alpha c slope", real=True)
     trial = sp.symbols("trial", real=True)
 
     monotone_bound = f_k + c * alpha * slope

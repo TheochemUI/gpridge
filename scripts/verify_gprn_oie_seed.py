@@ -91,8 +91,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="gprn-oie-seed-") as tmp_name:
         tmp = Path(tmp_name)
         default = _run(args.gprn_bin, tmp / "default", [])
-        seeded = _run(args.gprn_bin, tmp / "seeded",
-                      ["--seed-full-chain", "true"])
+        seeded = _run(args.gprn_bin, tmp / "seeded", ["--seed-full-chain", "true"])
 
     if default != (2, 2, 0, 0):
         raise AssertionError(f"default GP-OIE call breakdown {default}")

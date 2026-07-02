@@ -3,10 +3,11 @@
 // See LICENSE for details.
 
 #include "BayesianModelAveraging.h"
-#include "FactorizedLikelihood.h"
 
 #include <algorithm>
 #include <cmath>
+
+#include "FactorizedLikelihood.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -14,12 +15,13 @@
 namespace gpr {
 
 void BayesianModelAveraging::setGrid(double log_ls_min, double log_ls_max,
-                                      int n_ls, double log_noise_min,
-                                      double log_noise_max, int n_noise)
+                                     int n_ls, double log_noise_min,
+                                     double log_noise_max, int n_noise)
 {
     log_ls_grid_.resize(n_ls);
     for (int i = 0; i < n_ls; ++i) {
-        log_ls_grid_[i] = log_ls_min + (log_ls_max - log_ls_min) * i / (n_ls - 1);
+        log_ls_grid_[i] =
+            log_ls_min + (log_ls_max - log_ls_min) * i / (n_ls - 1);
     }
 
     log_noise_grid_.resize(n_noise);
@@ -29,16 +31,16 @@ void BayesianModelAveraging::setGrid(double log_ls_min, double log_ls_max,
     }
 
     grid_params_.clear();
-    for (double log_ls : log_ls_grid_) {
-        for (double log_noise : log_noise_grid_) {
+    for (double log_ls: log_ls_grid_) {
+        for (double log_noise: log_noise_grid_) {
             grid_params_.emplace_back(log_ls, log_noise);
         }
     }
 }
 
 void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
-                                  KernelBuilder kernel_builder, bool use_tp,
-                                  double tp_a, double tp_b)
+                                 KernelBuilder kernel_builder, bool use_tp,
+                                 double tp_a, double tp_b)
 {
     std::vector<double> log_likelihoods(grid_params_.size());
     const auto n_params = static_cast<int>(grid_params_.size());
@@ -70,8 +72,8 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
     }
 
     // Convert to posterior weights via log-sum-exp
-    double max_ll = *std::min_element(log_likelihoods.begin(),
-                                      log_likelihoods.end());
+    double max_ll =
+        *std::min_element(log_likelihoods.begin(), log_likelihoods.end());
     weights_.resize(grid_params_.size());
     double sum_w = 0.0;
     for (size_t i = 0; i < weights_.size(); ++i) {
@@ -79,13 +81,13 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
         weights_[i] = std::exp(-(log_likelihoods[i] - max_ll));
         sum_w += weights_[i];
     }
-    for (auto& w : weights_) {
+    for (auto& w: weights_) {
         w /= sum_w;
     }
 }
 
-BMAPrediction BayesianModelAveraging::predict(const Eigen::VectorXd& y,
-                                               KernelBuilder kernel_builder) const
+BMAPrediction BayesianModelAveraging::predict(
+    const Eigen::VectorXd& y, KernelBuilder kernel_builder) const
 {
     BMAPrediction result;
     bool first = true;
@@ -115,10 +117,9 @@ BMAPrediction BayesianModelAveraging::predict(const Eigen::VectorXd& y,
 
         // Variance: k_diag - diag(K_cross * K_XX^{-1} * K_cross^T)
         EigenMatrix V = llt.solve(K_cross.transpose());
-        Eigen::VectorXd var = k_diag - (K_cross.array() * V.transpose().array())
-                                            .rowwise()
-                                            .sum()
-                                            .matrix();
+        Eigen::VectorXd var =
+            k_diag -
+            (K_cross.array() * V.transpose().array()).rowwise().sum().matrix();
         var = var.cwiseMax(0.0);  // numerical floor
 
         if (first) {

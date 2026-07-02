@@ -118,10 +118,8 @@ public:
     /// `out.alpha_cache` on success; returns false and leaves
     /// `out.valid == false` if the initial point has non-finite
     /// log-target (no valid starting state).
-    bool sample(const Eigen::VectorXd& theta_init,
-                const LogTarget& log_target,
-                const AlphaCacheFn& alpha_fn,
-                SliceSamplerState& out);
+    bool sample(const Eigen::VectorXd& theta_init, const LogTarget& log_target,
+                const AlphaCacheFn& alpha_fn, SliceSamplerState& out);
 
 private:
     /// Single doubling-slice step in a random direction. Implements
@@ -129,12 +127,9 @@ private:
     /// Returns true on accept, false on stuck (max_shrinks exceeded);
     /// either way `theta_next` and `log_p_next` are populated.
     /// `n_evals` accumulates the number of log_target calls made.
-    bool sliceStep(const Eigen::VectorXd& theta_curr,
-                   double log_p_curr,
-                   const LogTarget& log_target,
-                   Eigen::VectorXd& theta_next,
-                   double& log_p_next,
-                   int& n_evals);
+    bool sliceStep(const Eigen::VectorXd& theta_curr, double log_p_curr,
+                   const LogTarget& log_target, Eigen::VectorXd& theta_next,
+                   double& log_p_next, int& n_evals);
 
     /// Sample a unit vector uniformly on the (p-1)-sphere. Used as
     /// the slice direction at each step.

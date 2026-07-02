@@ -20,9 +20,12 @@ std::vector<std::string> split_path(const std::string& path)
 {
     std::vector<std::string> out;
     std::string cur;
-    for (char c : path) {
+    for (char c: path) {
         if (c == '/') {
-            if (!cur.empty()) { out.push_back(std::move(cur)); cur.clear(); }
+            if (!cur.empty()) {
+                out.push_back(std::move(cur));
+                cur.clear();
+            }
         } else {
             cur.push_back(c);
         }
@@ -39,7 +42,7 @@ hid_t open_or_create_groups(hid_t parent,
 {
     hid_t cur = parent;
     bool owned = false;
-    for (const auto& g : groups) {
+    for (const auto& g: groups) {
         hid_t next;
         if (H5Lexists(cur, g.c_str(), H5P_DEFAULT) > 0) {
             next = H5Gopen2(cur, g.c_str(), H5P_DEFAULT);
@@ -64,10 +67,11 @@ hid_t open_or_create_groups(hid_t parent,
 H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
 {
     if (mode == Mode::Overwrite) {
-        file_ = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
-                          H5P_DEFAULT);
+        file_ =
+            H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     } else {
-        // OpenOrCreate: open an accessible file, otherwise create a fresh trace.
+        // OpenOrCreate: open an accessible file, otherwise create a fresh
+        // trace.
         if (H5Fis_accessible(path.c_str(), H5P_DEFAULT) > 0) {
             file_ = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
         } else {
@@ -76,8 +80,8 @@ H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
         }
     }
     if (file_ < 0) {
-        throw std::runtime_error("H5Dump: failed to open/create file '" +
-                                 path + "'");
+        throw std::runtime_error("H5Dump: failed to open/create file '" + path +
+                                 "'");
     }
 }
 
@@ -106,8 +110,8 @@ void H5Dumper::dump(const std::string& dataset_path, const double* data,
 
     hsize_t dims[1] = {static_cast<hsize_t>(n)};
     hid_t space = H5Screate_simple(1, dims, nullptr);
-    hid_t dset = H5Dcreate2(parent, dset_name.c_str(), H5T_NATIVE_DOUBLE,
-                            space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    hid_t dset = H5Dcreate2(parent, dset_name.c_str(), H5T_NATIVE_DOUBLE, space,
+                            H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     if (dset < 0) {
         H5Sclose(space);
         if (parent_owned) H5Gclose(parent);
@@ -115,8 +119,8 @@ void H5Dumper::dump(const std::string& dataset_path, const double* data,
                                  dataset_path + "'");
     }
 
-    herr_t status = H5Dwrite(dset, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL,
-                             H5P_DEFAULT, data);
+    herr_t status =
+        H5Dwrite(dset, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
     H5Dclose(dset);
     H5Sclose(space);
     if (parent_owned) H5Gclose(parent);

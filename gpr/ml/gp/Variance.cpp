@@ -50,9 +50,8 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
     }
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() *
-            std::max(1.0, std::abs(K_qq(i, i)));
+        const double roundoff = std::numeric_limits<double>::epsilon() *
+                                std::max(1.0, std::abs(K_qq(i, i)));
         if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
             K_post(i, i) = 0.0;
     }
@@ -125,52 +124,54 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     if (!has_training_factor) {
         VarEG_R = V;
     } else {
-    // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
+        // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
-    // assembleCrossCovarianceDistributed assumes both x1_ind and x2_ind come
-    // in observation-major: each block-cyclic tile is one observation with
-    // repeating index pattern [0..D]. The training side is permuted into that
-    // layout by prepareTrainingPermutation, but the query R_mod from
-    // assembleMatrixOfRepetitiveCoordinates ships in dim-major (N_im copies of
-    // dim 0, then dim 1, ...). Permute the query into obs-major for the
-    // distributed assemble + solve, then map the variance vector back to the
-    // caller layout.
-    const Index_t n_q = static_cast<Index_t>(image1.R.rows());
-    const Index_t D_q = static_cast<Index_t>(image1.R.cols());
-    const Index_t mod_rows = (D_q + 1) * n_q;
-    std::vector<Index_t> q_perm(mod_rows);
-    for (Index_t k = 0; k < n_q; ++k)
-        for (Index_t i = 0; i <= D_q; ++i)
-            q_perm[k * (D_q + 1) + i] = i * n_q + k;
+        // assembleCrossCovarianceDistributed assumes both x1_ind and x2_ind
+        // come in observation-major: each block-cyclic tile is one observation
+        // with repeating index pattern [0..D]. The training side is permuted
+        // into that layout by prepareTrainingPermutation, but the query R_mod
+        // from assembleMatrixOfRepetitiveCoordinates ships in dim-major (N_im
+        // copies of dim 0, then dim 1, ...). Permute the query into obs-major
+        // for the distributed assemble + solve, then map the variance vector
+        // back to the caller layout.
+        const Index_t n_q = static_cast<Index_t>(image1.R.rows());
+        const Index_t D_q = static_cast<Index_t>(image1.R.cols());
+        const Index_t mod_rows = (D_q + 1) * n_q;
+        std::vector<Index_t> q_perm(mod_rows);
+        for (Index_t k = 0; k < n_q; ++k)
+            for (Index_t i = 0; i <= D_q; ++i)
+                q_perm[k * (D_q + 1) + i] = i * n_q + k;
 
-    EigenMatrix R_mod_perm(R_mod.rows(), R_mod.cols());
-    Eigen::VectorXd R_mod_ind_perm(R_mod_ind.size());
-    for (Index_t r = 0; r < mod_rows; ++r) {
-        R_mod_perm.row(r) = R_mod.row(q_perm[r]);
-        R_mod_ind_perm(r) = R_mod_ind(q_perm[r]);
-    }
-    Eigen::VectorXd V_perm(V.size());
-    for (Index_t r = 0; r < mod_rows; ++r) V_perm(r) = V(q_perm[r]);
+        EigenMatrix R_mod_perm(R_mod.rows(), R_mod.cols());
+        Eigen::VectorXd R_mod_ind_perm(R_mod_ind.size());
+        for (Index_t r = 0; r < mod_rows; ++r) {
+            R_mod_perm.row(r) = R_mod.row(q_perm[r]);
+            R_mod_ind_perm(r) = R_mod_ind(q_perm[r]);
+        }
+        Eigen::VectorXd V_perm(V.size());
+        for (Index_t r = 0; r < mod_rows; ++r)
+            V_perm(r) = V(q_perm[r]);
 
-    EigenMatrix R_train =
-        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
-    Eigen::VectorXd R_train_ind = hasTrainingPermutation()
-                                      ? permuteTrainingVector(R_indices)
-                                      : R_indices;
-    int desc_kk[9];
-    std::vector<double> KK_dist;
-    assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
-                                       R_mod_ind_perm, KK_dist, desc_kk);
-    Eigen::VectorXd VarEG_perm =
-        V_perm - linalg::forward_solve_mat_colwise_squared_norm_distributed(
-                     L, std::move(KK_dist), desc_kk,
-                     static_cast<int>(R_train.rows()),
-                     static_cast<int>(R_mod_perm.rows()));
+        EigenMatrix R_train =
+            hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
+        Eigen::VectorXd R_train_ind = hasTrainingPermutation()
+                                          ? permuteTrainingVector(R_indices)
+                                          : R_indices;
+        int desc_kk[9];
+        std::vector<double> KK_dist;
+        assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
+                                           R_mod_ind_perm, KK_dist, desc_kk);
+        Eigen::VectorXd VarEG_perm =
+            V_perm - linalg::forward_solve_mat_colwise_squared_norm_distributed(
+                         L, std::move(KK_dist), desc_kk,
+                         static_cast<int>(R_train.rows()),
+                         static_cast<int>(R_mod_perm.rows()));
 
-    VarEG_R.resize(VarEG_perm.size());
-    for (Index_t r = 0; r < mod_rows; ++r) VarEG_R(q_perm[r]) = VarEG_perm(r);
+        VarEG_R.resize(VarEG_perm.size());
+        for (Index_t r = 0; r < mod_rows; ++r)
+            VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-    VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
     }
 
@@ -231,10 +232,10 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     auto& st = linalg::DistributedState::instance();
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
     Index_t n_pad =
-        (tile_size > 0) ? ((static_cast<Index_t>(n_chain) + tile_size - 1) /
-                           tile_size) *
-                              tile_size
-                        : static_cast<Index_t>(n_chain);
+        (tile_size > 0)
+            ? ((static_cast<Index_t>(n_chain) + tile_size - 1) / tile_size) *
+                  tile_size
+            : static_cast<Index_t>(n_chain);
 #else
     const Index_t n_pad = static_cast<Index_t>(n_chain);
 #endif
@@ -321,13 +322,11 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
     const Eigen::Index D_q = positions.cols();
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
         hssvd_local_posterior_active_set_size_ <= 0 || n_chain <= 0 ||
-        D_q <= 0 || hssvd_train_qtil_.rows() <= 0 ||
-        R_matrix.cols() != D_q + 1)
+        D_q <= 0 || hssvd_train_qtil_.rows() <= 0 || R_matrix.cols() != D_q + 1)
         return false;
 
-    const std::vector<int> selected =
-        selectHssvdLocalActiveSetForPositions(
-            positions, hssvd_local_posterior_active_set_size_);
+    const std::vector<int> selected = selectHssvdLocalActiveSetForPositions(
+        positions, hssvd_local_posterior_active_set_size_);
     if (selected.empty()) return false;
 
     HssvdDualLocalModel local_model;
@@ -346,8 +345,7 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
     evaluateCovarianceMatrix(local_model.train_x, R_q,
                              local_model.train_indices, R_q_ind, Kstar,
                              /*serial_per_rank=*/true);
-    if (Kstar.rows() != local_model.train_x.rows() ||
-        Kstar.cols() != n_chain)
+    if (Kstar.rows() != local_model.train_x.rows() || Kstar.cols() != n_chain)
         return false;
 
     EigenMatrix K_qq;

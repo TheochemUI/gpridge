@@ -20,10 +20,10 @@
 #include "SlateKernels.h"
 #endif
 // pdpotrf_/pdtrsm_/pdpotri_/pdgemv_/pdsyrk_/pdtran_ and the BLACS symbols are
-// runtime-loaded forwarders from ScalapackLib.h (pulled in via DistributedState.h
-// above); the incremental-Cholesky append path uses pdsyrk (Schur complement
-// D - Y^T Y, uplo='L', trans='T') and pdtran (transpose Y into the appended
-// L_new bottom-left block).
+// runtime-loaded forwarders from ScalapackLib.h (pulled in via
+// DistributedState.h above); the incremental-Cholesky append path uses pdsyrk
+// (Schur complement D - Y^T Y, uplo='L', trans='T') and pdtran (transpose Y
+// into the appended L_new bottom-left block).
 
 namespace gpr {
 namespace linalg {
@@ -159,8 +159,8 @@ inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
     int one = 1;
     double alpha = 1.0;
     const char* trans = transpose ? "T" : "N";
-    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one,
-            &one, st.cached_L_desc(), b_buf, &one, &one, desc_b);
+    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf, &one, &one, desc_b);
 #endif
 }
 
@@ -319,8 +319,8 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         double vl = 0.0, vu = 0.0, wq = 0.0;
         int iwq = 0;
         pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
-                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one,
-                 descZ, &wq, &lwork, &iwq, &liwork, &info);
+                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one, descZ,
+                 &wq, &lwork, &iwq, &liwork, &info);
         if (info != 0) return false;
         lwork = std::max(1, static_cast<int>(std::ceil(wq)));
         liwork = std::max(1, iwq);
@@ -331,8 +331,8 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         m = 0;
         nz = 0;
         pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
-                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one,
-                 descZ, work.data(), &lwork, iwork.data(), &liwork, &info);
+                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one, descZ,
+                 work.data(), &lwork, iwork.data(), &liwork, &info);
         return info == 0 && m == n && nz == n;
     };
 
@@ -422,18 +422,19 @@ inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
 //      (<= a few tens) it costs one collective of ~np*nobs^2 doubles, far below
 //      pdgesvd's distributed bidiagonalization, and it sidesteps the small-
 //      matrix Comm_create overhead entirely.
-//   3. dense SVD of R (nobs x nobs): R = U_R S V_R^T. Since A^T = Q R with Q the
+//   3. dense SVD of R (nobs x nobs): R = U_R S V_R^T. Since A^T = Q R with Q
+//   the
 //      composed (implicit) TSQR factor, A = V_R S (Q U_R)^T, so the left
 //      singular vectors of A are U_A = V_R (replicated, free) and S = diag.
 //   4. the right singular vectors need no Q reconstruction: V = A^T U_A S^{-1},
 //      so each rank forms V_local = A_local^T U_A diag(1/S) (count x k) and the
 //      contiguous mode-row blocks are gathered to V (N x k).
-// Returns U (nobs x k), S (k), V (N x k), k=min(nobs,N). TSQR is the exact QR of
-// A^T to machine precision, so S matches the dense Eigen SVD. A_local is this
-// rank's contiguous column block per DistributedState::col_block_range.
+// Returns U (nobs x k), S (k), V (N x k), k=min(nobs,N). TSQR is the exact QR
+// of A^T to machine precision, so S matches the dense Eigen SVD. A_local is
+// this rank's contiguous column block per DistributedState::col_block_range.
 inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
-                                      int N, EigenMatrix& U,
-                                      Eigen::VectorXd& S, EigenMatrix& V)
+                                      int N, EigenMatrix& U, Eigen::VectorXd& S,
+                                      EigenMatrix& V)
 {
     auto& st = DistributedState::instance();
     st.initialize();
@@ -448,9 +449,8 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     if (count > 0) {
         const EigenMatrix At = A_local.transpose();  // count x nobs
         Eigen::HouseholderQR<EigenMatrix> qr(At);
-        R_local = qr.matrixQR()
-                      .topRows(rloc)
-                      .template triangularView<Eigen::Upper>();
+        R_local =
+            qr.matrixQR().topRows(rloc).template triangularView<Eigen::Upper>();
     }
 
     // 2. Gather the variable-height R factors and stack into R_all.
@@ -472,9 +472,8 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     int roff = 0;
     for (int i = 0; i < np; ++i) {
         if (rows_all[i] == 0) continue;
-        R_all.block(roff, 0, rows_all[i], nobs) =
-            Eigen::Map<const EigenMatrix>(rbuf.data() + elem_displs[i],
-                                          rows_all[i], nobs);
+        R_all.block(roff, 0, rows_all[i], nobs) = Eigen::Map<const EigenMatrix>(
+            rbuf.data() + elem_displs[i], rows_all[i], nobs);
         roff += rows_all[i];
     }
 
@@ -483,8 +482,8 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     const EigenMatrix R_final = qr_all.matrixQR()
                                     .topRows(std::min(total_rows, nobs))
                                     .template triangularView<Eigen::Upper>();
-    Eigen::BDCSVD<EigenMatrix> svdR(R_final, Eigen::ComputeThinU |
-                                                 Eigen::ComputeThinV);
+    Eigen::BDCSVD<EigenMatrix> svdR(R_final,
+                                    Eigen::ComputeThinU | Eigen::ComputeThinV);
     S = svdR.singularValues().head(k);
     U = svdR.matrixV().leftCols(k);  // U_A = V_R (nobs x k)
 
@@ -505,11 +504,12 @@ inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
     MPI_Allgatherv(V_local.data(), count * k, MPI_DOUBLE, vbuf.data(),
                    vcounts.data(), vdispls.data(), MPI_DOUBLE, comm);
     V.resize(N, k);
-    int vroff = 0;  // contiguous mode-row offset (col_block_range is contiguous)
+    int vroff =
+        0;  // contiguous mode-row offset (col_block_range is contiguous)
     for (int i = 0; i < np; ++i) {
         if (vrows[i] == 0) continue;
-        V.block(vroff, 0, vrows[i], k) =
-            Eigen::Map<const EigenMatrix>(vbuf.data() + vdispls[i], vrows[i], k);
+        V.block(vroff, 0, vrows[i], k) = Eigen::Map<const EigenMatrix>(
+            vbuf.data() + vdispls[i], vrows[i], k);
         vroff += vrows[i];
     }
     return true;
@@ -653,9 +653,10 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
-                           /*transpose=*/false,
-                           "forward_solve_mat_colwise_squared_norm_distributed");
+    cached_trsm_left_lower(
+        m, ncols, b_buf.data(), local_desc_b,
+        /*transpose=*/false,
+        "forward_solve_mat_colwise_squared_norm_distributed");
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
@@ -931,10 +932,8 @@ inline double observation_tile_lower_trace_colmajor_unchecked(
     const EigenMatrix& block, int row_component, int col_component,
     int tile_size, bool transpose_block = false)
 {
-    const Eigen::Index obs_rows =
-        transpose_block ? block.cols() : block.rows();
-    const Eigen::Index obs_cols =
-        transpose_block ? block.rows() : block.cols();
+    const Eigen::Index obs_rows = transpose_block ? block.cols() : block.rows();
+    const Eigen::Index obs_cols = transpose_block ? block.rows() : block.cols();
 
     double trace = 0.0;
     for (Eigen::Index local_j = 0; local_j < obs_cols; ++local_j) {
@@ -949,10 +948,9 @@ inline double observation_tile_lower_trace_colmajor_unchecked(
             const double value = transpose_block ? block(local_j, local_i)
                                                  : block(local_i, local_j);
             const double weight = (global_row == global_col) ? 1.0 : 2.0;
-            const size_t inv_idx =
-                static_cast<size_t>(global_row) +
-                static_cast<size_t>(global_col) *
-                    static_cast<size_t>(leading_dim);
+            const size_t inv_idx = static_cast<size_t>(global_row) +
+                                   static_cast<size_t>(global_col) *
+                                       static_cast<size_t>(leading_dim);
             trace += weight * lower_colmajor[inv_idx] * value;
         }
     }
@@ -995,18 +993,16 @@ inline double cached_inverse_observation_tile_trace_np1(
 
     const int n = st.cached_inv_n();
     const int inv_local_rows = st.local_rows(n);
-    const Eigen::Index obs_rows =
-        transpose_block ? block.cols() : block.rows();
-    const Eigen::Index obs_cols =
-        transpose_block ? block.rows() : block.cols();
+    const Eigen::Index obs_rows = transpose_block ? block.cols() : block.rows();
+    const Eigen::Index obs_cols = transpose_block ? block.rows() : block.cols();
     const int max_row =
-        obs_rows > 0 ? (static_cast<int>(obs_rows) - 1) * tile_size +
-                            row_component
-                     : row_component;
+        obs_rows > 0
+            ? (static_cast<int>(obs_rows) - 1) * tile_size + row_component
+            : row_component;
     const int max_col =
-        obs_cols > 0 ? (static_cast<int>(obs_cols) - 1) * tile_size +
-                            col_component
-                     : col_component;
+        obs_cols > 0
+            ? (static_cast<int>(obs_cols) - 1) * tile_size + col_component
+            : col_component;
     if (max_row >= n || max_col >= n) {
         if (st.is_root()) {
             std::fprintf(stderr,
@@ -1032,8 +1028,7 @@ inline double trace_cached_inverse_times_symmetric_distributed(
                          "[gpr::linalg::trace_cached_inverse_times_"
                          "symmetric_distributed] cached inverse missing: "
                          "requested n=%d, cached_inv_n=%d, has_cached_inv=%d\n",
-                         n, st.cached_inv_n(),
-                         st.has_cached_inv() ? 1 : 0);
+                         n, st.cached_inv_n(), st.has_cached_inv() ? 1 : 0);
         }
         std::abort();
     }
@@ -1069,14 +1064,12 @@ inline double trace_cached_inverse_times_symmetric_distributed(
                 global_row, st.block_size(), st.myrow(), st.nprow());
             const int local_j = st.local_index_for_global(
                 global_col, st.block_size(), st.mycol(), st.npcol());
-            const size_t inv_idx =
-                static_cast<size_t>(local_i) +
-                static_cast<size_t>(local_j) *
-                    static_cast<size_t>(inv_local_rows);
-            const size_t b_idx =
-                static_cast<size_t>(local_i) +
-                static_cast<size_t>(local_j) *
-                    static_cast<size_t>(b_local_rows);
+            const size_t inv_idx = static_cast<size_t>(local_i) +
+                                   static_cast<size_t>(local_j) *
+                                       static_cast<size_t>(inv_local_rows);
+            const size_t b_idx = static_cast<size_t>(local_i) +
+                                 static_cast<size_t>(local_j) *
+                                     static_cast<size_t>(b_local_rows);
 
             const double weight = (global_row == global_col) ? 1.0 : 2.0;
             local_trace += weight * inv_dist[inv_idx] * B_dist[b_idx];

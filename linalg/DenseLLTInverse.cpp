@@ -19,7 +19,8 @@ bool DenseLLTInverse::factorise(const EigenMatrix& K)
 Eigen::VectorXd DenseLLTInverse::solve(const Eigen::VectorXd& b) const
 {
     if (!factored_) {
-        throw std::logic_error("DenseLLTInverse: solve called before factorise");
+        throw std::logic_error(
+            "DenseLLTInverse: solve called before factorise");
     }
     return llt_.solve(b);
 }

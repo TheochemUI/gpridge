@@ -1003,8 +1003,7 @@ NB_MODULE(_core, m) {
       .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
       .def_rw("max_inner_chain_uncertainty",
               &gpr::neb::GPNEBConfig::max_inner_chain_uncertainty)
-      .def_rw("inner_unc_relative",
-              &gpr::neb::GPNEBConfig::inner_unc_relative)
+      .def_rw("inner_unc_relative", &gpr::neb::GPNEBConfig::inner_unc_relative)
       .def_rw("unc_probe_stride", &gpr::neb::GPNEBConfig::unc_probe_stride)
       .def_rw("best_path_restart_factor",
               &gpr::neb::GPNEBConfig::best_path_restart_factor)
@@ -1141,17 +1140,17 @@ NB_MODULE(_core, m) {
           auto built = make_input_parameters(p_dict);
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
-          config.gp_setup = [built, a_cfg, scalapack_block_size,
-                             scalapack_nprow](
-                                gpr::InputParameters &out_params,
+          config.gp_setup =
+              [built, a_cfg, scalapack_block_size,
+               scalapack_nprow](gpr::InputParameters &out_params,
                                 gpr::AtomsConfiguration &out_cfg) {
-            out_params = built;
-            if (scalapack_block_size > 0)
-              out_params.scalapack_block_size.value = scalapack_block_size;
-            if (scalapack_nprow > 0)
-              out_params.scalapack_nprow.value = scalapack_nprow;
-            out_cfg = a_cfg;
-          };
+                out_params = built;
+                if (scalapack_block_size > 0)
+                  out_params.scalapack_block_size.value = scalapack_block_size;
+                if (scalapack_nprow > 0)
+                  out_params.scalapack_nprow.value = scalapack_nprow;
+                out_cfg = a_cfg;
+              };
         }
         gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -1206,10 +1205,8 @@ NB_MODULE(_core, m) {
       .def_rw("dimer_max_phases", &gpr::neb::OCINEBConfig::dimer_max_phases)
       .def_rw("dimer_max_inner_iter",
               &gpr::neb::OCINEBConfig::dimer_max_inner_iter)
-      .def_rw("dimer_max_rot_iter",
-              &gpr::neb::OCINEBConfig::dimer_max_rot_iter)
-      .def_rw("dimer_eval_image1",
-              &gpr::neb::OCINEBConfig::dimer_eval_image1)
+      .def_rw("dimer_max_rot_iter", &gpr::neb::OCINEBConfig::dimer_max_rot_iter)
+      .def_rw("dimer_eval_image1", &gpr::neb::OCINEBConfig::dimer_eval_image1)
       .def_rw("keep_force_improving_burst",
               &gpr::neb::OCINEBConfig::keep_force_improving_burst)
       .def_rw("initial_orient", &gpr::neb::OCINEBConfig::initial_orient)
@@ -1251,17 +1248,17 @@ NB_MODULE(_core, m) {
           auto built = make_input_parameters(p_dict);
           const int scalapack_block_size = config.scalapack_block_size;
           const int scalapack_nprow = config.scalapack_nprow;
-          config.gp_setup = [built, a_cfg, scalapack_block_size,
-                             scalapack_nprow](
-                                gpr::InputParameters &out_params,
+          config.gp_setup =
+              [built, a_cfg, scalapack_block_size,
+               scalapack_nprow](gpr::InputParameters &out_params,
                                 gpr::AtomsConfiguration &out_cfg) {
-            out_params = built;
-            if (scalapack_block_size > 0)
-              out_params.scalapack_block_size.value = scalapack_block_size;
-            if (scalapack_nprow > 0)
-              out_params.scalapack_nprow.value = scalapack_nprow;
-            out_cfg = a_cfg;
-          };
+                out_params = built;
+                if (scalapack_block_size > 0)
+                  out_params.scalapack_block_size.value = scalapack_block_size;
+                if (scalapack_nprow > 0)
+                  out_params.scalapack_nprow.value = scalapack_nprow;
+                out_cfg = a_cfg;
+              };
         }
         gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {

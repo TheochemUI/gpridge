@@ -43,8 +43,8 @@ import sympy as sp
 
 # --- C++ parity: eigen-sqrt sampler + score (mirror selectPsBaxOracleTarget) -
 
-def psbax_select(mu: np.ndarray, K_post: np.ndarray, num_samples: int,
-                 seed: int):
+
+def psbax_select(mu: np.ndarray, K_post: np.ndarray, num_samples: int, seed: int):
     """Mirror of selectPsBaxOracleTarget: eigen sqrt, argmax-saddle counting,
     score_i = p_i * sigma_i, deterministic mt19937_64-style draw order."""
     m = mu.shape[0]
@@ -68,6 +68,7 @@ def psbax_select(mu: np.ndarray, K_post: np.ndarray, num_samples: int,
 
 # --- (a) law of total variance / non-degeneracy ----------------------------
 
+
 def check_total_variance_identity() -> None:
     """Symbolic law of total variance on a 2-outcome saddle mixture.
     Var(e) = E_B[Var(e|B)] + Var_B(E[e|B]); between-term > 0 iff p in (0,1)
@@ -76,8 +77,8 @@ def check_total_variance_identity() -> None:
     mu0, mu1, v0, v1 = sp.symbols("mu0 mu1 v0 v1", real=True)
     q = 1 - p
 
-    EB_var = q * v0 + p * v1                       # E_B[Var(e|B)]
-    mean = q * mu0 + p * mu1                        # E[e]
+    EB_var = q * v0 + p * v1  # E_B[Var(e|B)]
+    mean = q * mu0 + p * mu1  # E[e]
     Var_B_mean = q * (mu0 - mean) ** 2 + p * (mu1 - mean) ** 2  # between-group
 
     # Total variance via the mixture's raw second moment.
@@ -104,11 +105,13 @@ def check_flat_diagonal_nondegenerate() -> None:
     np.fill_diagonal(K_A, 1.0)
     assert np.allclose(np.diag(K_A), 1.0)  # flat marginal diagonal
     pA, scoreA, pickA, _ = psbax_select(mu_hump, K_A, num_samples=20000, seed=1)
-    assert np.ptp(np.diag(K_A)) == 0.0      # MaxVariance sees a tie...
+    assert np.ptp(np.diag(K_A)) == 0.0  # MaxVariance sees a tie...
     assert np.ptp(pA) > 0.1, f"p not structured by mean: ptp={np.ptp(pA)}"
     assert pA.argmax() == 3, f"modal saddle should be the hump peak: {pA}"
-    print(f"  [p3] flat diag + hump mean: p non-uniform (peak img {pA.argmax()}), "
-          "MaxVariance ties:  PASS")
+    print(
+        f"  [p3] flat diag + hump mean: p non-uniform (peak img {pA.argmax()}), "
+        "MaxVariance ties:  PASS"
+    )
 
     # Fixture B: flat unit diagonal + FLAT mean + non-exchangeable (Toeplitz/AR1)
     # off-diagonal. Pure off-diagonal effect: edge vs interior images get
@@ -120,16 +123,16 @@ def check_flat_diagonal_nondegenerate() -> None:
     assert np.allclose(np.diag(K_B), 1.0)
     pB, scoreB, pickB, _ = psbax_select(mu_flat, K_B, num_samples=200000, seed=2)
     assert np.ptp(np.diag(K_B)) == 0.0
-    assert np.ptp(pB) > 0.02, (
-        f"off-diagonal structure did not break the tie: p={pB}"
-    )
+    assert np.ptp(pB) > 0.02, f"off-diagonal structure did not break the tie: p={pB}"
     # Symmetric AR(1) + flat mean: the two end images are the most probable
     # argmax (least-correlated extremes), interior images suppressed.
     assert pB[0] > pB[m // 2] and pB[-1] > pB[m // 2], (
         f"edges not favored under AR(1): {pB}"
     )
-    print(f"  [p4] flat diag + flat mean + AR(1) off-diag: p non-uniform "
-          f"(edges favored), MaxVariance ties:  PASS")
+    print(
+        "  [p4] flat diag + flat mean + AR(1) off-diag: p non-uniform "
+        "(edges favored), MaxVariance ties:  PASS"
+    )
 
     # The MaxVariance baseline tie is explicit: all diagonal scores equal.
     mv_scores_A = np.diag(K_A)
@@ -139,6 +142,7 @@ def check_flat_diagonal_nondegenerate() -> None:
 
 
 # --- (b) determinism of the eigen-sqrt sampler -----------------------------
+
 
 def check_determinism() -> None:
     rng = np.random.default_rng(99)

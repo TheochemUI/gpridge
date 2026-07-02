@@ -1,6 +1,7 @@
 project(
     'gpr_optim',
-    'cpp', 'c',
+    'cpp',
+    'c',
     version: '0.3.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
@@ -80,10 +81,8 @@ elif linalg_backend == 'stdpar'
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
     # for std::execution::par_unseq (GCC libstdc++ parallel STL).
     if not get_option('use_openblas')
-        gpr_optim_deps += cpp_compiler.find_library('lapacke',
-                                                    required: true)
-        gpr_optim_deps += cpp_compiler.find_library('cblas',
-                                                    required: true)
+        gpr_optim_deps += cpp_compiler.find_library('lapacke', required: true)
+        gpr_optim_deps += cpp_compiler.find_library('cblas', required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
 elif linalg_backend == 'scalapack'
@@ -91,8 +90,7 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        scalapack_dep = cpp_compiler.find_library('scalapack',
-                                                  required: true)
+        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
     endif
     gpr_optim_deps += scalapack_dep
 elif linalg_backend == 'slate'
@@ -104,8 +102,7 @@ elif linalg_backend == 'slate'
     slate_kernel_deps += [mpi_dep, slate_dep]
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        scalapack_dep = cpp_compiler.find_library('scalapack',
-                                                  required: true)
+        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
     endif
     gpr_optim_deps += scalapack_dep
     slate_kernel_deps += [
@@ -118,8 +115,7 @@ endif
 if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
     gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
-    cuda_dep = dependency('cuda', version: '>=10',
-                          required: true, static: false)
+    cuda_dep = dependency('cuda', version: '>=10', required: true, static: false)
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
     gpr_optim_deps += gpulite_dep
     gpr_optim_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
@@ -138,9 +134,7 @@ if get_option('use_cutlass')
         args: cutlass_header_args,
     )
         error(
-            'use_cutlass=true requires CUTLASS headers. Pass '
-            + '-Dcutlass_include_dir=/path/to/cutlass/include or install '
-            + 'CUTLASS on the CUDA compiler include path.',
+            'use_cutlass=true requires CUTLASS headers. Pass ' + '-Dcutlass_include_dir=/path/to/cutlass/include or install ' + 'CUTLASS on the CUDA compiler include path.',
         )
     endif
 
@@ -151,20 +145,15 @@ if get_option('use_cutlass')
             language: 'cuda',
         )
         if cutlass_cuda_arch.startswith('90')
-            add_project_arguments('-DGPR_CUTLASS_ARCH_SM90',
-                                  language: 'cuda')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM90', language: 'cuda')
         elif cutlass_cuda_arch.startswith('89')
-            add_project_arguments('-DGPR_CUTLASS_ARCH_SM89',
-                                  language: 'cuda')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM89', language: 'cuda')
         elif cutlass_cuda_arch.startswith('86')
-            add_project_arguments('-DGPR_CUTLASS_ARCH_SM86',
-                                  language: 'cuda')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM86', language: 'cuda')
         elif cutlass_cuda_arch.startswith('80')
-            add_project_arguments('-DGPR_CUTLASS_ARCH_SM80',
-                                  language: 'cuda')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM80', language: 'cuda')
         elif cutlass_cuda_arch.startswith('75')
-            add_project_arguments('-DGPR_CUTLASS_ARCH_SM75',
-                                  language: 'cuda')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM75', language: 'cuda')
         endif
     endif
 
@@ -324,13 +313,7 @@ if get_option('use_openmp')
     # distributed factor / solve kernels or MPI_Allreduce.
     if distributed_linalg_backend
         error(
-            'use_openmp=true is incompatible with distributed linalg_backend. '
-            + 'Pick one: distributed factorisation parallelises the hot path via MPI '
-            + 'ranks (use bench-mpi-scaling), and OpenMP threading on top '
-            + 'oversubscribes the host. For OpenMP scaling benchmarks, build '
-            + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use '
-            + 'bench-omp-scaling. For per-rank gradient threading on top of '
-            + 'distributed MPI use -Duse_openmp_local_oracle=true.',
+            'use_openmp=true is incompatible with distributed linalg_backend. ' + 'Pick one: distributed factorisation parallelises the hot path via MPI ' + 'ranks (use bench-mpi-scaling), and OpenMP threading on top ' + 'oversubscribes the host. For OpenMP scaling benchmarks, build ' + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use ' + 'bench-omp-scaling. For per-rank gradient threading on top of ' + 'distributed MPI use -Duse_openmp_local_oracle=true.',
         )
     endif
     gpr_optim_args += ['-DUSE_OPENMP']
@@ -358,8 +341,7 @@ if get_option('use_openmp_local_oracle')
     # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
     gpr_optim_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
     if not get_option('use_openmp')
-        omp_local_dep = dependency('openmp', language: 'cpp',
-                                   required: true)
+        omp_local_dep = dependency('openmp', language: 'cpp', required: true)
         gpr_optim_deps += omp_local_dep
     endif
 endif
@@ -410,8 +392,12 @@ if get_option('use_hdf5')
     # system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
     # H5check_version then aborts at runtime on the version mismatch.
-    hdf5_dep = dependency('hdf5', language: 'c', method: 'pkg-config',
-                          required: false)
+    hdf5_dep = dependency(
+        'hdf5',
+        language: 'c',
+        method: 'pkg-config',
+        required: false,
+    )
     if not hdf5_dep.found()
         hdf5_dep = dependency('hdf5', language: 'c', required: true)
     endif
@@ -577,16 +563,35 @@ if get_option('with_tests')
                     # wrap-git checkout (subprojects/ira.wrap); meson only
                     # fetches wraps through subproject(), which the Fortran
                     # scanner workaround bypasses, so download explicitly.
-                    run_command('meson', 'subprojects', 'download', 'ira',
-                        check: true)
+                    run_command(
+                        'meson',
+                        'subprojects',
+                        'download',
+                        'ira',
+                        check: true,
+                    )
                 endif
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
-                message('IRA: building subproject via cmake (meson Fortran scanner workaround)')
-                run_command('cmake', '-S', ira_src, '-B', ira_bld,
+                message(
+                    'IRA: building subproject via cmake (meson Fortran scanner workaround)',
+                )
+                run_command(
+                    'cmake',
+                    '-S',
+                    ira_src,
+                    '-B',
+                    ira_bld,
                     '-DCMAKE_BUILD_TYPE=Release',
-                    check: true)
-                run_command('cmake', '--build', ira_bld, '--parallel', '4',
-                    check: true)
+                    check: true,
+                )
+                run_command(
+                    'cmake',
+                    '--build',
+                    ira_bld,
+                    '--parallel',
+                    '4',
+                    check: true,
+                )
                 ira_includes = ['-I' + ira_src / 'interface']
                 ira_candidates = [ira_bld / 'src', ira_src / 'lib']
                 ira_lib = disabler()
@@ -602,7 +607,9 @@ if get_option('with_tests')
                     endif
                 endforeach
                 if not ira_lib.found()
-                    error('with_ira=true but libira was not found in the built or vendored library directories')
+                    error(
+                        'with_ira=true but libira was not found in the built or vendored library directories',
+                    )
                 endif
             else
                 ira_includes = ['-I' + ira_incdir]
@@ -612,7 +619,9 @@ if get_option('with_tests')
                     required: false,
                 )
                 if not ira_lib.found()
-                    error('with_ira=true but libira was not found in ira_libdir=' + ira_libdir)
+                    error(
+                        'with_ira=true but libira was not found in ira_libdir=' + ira_libdir,
+                    )
                 endif
                 ira_libdir_used = ira_libdir
             endif
@@ -745,33 +754,58 @@ if get_option('do_install')
         'structures': ['Structures.h'],
         'gpr': ['AtomicDimer.h', 'AtomicDimer.inl', 'Enums.h'],
         'gpr/auxiliary': [
-            'AdditionalFunctionality.h', 'AdditionalFunctionality.inl',
-            'Distance.h', 'Gradient.h', 'ProblemSetUp.h', 'ProblemSetUp.inl',
+            'AdditionalFunctionality.h',
+            'AdditionalFunctionality.inl',
+            'Distance.h',
+            'Gradient.h',
+            'ProblemSetUp.h',
+            'ProblemSetUp.inl',
         ],
         'gpr/covariance_functions': [
-            'ConstantCF.h', 'ConstantCF.inl', 'SexpatCF.h', 'SexpatCF.inl',
+            'ConstantCF.h',
+            'ConstantCF.inl',
+            'SexpatCF.h',
+            'SexpatCF.inl',
         ],
         'gpr/dimer': ['Dimer.h'],
         'gpr/linalg': [
-            'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
-            'KokkosBackend.h', 'CusolverBackend.h',
-            'KernelInverse.h', 'DenseLLTInverse.h', 'MpiContext.h',
+            'Backend.h',
+            'EigenBackend.h',
+            'StdParBackend.h',
+            'KokkosBackend.h',
+            'CusolverBackend.h',
+            'KernelInverse.h',
+            'DenseLLTInverse.h',
+            'MpiContext.h',
             'ProbeExecutor.h',
         ],
         'gpr/ml': [
-            'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',
-            'GaussianProcessRegression.inl', 'ParamOpt.h', 'SCG.h', 'SCG.inl',
+            'Ceres.h',
+            'Ceres.inl',
+            'GaussianProcessRegression.h',
+            'GaussianProcessRegression.inl',
+            'ParamOpt.h',
+            'SCG.h',
+            'SCG.inl',
         ],
         'gpr/observation_models': ['LikGaussian.h', 'LikGaussian.inl'],
         'gpr/optimization': ['LBFGS.h'],
         'gpr/potentials': ['PotentialWrapper.h'],
         'gpr/prior': [
-            'PriorBase.h', 'PriorGaussian.h', 'PriorLogNormal.h',
-            'PriorLogUnif.h', 'PriorSqrtt.h', 'PriorT.h', 'PriorUnif.h',
+            'PriorBase.h',
+            'PriorGaussian.h',
+            'PriorLogNormal.h',
+            'PriorLogUnif.h',
+            'PriorSqrtt.h',
+            'PriorT.h',
+            'PriorUnif.h',
             'ZBLPriorMean.h',
         ],
         'managers/io': [
-            'ErrorManager.h', 'FileManager.h', 'FileManager.inl', 'LogManager.h',
+            'ErrorManager.h',
+            'FileManager.h',
+            'FileManager.inl',
+            'LogManager.h',
         ],
         'gpr/capi': ['gpr_optim_c.h'],
     }

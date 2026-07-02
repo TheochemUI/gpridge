@@ -59,39 +59,48 @@ def main() -> None:
     # observation) it equals sf2 sn2/(sf2+sn2) ~ sn2, and at r=0 (far) it is sf2.
     v = sf2 - (sf2 * r) ** 2 / (sf2 + sn2)
     v_at_data = sp.simplify(v.subs(r, 1))
-    require("variance_at_data_is_pooled_noise",
-            sp.simplify(v_at_data - sf2 * sn2 / (sf2 + sn2)) == 0)
+    require(
+        "variance_at_data_is_pooled_noise",
+        sp.simplify(v_at_data - sf2 * sn2 / (sf2 + sn2)) == 0,
+    )
     require("variance_far_is_signal", sp.simplify(sp.limit(v, r, 0) - sf2) == 0)
     # the pooled value is <= sn2 (so the lower end of the usable range is ~sn2)
-    require("data_variance_le_noise",
-            sp.simplify(sn2 - v_at_data) == sp.simplify(sn2**2 / (sf2 + sn2)))
+    require(
+        "data_variance_le_noise",
+        sp.simplify(sn2 - v_at_data) == sp.simplify(sn2**2 / (sf2 + sn2)),
+    )
 
     # (2) equal-information boundary I(v)=1/2  <=>  v = (sn2+sf2)/2.
     v_sym = sp.symbols("v", nonnegative=True)
     info = (sf2 - v_sym) / (sf2 - sn2)
     boundary = sp.solve(sp.Eq(info, sp.Rational(1, 2)), v_sym)
-    require("equal_information_is_midpoint",
-            len(boundary) == 1 and
-            sp.simplify(boundary[0] - (sn2 + sf2) / 2) == 0)
+    require(
+        "equal_information_is_midpoint",
+        len(boundary) == 1 and sp.simplify(boundary[0] - (sn2 + sf2) / 2) == 0,
+    )
     require("info_one_at_noise", sp.simplify(info.subs(v_sym, sn2) - 1) == 0)
     require("info_zero_at_signal", sp.simplify(info.subs(v_sym, sf2)) == 0)
 
     # (3) GP regime sn2 << sf2: midpoint -> sf2/2, recovering relative=0.5.
     v_halt = (sn2 + sf2) / 2
-    require("midpoint_limit_is_half_signal",
-            sp.simplify(sp.limit(v_halt / sf2, sn2, 0) - sp.Rational(1, 2)) == 0)
+    require(
+        "midpoint_limit_is_half_signal",
+        sp.simplify(sp.limit(v_halt / sf2, sn2, 0) - sp.Rational(1, 2)) == 0,
+    )
 
     # (4) energy-unit invariance of the halt boolean.
     c = sp.symbols("c", positive=True)
-    require("halt_scale_invariant",
-            sp.simplify((c**2 * v_sym - c**2 * v_halt) - c**2 * (v_sym - v_halt))
-            == 0)
+    require(
+        "halt_scale_invariant",
+        sp.simplify((c**2 * v_sym - c**2 * v_halt) - c**2 * (v_sym - v_halt)) == 0,
+    )
 
     # (5) firing condition: v > v_halt  <=>  I(v) < 1/2 (more uncertain than
     # informed). Equivalent statement, exact.
-    require("fires_iff_under_informed",
-            sp.simplify((v_sym - v_halt) + (sf2 - sn2) * (info - sp.Rational(1, 2)))
-            == 0)
+    require(
+        "fires_iff_under_informed",
+        sp.simplify((v_sym - v_halt) + (sf2 - sn2) * (info - sp.Rational(1, 2))) == 0,
+    )
 
     print("ALL_CHECKS_PASS")
 

@@ -16,10 +16,7 @@ namespace {
 Eigen::VectorXd referencePositions()
 {
     Eigen::VectorXd x(12);
-    x << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        1.0, 1.0, 0.0,
-        1.0, 1.0, 1.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0;
     return x;
 }
 
@@ -69,9 +66,8 @@ TEST(InternalCoordinateTest, JacobianMatchesCentralDifference)
             Eigen::VectorXd xm = x;
             xp(col) += eps;
             xm(col) -= eps;
-            const double fd = (coords.values(xp)(row) -
-                               coords.values(xm)(row)) /
-                              (2.0 * eps);
+            const double fd =
+                (coords.values(xp)(row) - coords.values(xm)(row)) / (2.0 * eps);
             EXPECT_NEAR(J(row, col), fd, 2.0e-7)
                 << "row " << row << " col " << col;
         }
@@ -86,8 +82,7 @@ TEST(InternalCoordinateTest, ActiveJacobianRemovesFrozenAtomColumns)
     const std::vector<char> moving_atoms = {1, 1, 0, 1};
     InternalCoordinateSet coords(
         4, moving_atoms,
-        {PrimitiveInternal::bond(1, 2),
-         PrimitiveInternal::angle(0, 1, 2),
+        {PrimitiveInternal::bond(1, 2), PrimitiveInternal::angle(0, 1, 2),
          PrimitiveInternal::dihedral(0, 1, 2, 3)});
 
     const Eigen::MatrixXd J = coords.activeJacobian(referencePositions());
@@ -104,14 +99,9 @@ TEST(InternalCoordinateTest, BakerScaleJacobianMatchesCentralDifference)
 {
     const int n_atoms = 8;
     Eigen::VectorXd x(3 * n_atoms);
-    x << 0.000, 0.000, 0.000,
-        1.180, 0.080, 0.030,
-        1.760, 1.030, -0.110,
-        0.820, 1.760, 0.210,
-        -0.280, 1.240, -0.160,
-        -0.560, 0.210, 0.180,
-        2.660, 1.420, 0.260,
-        0.320, 2.780, -0.240;
+    x << 0.000, 0.000, 0.000, 1.180, 0.080, 0.030, 1.760, 1.030, -0.110, 0.820,
+        1.760, 0.210, -0.280, 1.240, -0.160, -0.560, 0.210, 0.180, 2.660, 1.420,
+        0.260, 0.320, 2.780, -0.240;
 
     const std::vector<std::pair<int, int>> bonds = {
         {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5},
@@ -132,9 +122,8 @@ TEST(InternalCoordinateTest, BakerScaleJacobianMatchesCentralDifference)
             Eigen::VectorXd xm = x;
             xp(col) += eps;
             xm(col) -= eps;
-            const double fd = (coords.values(xp)(row) -
-                               coords.values(xm)(row)) /
-                              (2.0 * eps);
+            const double fd =
+                (coords.values(xp)(row) - coords.values(xm)(row)) / (2.0 * eps);
             EXPECT_NEAR(J(row, col), fd, 5.0e-7)
                 << "row " << row << " col " << col;
         }
@@ -144,7 +133,9 @@ TEST(InternalCoordinateTest, BakerScaleJacobianMatchesCentralDifference)
 TEST(InternalCoordinateTest, GraphTopologyBuildsBondsAnglesAndDihedrals)
 {
     const std::vector<std::pair<int, int>> bonds = {
-        {0, 1}, {1, 2}, {2, 3},
+        {0, 1},
+        {1, 2},
+        {2, 3},
     };
 
     const auto primitives =
@@ -158,9 +149,7 @@ TEST(InternalCoordinateTest, GraphTopologyBuildsBondsAnglesAndDihedrals)
 TEST(InternalCoordinateTest, GabrielGraphUsesActiveAtomsWithoutDistanceCutoff)
 {
     Eigen::VectorXd x(9);
-    x << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        3.0, 0.0, 0.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, 0.0, 0.0;
 
     const std::vector<std::pair<int, int>> all_bonds =
         gpr::geometry::gabrielBondGraph(3, x);
@@ -177,13 +166,9 @@ TEST(InternalCoordinateTest, GabrielGraphUsesActiveAtomsWithoutDistanceCutoff)
 TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
 {
     Eigen::VectorXd x(12);
-    x << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        2.0, 0.0, 0.0,
-        3.0, 0.0, 0.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
 
-    const auto primitives =
-        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(4, x);
 
     EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
     EXPECT_EQ(gpr::geometry::countAngles(primitives), 2);
@@ -198,16 +183,13 @@ TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
     const std::vector<char> moving_atoms = {1, 1, 0, 1};
     InternalCoordinateSet coords(
         4, moving_atoms,
-        {PrimitiveInternal::bond(0, 1),
-         PrimitiveInternal::angle(0, 1, 2),
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::angle(0, 1, 2),
          PrimitiveInternal::dihedral(0, 1, 2, 3)});
 
     const Eigen::VectorXd x = referencePositions();
     Eigen::VectorXd step = Eigen::VectorXd::Zero(x.size());
-    step << 0.02, -0.01, 0.03,
-        -0.03, 0.02, -0.01,
-        0.50, -0.40, 0.25,
-        -0.02, 0.01, 0.04;
+    step << 0.02, -0.01, 0.03, -0.03, 0.02, -0.01, 0.50, -0.40, 0.25, -0.02,
+        0.01, 0.04;
 
     const Eigen::VectorXd moved = coords.retractLinearized(x, step);
     const Eigen::VectorXd active_step = coords.activeStep(step);
@@ -221,21 +203,18 @@ TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
 TEST(InternalCoordinateTest, LinearizedRetractionHandlesLinearTopology)
 {
     Eigen::VectorXd x(12);
-    x << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        2.0, 0.0, 0.0,
-        3.0, 0.0, 0.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
     const std::vector<std::pair<int, int>> bonds = {
-        {0, 1}, {1, 2}, {2, 3},
+        {0, 1},
+        {1, 2},
+        {2, 3},
     };
     gpr::geometry::InternalCoordinateSet coords(
         4, {1, 1, 1, 0},
         gpr::geometry::primitiveTopologyFromBondGraph(4, bonds));
     Eigen::VectorXd step = Eigen::VectorXd::Zero(12);
-    step << 0.01, -0.02, 0.00,
-        -0.02, 0.01, 0.00,
-        0.01, 0.02, 0.00,
-        0.40, -0.30, 0.20;
+    step << 0.01, -0.02, 0.00, -0.02, 0.01, 0.00, 0.01, 0.02, 0.00, 0.40, -0.30,
+        0.20;
 
     const Eigen::VectorXd moved = coords.retractLinearized(x, step);
 
@@ -246,11 +225,9 @@ TEST(InternalCoordinateTest, LinearizedRetractionHandlesLinearTopology)
 TEST(InternalCoordinateTest, ConstraintFreeBasisSpansNullspace)
 {
     Eigen::MatrixXd C(2, 4);
-    C << 1.0, 0.0, 0.0, 0.0,
-         0.0, 1.0, 1.0, 0.0;
+    C << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0;
 
-    const Eigen::MatrixXd Ufree =
-        gpr::geometry::constraintFreeBasis(C);
+    const Eigen::MatrixXd Ufree = gpr::geometry::constraintFreeBasis(C);
 
     ASSERT_EQ(Ufree.rows(), 4);
     ASSERT_EQ(Ufree.cols(), 2);
@@ -270,16 +247,13 @@ TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
     const std::vector<char> moving_atoms = {1, 1, 0, 1};
     InternalCoordinateSet coords(
         4, moving_atoms,
-        {PrimitiveInternal::bond(0, 1),
-         PrimitiveInternal::angle(0, 1, 2),
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::angle(0, 1, 2),
          PrimitiveInternal::dihedral(0, 1, 2, 3)});
 
     const Eigen::VectorXd x = referencePositions();
     Eigen::VectorXd step(12);
-    step << 0.03, -0.02, 0.04,
-        -0.05, 0.03, -0.02,
-        0.0, 0.0, 0.0,
-        -0.03, 0.04, 0.02;
+    step << 0.03, -0.02, 0.04, -0.05, 0.03, -0.02, 0.0, 0.0, 0.0, -0.03, 0.04,
+        0.02;
 
     const Eigen::VectorXd active_step = coords.activeStep(step);
     const Eigen::VectorXd target =
@@ -290,38 +264,36 @@ TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
     const double res_ret = (coords.values(retracted) - target).norm();
     const double res_naive = (coords.values(naive) - target).norm();
 
-    EXPECT_GT(res_naive, 1.0e-6);           // naive step carries real curvature error
-    EXPECT_LT(res_ret, 1.0e-7);             // retraction reaches the target
-    EXPECT_LT(res_ret, 0.05 * res_naive);   // and strictly contracts it
+    EXPECT_GT(res_naive, 1.0e-6);  // naive step carries real curvature error
+    EXPECT_LT(res_ret, 1.0e-7);    // retraction reaches the target
+    EXPECT_LT(res_ret, 0.05 * res_naive);  // and strictly contracts it
 }
 
 TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
 {
-    // p0fy gap (3): characterizes the geodesic question. retractLinearized is NOT
-    // a minimum-norm (geodesic) step: it FOLLOWS the requested Cartesian step and
-    // only corrects the internal-coordinate target, so its displacement keeps the
-    // requested motion in the constraint nullspace rather than zeroing it. This
-    // test pins that behaviour: the nullspace component of the retracted step
-    // equals the nullspace component of the requested step (step-following), and
-    // is decidedly non-zero (so it is not the COD min-norm solution). Whether a
-    // true min-norm geodesic retraction is preferable for the band optimizer is a
-    // design question raised in the tracker; this asserts the current contract.
+    // p0fy gap (3): characterizes the geodesic question. retractLinearized is
+    // NOT a minimum-norm (geodesic) step: it FOLLOWS the requested Cartesian
+    // step and only corrects the internal-coordinate target, so its
+    // displacement keeps the requested motion in the constraint nullspace
+    // rather than zeroing it. This test pins that behaviour: the nullspace
+    // component of the retracted step equals the nullspace component of the
+    // requested step (step-following), and is decidedly non-zero (so it is not
+    // the COD min-norm solution). Whether a true min-norm geodesic retraction
+    // is preferable for the band optimizer is a design question raised in the
+    // tracker; this asserts the current contract.
     using gpr::geometry::InternalCoordinateSet;
     using gpr::geometry::PrimitiveInternal;
 
     const std::vector<char> moving_atoms = {1, 1, 0, 1};
     InternalCoordinateSet coords(
         4, moving_atoms,
-        {PrimitiveInternal::bond(0, 1),
-         PrimitiveInternal::angle(0, 1, 2),
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::angle(0, 1, 2),
          PrimitiveInternal::dihedral(0, 1, 2, 3)});
 
     const Eigen::VectorXd x = referencePositions();
     Eigen::VectorXd step(12);
-    step << 0.03, -0.02, 0.04,
-        -0.05, 0.03, -0.02,
-        0.0, 0.0, 0.0,
-        -0.03, 0.04, 0.02;
+    step << 0.03, -0.02, 0.04, -0.05, 0.03, -0.02, 0.0, 0.0, 0.0, -0.03, 0.04,
+        0.02;
 
     const Eigen::VectorXd d_full = coords.retractLinearized(x, step) - x;
     const std::vector<Eigen::Index>& cols = coords.activeColumns();
@@ -339,10 +311,12 @@ TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
     const Eigen::VectorXd null_requested = N.transpose() * requested_active;
 
     // approximately step-following: the retraction preserves the requested
-    // nullspace motion up to the small nonlinear Gauss-Newton drift (~4e-4 here).
+    // nullspace motion up to the small nonlinear Gauss-Newton drift (~4e-4
+    // here).
     EXPECT_LT((null_retracted - null_requested).norm(), 1.0e-3);
-    // and it is decidedly NOT the min-norm/geodesic solution: the nullspace part
-    // is large (~0.05 here), i.e. it does not take the shortest internal path.
+    // and it is decidedly NOT the min-norm/geodesic solution: the nullspace
+    // part is large (~0.05 here), i.e. it does not take the shortest internal
+    // path.
     EXPECT_GT(null_retracted.norm(), 1.0e-2);
 }
 

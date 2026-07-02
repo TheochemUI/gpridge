@@ -40,7 +40,7 @@ def main() -> None:
     require_zero("zero_noise_diagonal_imspe_is_variance", zero_noise_gain - v)
 
     z = sp.Integer(0)
-    phi_at_zero = sp.exp(-z**2 / 2) / sp.sqrt(2 * sp.pi)
+    phi_at_zero = sp.exp(-(z**2) / 2) / sp.sqrt(2 * sp.pi)
     neutral_ei = sigma * phi_at_zero
     require_zero("neutral_mean_ei", neutral_ei - sigma / sp.sqrt(2 * sp.pi))
     require_positive("neutral_mean_ei_monotone", sp.diff(neutral_ei, sigma))

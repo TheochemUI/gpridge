@@ -30,20 +30,19 @@ double standardNormalLogPdf(const Eigen::VectorXd& x)
     return -0.5 * (p * std::log(2.0 * M_PI) + x.squaredNorm());
 }
 
-double sampleMean(const std::vector<Eigen::VectorXd>& samples,
-                  Eigen::Index dim)
+double sampleMean(const std::vector<Eigen::VectorXd>& samples, Eigen::Index dim)
 {
     double s = 0.0;
-    for (const auto& x : samples) s += x(dim);
+    for (const auto& x: samples)
+        s += x(dim);
     return s / static_cast<double>(samples.size());
 }
 
-double sampleVar(const std::vector<Eigen::VectorXd>& samples,
-                 Eigen::Index dim)
+double sampleVar(const std::vector<Eigen::VectorXd>& samples, Eigen::Index dim)
 {
     const double m = sampleMean(samples, dim);
     double s = 0.0;
-    for (const auto& x : samples) {
+    for (const auto& x: samples) {
         const double d = x(dim) - m;
         s += d * d;
     }
@@ -69,8 +68,8 @@ TEST(SliceSamplerTest, ConvergesToStandardNormal_1D)
     theta_init << 0.0;
     gpr::laplace::SliceSamplerState state;
 
-    const bool ok = sampler.sample(theta_init, &standardNormalLogPdf,
-                                   nullptr, state);
+    const bool ok =
+        sampler.sample(theta_init, &standardNormalLogPdf, nullptr, state);
     ASSERT_TRUE(ok);
     ASSERT_TRUE(state.valid);
     ASSERT_EQ(static_cast<int>(state.theta_samples.size()), 1000);
@@ -101,8 +100,8 @@ TEST(SliceSamplerTest, ConvergesToStandardNormal_4D)
     gpr::laplace::SliceSampler sampler(opts);
     Eigen::VectorXd theta_init = Eigen::VectorXd::Zero(4);
     gpr::laplace::SliceSamplerState state;
-    ASSERT_TRUE(sampler.sample(theta_init, &standardNormalLogPdf,
-                               nullptr, state));
+    ASSERT_TRUE(
+        sampler.sample(theta_init, &standardNormalLogPdf, nullptr, state));
     ASSERT_EQ(static_cast<int>(state.theta_samples.size()), 2000);
 
     for (Eigen::Index dim = 0; dim < 4; ++dim) {
@@ -132,15 +131,14 @@ TEST(SliceSamplerTest, AlphaCachePopulatedWhenFnGiven)
     };
 
     gpr::laplace::SliceSamplerState state;
-    ASSERT_TRUE(sampler.sample(theta_init, &standardNormalLogPdf,
-                               alpha_fn, state));
+    ASSERT_TRUE(
+        sampler.sample(theta_init, &standardNormalLogPdf, alpha_fn, state));
     EXPECT_EQ(static_cast<int>(state.alpha_cache.size()), 50);
     EXPECT_EQ(alpha_calls, 50);
     // Every cached alpha should equal the theta sample at that index
     // (per the test's alpha_fn lambda).
     for (size_t i = 0; i < state.alpha_cache.size(); ++i) {
-        EXPECT_TRUE(state.theta_samples[i].isApprox(
-            state.alpha_cache[i]));
+        EXPECT_TRUE(state.theta_samples[i].isApprox(state.alpha_cache[i]));
     }
 }
 
@@ -171,8 +169,8 @@ TEST(SliceSamplerTest, EmptyThetaInitFails)
     Eigen::VectorXd theta_init;  // size 0
 
     gpr::laplace::SliceSamplerState state;
-    EXPECT_FALSE(sampler.sample(theta_init, &standardNormalLogPdf,
-                                nullptr, state));
+    EXPECT_FALSE(
+        sampler.sample(theta_init, &standardNormalLogPdf, nullptr, state));
 }
 
 }  // namespace tests

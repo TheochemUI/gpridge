@@ -81,7 +81,7 @@ void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
     const auto z_pts = ccdSet(p, f0);
     particles_.clear();
     particles_.reserve(z_pts.size());
-    for (const auto& z : z_pts) {
+    for (const auto& z: z_pts) {
         particles_.emplace_back(theta_star + L * z);
     }
 }
@@ -201,17 +201,17 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             // ranks. Use a stacked buffer so a single Allreduce covers
             // all K particles. Also OR-reduce the any_nan flag so any
             // rank's NaN aborts the whole iteration.
-            std::vector<double> buf(static_cast<size_t>(K) *
-                                    static_cast<size_t>(p), 0.0);
+            std::vector<double> buf(
+                static_cast<size_t>(K) * static_cast<size_t>(p), 0.0);
             for (std::size_t k = 0; k < K; ++k) {
                 if (static_cast<int>(k) % mpi_size != mpi_rank) continue;
                 std::copy(grads[k].data(), grads[k].data() + p,
-                          buf.data() + static_cast<size_t>(k) *
-                                       static_cast<size_t>(p));
+                          buf.data() +
+                              static_cast<size_t>(k) * static_cast<size_t>(p));
             }
             MPI_Allreduce(MPI_IN_PLACE, buf.data(),
-                          static_cast<int>(buf.size()), MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
+                          static_cast<int>(buf.size()), MPI_DOUBLE, MPI_SUM,
+                          MPI_COMM_WORLD);
             int local_nan = any_nan ? 1 : 0;
             int global_nan = 0;
             MPI_Allreduce(&local_nan, &global_nan, 1, MPI_INT, MPI_MAX,
@@ -219,13 +219,15 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             any_nan = (global_nan != 0);
             for (std::size_t k = 0; k < K; ++k) {
                 grads[k] = Eigen::Map<Eigen::VectorXd>(
-                    buf.data() + static_cast<size_t>(k) *
-                                 static_cast<size_t>(p), p);
+                    buf.data() +
+                        static_cast<size_t>(k) * static_cast<size_t>(p),
+                    p);
             }
         }
 #endif
         if (any_nan) {
-            std::fprintf(stderr,
+            std::fprintf(
+                stderr,
                 "[SteinVariational] non-finite gradient at iter %d; "
                 "stopping early with %lu particles in current state.\n",
                 t, K);
@@ -251,8 +253,7 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             for (std::size_t j = 0; j < K; ++j) {
                 const double k_jk = K_mat(j, k);
                 phi[k] += k_jk * grads[j];
-                phi[k] +=
-                    inv_h2 * k_jk * (particles_[k] - particles_[j]);
+                phi[k] += inv_h2 * k_jk * (particles_[k] - particles_[j]);
             }
             phi[k] /= static_cast<double>(K);
         }

@@ -6,7 +6,6 @@
 #define GPR_NEB_LAZYPOTENTIALORACLE_H_
 
 #include <Eigen/Dense>
-
 #include <array>
 #include <chrono>
 #include <functional>
@@ -47,8 +46,8 @@ inline NEBOracle makeLazyPotentialOracle(
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory));
     return [state, atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter, oracle_seconds](
-               const Eigen::VectorXd& positions)
+            &oracle_call_counter,
+            oracle_seconds](const Eigen::VectorXd& positions)
                -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
         if (positions.size() != 3 * n_atoms) {
@@ -69,10 +68,9 @@ inline NEBOracle makeLazyPotentialOracle(
                                 atomic_numbers.data(), forces.data(), &energy,
                                 &variance, box.data());
         if (oracle_seconds) {
-            *oracle_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - oracle_t0)
-                    .count();
+            *oracle_seconds += std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - oracle_t0)
+                                   .count();
         }
         ++oracle_call_counter;
         return {energy, -forces};

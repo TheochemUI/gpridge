@@ -182,8 +182,8 @@ struct TrainingKernelGeometry {
 /// above chain spacing over-smooths the surrogate and moves the
 /// converged saddle (Baker14 anchor: 2.36819 eV at free length scales,
 /// 3.7772 eV with the chain bound; single-node A/B at 31b415ab).
-[[nodiscard]] inline double lengthscaleProjectionFloor(
-    double max_pair_distance, double absolute_floor)
+[[nodiscard]] inline double lengthscaleProjectionFloor(double max_pair_distance,
+                                                       double absolute_floor)
 {
     double floor = std::max(1.0e-6, max_pair_distance * 1.0e-3);
     if (std::isfinite(absolute_floor) && absolute_floor > 0.0 &&
@@ -338,16 +338,14 @@ public:
     /// Hessian cache is available.
     [[nodiscard]] double computeObjectiveStationarityShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
-        const Eigen::VectorXd& opt_y,
-        const Eigen::VectorXd& theta_reference);
+        const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference);
 
     /// Refresh the full-data posterior at fixed theta when the cached
     /// objective-stationarity predictor says the MAP shift is smaller than
     /// the configured threshold. Returns false when the threshold is disabled,
     /// no Hessian cache is available, or the predicted shift is too large.
     [[nodiscard]] bool refreshFullDataPosteriorIfObjectiveStationary(
-        const Observation& full_observation,
-        double* shift_norm_out = nullptr);
+        const Observation& full_observation, double* shift_norm_out = nullptr);
 
     /// Compatibility wrapper for the Laplace skip-SCG API. Uses the current
     /// covariance-function parameter vector as the reference point.
@@ -472,8 +470,8 @@ public:
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
         const PreparedHssvdHessianVector& prepared,
-        const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector)
-        const;
+        const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
 
     /**
      * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).
@@ -597,8 +595,7 @@ public:
     {
         return objective_stationarity_inverse_hessian_valid_;
     }
-    void setObjectiveStationarityHessianCholForTesting(
-        const Eigen::MatrixXd& U)
+    void setObjectiveStationarityHessianCholForTesting(const Eigen::MatrixXd& U)
     {
         objective_stationarity_hessian_chol_U_ = U;
         objective_stationarity_hessian_valid_ =
@@ -621,9 +618,9 @@ public:
     {
         objective_stationarity_bb_dimension_ = dimension;
         objective_stationarity_bb_inverse_scale_ = inverse_scale;
-        objective_stationarity_bb_valid_ =
-            dimension > 0 && inverse_scale > 0.0 &&
-            std::isfinite(inverse_scale);
+        objective_stationarity_bb_valid_ = dimension > 0 &&
+                                           inverse_scale > 0.0 &&
+                                           std::isfinite(inverse_scale);
     }
     void setSliceLaplaceHessianCholForTesting(const Eigen::MatrixXd& U);
 
@@ -666,7 +663,10 @@ public:
     {
         return profile_split_totals_;
     }
-    void resetProfileSplitTotals() noexcept { profile_split_totals_ = {}; }
+    void resetProfileSplitTotals() noexcept
+    {
+        profile_split_totals_ = {};
+    }
     void logProfileSplitSummary();
 
     // Number of Hutchinson stochastic-trace probes (0 = exact dense-inverse
@@ -682,7 +682,10 @@ public:
 
     // Select the HS-SVD eigen-form solver backend (#87). Cholesky baselines
     // opt out explicitly; this is a runtime knob, not an envvar.
-    void setHssvdBackend(bool enabled) noexcept { use_hssvd_backend_ = enabled; }
+    void setHssvdBackend(bool enabled) noexcept
+    {
+        use_hssvd_backend_ = enabled;
+    }
     [[nodiscard]] bool getHssvdBackend() const noexcept
     {
         return use_hssvd_backend_;
@@ -694,8 +697,7 @@ public:
                hssvd_basis_.numObs() == energy_and_gradient.size() &&
                hssvd_p_.size() == hssvd_basis_.rank() &&
                (!hssvd_dual_kernel_ ||
-                hssvd_dual_predict_weights_.size() ==
-                    hssvd_basis_.numObs());
+                hssvd_dual_predict_weights_.size() == hssvd_basis_.numObs());
     }
     void setHssvdObjectiveContractions(bool enabled) noexcept
     {
@@ -776,11 +778,21 @@ public:
     }
 
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
-    void setUseLsPrior(bool use) noexcept { use_ls_prior_ = use; }
-    [[nodiscard]] bool getUseLsPrior() const noexcept { return use_ls_prior_; }
+    void setUseLsPrior(bool use) noexcept
+    {
+        use_ls_prior_ = use;
+    }
+    [[nodiscard]] bool getUseLsPrior() const noexcept
+    {
+        return use_ls_prior_;
+    }
 
-    // Marchildon-Zingg principled diagonal nugget (was env GPR_PRINCIPLED_NUGGET).
-    void setPrincipledNugget(bool use) noexcept { principled_nugget_ = use; }
+    // Marchildon-Zingg principled diagonal nugget (was env
+    // GPR_PRINCIPLED_NUGGET).
+    void setPrincipledNugget(bool use) noexcept
+    {
+        principled_nugget_ = use;
+    }
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
         return principled_nugget_;
@@ -788,8 +800,14 @@ public:
 
     // Condition-number cap for the principled nugget (was env GPR_KAPPA_MAX).
     // 0 (or <=1) selects detail::principledKappaMaxDefault() at the call site.
-    void setKappaMax(double kappa_max) noexcept { kappa_max_ = kappa_max; }
-    [[nodiscard]] double getKappaMax() const noexcept { return kappa_max_; }
+    void setKappaMax(double kappa_max) noexcept
+    {
+        kappa_max_ = kappa_max;
+    }
+    [[nodiscard]] double getKappaMax() const noexcept
+    {
+        return kappa_max_;
+    }
 
     void setUseZBLPriorMean(bool use)
     {
@@ -824,7 +842,7 @@ public:
         scalapack_block_size_ = block_size;
 #ifdef GPR_LINALG_SCALAPACK
         linalg::DistributedState::instance().configure(scalapack_block_size_,
-                                                     scalapack_nprow_);
+                                                       scalapack_nprow_);
 #endif
     }
     [[nodiscard]] int getScalapackBlockSize() const noexcept
@@ -837,7 +855,7 @@ public:
         scalapack_nprow_ = nprow;
 #ifdef GPR_LINALG_SCALAPACK
         linalg::DistributedState::instance().configure(scalapack_block_size_,
-                                                     scalapack_nprow_);
+                                                       scalapack_nprow_);
 #endif
     }
     [[nodiscard]] int getScalapackNprow() const noexcept
@@ -1061,8 +1079,7 @@ public:
         hssvd_full_factorizations_for_testing_ = 0;
         distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
     }
-    [[nodiscard]] std::size_t hssvdFullFactorizationsForTesting()
-        const noexcept
+    [[nodiscard]] std::size_t hssvdFullFactorizationsForTesting() const noexcept
     {
         return hssvd_full_factorizations_for_testing_;
     }
@@ -1102,7 +1119,8 @@ public:
     {
         return hssvd_objective_trace_inv_noise_;
     }
-    [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting() const noexcept
+    [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting()
+        const noexcept
     {
         return hssvd_objective_trace_direct_inverse_;
     }
@@ -1129,8 +1147,7 @@ public:
     {
         return hssvd_dual_alpha_k_prepared_.valid;
     }
-    void resetDistributedHssvdDualKernelAssemblyCallsForTesting()
-        const noexcept
+    void resetDistributedHssvdDualKernelAssemblyCallsForTesting() const noexcept
     {
         distributed_hssvd_dual_kernel_assemblies_for_testing_ = 0;
     }
@@ -1166,8 +1183,8 @@ public:
                                                hssvd_train_jtil_, kernel);
     }
 #ifdef GPR_LINALG_SCALAPACK
-    [[nodiscard]] bool
-    assembleHssvdDualDistributedTrainingKernelForTesting(EigenMatrix& kernel)
+    [[nodiscard]] bool assembleHssvdDualDistributedTrainingKernelForTesting(
+        EigenMatrix& kernel)
     {
         std::vector<double> kernel_dist;
         int desc[9];
@@ -1178,10 +1195,9 @@ public:
         }
         EigenMatrix gathered = linalg::DistributedState::instance().gather(
             kernel_dist.data(), desc, nobs, nobs);
-        kernel = hasTrainingPermutation()
-                     ? gpr::unpermuteSymmetricMatrix(gathered,
-                                                     training_permutation_)
-                     : std::move(gathered);
+        kernel = hasTrainingPermutation() ? gpr::unpermuteSymmetricMatrix(
+                                                gathered, training_permutation_)
+                                          : std::move(gathered);
         return kernel.allFinite();
     }
 #endif
@@ -1275,9 +1291,9 @@ public:
     /// Sympy-verified that K_post matches the actual posterior variance
     /// reduction after rank-1 K augmentation (zero residual to numeric
     /// precision); see /tmp/imspe_check.py.
-    void calculateChainPosteriorCovariance(
-        const EigenMatrix& positions, EigenMatrix& K_post,
-        bool allow_hssvd_local = true);
+    void calculateChainPosteriorCovariance(const EigenMatrix& positions,
+                                           EigenMatrix& K_post,
+                                           bool allow_hssvd_local = true);
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
@@ -1294,7 +1310,10 @@ public:
 
     /// Set the NEB chain image count so optimize() can apply
     /// image-count-adaptive length-scale controls where configured.
-    inline void setChainImageCount(int n) { chain_image_count_ = n; }
+    inline void setChainImageCount(int n)
+    {
+        chain_image_count_ = n;
+    }
 
     /// Absolute kernel length-scale floor for the MAP projection
     /// domain. Callers set it to the finest PES structure their
@@ -1322,7 +1341,10 @@ public:
 
     /// Live noise variance of the fitted model (the value the
     /// resolution-limit admission threshold derives from).
-    [[nodiscard]] double getSigma2() const noexcept { return sigma2; }
+    [[nodiscard]] double getSigma2() const noexcept
+    {
+        return sigma2;
+    }
 
     [[nodiscard]] inline ConstantCF& getConstantCovarianceFunction();
     [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction()
@@ -1511,16 +1533,12 @@ private:
      *       and cleared per iteration, avoiding repeated vector construction.
      */
     template <typename CovFunc>
-    void calculateGradientWithCovFunc(const EigenMatrix& x,
-                                      const Eigen::VectorXd& ind_Ddim,
-                                      const Eigen::VectorXd& uDdim,
-                                      const Eigen::VectorXd& b,
-                                      [[maybe_unused]] const EigenMatrix& invC,
-                                      CovFunc& cov_func, FieldMatrixd& gdata,
-                                      FieldMatrixd& gprior,
-                                      bool serial_per_rank = false,
-                                      const TrainingKernelGeometry*
-                                          training_geom = nullptr);
+    void calculateGradientWithCovFunc(
+        const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+        const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
+        [[maybe_unused]] const EigenMatrix& invC, CovFunc& cov_func,
+        FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
+        const TrainingKernelGeometry* training_geom = nullptr);
 
     /**
      * @brief Apply covariance function to build the kernel matrix.
@@ -1727,13 +1745,11 @@ public:
      * backend-local exact directional derivative path, in which case callers
      * should fall back to the finite-difference probe.
      */
-    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
-                                      const EigenMatrix& x,
-                                      const Eigen::VectorXd& y,
-                                      const Eigen::VectorXd& direction,
-                                      double& curvature,
-                                      const TrainingKernelGeometry*
-                                          training_geom = nullptr);
+    bool evaluateDirectionalCurvature(
+        const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+        const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+        double& curvature,
+        const TrainingKernelGeometry* training_geom = nullptr);
 
     /**
      * @brief Assemble the full p x p observed-information Hessian of the
@@ -2093,8 +2109,7 @@ private:
         const Eigen::VectorXd& theta_reference);
     [[nodiscard]] bool cacheObjectiveStationarityHessian(
         const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
-        const Eigen::VectorXd& opt_y,
-        const Eigen::VectorXd& theta_reference);
+        const Eigen::VectorXd& opt_y, const Eigen::VectorXd& theta_reference);
     void cacheObjectiveStationarityBbSecant(
         const Eigen::VectorXd& theta_reference,
         const Eigen::VectorXd& gradient_at_theta);
@@ -2214,8 +2229,8 @@ private:
                                       Eigen::Index energy_count,
                                       Eigen::VectorXd& targets) const;
     void addPriorMeanToObservation(Observation& observation) const;
-    void residualEnergyStatistics(const Observation& observation,
-                                  double& mean, double& variance) const;
+    void residualEnergyStatistics(const Observation& observation, double& mean,
+                                  double& variance) const;
     StableBasisND hssvd_basis_;
     bool hssvd_basis_valid_ = false;
     // Descriptor standardization (mean, length scale per feature) used when the
@@ -2237,19 +2252,20 @@ private:
     bool hssvd_dual_kernel_ = false;
     int hssvd_local_active_set_size_ = 0;
     int hssvd_local_posterior_active_set_size_ = 0;
-    mutable Eigen::Index
-        hssvd_last_local_active_set_config_count_for_testing_ = 0;
+    mutable Eigen::Index hssvd_last_local_active_set_config_count_for_testing_ =
+        0;
     mutable Eigen::Index
         hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     mutable double hssvd_last_local_active_set_condition_for_testing_ = 0.0;
-    mutable Eigen::Index
-        hssvd_last_local_posterior_config_count_for_testing_ = 0;
+    mutable Eigen::Index hssvd_last_local_posterior_config_count_for_testing_ =
+        0;
     mutable Eigen::Index
         hssvd_last_local_posterior_observation_count_for_testing_ = 0;
     mutable double hssvd_last_local_posterior_condition_for_testing_ = 0.0;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
-    // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
+    // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha
+    // formed).
     Eigen::VectorXd hssvd_p_;
     EigenMatrix hssvd_append_x_;
     Eigen::VectorXd hssvd_append_x_ind_;
@@ -2257,8 +2273,8 @@ private:
     bool hssvd_append_state_valid_ = false;
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
-    mutable std::size_t
-        distributed_hssvd_dual_kernel_assemblies_for_testing_ = 0;
+    mutable std::size_t distributed_hssvd_dual_kernel_assemblies_for_testing_ =
+        0;
     mutable std::size_t
         distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
     mutable std::size_t full_data_rebuilds_for_testing_ = 0;
@@ -2341,8 +2357,8 @@ private:
                                   const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
     [[nodiscard]] bool assembleHssvdDualTrainingKernel(
-        const Eigen::MatrixXd& qtil,
-        const std::vector<Eigen::MatrixXd>& jtil, EigenMatrix& kernel) const;
+        const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
+        EigenMatrix& kernel) const;
 #ifdef GPR_LINALG_SCALAPACK
     [[nodiscard]] bool assembleHssvdDualTrainingKernelDistributed(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,

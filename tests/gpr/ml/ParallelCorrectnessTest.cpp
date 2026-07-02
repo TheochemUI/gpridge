@@ -44,7 +44,7 @@ protected:
         // Simple 1D data: y = sin(x) + noise
         for (int i = 0; i < n; ++i) {
             x(i) = static_cast<double>(i) / (n - 1) * 4.0;  // [0, 4]
-            y(i) = std::sin(x(i)) + 0.01 * (i % 3 - 1);      // small noise
+            y(i) = std::sin(x(i)) + 0.01 * (i % 3 - 1);     // small noise
         }
     }
 
@@ -60,7 +60,8 @@ protected:
     // RBF kernel builder for ARDGridSearch
     gpr::KernelMatrixBuilder makeARDKernelBuilder()
     {
-        return [this](const std::vector<double>& ls, double noise) -> gpr::EigenMatrix {
+        return [this](const std::vector<double>& ls,
+                      double noise) -> gpr::EigenMatrix {
             const int n = static_cast<int>(y.size());
             gpr::EigenMatrix K(n, n);
             double ls_val = ls.empty() ? 1.0 : ls[0];
@@ -79,7 +80,8 @@ protected:
     gpr::BayesianModelAveraging::KernelBuilder makeBMAKernelBuilder()
     {
         return [this](double ls, double /*noise*/)
-            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+                   -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
+                                 Eigen::VectorXd> {
             const int n = static_cast<int>(y.size());
             gpr::EigenMatrix K(n, n);
             for (int i = 0; i < n; ++i) {
@@ -99,14 +101,13 @@ protected:
 
 TEST_F(ParallelCorrectnessTest, ARDGridSearchDeterministicAcrossThreads)
 {
-    gpr::ARDGridSearch searcher(
-        5,     // n_ls_per_dim
-        5,     // n_noise
-        0,     // n_refine
-        -1.0,  // log_ls_min
-        1.0,   // log_ls_max
-        -6.0,  // log_noise_min
-        -2.0   // log_noise_max
+    gpr::ARDGridSearch searcher(5,     // n_ls_per_dim
+                                5,     // n_noise
+                                0,     // n_refine
+                                -1.0,  // log_ls_min
+                                1.0,   // log_ls_max
+                                -6.0,  // log_noise_min
+                                -2.0   // log_noise_max
     );
 
     auto kernel_builder = makeARDKernelBuilder();
@@ -134,13 +135,17 @@ TEST_F(ParallelCorrectnessTest, ARDGridSearchDeterministicAcrossThreads)
     EXPECT_DOUBLE_EQ(result_1t.best_noise, result_8t.best_noise)
         << "ARDGridSearch: 1-thread vs 8-thread noise mismatch";
 
-    ASSERT_EQ(result_1t.best_lengthscales.size(), result_4t.best_lengthscales.size());
-    ASSERT_EQ(result_1t.best_lengthscales.size(), result_8t.best_lengthscales.size());
+    ASSERT_EQ(result_1t.best_lengthscales.size(),
+              result_4t.best_lengthscales.size());
+    ASSERT_EQ(result_1t.best_lengthscales.size(),
+              result_8t.best_lengthscales.size());
 
     for (size_t i = 0; i < result_1t.best_lengthscales.size(); ++i) {
-        EXPECT_DOUBLE_EQ(result_1t.best_lengthscales[i], result_4t.best_lengthscales[i])
+        EXPECT_DOUBLE_EQ(result_1t.best_lengthscales[i],
+                         result_4t.best_lengthscales[i])
             << "ARDGridSearch: lengthscale[" << i << "] mismatch (1t vs 4t)";
-        EXPECT_DOUBLE_EQ(result_1t.best_lengthscales[i], result_8t.best_lengthscales[i])
+        EXPECT_DOUBLE_EQ(result_1t.best_lengthscales[i],
+                         result_8t.best_lengthscales[i])
             << "ARDGridSearch: lengthscale[" << i << "] mismatch (1t vs 8t)";
     }
 
@@ -152,19 +157,19 @@ TEST_F(ParallelCorrectnessTest, ARDGridSearchDeterministicAcrossThreads)
 TEST_F(ParallelCorrectnessTest, ARDGridSearch2DDeterministic)
 {
     // Test with n_pairtypes=2 (different code path)
-    gpr::ARDGridSearch searcher(
-        3,     // n_ls_per_dim (smaller for speed)
-        3,     // n_noise
-        0,     // n_refine
-        -0.5,  // log_ls_min
-        0.5,   // log_ls_max
-        -5.0,  // log_noise_min
-        -3.0   // log_noise_max
+    gpr::ARDGridSearch searcher(3,     // n_ls_per_dim (smaller for speed)
+                                3,     // n_noise
+                                0,     // n_refine
+                                -0.5,  // log_ls_min
+                                0.5,   // log_ls_max
+                                -5.0,  // log_noise_min
+                                -3.0   // log_noise_max
     );
 
     // 2D ARD kernel builder
     gpr::KernelMatrixBuilder kernel_builder =
-        [this](const std::vector<double>& ls, double noise) -> gpr::EigenMatrix {
+        [this](const std::vector<double>& ls,
+               double noise) -> gpr::EigenMatrix {
         const int n = static_cast<int>(y.size());
         gpr::EigenMatrix K(n, n);
         // Use first lengthscale for simplicity
@@ -296,8 +301,10 @@ TEST_F(ParallelCorrectnessTest, ARDGridSearchRepeatedRunsConsistent)
             << "ARDGridSearch: run " << run << " noise differs";
 
         for (size_t i = 0; i < baseline.best_lengthscales.size(); ++i) {
-            EXPECT_DOUBLE_EQ(baseline.best_lengthscales[i], result.best_lengthscales[i])
-                << "ARDGridSearch: run " << run << " lengthscale[" << i << "] differs";
+            EXPECT_DOUBLE_EQ(baseline.best_lengthscales[i],
+                             result.best_lengthscales[i])
+                << "ARDGridSearch: run " << run << " lengthscale[" << i
+                << "] differs";
         }
     }
 }

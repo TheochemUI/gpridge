@@ -5,7 +5,6 @@
 #include "IRCDriver.h"
 
 #include <Eigen/Eigenvalues>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -16,14 +15,16 @@ namespace irc {
 
 namespace {
 
-// Build the 3N x 1 vector of per-coord sqrt(m). plain[i] -> mw[i] = sqrt(m_a) * x_i.
+// Build the 3N x 1 vector of per-coord sqrt(m). plain[i] -> mw[i] = sqrt(m_a) *
+// x_i.
 Eigen::VectorXd buildSqrtMasses(const Eigen::VectorXd& masses)
 {
     const Eigen::Index n = masses.size();
     Eigen::VectorXd s(3 * n);
     for (Eigen::Index a = 0; a < n; ++a) {
         const double sm = std::sqrt(std::max(masses(a), 1e-12));
-        for (int k = 0; k < 3; ++k) s(3 * a + k) = sm;
+        for (int k = 0; k < 3; ++k)
+            s(3 * a + k) = sm;
     }
     return s;
 }
@@ -54,8 +55,7 @@ Eigen::MatrixXd hessianToMassWeighted(const Eigen::MatrixXd& H_plain,
 // secant BFGS can blow up near the saddle where y^T s changes sign;
 // PSB stays symmetric and keeps the trace-of-Hessian behaviour
 // reasonable. Used by the Extended branch.
-void psbHessianUpdate(Eigen::MatrixXd& B,
-                      const Eigen::VectorXd& s,
+void psbHessianUpdate(Eigen::MatrixXd& B, const Eigen::VectorXd& s,
                       const Eigen::VectorXd& y)
 {
     const double s_dot_s = s.dot(s);
@@ -70,8 +70,7 @@ void psbHessianUpdate(Eigen::MatrixXd& B,
 
 }  // namespace
 
-IRCDriver::IRCDriver(GradientFn gradient_fn,
-                     Eigen::VectorXd masses,
+IRCDriver::IRCDriver(GradientFn gradient_fn, Eigen::VectorXd masses,
                      IRCOptions options)
     : gradient_fn_(std::move(gradient_fn)),
       masses_(std::move(masses)),
@@ -112,8 +111,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
     // 50+ atoms it saves an order of magnitude in seed cost.
     Eigen::MatrixXd hess_mw;
     if (options_.hessian_sketch_rank > 0) {
-        const int k = std::min<int>(options_.hessian_sketch_rank,
-                                    static_cast<int>(ndof));
+        const int k =
+            std::min<int>(options_.hessian_sketch_rank, static_cast<int>(ndof));
         // splitmix64-seeded Gaussian sketch Omega (3N x k).
         Eigen::MatrixXd Omega(ndof, k);
         uint64_t s = options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
@@ -131,8 +130,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
             z2 = z2 ^ (z2 >> 31);
             const double u2 = (z2 >> 32) / 4294967296.0;
             // Box-Muller for a deterministic Gaussian sketch.
-            Omega(i / k, i % k) = std::sqrt(-2.0 * std::log(u1))
-                                  * std::cos(2.0 * M_PI * u2);
+            Omega(i / k, i % k) =
+                std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * M_PI * u2);
         }
 
         // Y = H_mw Omega via FD of the mass-weighted gradient. The MW
@@ -148,7 +147,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                 toPlain(saddle_mw - options_.hv_eps * v_mw, sqrt_masses_);
             const auto [_e_p, g_plus_plain] = gradient_fn_(x_plus_plain);
             const auto [_e_m, g_minus_plain] = gradient_fn_(x_minus_plain);
-            (void)_e_p; (void)_e_m;
+            (void)_e_p;
+            (void)_e_m;
             const Eigen::VectorXd g_plus_mw =
                 g_plus_plain.cwiseQuotient(sqrt_masses_);
             const Eigen::VectorXd g_minus_mw =
@@ -196,15 +196,13 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
     IRCResult out;
     if (options_.direction == IRCDirection::Forward ||
         options_.direction == IRCDirection::Both) {
-        out.forward =
-            trace_branch(saddle_mw, +options_.initial_displacement * v_mw,
-                         hess_mw);
+        out.forward = trace_branch(
+            saddle_mw, +options_.initial_displacement * v_mw, hess_mw);
     }
     if (options_.direction == IRCDirection::Reverse ||
         options_.direction == IRCDirection::Both) {
-        out.reverse =
-            trace_branch(saddle_mw, -options_.initial_displacement * v_mw,
-                         hess_mw);
+        out.reverse = trace_branch(
+            saddle_mw, -options_.initial_displacement * v_mw, hess_mw);
     }
     return out;
 }
@@ -263,8 +261,7 @@ IRCBranch IRCDriver::trace_branch(const Eigen::VectorXd& start_positions_mw,
         // gradient direction.
         const Eigen::VectorXd dir_pred = -g_mw_k / g_norm_mw;
         const Eigen::VectorXd x_pred_mw = x_mw + h * dir_pred;
-        const Eigen::VectorXd x_pred_plain =
-            toPlain(x_pred_mw, sqrt_masses_);
+        const Eigen::VectorXd x_pred_plain = toPlain(x_pred_mw, sqrt_masses_);
         const auto [e_pred, g_plain_pred] = gradient_fn_(x_pred_plain);
         ++branch.gradient_evals;
         const Eigen::VectorXd g_mw_pred =

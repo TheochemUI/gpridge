@@ -13,8 +13,8 @@
  *
  * Two helpers construct the standard contexts:
  *
- *   - @ref MpiContext::local() returns @c {rank=0, nprocs=1, comm=MPI_COMM_NULL}
- *     for the single-process path. Always available.
+ *   - @ref MpiContext::local() returns @c {rank=0, nprocs=1,
+ * comm=MPI_COMM_NULL} for the single-process path. Always available.
  *   - @ref MpiContext::world() returns the live @c MPI_COMM_WORLD context with
  *     @c rank and @c nprocs queried via @c MPI_Comm_rank / @c MPI_Comm_size.
  *     Only declared when @c GPR_LINALG_SCALAPACK is defined (no MPI symbol
@@ -60,7 +60,10 @@ struct MpiContext {
     /// True iff the context spans more than one rank. Callers gate
     /// collective code paths on this rather than spelling @c nprocs > 1
     /// inline so the policy lives next to the data it depends on.
-    [[nodiscard]] bool is_distributed() const noexcept { return nprocs > 1; }
+    [[nodiscard]] bool is_distributed() const noexcept
+    {
+        return nprocs > 1;
+    }
 
     /// Single-process context. Always available, regardless of build flavour.
     /// Returned communicator is @c MPI_COMM_NULL (or the int placeholder)

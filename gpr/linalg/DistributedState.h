@@ -39,16 +39,16 @@ constexpr DistributedBackendKind compiled_distributed_backend() noexcept
 #endif
 }
 
-constexpr const char*
-distributed_backend_name(DistributedBackendKind backend) noexcept
+constexpr const char* distributed_backend_name(
+    DistributedBackendKind backend) noexcept
 {
     switch (backend) {
-    case DistributedBackendKind::Slate:
-        return "slate";
-    case DistributedBackendKind::Scalapack:
-        return "scalapack";
-    case DistributedBackendKind::None:
-        return "eigen";
+        case DistributedBackendKind::Slate:
+            return "slate";
+        case DistributedBackendKind::Scalapack:
+            return "scalapack";
+        case DistributedBackendKind::None:
+            return "eigen";
     }
     return "eigen";
 }
@@ -249,7 +249,10 @@ public:
     // one contiguous block per rank (the last possibly short, later ranks
     // empty). This is the column ownership the mode-distributed design build
     // must match so each rank computes only its own modes.
-    int col_block_nb(int n) const { return (n + nprocs_ - 1) / nprocs_; }
+    int col_block_nb(int n) const
+    {
+        return (n + nprocs_ - 1) / nprocs_;
+    }
 
     // This rank's contiguous global column range [start, start+count) on the
     // 1 x nprocs column-block grid. count == 0 for ranks past the last block.
@@ -280,7 +283,10 @@ public:
         assert(info == 0);
     }
 
-    int compute_ictxt() const { return ictxt_; }
+    int compute_ictxt() const
+    {
+        return ictxt_;
+    }
 
     int lin_local_cols(int n) const
     {

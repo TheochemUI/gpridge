@@ -81,8 +81,9 @@ def phi_1d(x, n_max):
 
 def graded_multi_indices(dim, max_degree):
     """All alpha in N^dim with sum(alpha) <= max_degree, graded order."""
-    idx = [a for a in product(range(max_degree + 1), repeat=dim)
-           if sum(a) <= max_degree]
+    idx = [
+        a for a in product(range(max_degree + 1), repeat=dim) if sum(a) <= max_degree
+    ]
     idx.sort(key=lambda a: (sum(a), a))
     return np.array(idx, dtype=int)
 
@@ -131,7 +132,7 @@ def design_matrix(X, midx, sqrt_lam):
     rows = [Phi]
     for i in range(n):
         for j in range(DIM):
-            rows.append(dPhi[j, i:i + 1, :])
+            rows.append(dPhi[j, i : i + 1, :])
     A = np.vstack(rows) * sqrt_lam[None, :]
     return A
 
@@ -160,8 +161,12 @@ def direct_kernel_full(X):
             e_g.append([2.0 * EPS**2 * d[b] * kij for b in range(DIM)])
         rows_E.append((e_e, e_g))
     # assemble blocks
-    KEE = np.array([[math.exp(-(EPS**2) * ((X[i] - X[k]) @ (X[i] - X[k])))
-                     for k in range(n)] for i in range(n)])
+    KEE = np.array(
+        [
+            [math.exp(-(EPS**2) * ((X[i] - X[k]) @ (X[i] - X[k]))) for k in range(n)]
+            for i in range(n)
+        ]
+    )
     KEg = np.zeros((n, n * DIM))
     Kgg = np.zeros((n * DIM, n * DIM))
     for i in range(n):
@@ -174,8 +179,9 @@ def direct_kernel_full(X):
                 for b in range(DIM):
                     # d^2/dx_a dz_b K = (2 eps^2 delta_ab - 4 eps^4 d_a d_b) K
                     Kgg[i * DIM + a, k * DIM + b] = (
-                        (2.0 * EPS**2 * (1.0 if a == b else 0.0)
-                         - 4.0 * EPS**4 * d[a] * d[b]) * kij)
+                        2.0 * EPS**2 * (1.0 if a == b else 0.0)
+                        - 4.0 * EPS**4 * d[a] * d[b]
+                    ) * kij
     top = np.hstack([KEE, KEg])
     bot = np.hstack([KEg.T, Kgg])
     return np.vstack([top, bot])
@@ -193,13 +199,13 @@ def target(X):
 
 def hssvd_solve(X, y, midx, sqrt_lam):
     """Build the gradient-enhanced stable basis and solve. Returns (W, b, cPsi)."""
-    A = design_matrix(X, midx, sqrt_lam)             # (M(1+d), N)
+    A = design_matrix(X, midx, sqrt_lam)  # (M(1+d), N)
     U, S, Vt = np.linalg.svd(A, full_matrices=False)
     keep = S > 1e-13 * S[0]
-    W = (Vt.T[:, keep]) / S[keep][None, :]           # V S^{-1}, (N, r)
-    Psi = A @ W                                       # (M(1+d), r) == U[:,keep]
+    W = (Vt.T[:, keep]) / S[keep][None, :]  # V S^{-1}, (N, r)
+    Psi = A @ W  # (M(1+d), r) == U[:,keep]
     cPsi = np.linalg.cond(Psi)
-    b = np.linalg.lstsq(Psi, y, rcond=None)[0]        # QR/SVD least-squares
+    b = np.linalg.lstsq(Psi, y, rcond=None)[0]  # QR/SVD least-squares
     return W, b, cPsi, int(keep.sum())
 
 
@@ -224,7 +230,7 @@ def main():
     X = jittered_grid(6, -1.8, 1.8, 0.12, rng)
     M = X.shape[0]
     f, g = target(X)
-    y = np.concatenate([f, g.reshape(-1)])           # [E ; per-point grad comps]
+    y = np.concatenate([f, g.reshape(-1)])  # [E ; per-point grad comps]
 
     midx = graded_multi_indices(DIM, max_degree=16)  # 153 multi-indices > 108
     sqrt_lam = lam_alpha(midx)
@@ -260,11 +266,12 @@ def main():
     g_err = np.max(np.abs(g_hssvd - g_true))
 
     e_tr, g_tr = predict_EG(X, midx, sqrt_lam, W, b)
-    train_rmse = math.sqrt(
-        (np.sum((e_tr - f) ** 2) + np.sum((g_tr - g) ** 2)) / n_obs)
+    train_rmse = math.sqrt((np.sum((e_tr - f) ** 2) + np.sum((g_tr - g) ** 2)) / n_obs)
 
-    print(f"dim={DIM}  M={M}  observations={n_obs}  basis N={len(midx)}"
-          f"  retained rank={rank}")
+    print(
+        f"dim={DIM}  M={M}  observations={n_obs}  basis N={len(midx)}"
+        f"  retained rank={rank}"
+    )
     print(f"cond(K_full)     = {cK:.3e}   (gradient-enhanced, direct)")
     print(f"cond(Psi)        = {cPsi:.6f}   (HS-SVD stable basis)")
     print(f"cond improvement = {cK / cPsi:.3e}x")
@@ -272,13 +279,16 @@ def main():
     # is the noisy reference, not the gate (the 1D-prototype lesson).
     ed_err = np.max(np.abs(e_direct - f_true))
     gd_err = np.max(np.abs(g_direct - g_true))
-    print(f"max|E_hssvd - E_direct|    = {e_match:.3e}   (diagnostic: vs cond-"
-          f"limited direct solve)")
+    print(
+        f"max|E_hssvd - E_direct|    = {e_match:.3e}   (diagnostic: vs cond-"
+        f"limited direct solve)"
+    )
     print(f"max|grad_hssvd - grad_dir| = {g_match:.3e}   (diagnostic)")
     print(f"max|E_hssvd  - f_true|     = {e_err:.3e}   (HS-SVD off-node accuracy)")
     print(f"max|grad_hssvd - g_true|   = {g_err:.3e}   (HS-SVD off-node accuracy)")
-    print(f"max|E_direct - f_true|     = {ed_err:.3e}   (direct off-node, cond-"
-          f"limited)")
+    print(
+        f"max|E_direct - f_true|     = {ed_err:.3e}   (direct off-node, cond-limited)"
+    )
     print(f"max|grad_direct - g_true|  = {gd_err:.3e}   (direct off-node)")
     print(f"gradient-enhanced train RMSE = {train_rmse:.3e}")
     # Gate on the meaningful invariants: the conditioning collapse, HS-SVD
@@ -286,8 +296,7 @@ def main():
     # interpolation of the training E+G. match-direct is a diagnostic only --
     # at cond(K_full)~6e13 the direct solve loses ~1e-6 itself, so requiring
     # HS-SVD to match it to <1e-6 would measure the reference's error.
-    ok = (cPsi < cK / 1e6) and (e_err < 1e-4) and (g_err < 1e-4) and \
-         (train_rmse < 1e-7)
+    ok = (cPsi < cK / 1e6) and (e_err < 1e-4) and (g_err < 1e-4) and (train_rmse < 1e-7)
     print(f"\nHSSVD_GRADIENT_PROTOTYPE_PASS={ok}")
 
 
@@ -311,8 +320,9 @@ def eval_design_direct(Xstar, Xtrain):
                 A_g[a][i, k] = -2.0 * EPS**2 * d[a] * kij
                 for b in range(DIM):
                     A_g[a][i, n + k * DIM + b] = (
-                        (2.0 * EPS**2 * (1.0 if a == b else 0.0)
-                         - 4.0 * EPS**4 * d[a] * d[b]) * kij)
+                        2.0 * EPS**2 * (1.0 if a == b else 0.0)
+                        - 4.0 * EPS**4 * d[a] * d[b]
+                    ) * kij
     return A_E, A_g
 
 

@@ -84,7 +84,12 @@ def _resolve_lib_dirs() -> str:
         import torch  # type: ignore
     except ImportError:
         return ""
-    site = Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    site = (
+        Path(sys.prefix)
+        / "lib"
+        / f"python{sys.version_info.major}.{sys.version_info.minor}"
+        / "site-packages"
+    )
     tv = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
     dirs = [site / "torch" / "lib", site / "metatensor" / "lib", site / "vesin" / "lib"]
     for pkg in ("metatensor", "metatomic"):
@@ -116,12 +121,18 @@ def _bench_env() -> dict:
 def _mpi_cmd(np: int) -> list[str]:
     return [
         "mpirun",
-        "-x", "PATH",
-        "-x", "LD_LIBRARY_PATH",
-        "-x", "OMP_NUM_THREADS",
-        "-x", "OPENBLAS_NUM_THREADS",
-        "-x", "MKL_NUM_THREADS",
-        "-np", str(np),
+        "-x",
+        "PATH",
+        "-x",
+        "LD_LIBRARY_PATH",
+        "-x",
+        "OMP_NUM_THREADS",
+        "-x",
+        "OPENBLAS_NUM_THREADS",
+        "-x",
+        "MKL_NUM_THREADS",
+        "-np",
+        str(np),
     ]
 
 
@@ -131,11 +142,16 @@ def _cuh2_args() -> list[str]:
 
 def _petmad_args() -> list[str]:
     return [
-        "--pos", str(PETMAD_DIR / "d016_pos.con"),
-        "--orient", str(PETMAD_DIR / "d016_direction.dat"),
-        "--config", str(PETMAD_DIR / "d016_params.bin"),
-        "--potential", "metatomic",
-        "--model", str(PETMAD_DIR / "pet-mad-s-v1.5.0.pt"),
+        "--pos",
+        str(PETMAD_DIR / "d016_pos.con"),
+        "--orient",
+        str(PETMAD_DIR / "d016_direction.dat"),
+        "--config",
+        str(PETMAD_DIR / "d016_params.bin"),
+        "--potential",
+        "metatomic",
+        "--model",
+        str(PETMAD_DIR / "pet-mad-s-v1.5.0.pt"),
     ]
 
 
@@ -148,8 +164,7 @@ def _run_gprd(system: str, mode: str, np: int, cwd: Path) -> dict:
     gprd = _gprd_binary()
     if not gprd.exists():
         raise FileNotFoundError(
-            f"gprd not found at {gprd}; build the project first or set "
-            "GPR_OPTIM_GPRD"
+            f"gprd not found at {gprd}; build the project first or set GPR_OPTIM_GPRD"
         )
     args = _cuh2_args() if system == "cuh2" else _petmad_args()
     cmd = _mpi_cmd(np) + [str(gprd), *args, "--uncertainty-mode", mode]
@@ -240,8 +255,12 @@ class TimeUncertaintyModesPetMad(_ModesBase):
 
     def setup(self, mode, np):
         super().setup(mode, np)
-        for asset in ("d016_pos.con", "d016_direction.dat", "d016_params.bin",
-                      "pet-mad-s-v1.5.0.pt"):
+        for asset in (
+            "d016_pos.con",
+            "d016_direction.dat",
+            "d016_params.bin",
+            "pet-mad-s-v1.5.0.pt",
+        ):
             if not (PETMAD_DIR / asset).exists():
                 raise RuntimeError(
                     f"PET-MAD asset {asset!r} missing under {PETMAD_DIR}; "

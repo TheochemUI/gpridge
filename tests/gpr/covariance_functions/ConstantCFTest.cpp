@@ -87,7 +87,7 @@ TEST_F(ConstantCFTest, ginput2_returns_zero_matrices)
     cf.ginput2(x1, x2, dims, DKff);
 
     EXPECT_EQ(DKff.size(), static_cast<size_t>(dims.size()));
-    for (const auto& m : DKff) {
+    for (const auto& m: DKff) {
         EXPECT_EQ(m.rows(), 3);
         EXPECT_EQ(m.cols(), 5);
         EXPECT_TRUE(m.isZero()) << "ginput2 should return zero matrices.";
@@ -110,7 +110,7 @@ TEST_F(ConstantCFTest, ginput3_returns_zero_matrices)
     cf.ginput3(x1, x2, dims1, dims2, DKff);
 
     EXPECT_EQ(DKff.size(), static_cast<size_t>(dims1.size() * dims2.size()));
-    for (const auto& m : DKff) {
+    for (const auto& m: DKff) {
         EXPECT_EQ(m.rows(), 2);
         EXPECT_EQ(m.cols(), 4);
         EXPECT_TRUE(m.isZero()) << "ginput3 should return zero matrices.";
@@ -131,7 +131,7 @@ TEST_F(ConstantCFTest, ginput4_returns_zero_matrices)
     cf.ginput4(x1, x2, dims, DKff);
 
     EXPECT_EQ(DKff.size(), static_cast<size_t>(dims.size()));
-    for (const auto& m : DKff) {
+    for (const auto& m: DKff) {
         EXPECT_EQ(m.rows(), 3);
         EXPECT_EQ(m.cols(), 2);
         EXPECT_TRUE(m.isZero()) << "ginput4 should return zero matrices.";

@@ -15,7 +15,8 @@ namespace laplace {
 
 PsisLaplace::PsisLaplace(PsisLaplaceOptions opts)
     : opts_(std::move(opts)), rng_(opts_.seed)
-{}
+{
+}
 
 double logGaussianDensity(const Eigen::VectorXd& delta,
                           const Eigen::MatrixXd& cov_chol)
@@ -30,17 +31,16 @@ double logGaussianDensity(const Eigen::VectorXd& delta,
     const double quad = z.squaredNorm();
     // log det Sigma = 2 sum log diag(L)
     const double log_det = 2.0 * cov_chol.diagonal().array().log().sum();
-    constexpr double LOG_2PI = 1.8378770664093454835606594728112352797227949472756;
-    return -0.5 * quad - 0.5 * log_det
-           - 0.5 * static_cast<double>(p) * LOG_2PI;
+    constexpr double LOG_2PI =
+        1.8378770664093454835606594728112352797227949472756;
+    return -0.5 * quad - 0.5 * log_det - 0.5 * static_cast<double>(p) * LOG_2PI;
 }
 
 std::vector<double> selfNormalisedWeights(const std::vector<double>& log_w)
 {
     const std::size_t K = log_w.size();
     if (K == 0) return {};
-    const double max_lw =
-        *std::max_element(log_w.begin(), log_w.end());
+    const double max_lw = *std::max_element(log_w.begin(), log_w.end());
     if (!std::isfinite(max_lw)) return std::vector<double>(K, 0.0);
     std::vector<double> w(K);
     double sum = 0.0;
@@ -50,7 +50,8 @@ std::vector<double> selfNormalisedWeights(const std::vector<double>& log_w)
         sum += w[k];
     }
     if (sum <= 0.0) return std::vector<double>(K, 0.0);
-    for (std::size_t k = 0; k < K; ++k) w[k] /= sum;
+    for (std::size_t k = 0; k < K; ++k)
+        w[k] /= sum;
     return w;
 }
 
@@ -62,7 +63,8 @@ double estimateParetoKHat(const std::vector<double>& weights_descending,
         return 0.0;
     }
     // Hill estimator: k_hat = (1 / (M_pareto - 1))
-    //                       * sum_{i = 0}^{M_pareto - 2} log(w_i / w_{M_pareto - 1})
+    //                       * sum_{i = 0}^{M_pareto - 2} log(w_i / w_{M_pareto
+    //                       - 1})
     // where w_0 >= w_1 >= ... >= w_{M_pareto - 1} > 0.
     const double threshold = weights_descending[M_pareto - 1];
     if (threshold <= 0.0) return 0.0;
@@ -82,8 +84,7 @@ double estimateParetoKHat(const std::vector<double>& weights_descending,
 
 bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
                       const Eigen::MatrixXd& hessian,
-                      const LogTarget& log_target,
-                      const AlphaCacheFn& alpha_fn,
+                      const LogTarget& log_target, const AlphaCacheFn& alpha_fn,
                       PsisLaplaceState& out)
 {
     out.valid = false;
@@ -111,15 +112,18 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
             H = hessian;
             H.diagonal().array() += jitter;
             llt_H.compute(H);
-            if (llt_H.info() == Eigen::Success) { ok = true; break; }
+            if (llt_H.info() == Eigen::Success) {
+                ok = true;
+                break;
+            }
             jitter *= 10.0;
         }
         if (!ok) return false;
     }
 
     // U_H is upper triangular with H = U_H U_H^T.
-    // L = U_H^{-T} satisfies L L^T = (U_H^T)^{-1} U_H^{-1} = (U_H U_H^T)^{-1} = H^{-1}.
-    // Solve U_H^T L = I for L.
+    // L = U_H^{-T} satisfies L L^T = (U_H^T)^{-1} U_H^{-1} = (U_H U_H^T)^{-1} =
+    // H^{-1}. Solve U_H^T L = I for L.
     const Eigen::MatrixXd U_H = llt_H.matrixU();
     const Eigen::MatrixXd I =
         Eigen::MatrixXd::Identity(static_cast<int>(p), static_cast<int>(p));
@@ -158,7 +162,8 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
         std::normal_distribution<double> normal_init(0.0, 1.0);
         for (int k = 0; k < K; ++k) {
             Eigen::VectorXd z(p);
-            for (Eigen::Index j = 0; j < p; ++j) z(j) = normal_init(rng_);
+            for (Eigen::Index j = 0; j < p; ++j)
+                z(j) = normal_init(rng_);
             sample_positions.push_back(theta_map + L * z);
         }
     }
@@ -233,8 +238,7 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
     std::vector<double> w_sorted = w_finite;
     std::sort(w_sorted.begin(), w_sorted.end(), std::greater<double>());
     const int K_finite = static_cast<int>(w_sorted.size());
-    const int M_pareto =
-        std::min(std::max(K_finite / 5, 4), K_finite - 1);
+    const int M_pareto = std::min(std::max(K_finite / 5, 4), K_finite - 1);
     out.k_hat = estimateParetoKHat(w_sorted, M_pareto);
     out.reliable = (out.k_hat <= opts_.k_hat_threshold);
 

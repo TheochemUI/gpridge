@@ -38,12 +38,13 @@ EigenMatrix baseTrainingSet()
 TEST(ScaleFreeTrustRegion, RadiusScalesLinearlyWithTrainingSpread)
 {
     const EigenMatrix R1 = baseTrainingSet();
-    for (double s : {2.0, 3.7, 11.0}) {
+    for (double s: {2.0, 3.7, 11.0}) {
         const EigenMatrix R2 = s * R1;
         const double m1 = medianPairwiseDistance(R1);
         const double m2 = medianPairwiseDistance(R2);
         ASSERT_GT(m1, 0.0);
-        EXPECT_NEAR(m2, s * m1, 1e-9 * std::max(1.0, m2));  // degree-1 homogeneous
+        EXPECT_NEAR(m2, s * m1,
+                    1e-9 * std::max(1.0, m2));  // degree-1 homogeneous
 
         ScaleFreeTrustConfig cfg;
         cfg.radius_floor = 0.0;
@@ -88,7 +89,8 @@ TEST(ScaleFreeTrustRegion, RhoUpdateGrowsAboveAndShrinksBelowThresholds)
         ScaleFreeTrustRegion tr(cfg);
         tr.initFromTrainingSpread(10.0);
         const double r0 = tr.radius();
-        EXPECT_LT(tr.updateRadiusFromRho(/*actual=*/1.0, /*predicted=*/0.0), r0);
+        EXPECT_LT(tr.updateRadiusFromRho(/*actual=*/1.0, /*predicted=*/0.0),
+                  r0);
     }
 }
 
@@ -113,7 +115,7 @@ TEST(ScaleFreeTrustRegion, FinalCertifierSeparatesForceFromVarianceEnvelope)
 {
     const double conv_tol = 0.01;
     const double envelope = 1.0;  // eV^2
-    {  // converged
+    {                             // converged
         std::vector<double> var = {0.1, 0.2, 0.3};
         const SaddleCertificate c =
             certifyFinalSaddle(0.5 * conv_tol, conv_tol, var, envelope);

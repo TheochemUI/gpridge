@@ -15,7 +15,6 @@ over the corresponding strict feasible box.
 """
 
 import numpy as np
-import pytest
 import sympy as sp
 
 

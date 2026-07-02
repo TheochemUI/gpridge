@@ -22,6 +22,7 @@ must be restored.
 
 Run: pixi run -e symbolic python scripts/oie_acquisition_accuracy_derivation.py
 """
+
 import numpy as np
 import sympy as sp
 
@@ -38,9 +39,11 @@ def symbolic_bias_variance():
     bias = f_true - m
     mse = sp.expand(bias**2 + s**2)
     # Verify by integrating the Gaussian explicitly.
-    pdf = sp.exp(-(F - m) ** 2 / (2 * s**2)) / sp.sqrt(2 * sp.pi * s**2)
+    pdf = sp.exp(-((F - m) ** 2) / (2 * s**2)) / sp.sqrt(2 * sp.pi * s**2)
     mse_int = sp.integrate((f_true - F) ** 2 * pdf, (F, -sp.oo, sp.oo))
-    mse_int = sp.simplify(mse_int.rewrite(sp.Piecewise)) if False else sp.simplify(mse_int)
+    mse_int = (
+        sp.simplify(mse_int.rewrite(sp.Piecewise)) if False else sp.simplify(mse_int)
+    )
     print("symbolic MSE  = bias^2 + sigma^2 =", mse)
     print("integral check (s>0):", sp.simplify(mse_int - mse) == 0, "->", mse_int)
     print()
@@ -69,6 +72,7 @@ def gp_posterior(Xtr, ytr, Xte, ell, sf2, nugget):
 def numeric_demo():
     """Over-smoothed GP: variance ~ 0 at a point where the mean is badly biased."""
     rng = np.random.default_rng(0)
+
     # True function: a smooth ramp with a sharp localized barrier-like bump
     # (the saddle feature). Densely sampled EXCEPT across the bump -- exactly a
     # NEB band that bracketed but never resolved the TS.
@@ -88,7 +92,7 @@ def numeric_demo():
     print("=== numeric: over-smoothed GP at the unresolved saddle centre x=0 ===")
     print(f"  true f(0)        = {ftrue(Xte)[0]: .4f}")
     print(f"  GP mean m(0)     = {mean[0]: .4f}")
-    print(f"  bias  = f - m    = {bias[0]: .4f}   (bias^2 = {bias[0]**2:.4f})")
+    print(f"  bias  = f - m    = {bias[0]: .4f}   (bias^2 = {bias[0] ** 2:.4f})")
     print(f"  posterior var s2 = {var[0]:.3e}")
     print(f"  sqrt(s2)         = {np.sqrt(var[0]):.3e}")
     ratio = bias[0] ** 2 / max(var[0], 1e-30)
@@ -104,7 +108,9 @@ def numeric_demo():
     fmag = np.abs((mp - mm) / (2 * h))
     print("  signal at [saddle x=0, shoulder x=-0.6]:")
     print(f"    posterior var  : {v2[0]:.3e}  {v2[1]:.3e}  (variance arm)")
-    print(f"    |predicted F|  : {fmag[0]:.3f}      {fmag[1]:.3f}     (accuracy/force arm)")
+    print(
+        f"    |predicted F|  : {fmag[0]:.3f}      {fmag[1]:.3f}     (accuracy/force arm)"
+    )
     print()
     print("  Variance is ~equal/tiny at both -> the pure-variance util cannot")
     print("  tell the unresolved saddle from a flat shoulder. The |F| arm puts")

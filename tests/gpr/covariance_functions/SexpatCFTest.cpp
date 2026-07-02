@@ -541,65 +541,61 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
     ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
         x1, x1, OptionsForGradCalculation::D1, dims1, dims1, kdf_geometry));
     gpr::SexpatCF::CrossBlockGeometry d_geometry;
-    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
-        x1, x1, full_grad, dims1, dims2, d_geometry));
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(x1, x1, full_grad, dims1,
+                                                      dims2, d_geometry));
     gpr::SexpatCF::CrossBlockGeometry d_same_geometry;
-    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
-        x1, x1, full_grad, dims1, dims1, d_same_geometry));
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(x1, x1, full_grad, dims1,
+                                                      dims1, d_same_geometry));
 
     std::vector<gpr::FieldMatrixd> shared_distance_neg;
     ASSERT_TRUE(
         sexpat.buildSharedDistanceForTrainingGeometry(x1, shared_distance_neg));
 
-    const auto theta_a = logTheta(6.93874748072254e-009,
-                                  {888.953211438594e-006,
-                                   888.953211438594e-006});
+    const auto theta_a = logTheta(
+        6.93874748072254e-009, {888.953211438594e-006, 888.953211438594e-006});
     const auto theta_b = logTheta(2.2e-008, {1.7e-003, 3.1e-003});
 
-    const auto expect_reuse =
-        [&](auto&& evaluate_geometry, auto&& evaluate_legacy,
-            const char* label) {
-            gpr::FieldMatrixd shared_kernel;
-            ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_a,
-                                                 shared_kernel))
-                << label;
+    const auto expect_reuse = [&](auto&& evaluate_geometry,
+                                  auto&& evaluate_legacy, const char* label) {
+        gpr::FieldMatrixd shared_kernel;
+        ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_a,
+                                             shared_kernel))
+            << label;
 
-            std::vector<gpr::FieldMatrixd> blocks;
-            ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_a, blocks))
-                << label;
-            ASSERT_FALSE(blocks.empty()) << label;
+        std::vector<gpr::FieldMatrixd> blocks;
+        ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_a, blocks)) << label;
+        ASSERT_FALSE(blocks.empty()) << label;
 
-            std::vector<const double*> data_ptrs;
-            data_ptrs.reserve(blocks.size());
-            for (const auto& block: blocks) {
-                ASSERT_GT(block.size(), 0) << label;
-                data_ptrs.push_back(block.data());
-            }
+        std::vector<const double*> data_ptrs;
+        data_ptrs.reserve(blocks.size());
+        for (const auto& block: blocks) {
+            ASSERT_GT(block.size(), 0) << label;
+            data_ptrs.push_back(block.data());
+        }
 
-            std::vector<gpr::FieldMatrixd> competing(blocks.size());
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                competing[i].resize(blocks[i].rows(), blocks[i].cols());
-                competing[i].setConstant(static_cast<double>(i + 1));
-            }
+        std::vector<gpr::FieldMatrixd> competing(blocks.size());
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            competing[i].resize(blocks[i].rows(), blocks[i].cols());
+            competing[i].setConstant(static_cast<double>(i + 1));
+        }
 
-            ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_b,
-                                                 shared_kernel))
-                << label;
-            ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_b, blocks))
-                << label;
-            ASSERT_EQ(blocks.size(), data_ptrs.size()) << label;
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                EXPECT_EQ(blocks[i].data(), data_ptrs[i]) << label << " " << i;
-            }
+        ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_b,
+                                             shared_kernel))
+            << label;
+        ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_b, blocks)) << label;
+        ASSERT_EQ(blocks.size(), data_ptrs.size()) << label;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            EXPECT_EQ(blocks[i].data(), data_ptrs[i]) << label << " " << i;
+        }
 
-            sexpat.setParameters(theta_b);
-            std::vector<gpr::FieldMatrixd> expected;
-            evaluate_legacy(expected);
-            ASSERT_EQ(blocks.size(), expected.size()) << label;
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                expectMatrixNear(blocks[i], expected[i], rel_tol, label);
-            }
-        };
+        sexpat.setParameters(theta_b);
+        std::vector<gpr::FieldMatrixd> expected;
+        evaluate_legacy(expected);
+        ASSERT_EQ(blocks.size(), expected.size()) << label;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            expectMatrixNear(blocks[i], expected[i], rel_tol, label);
+        }
+    };
 
     expect_reuse(
         [&](const gpr::FieldMatrixd& shared_kernel,
@@ -625,8 +621,8 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
         [&](std::vector<gpr::FieldMatrixd>& expected) {
             gpr::Coord x2_eval = x1;
             gpr::FieldMatrixIdx dims_eval = dims1;
-            sexpat.calculateGradOfCovMatrixWithDerivatives(
-                x1, x2_eval, dims_eval, expected);
+            sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2_eval,
+                                                           dims_eval, expected);
         },
         "Kdf");
 

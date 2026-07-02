@@ -46,13 +46,14 @@ likelihood. Two facts make this the right estimator and tractable:
 
 Everything below is checked symbolically; the script asserts and prints PASS.
 """
+
 import sympy as sp
 
 
 def p1_loo_identity():
     """P1: block-inverse proof of the LOO predictive mean/variance identity."""
     # 2-point symmetric PD covariance C; show the RW 5.12 identity for point 1.
-    a, b, y1, y2 = sp.symbols('a b y1 y2', real=True)  # C = [[a,b],[b,a]]
+    a, b, y1, y2 = sp.symbols("a b y1 y2", real=True)  # C = [[a,b],[b,a]]
     C = sp.Matrix([[a, b], [b, a]])
     Cinv = C.inv()
     y = sp.Matrix([y1, y2])
@@ -74,11 +75,11 @@ def p1_loo_identity():
 
 def p2_loo_density():
     """P2: the LOO log predictive density in (alpha, q=diag Cinv)."""
-    yi, ai, qii = sp.symbols('y_i alpha_i q_ii', real=True, positive=True)
+    yi, ai, qii = sp.symbols("y_i alpha_i q_ii", real=True, positive=True)
     # mu = y - alpha/q, var = 1/q  ->  (y-mu)^2/var = (alpha/q)^2 * q = alpha^2/q
     mu = yi - ai / qii
     var = 1 / qii
-    resid_term = (yi - mu)**2 / var
+    resid_term = (yi - mu) ** 2 / var
     assert sp.simplify(resid_term - ai**2 / qii) == 0
     # per-point contribution
     Li = -sp.Rational(1, 2) * (sp.log(2 * sp.pi * var) + resid_term)
@@ -89,7 +90,7 @@ def p2_loo_density():
 
 def p3_insample_eb_is_wrong():
     """P3: naive in-sample EB fixed point reinforces collapse (wrong sign)."""
-    lam, rho = sp.symbols('lambda rho', positive=True)
+    lam, rho = sp.symbols("lambda rho", positive=True)
     # PC range prior pi(rho|lambda) = lambda rho^-2 exp(-lambda/rho)
     log_pi = sp.log(lam) - 2 * sp.log(rho) - lam / rho
     dlog_pi_dlam = sp.diff(log_pi, lam)
@@ -97,23 +98,25 @@ def p3_insample_eb_is_wrong():
     # evidence fixed point E_post[1/lambda - 1/rho]=0 -> lambda = 1/E[1/rho].
     # For a collapsing posterior (rho->0), E[1/rho]->+inf  => lambda->0 (weak),
     # i.e. the penalty VANISHES exactly when collapse threatens. Wrong sign.
-    lam_eb = sp.limit(1 / (1 / rho), rho, 0, '+')  # 1/E[1/rho] with mass at rho~0
+    lam_eb = sp.limit(1 / (1 / rho), rho, 0, "+")  # 1/E[1/rho] with mass at rho~0
     assert lam_eb == 0
-    print("P3 PASS: in-sample EB lambda=1/E[1/rho] -> 0 as rho->0 (reinforces "
-          "collapse) -> must use LOO predictive instead")
+    print(
+        "P3 PASS: in-sample EB lambda=1/E[1/rho] -> 0 as rho->0 (reinforces "
+        "collapse) -> must use LOO predictive instead"
+    )
 
 
 def p4_loo_penalizes_collapse():
     """P4: on a 2-point GP, L_loo -> -inf as the length scale rho -> 0."""
-    rho, s2, d, y1, y2 = sp.symbols('rho sigma_n2 d y1 y2', positive=True)
+    rho, s2, d, y1, y2 = sp.symbols("rho sigma_n2 d y1 y2", positive=True)
     # squared-exponential off-diagonal at separation d; unit signal variance.
-    k = sp.exp(-d**2 / (2 * rho**2))
+    k = sp.exp(-(d**2) / (2 * rho**2))
     C = sp.Matrix([[1 + s2, k], [k, 1 + s2]])
     Cinv = C.inv()
     y = sp.Matrix([y1, y2])
     alpha = Cinv * y
     q11 = Cinv[0, 0]
-    L1 = -sp.Rational(1, 2) * (sp.log(2 * sp.pi / q11) + alpha[0]**2 / q11)
+    L1 = -sp.Rational(1, 2) * (sp.log(2 * sp.pi / q11) + alpha[0] ** 2 / q11)
 
     # The collapse penalty must be shown on SMOOTH (correlated) data, where a
     # finite rho SHOULD borrow strength from the neighbour. Take y1=y2=1 (a
@@ -129,23 +132,27 @@ def p4_loo_penalizes_collapse():
     val_big_rho = float(L1_num.subs(rho, 5).evalf())
     val_small_rho = float(L1_num.subs(rho, sp.Rational(1, 50)).evalf())
     assert val_small_rho < val_big_rho, (val_small_rho, val_big_rho)
-    print(f"P4 PASS: smooth data -> L_loo(rho=0.02)={val_small_rho:.3f} < "
-          f"L_loo(rho=5)={val_big_rho:.3f}; collapse penalized -> EB lambda "
-          "rises only when the data is actually smooth (per-system, no constant)")
+    print(
+        f"P4 PASS: smooth data -> L_loo(rho=0.02)={val_small_rho:.3f} < "
+        f"L_loo(rho=5)={val_big_rho:.3f}; collapse penalized -> EB lambda "
+        "rises only when the data is actually smooth (per-system, no constant)"
+    )
 
 
 def p5_eb_stationarity():
     """P5: empirical-Bayes stationarity through the PC-MAP fit."""
-    lam = sp.symbols('lambda', positive=True)
-    rho = sp.Function('rho')(lam)        # rho*(lambda), the PC-MAP length scale
-    Lloo = sp.Function('L')(rho)         # LOO density as a function of rho*
+    lam = sp.symbols("lambda", positive=True)
+    rho = sp.Function("rho")(lam)  # rho*(lambda), the PC-MAP length scale
+    Lloo = sp.Function("L")(rho)  # LOO density as a function of rho*
     dLdlam = sp.diff(Lloo, lam)
     # chain rule: dL/dlambda = L'(rho) * rho'(lambda); EB optimum where this = 0.
     expected = sp.Derivative(Lloo, rho) * sp.Derivative(rho, lam)
     assert sp.simplify(dLdlam - expected) == 0
-    print("P5 PASS: dL_loo/dlambda = L'(rho*) rho*'(lambda); EB lambda* solves "
-          "it, at the rho where LOO-optimal and PC-MAP length scales agree "
-          "(parameter-free; data sets lambda per system)")
+    print(
+        "P5 PASS: dL_loo/dlambda = L'(rho*) rho*'(lambda); EB lambda* solves "
+        "it, at the rho where LOO-optimal and PC-MAP length scales agree "
+        "(parameter-free; data sets lambda per system)"
+    )
 
 
 if __name__ == "__main__":

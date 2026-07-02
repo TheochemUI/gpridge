@@ -160,9 +160,10 @@ Eigen::VectorXd TrustRadius::clipToTrust(const Eigen::VectorXd& x_new,
     return x_ref + scale * displacement;
 }
 
-bool TrustRadius::projectLineToTrustBoundary(
-    const Eigen::VectorXd& x_current, const Eigen::VectorXd& x_trial,
-    double radius, Eigen::VectorXd& x_projected) const
+bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
+                                             const Eigen::VectorXd& x_trial,
+                                             double radius,
+                                             Eigen::VectorXd& x_projected) const
 {
     x_projected = x_trial;
     if (!(radius >= 0.0) || !std::isfinite(radius)) return false;
@@ -194,8 +195,7 @@ bool TrustRadius::projectLineToTrustBoundary(
         const double alpha = 0.5 * (lo + hi);
         const Eigen::VectorXd candidate = x_current + alpha * step;
         const double candidate_distance = distanceToTraining(candidate);
-        if (std::isfinite(candidate_distance) &&
-            candidate_distance <= radius) {
+        if (std::isfinite(candidate_distance) && candidate_distance <= radius) {
             lo = alpha;
         } else {
             hi = alpha;

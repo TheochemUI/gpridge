@@ -533,8 +533,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             grad_geom_theta = cov_func.combineParameters();
             if (cov_func.buildSharedKernel(
                     grad_geom_handle->shared_distance_neg_per_pt,
-                    grad_geom_theta,
-                    grad_geom_shared_kernel)) {
+                    grad_geom_theta, grad_geom_shared_kernel)) {
                 grad_geom_active = true;
             }
         }
@@ -635,10 +634,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         }
         std::vector<std::vector<double>> DKdist;
         if (!serial_per_rank && !use_cached_inverse_trace) {
-            DKdist.assign(
-                n_hp, std::vector<double>(static_cast<size_t>(dk_local_rows) *
-                                              static_cast<size_t>(dk_local_cols),
-                                          0.0));
+            DKdist.assign(n_hp, std::vector<double>(
+                                    static_cast<size_t>(dk_local_rows) *
+                                        static_cast<size_t>(dk_local_cols),
+                                    0.0));
         }
 
         auto assign_owned_entry =
@@ -659,27 +658,25 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             };
         (void)assign_owned_entry;
 
-        auto accumulate_trace_or_store_entry =
-            [&](const Index_t elt, const Index_t global_row,
-                const Index_t global_col, const double value) {
-                if (use_cached_inverse_trace) {
-                    if (global_row < global_col) return;
-                    if (!_mpi_st.owns_global_entry(
-                            static_cast<int>(global_row),
-                            static_cast<int>(global_col)))
-                        return;
-                    const double weight =
-                        (global_row == global_col) ? 1.0 : 2.0;
-                    Cdl[elt] +=
-                        weight *
-                        _mpi_st.cached_inv_local_entry(
-                            static_cast<int>(global_row),
-                            static_cast<int>(global_col)) *
-                        value;
+        auto accumulate_trace_or_store_entry = [&](const Index_t elt,
+                                                   const Index_t global_row,
+                                                   const Index_t global_col,
+                                                   const double value) {
+            if (use_cached_inverse_trace) {
+                if (global_row < global_col) return;
+                if (!_mpi_st.owns_global_entry(static_cast<int>(global_row),
+                                               static_cast<int>(global_col)))
                     return;
-                }
-                assign_owned_entry(DKdist[elt], global_row, global_col, value);
-            };
+                const double weight = (global_row == global_col) ? 1.0 : 2.0;
+                Cdl[elt] += weight *
+                            _mpi_st.cached_inv_local_entry(
+                                static_cast<int>(global_row),
+                                static_cast<int>(global_col)) *
+                            value;
+                return;
+            }
+            assign_owned_entry(DKdist[elt], global_row, global_col, value);
+        };
         (void)accumulate_trace_or_store_entry;
 #endif
 
@@ -806,8 +803,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                        grad_geom_handle
                                            ->num_repetitive_indices &&
                                    subset.n_cols ==
-                                       grad_geom_handle
-                                           ->num_repetitive_indices;
+                                       grad_geom_handle->num_repetitive_indices;
                         };
                     if (use_rc_subset) {
                         if (subset_is_full(grad_geom_handle->rows_cols)) {
@@ -1047,9 +1043,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 elt, static_cast<Index_t>(perm_i),
                                 static_cast<Index_t>(perm_j), field_value);
                             if (alpha_k_quadratic.empty())
-                                quad_accum +=
-                                    b(alpha_i_index) * field_value *
-                                    b(alpha_j_index);
+                                quad_accum += b(alpha_i_index) * field_value *
+                                              b(alpha_j_index);
                         }
                     }
                 };
@@ -1107,10 +1102,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 }
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    accumulate_distributed_block(uDdim[n], 0, Kdf[elt],
-                                                 elt, Bdl[elt]);
-                    accumulate_distributed_block(0, uDdim[n], Kdf[elt],
-                                                 elt, Bdl[elt], true);
+                    accumulate_distributed_block(uDdim[n], 0, Kdf[elt], elt,
+                                                 Bdl[elt]);
+                    accumulate_distributed_block(0, uDdim[n], Kdf[elt], elt,
+                                                 Bdl[elt], true);
                     accumulate_distributed_block(uDdim[n], uDdim[n], D[elt],
                                                  elt, Bdl[elt]);
                 }
@@ -1147,9 +1142,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulate_distributed_block(uDdim[n], uDdim[m],
                                                      Kdf2[elt], elt, Bdl[elt]);
-                        accumulate_distributed_block(uDdim[m], uDdim[n],
-                                                     Kdf2[elt], elt, Bdl[elt],
-                                                     true);
+                        accumulate_distributed_block(
+                            uDdim[m], uDdim[n], Kdf2[elt], elt, Bdl[elt], true);
                     }
                 }
             }
@@ -1184,11 +1178,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
             // Diagonal n=0 contribution: single-shot, no useful parallelism.
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                accumulateBlockContribution(ind_Ddim, ind_Ddim, 0, 0,
-                                            DKffa[elt], invC, b, Cdl[elt],
-                                            Bdl[elt],
-                                            /*transpose_field=*/false,
-                                            accumulate_quad_blocks);
+                accumulateBlockContribution(
+                    ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], invC, b, Cdl[elt],
+                    Bdl[elt],
+                    /*transpose_field=*/false, accumulate_quad_blocks);
             }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
@@ -1267,8 +1260,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC, b,
                             Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false,
-                            accumulate_quad_blocks);
+                            /*transpose_field=*/false, accumulate_quad_blocks);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC, b,
                             Cdl_thread[elt], Bdl_thread[elt],
@@ -1276,8 +1268,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
                             invC, b, Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false,
-                            accumulate_quad_blocks);
+                            /*transpose_field=*/false, accumulate_quad_blocks);
                     }
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -1375,7 +1366,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     alpha_k_quadratic.empty()
                         ? Bdl[elt]
                         : alpha_k_quadratic[static_cast<size_t>(elt)];
-                *(gdata.data() + elt) = 0.5 * (Cdl[elt] * hutch_inv_m - quad_term);
+                *(gdata.data() + elt) =
+                    0.5 * (Cdl[elt] * hutch_inv_m - quad_term);
             }
         }
         gpr::field::appendRows(gprior, gprior_cf);
@@ -1405,8 +1397,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         static_cast<std::size_t>(uDdim.size()));
     for (Index_t n = 0; n < uDdim.size(); ++n) {
         auto& x_loc = x_loc_by_udim[static_cast<std::size_t>(n)];
-        x_loc.resize(number_of_rep_indices,
-                     static_cast<Index_t>(x.cols()) + 1);
+        x_loc.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
         x_loc.setZero();
         extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc);
     }
@@ -1495,8 +1486,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
-        linalg::ordered_sum_bcast(first.data(),
-                                  static_cast<int>(first.size()));
+        linalg::ordered_sum_bcast(first.data(), static_cast<int>(first.size()));
         linalg::ordered_sum_bcast(second.data(),
                                   static_cast<int>(second.size()));
     }
@@ -1569,21 +1559,24 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
         bool ok = false;
         if (block.derivative_options == 0) {
-            ok = sexpat_cov_func->calculateDirectionalCovarianceMatrixFromGeometry(
-                shared_kernel, geom.shared_distance_neg_per_pt, theta,
-                direction, block_first, block_second);
+            ok = sexpat_cov_func
+                     ->calculateDirectionalCovarianceMatrixFromGeometry(
+                         shared_kernel, geom.shared_distance_neg_per_pt, theta,
+                         direction, block_first, block_second);
         } else if (block.derivative_options == OptionsForGradCalculation::D1) {
-            ok = sexpat_cov_func
-                     ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
-                         block.geometry, shared_kernel,
-                         geom.shared_distance_neg_per_pt, theta, direction,
-                         block_first, block_second);
+            ok =
+                sexpat_cov_func
+                    ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
+                        block.geometry, shared_kernel,
+                        geom.shared_distance_neg_per_pt, theta, direction,
+                        block_first, block_second);
         } else {
-            ok = sexpat_cov_func
-                     ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
-                         block.geometry, shared_kernel,
-                         geom.shared_distance_neg_per_pt, theta, direction,
-                         block_first, block_second);
+            ok =
+                sexpat_cov_func
+                    ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
+                        block.geometry, shared_kernel,
+                        geom.shared_distance_neg_per_pt, theta, direction,
+                        block_first, block_second);
         }
         if (!ok || block_first.size() == 0 || block_second.size() == 0)
             return false;
@@ -1631,8 +1624,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        linalg::ordered_sum_bcast(first.data(),
-                                  static_cast<int>(first.size()));
+        linalg::ordered_sum_bcast(first.data(), static_cast<int>(first.size()));
         linalg::ordered_sum_bcast(second.data(),
                                   static_cast<int>(second.size()));
     }

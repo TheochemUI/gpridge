@@ -59,6 +59,7 @@ Example::
     dimer = GPDimer(saddle, oracle=petmad, gp=gp)
     dimer.run(fmax=0.01)
 """
+
 from gpr_optim.gp._model import GaussianProcess, Prediction
 
 __all__ = ["GaussianProcess", "Prediction"]

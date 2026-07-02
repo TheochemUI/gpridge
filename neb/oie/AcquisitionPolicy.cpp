@@ -50,14 +50,17 @@ std::vector<double> standardize(const std::vector<double>& a)
     std::vector<double> z(n, 0.0);
     if (n == 0) return z;
     double mean = 0.0;
-    for (double v : a) mean += v;
+    for (double v: a)
+        mean += v;
     mean /= static_cast<double>(n);
     double var = 0.0;
-    for (double v : a) var += (v - mean) * (v - mean);
+    for (double v: a)
+        var += (v - mean) * (v - mean);
     var /= static_cast<double>(n);  // population std, matching numpy default
     const double sd = std::sqrt(var);
     if (!(sd > 0.0)) return z;
-    for (std::size_t i = 0; i < n; ++i) z[i] = (a[i] - mean) / sd;
+    for (std::size_t i = 0; i < n; ++i)
+        z[i] = (a[i] - mean) / sd;
     return z;
 }
 
@@ -89,15 +92,18 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
         // sort the mus, remembering the original order to scatter sigmas back
         std::vector<std::size_t> order(n);
         std::iota(order.begin(), order.end(), 0);
-        std::sort(order.begin(), order.end(),
-                  [&](std::size_t a, std::size_t b) { return mus[a] < mus[b]; });
+        std::sort(
+            order.begin(), order.end(),
+            [&](std::size_t a, std::size_t b) { return mus[a] < mus[b]; });
         std::vector<double> sorted_mus(n);
-        for (std::size_t i = 0; i < n; ++i) sorted_mus[i] = mus[order[i]];
+        for (std::size_t i = 0; i < n; ++i)
+            sorted_mus[i] = mus[order[i]];
 
         // padded = [low, sorted_mus..., high]
         std::vector<double> padded(n + 2);
         padded[0] = low;
-        for (std::size_t i = 0; i < n; ++i) padded[i + 1] = sorted_mus[i];
+        for (std::size_t i = 0; i < n; ++i)
+            padded[i + 1] = sorted_mus[i];
         padded[n + 1] = high;
 
         // sigma per (sorted) kernel = max(gap to left, gap to right)
@@ -118,7 +124,8 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
 
         // scatter sigmas back to the original mu order
         std::vector<double> sigmas(n);
-        for (std::size_t i = 0; i < n; ++i) sigmas[order[i]] = sig_sorted[i];
+        for (std::size_t i = 0; i < n; ++i)
+            sigmas[order[i]] = sig_sorted[i];
 
         // magic-clip: [(high-low)/min(100, 1+n_kernels), high-low]
         const std::size_t n_kernels = n + 1;
@@ -143,7 +150,8 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
         if (!kernel_weights.empty() && kernel_weights.size() == n)
             base = kernel_weights;
         double bsum = 0.0;
-        for (double v : base) bsum += v;
+        for (double v: base)
+            bsum += v;
         if (!(bsum > 0.0)) {
             base.assign(n, 1.0);
             bsum = static_cast<double>(n);
@@ -156,8 +164,10 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
 
     // normalize the mixture weights
     double wsum = 0.0;
-    for (double v : w) wsum += v;
-    for (double& v : w) v /= wsum;
+    for (double v: w)
+        wsum += v;
+    for (double& v: w)
+        v /= wsum;
 
     // log of the weighted Gaussian mixture at each query point, log-sum-exp
     const std::size_t k = mu_all.size();
@@ -174,7 +184,8 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
             if (log_comp[j] > m) m = log_comp[j];
         }
         double s = 0.0;
-        for (std::size_t j = 0; j < k; ++j) s += std::exp(log_comp[j] - m);
+        for (std::size_t j = 0; j < k; ++j)
+            s += std::exp(log_comp[j] - m);
         out[qi] = m + std::log(s);
     }
     return out;
@@ -217,7 +228,8 @@ bool confidenceMet(const std::vector<double>& energies,
     const std::vector<double> ivar = interiorOf(posterior_energy_variance);
     if (ivar.empty()) return false;
     double max_std = 0.0;
-    for (double v : ivar) max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
+    for (double v: ivar)
+        max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
     const double beta = ucbBeta(outer_iter, static_cast<int>(ivar.size()));
     if (energies.empty()) return false;
     const double emax = *std::max_element(energies.begin(), energies.end());
@@ -321,9 +333,9 @@ int tpePick(const std::vector<double>& interior_utility)
     std::iota(candidates.begin(), candidates.end(), 0.0);
     const std::vector<double> log_l = parzenLogPdf(
         candidates, good, low, high, gw, /*consider_endpoints=*/false);
-    const std::vector<double> log_g = parzenLogPdf(
-        candidates, bad, low, high, /*kernel_weights=*/{},
-        /*consider_endpoints=*/true);
+    const std::vector<double> log_g =
+        parzenLogPdf(candidates, bad, low, high, /*kernel_weights=*/{},
+                     /*consider_endpoints=*/true);
 
     int best = 0;
     double best_score = -std::numeric_limits<double>::infinity();
@@ -409,7 +421,8 @@ PsBaxPickResult selectPsBaxOracleTarget(
     const Eigen::MatrixXd A = es.eigenvectors() * sqrt_lam.asDiagonal();
 
     Eigen::VectorXd mu(m);
-    for (int i = 0; i < m; ++i) mu[i] = interior_energy_mean[i];
+    for (int i = 0; i < m; ++i)
+        mu[i] = interior_energy_mean[i];
 
     // Deterministic RNG seeded from the caller's counter (no time, no
     // random_device): identical (mean, K_post, seed) -> identical pick.
@@ -420,7 +433,8 @@ PsBaxPickResult selectPsBaxOracleTarget(
     std::vector<long> counts(static_cast<std::size_t>(m), 0);
     Eigen::VectorXd z(m);
     for (int s = 0; s < S; ++s) {
-        for (int i = 0; i < m; ++i) z[i] = gauss(rng);
+        for (int i = 0; i < m; ++i)
+            z[i] = gauss(rng);
         const Eigen::VectorXd e = mu + A * z;
         // Saddle algorithm on this posterior surface sample: the discrete
         // saddle is the highest-energy interior image (the climbing-image

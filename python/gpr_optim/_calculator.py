@@ -19,6 +19,7 @@ import numpy as np
 # object when ASE is missing so the C++ test path can still build.
 try:
     from ase.calculators.calculator import Calculator as _AseCalculator
+
     _CALC_BASE = _AseCalculator
 except ImportError:  # pragma: no cover - ase is in the python feature
     _CALC_BASE = object  # type: ignore[assignment]
@@ -71,12 +72,12 @@ class GPRCalculator(_CALC_BASE):
         # Strings to keep the API conda-packageable without forcing
         # the user to import the underlying enum; mapped to the
         # bound enum at GP construct time.
-        uncertainty_mode="map",       # map | bma | laplace | laplace-slice | eb | svgd
-        use_psis_laplace=False,       # only honoured for laplace-slice
+        uncertainty_mode="map",  # map | bma | laplace | laplace-slice | eb | svgd
+        use_psis_laplace=False,  # only honoured for laplace-slice
         use_psis_deterministic=True,  # axial-grid sampler (np-reproducible)
-        use_delta_method=False,       # analytical INLA-Delta variance
-        rff_features=0,               # 0 = off; >0 enables RFF predict mean
-        hyperparameter_mode="scg",    # scg | inla
+        use_delta_method=False,  # analytical INLA-Delta variance
+        rff_features=0,  # 0 = off; >0 enables RFF predict mean
+        hyperparameter_mode="scg",  # scg | inla
     ):
         if _CALC_BASE is not object:
             # Real ASE base class -- super().__init__() resolves the
@@ -191,7 +192,6 @@ class GPRCalculator(_CALC_BASE):
     def _train_gpr(self, atoms):
         """Train/retrain the GP model on accumulated observations."""
         from gpr_optim._core import (
-            AtomsConfiguration,
             GaussianProcessRegression,
             Observation,
         )
@@ -213,9 +213,7 @@ class GPRCalculator(_CALC_BASE):
         atom_types = atoms.get_atomic_numbers().tolist()
         unique_types = sorted(set(atom_types))
         type_map = {t: i for i, t in enumerate(unique_types)}
-        mapped_types = np.array(
-            [type_map[t] for t in atom_types], dtype=np.uint32
-        )
+        mapped_types = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
 
         initialize_atoms_config(
             self._atoms_config,
@@ -276,9 +274,7 @@ class GPRCalculator(_CALC_BASE):
                 f"unknown hyperparameter_mode {self.hyperparameter_mode!r}; "
                 f"valid: {sorted(hopt_map)}"
             )
-        gp.set_hyperparameter_optimization_mode(
-            hopt_map[self.hyperparameter_mode]
-        )
+        gp.set_hyperparameter_optimization_mode(hopt_map[self.hyperparameter_mode])
 
     def _predict_gpr(self, positions, atoms):
         """Get GP prediction for given positions.

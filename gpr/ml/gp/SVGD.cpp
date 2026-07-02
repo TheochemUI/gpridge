@@ -7,18 +7,17 @@
 // calculate{Potential,Variance}SVGD route the posterior through the
 // uniform-particle Laplace mixture for predict and variance.
 
-#include "../GaussianProcessRegression.h"
-
-#include "../../covariance_functions/SexpatCF.h"
-#include "../LaplaceINLA.h"
-#include "../laplace/ScopedKernelState.h"
-#include "../laplace/SteinVariational.h"
-#include "LaplacePosteriorTypes.h"
-
 #include <Eigen/Core>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+
+#include "../../covariance_functions/SexpatCF.h"
+#include "../GaussianProcessRegression.h"
+#include "../LaplaceINLA.h"
+#include "../laplace/ScopedKernelState.h"
+#include "../laplace/SteinVariational.h"
+#include "LaplacePosteriorTypes.h"
 
 namespace gpr {
 
@@ -58,10 +57,9 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
         double e_buf = 0.0;
         Eigen::VectorXd g_buf;
         EnergyAndGradient eg(e_buf, g_buf);
-        evaluateEnergyAndGradientLocal(theta, R_matrix, R_indices,
-                                       y_capture, eg);
-        if (!std::isfinite(eg.energy) ||
-            eg.gradient.size() != theta.size() ||
+        evaluateEnergyAndGradientLocal(theta, R_matrix, R_indices, y_capture,
+                                       eg);
+        if (!std::isfinite(eg.energy) || eg.gradient.size() != theta.size() ||
             !eg.gradient.allFinite()) {
             return Eigen::VectorXd::Zero(theta.size());
         }
@@ -93,8 +91,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     if (!fitLaplaceFromScratch(local_laplace)) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
+            calculateRankOwnedMapPosteriorMoments(image1, mean_out, nullptr)) {
             image1.E = mean_out.E;
             image1.G = mean_out.G;
             ++num_of_potential_calls;
@@ -107,8 +104,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     if (!fitSVGDFromScratch(local_laplace, local_svgd)) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
+            calculateRankOwnedMapPosteriorMoments(image1, mean_out, nullptr)) {
             image1.E = mean_out.E;
             image1.G = mean_out.G;
             ++num_of_potential_calls;
@@ -122,8 +118,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
         energy_and_gradient.size() == 0) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
+            calculateRankOwnedMapPosteriorMoments(image1, mean_out, nullptr)) {
             image1.E = mean_out.E;
             image1.G = mean_out.G;
             ++num_of_potential_calls;
@@ -138,8 +133,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     if (!buildUniformParticlePosteriorState(particles, signature, state)) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
+            calculateRankOwnedMapPosteriorMoments(image1, mean_out, nullptr)) {
             image1.E = mean_out.E;
             image1.G = mean_out.G;
             ++num_of_potential_calls;
@@ -151,8 +145,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     Observation mean_out = image1;
     if (!calculateLaplacePosteriorMoments(state, image1, mean_out, nullptr)) {
         if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
+            calculateRankOwnedMapPosteriorMoments(image1, mean_out, nullptr)) {
             image1.E = mean_out.E;
             image1.G = mean_out.G;
             ++num_of_potential_calls;

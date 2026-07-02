@@ -105,7 +105,6 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     transition_param.rotrem_thresh =
         parameters.rotation_removal_projection_threshold.value;
 
-
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
 

@@ -20,15 +20,12 @@ namespace gpr {
 namespace optim {
 
 double barzilaiBorweinInverseScale(const Eigen::VectorXd& s,
-                                   const Eigen::VectorXd& y,
-                                   double fallback)
+                                   const Eigen::VectorXd& y, double fallback)
 {
     const double sy = s.dot(y);
     const double yy = y.squaredNorm();
-    const double scale =
-        (yy > 0.0 && std::isfinite(yy)) ? sy / yy : fallback;
-    if (sy > 0.0 && std::isfinite(sy) && scale > 0.0 &&
-        std::isfinite(scale)) {
+    const double scale = (yy > 0.0 && std::isfinite(yy)) ? sy / yy : fallback;
+    if (sy > 0.0 && std::isfinite(sy) && scale > 0.0 && std::isfinite(scale)) {
         return scale;
     }
     return fallback;
@@ -41,9 +38,7 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
 {
     return twoLoopRecursion(
         s_hist, y_hist, rho_hist, force,
-        [H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-            return H0 * v;
-        });
+        [H0](const Eigen::VectorXd& v) -> Eigen::VectorXd { return H0 * v; });
 }
 
 Eigen::VectorXd twoLoopRecursion(

@@ -36,8 +36,7 @@ def main() -> None:
     for i in range(2):
         require_zero(
             f"jd_projected_equation_{i}",
-            projected_equation[i]
-            - (Pperp * kkt_stationarity)[i],
+            projected_equation[i] - (Pperp * kkt_stationarity)[i],
         )
     require_zero("jd_orthogonality_constraint", kkt_constraint - u.dot(t))
 
@@ -50,8 +49,7 @@ def main() -> None:
     G = V.T * V
     galerkin = (T - lam * G) * yvec
     for i in range(2):
-        require_zero(f"ritz_galerkin_residual_{i}",
-                     ritz_residual[i] - galerkin[i])
+        require_zero(f"ritz_galerkin_residual_{i}", ritz_residual[i] - galerkin[i])
 
     lam1, lam2, phi = sp.symbols("lam1 lam2 phi", real=True)
     A2 = sp.diag(lam1, lam2)

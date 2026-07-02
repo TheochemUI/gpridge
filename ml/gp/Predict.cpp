@@ -20,8 +20,8 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackBackend.h"
 #include "../../linalg/DistributedState.h"
+#include "../../linalg/ScalapackBackend.h"
 #endif
 
 #include <Eigen/Cholesky>
@@ -113,9 +113,8 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
         const StableBasisPosteriorWeights weights =
             hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
-        a = hasTrainingPermutation()
-                ? permuteTrainingVector(weights.alpha)
-                : weights.alpha;
+        a = hasTrainingPermutation() ? permuteTrainingVector(weights.alpha)
+                                     : weights.alpha;
         // Cancellation-free posterior-mean coefficients for the stable predict
         // path (predictPotentialHssvd): p = S^2/(S^2+sigma2) (Psi^T y), in the
         // natural [E ; G] order, never forming the large alpha.
@@ -143,9 +142,9 @@ void GaussianProcessRegression::refreshPosteriorWeights(
                         stderr,
                         "[DUALW] call=%d np=%d rk=%d rank=%ld nobs=%ld "
                         "sigma2=%.17g y.norm=%.17g p.norm=%.17g "
-                        "S0=%.17g Smin=%.17g dualw.norm=%.17g dualw.max=%.17g\n",
-                        dbg_calls - 1, np, rk,
-                        (long)hssvd_basis_.rank(),
+                        "S0=%.17g Smin=%.17g dualw.norm=%.17g "
+                        "dualw.max=%.17g\n",
+                        dbg_calls - 1, np, rk, (long)hssvd_basis_.rank(),
                         (long)hssvd_basis_.numObs(), total_sigma2, y.norm(),
                         hssvd_p_.norm(),
                         hssvd_basis_.singularValues().size() > 0
@@ -292,8 +291,7 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
     const Eigen::Index dof = total_weights / ntrain - 1;
     if (dof <= 0) return;
 
-    hssvd_dual_force_jacobian_weights_ =
-        Eigen::MatrixXd::Zero(ntrain, dfeat);
+    hssvd_dual_force_jacobian_weights_ = Eigen::MatrixXd::Zero(ntrain, dfeat);
     for (Eigen::Index i = 0; i < ntrain; ++i) {
         const Eigen::MatrixXd& Ji =
             hssvd_train_jtil_[static_cast<std::size_t>(i)];
@@ -369,9 +367,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 
     // HS-SVD cancellation-free force path: predict energy + Cartesian forces
     // from the stable basis (predictEnergy/Gradient on the reduced coeff p),
-    // never forming the ill-conditioned alpha = K^{-1} y. This is what makes the
-    // HS-SVD path numerically robust WITHOUT output normalization. Gated behind
-    // the backend (off by default; production path unchanged).
+    // never forming the ill-conditioned alpha = K^{-1} y. This is what makes
+    // the HS-SVD path numerically robust WITHOUT output normalization. Gated
+    // behind the backend (off by default; production path unchanged).
     if (use_hssvd_backend_ && hssvd_basis_valid_ &&
         hssvd_basis_.numObs() == energy_and_gradient.size() &&
         hssvd_p_.size() > 0 && hssvd_mean_feat_.size() > 0) {

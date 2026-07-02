@@ -27,10 +27,10 @@
 
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/auxiliary/GradientHwy.cpp"
+#include "GradientHwy.h"
+
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
-
-#include "GradientHwy.h"
 
 #include <cmath>
 
@@ -108,8 +108,8 @@ void AccumulateGradientBlocks(double* HWY_RESTRICT d1_row,
 // Bit-identical to scalar 1.0/std::sqrt + the cube: hardware vsqrtpd and the
 // division round identically to std::sqrt / scalar divide (IEEE round-nearest).
 void RecipSqrtCube(double* HWY_RESTRICT invr, double* HWY_RESTRICT deriv,
-                   const double* HWY_RESTRICT r2, const double* HWY_RESTRICT num,
-                   int64_t count)
+                   const double* HWY_RESTRICT r2,
+                   const double* HWY_RESTRICT num, int64_t count)
 {
     const hn::ScalableTag<double> d;
     const size_t N = hn::Lanes(d);
@@ -155,10 +155,8 @@ void AccumulateGradientBlocksBatched(
         const double invr1 = invr1_arr[n];
         const auto v_c1 = hn::Set(d, c1);
         const auto v_invr1 = hn::Set(d, invr1);
-        double* HWY_RESTRICT d1_row =
-            d1_data ? d1_data + n * d_cols : nullptr;
-        double* HWY_RESTRICT d2_row =
-            d2_data ? d2_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d1_row = d1_data ? d1_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d2_row = d2_data ? d2_data + n * d_cols : nullptr;
         double* HWY_RESTRICT d12_row =
             d12_data ? d12_data + n * d_cols : nullptr;
 
@@ -199,9 +197,8 @@ void AccumulateGradientBlocksBatchedPairtype(
     double* HWY_RESTRICT d12_data, double* HWY_RESTRICT d1pt_data,
     double* HWY_RESTRICT d2pt_data, double* HWY_RESTRICT d12pt_data,
     int64_t d_cols, int64_t n1, const double* HWY_RESTRICT invr1_arr,
-    const double* HWY_RESTRICT deriv_x1_arr,
-    const double* HWY_RESTRICT invr2, const double* HWY_RESTRICT deriv2,
-    double c, int64_t n2)
+    const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
+    const double* HWY_RESTRICT deriv2, double c, int64_t n2)
 {
     const hn::ScalableTag<double> d;
     const size_t N = hn::Lanes(d);
@@ -212,10 +209,8 @@ void AccumulateGradientBlocksBatchedPairtype(
         const double invr1 = invr1_arr[n];
         const auto v_c1 = hn::Set(d, c1);
         const auto v_invr1 = hn::Set(d, invr1);
-        double* HWY_RESTRICT d1_row =
-            d1_data ? d1_data + n * d_cols : nullptr;
-        double* HWY_RESTRICT d2_row =
-            d2_data ? d2_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d1_row = d1_data ? d1_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d2_row = d2_data ? d2_data + n * d_cols : nullptr;
         double* HWY_RESTRICT d12_row =
             d12_data ? d12_data + n * d_cols : nullptr;
         double* HWY_RESTRICT d1pt_row =
@@ -259,8 +254,8 @@ void AccumulateGradientBlocksBatchedPairtype(
                     }
                 }
                 if (d2_row != nullptr || d2pt_row != nullptr) {
-                    const auto inc = hn::Mul(
-                        hn::Mul(v_c, hn::Neg(v_rdiff)), v_deriv2);
+                    const auto inc =
+                        hn::Mul(hn::Mul(v_c, hn::Neg(v_rdiff)), v_deriv2);
                     if (d2_row != nullptr) {
                         auto v = hn::LoadU(d, d2_row + m);
                         v = hn::Add(v, inc);
@@ -338,9 +333,8 @@ void accumulate_gradient_blocks_batched_pairtype(
     double* HWY_RESTRICT d12_data, double* HWY_RESTRICT d1pt_data,
     double* HWY_RESTRICT d2pt_data, double* HWY_RESTRICT d12pt_data,
     int64_t d_cols, int64_t n1, const double* HWY_RESTRICT invr1_arr,
-    const double* HWY_RESTRICT deriv_x1_arr,
-    const double* HWY_RESTRICT invr2, const double* HWY_RESTRICT deriv2,
-    double c, int64_t n2)
+    const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
+    const double* HWY_RESTRICT deriv2, double c, int64_t n2)
 {
     HWY_DYNAMIC_DISPATCH(AccumulateGradientBlocksBatchedPairtype)
     (d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data, d_cols, n1,

@@ -43,10 +43,18 @@ protected:
 
         // R matrix: 2 configs
         FieldMatrixd R(n_obs, n_coords);
-        R(0, 0) = 0.0; R(0, 1) = 0.0; R(0, 2) = 0.0;
-        R(0, 3) = 1.5; R(0, 4) = 0.0; R(0, 5) = 0.0;
-        R(1, 0) = 0.0; R(1, 1) = 0.0; R(1, 2) = 0.0;
-        R(1, 3) = 2.0; R(1, 4) = 0.0; R(1, 5) = 0.0;
+        R(0, 0) = 0.0;
+        R(0, 1) = 0.0;
+        R(0, 2) = 0.0;
+        R(0, 3) = 1.5;
+        R(0, 4) = 0.0;
+        R(0, 5) = 0.0;
+        R(1, 0) = 0.0;
+        R(1, 1) = 0.0;
+        R(1, 2) = 0.0;
+        R(1, 3) = 2.0;
+        R(1, 4) = 0.0;
+        R(1, 5) = 0.0;
 
         // Assemble: repmat R (D+1 times) with index column
         int total_rows = n_obs * (D + 1);
@@ -66,11 +74,12 @@ protected:
         y(1) = 0.0;    // r=2.0, E=0
         // Gradients: dE/dx for atom 0 and atom 1
         // dE/dr = r-2, dE/dx1 = -(r-2)*dx/r, dE/dx2 = (r-2)*dx/r
-        for (int i = 2; i < total_rows; ++i) y(i) = 0.0;
+        for (int i = 2; i < total_rows; ++i)
+            y(i) = 0.0;
         // Simplified: just set gradients to zero (harmonic at equilibrium)
 
         // Hyperparameters
-        w.resize(2);  // [log(magnSigma2), log(lengthScale)]
+        w.resize(2);            // [log(magnSigma2), log(lengthScale)]
         w(0) = std::log(0.01);  // magnSigma2 = 0.01
         w(1) = std::log(1.0);   // lengthScale = 1.0
     }
@@ -135,8 +144,12 @@ TEST_F(StudentTProcessRegressionTest, PredictPotential)
 
     Observation query;
     query.R.resize(1, 6);
-    query.R(0, 0) = 0; query.R(0, 1) = 0; query.R(0, 2) = 0;
-    query.R(0, 3) = 1.7; query.R(0, 4) = 0; query.R(0, 5) = 0;
+    query.R(0, 0) = 0;
+    query.R(0, 1) = 0;
+    query.R(0, 2) = 0;
+    query.R(0, 3) = 1.7;
+    query.R(0, 4) = 0;
+    query.R(0, 5) = 0;
     this->calculatePotential(query);
 
     EXPECT_TRUE(std::isfinite(query.E(0, 0)));
@@ -158,8 +171,12 @@ TEST_F(StudentTProcessRegressionTest, PredictVariance)
 
     Observation query;
     query.R.resize(1, 6);
-    query.R(0, 0) = 0; query.R(0, 1) = 0; query.R(0, 2) = 0;
-    query.R(0, 3) = 1.7; query.R(0, 4) = 0; query.R(0, 5) = 0;
+    query.R(0, 0) = 0;
+    query.R(0, 1) = 0;
+    query.R(0, 2) = 0;
+    query.R(0, 3) = 1.7;
+    query.R(0, 4) = 0;
+    query.R(0, 5) = 0;
     this->calculateVariance(query);
 
     EXPECT_TRUE(std::isfinite(query.E(0, 0)));
@@ -180,11 +197,16 @@ TEST_F(StudentTProcessRegressionTest, NonInformativePredictionMatchesGP)
 
     Observation query;
     query.R.resize(1, 6);
-    query.R(0, 0) = 0; query.R(0, 1) = 0; query.R(0, 2) = 0;
-    query.R(0, 3) = 1.7; query.R(0, 4) = 0; query.R(0, 5) = 0;
+    query.R(0, 0) = 0;
+    query.R(0, 1) = 0;
+    query.R(0, 2) = 0;
+    query.R(0, 3) = 1.7;
+    query.R(0, 4) = 0;
+    query.R(0, 5) = 0;
     this->calculatePotential(query);
 
-    // Prediction should be finite (the mean prediction is the same for GP and TP)
+    // Prediction should be finite (the mean prediction is the same for GP and
+    // TP)
     EXPECT_TRUE(std::isfinite(query.E(0, 0)));
 }
 
@@ -240,9 +262,8 @@ TEST_F(StudentTProcessRegressionTest, RefreshVariancePrefactorTracksKernel)
     // Sanity: closed-form match. pf = (2b + S) / (2a + n - 2) at config B.
     const double S_B = b.dot(b);
     const double n = static_cast<double>(y.size());
-    const double expected_B =
-        (2.0 * this->getHyperpriorB() + S_B) /
-        (2.0 * this->getHyperpriorA() + n - 2.0);
+    const double expected_B = (2.0 * this->getHyperpriorB() + S_B) /
+                              (2.0 * this->getHyperpriorA() + n - 2.0);
     EXPECT_NEAR(pf_B, expected_B, 1e-12);
 }
 
@@ -257,9 +278,8 @@ TEST_F(StudentTProcessRegressionTest, LocalVariancePrefactorUsesSuppliedSolve)
 
     const double S = b.dot(b);
     const double n = static_cast<double>(y.size());
-    const double expected =
-        (2.0 * this->getHyperpriorB() + S) /
-        (2.0 * this->getHyperpriorA() + n - 2.0);
+    const double expected = (2.0 * this->getHyperpriorB() + S) /
+                            (2.0 * this->getHyperpriorA() + n - 2.0);
     EXPECT_NEAR(prefactor, expected, 1e-12);
 }
 

@@ -18,6 +18,7 @@ The C++ evaluates phi_n via the normalized recurrence
   psi_{n+1}=sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1}, phi_n = exp(-delta2 x^2) psi_n.
 We verify the d/deps of that recurrence matches sympy's exact d/deps.
 """
+
 import sympy as sp
 
 eps, alpha, x = sp.symbols("epsilon alpha x", positive=True)
@@ -29,17 +30,22 @@ denom = alpha**2 + delta2 + eps**2
 # --- closed forms to implement (verify against sympy diff) ---
 dbeta = sp.diff(beta, eps)
 dbeta_claim = 2 * eps / (alpha**2 * beta**3)
-print("dbeta/deps matches 2 eps/(alpha^2 beta^3):",
-      sp.simplify(dbeta - dbeta_claim) == 0)
+print(
+    "dbeta/deps matches 2 eps/(alpha^2 beta^3):", sp.simplify(dbeta - dbeta_claim) == 0
+)
 
 ddelta2 = sp.diff(delta2, eps)
 ddelta2_claim = alpha**2 * beta * dbeta_claim
-print("ddelta2/deps matches alpha^2 beta dbeta:",
-      sp.simplify(ddelta2 - ddelta2_claim) == 0)
+print(
+    "ddelta2/deps matches alpha^2 beta dbeta:",
+    sp.simplify(ddelta2 - ddelta2_claim) == 0,
+)
 
 ddenom = sp.diff(denom, eps)
-print("ddenom/deps matches ddelta2 + 2 eps:",
-      sp.simplify(ddenom - (ddelta2_claim + 2 * eps)) == 0)
+print(
+    "ddenom/deps matches ddelta2 + 2 eps:",
+    sp.simplify(ddenom - (ddelta2_claim + 2 * eps)) == 0,
+)
 
 # sqrt_lam_n = sqrt(lam0) r^(n/2), lam0 = sqrt(alpha^2/denom), r = eps^2/denom
 n = sp.symbols("n", nonnegative=True, integer=True)
@@ -51,15 +57,20 @@ dsqrt_lam = sp.diff(sqrt_lam, eps)
 dlam0 = sp.diff(lam0, eps)
 dr = sp.diff(r, eps)
 dsqrt_lam_claim = sqrt_lam * (dlam0 / (2 * lam0) + n * dr / (2 * r))
-print("d sqrt_lam_n/deps matches sqrt_lam*[dlam0/(2lam0)+ n dr/(2r)]:",
-      sp.simplify(dsqrt_lam - dsqrt_lam_claim) == 0)
+print(
+    "d sqrt_lam_n/deps matches sqrt_lam*[dlam0/(2lam0)+ n dr/(2r)]:",
+    sp.simplify(dsqrt_lam - dsqrt_lam_claim) == 0,
+)
+
 
 # --- dphi_n/deps via the normalized recurrence d/deps, vs sympy exact ---
 def gamma(k):
     return sp.sqrt(beta / (2**k * sp.factorial(k)))
 
+
 def phi(k):
     return gamma(k) * sp.exp(-delta2 * x**2) * sp.hermite(k, alpha * beta * x)
+
 
 u = alpha * beta * x
 env = sp.exp(-delta2 * x**2)
@@ -101,9 +112,9 @@ for k in range(NMAX):
     dpsi_km1 = dpsi[k - 1] if k >= 1 else sp.Integer(0)
     sqrt2k = sp.sqrt(2 * k)
     inner = alpha * beta * sqrt2k * psi_km1 - 2 * delta2 * x * psi[k]
-    dinner = (alpha * (sp.diff(beta, eps) * sqrt2k * psi_km1
-                       + beta * sqrt2k * dpsi_km1)
-              - 2 * x * (sp.diff(delta2, eps) * psi[k] + delta2 * dpsi[k]))
+    dinner = alpha * (
+        sp.diff(beta, eps) * sqrt2k * psi_km1 + beta * sqrt2k * dpsi_km1
+    ) - 2 * x * (sp.diff(delta2, eps) * psi[k] + delta2 * dpsi[k])
     dphidx_recur = denv * inner + env * dinner
     dphidx_exact = sp.diff(dphidx[k], eps)
     match = sp.simplify(dphidx_recur - dphidx_exact) == 0

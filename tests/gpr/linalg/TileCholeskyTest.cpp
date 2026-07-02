@@ -4,10 +4,9 @@
 
 #include <gtest/gtest.h>
 
-#include <random>
-
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
+#include <random>
 
 #include "../../../gpr/linalg/TileCholesky.h"
 
@@ -19,7 +18,8 @@ gpr::EigenMatrix make_spd(int n, unsigned seed)
     std::normal_distribution<double> nd(0.0, 1.0);
     gpr::EigenMatrix A(n, n);
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) A(i, j) = nd(rng);
+        for (int j = 0; j < n; ++j)
+            A(i, j) = nd(rng);
     gpr::EigenMatrix C = A.transpose() * A;
     C.diagonal().array() += 1.0;
     return C;

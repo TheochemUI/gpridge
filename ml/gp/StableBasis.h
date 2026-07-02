@@ -71,8 +71,8 @@ public:
     }
 
     // Eigenfunctions phi_n(x) and their shape-parameter (hyperparameter)
-    // derivative d phi_n/d eps, evaluated together via the normalized recurrence
-    // carried in parallel. Closed forms verified in
+    // derivative d phi_n/d eps, evaluated together via the normalized
+    // recurrence carried in parallel. Closed forms verified in
     // scripts/derive_hssvd_eps_gradient.py. Needed for the tensor dA path:
     // dA = dPhi diag(sqrt_lam) + Phi diag(d sqrt_lam/d eps).
     void eigenfunctionsWithEpsDerivative(const Eigen::VectorXd& x,
@@ -80,7 +80,10 @@ public:
                                          Eigen::MatrixXd& dPhi_deps) const;
     // d sqrt(lambda_n)/d eps, length N.
     Eigen::VectorXd sqrtLambdaEpsDerivative() const;
-    const Eigen::VectorXd& sqrtLambda() const { return sqrt_lam_; }
+    const Eigen::VectorXd& sqrtLambda() const
+    {
+        return sqrt_lam_;
+    }
 
 private:
     // Hermite-Gaussian eigenfunctions phi_n(x), n=0..N-1, at the points x.
@@ -325,8 +328,8 @@ public:
     // Diagonal of A dK A, A=(K+sigma2 I)^-1, using the HS-SVD inverse
     // representation. This is the trace-local term needed for analytic
     // directional derivatives of the Gaussian LOO score.
-    Eigen::VectorXd noisyInverseSandwichDiagonal(
-        const Eigen::MatrixXd& dK, double sigma2) const;
+    Eigen::VectorXd noisyInverseSandwichDiagonal(const Eigen::MatrixXd& dK,
+                                                 double sigma2) const;
     double leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
         const Eigen::VectorXd& y, double sigma2,
         const Eigen::MatrixXd& dK) const;
@@ -487,8 +490,8 @@ public:
 
     // Energy tensor eigenfunctions Phi (m x N) and their derivative w.r.t. the
     // j-th descriptor dimension's shape parameter, d Phi/d eps_j (tensor-dA
-    // step 2): the same product as eigenTensor with dim j's 1D table swapped for
-    // its eps-derivative. The building block for dA = dPhi diag(sqrt_lam) +
+    // step 2): the same product as eigenTensor with dim j's 1D table swapped
+    // for its eps-derivative. The building block for dA = dPhi diag(sqrt_lam) +
     // Phi diag(d sqrt_lam/d eps).
     void eigenTensorEpsDerivative(const Eigen::MatrixXd& X, int j,
                                   Eigen::MatrixXd& Phi,

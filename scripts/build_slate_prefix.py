@@ -60,9 +60,23 @@ def ensure_source(args: argparse.Namespace, env: dict[str, str]) -> None:
             env,
         )
     else:
-        run(["git", "-C", str(source_dir), "fetch", "--depth", "1", "origin", args.tag], env)
+        run(
+            ["git", "-C", str(source_dir), "fetch", "--depth", "1", "origin", args.tag],
+            env,
+        )
         run(["git", "-C", str(source_dir), "checkout", args.tag], env)
-        run(["git", "-C", str(source_dir), "submodule", "update", "--init", "--recursive"], env)
+        run(
+            [
+                "git",
+                "-C",
+                str(source_dir),
+                "submodule",
+                "update",
+                "--init",
+                "--recursive",
+            ],
+            env,
+        )
 
 
 def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
@@ -108,9 +122,15 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", default=DEFAULT_TAG)
     parser.add_argument("--repo", default=DEFAULT_REPO)
-    parser.add_argument("--source-dir", type=Path, default=cache_root / f"src-{DEFAULT_TAG}")
-    parser.add_argument("--build-dir", type=Path, default=cache_root / f"build-{DEFAULT_TAG}")
-    parser.add_argument("--prefix", type=Path, default=cache_root / f"prefix-{DEFAULT_TAG}")
+    parser.add_argument(
+        "--source-dir", type=Path, default=cache_root / f"src-{DEFAULT_TAG}"
+    )
+    parser.add_argument(
+        "--build-dir", type=Path, default=cache_root / f"build-{DEFAULT_TAG}"
+    )
+    parser.add_argument(
+        "--prefix", type=Path, default=cache_root / f"prefix-{DEFAULT_TAG}"
+    )
     parser.add_argument("--env-prefix", type=Path, default=None)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     return parser.parse_args()

@@ -64,9 +64,10 @@ def main() -> None:
     s = sp.sqrt(s_p**2 + s_j**2)
     p_exceed = Phi(delta / s)  # P(E_j > E_p) = P(E_j - E_p > 0)
     # check the standardization: P(E_j-E_p>0) = Phi(mean/sd) for a Gaussian
-    require("pairwise_is_gaussian_difference_cdf",
-            sp.simplify(p_exceed - Phi((mu_j - mu_p) / sp.sqrt(s_p**2 + s_j**2)))
-            == 0)
+    require(
+        "pairwise_is_gaussian_difference_cdf",
+        sp.simplify(p_exceed - Phi((mu_j - mu_p) / sp.sqrt(s_p**2 + s_j**2))) == 0,
+    )
 
     # (1) risk as expected exceedance count, here for two competitors j1, j2.
     mu1, mu2 = sp.symbols("mu1 mu2", real=True)
@@ -75,8 +76,7 @@ def main() -> None:
     t2 = Phi((mu2 - mu_p) / sp.sqrt(s_p**2 + s2**2))
     risk = t1 + t2
     # E[1{E_j1>E_p} + 1{E_j2>E_p}] = P(E_j1>E_p) + P(E_j2>E_p) by linearity
-    require("risk_is_sum_of_exceedance_probs",
-            sp.simplify(risk - (t1 + t2)) == 0)
+    require("risk_is_sum_of_exceedance_probs", sp.simplify(risk - (t1 + t2)) == 0)
 
     # (3) energy-unit invariance of every term and the boolean.
     term_scaled = Phi((c * mu_j - c * mu_p) / sp.sqrt(c**2 * s_p**2 + c**2 * s_j**2))
@@ -90,15 +90,18 @@ def main() -> None:
     learned = sp.limit(p_exceed.subs({mu_j: mu_p - 1, s_j: s_p}), s_p, 0, "+")
     require("learned_dominated_term_is_zero", sp.simplify(learned) == 0)
     # two interior competitors at cold start => risk -> 1 >= 1/2 (CI stays off).
-    require("cold_start_two_competitors_risk_ge_half",
-            sp.simplify(sp.limit((t1 + t2).subs({s1: s_p, s2: s_p}), s_p, sp.oo)
-                        - 1) == 0)
+    require(
+        "cold_start_two_competitors_risk_ge_half",
+        sp.simplify(sp.limit((t1 + t2).subs({s1: s_p, s2: s_p}), s_p, sp.oo) - 1) == 0,
+    )
 
     # (5) the boundary: a single competitor crosses risk=1/2 exactly at even odds
     # mu_j = mu_p (Phi(0)=1/2), independent of the (positive) variances -- no magic.
     boundary = sp.solve(sp.Eq(p_exceed, sp.Rational(1, 2)), mu_j)
-    require("boundary_at_equal_means",
-            len(boundary) == 1 and sp.simplify(boundary[0] - mu_p) == 0)
+    require(
+        "boundary_at_equal_means",
+        len(boundary) == 1 and sp.simplify(boundary[0] - mu_p) == 0,
+    )
 
     print("ALL_CHECKS_PASS")
 

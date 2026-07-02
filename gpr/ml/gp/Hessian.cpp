@@ -67,14 +67,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         training_geom = &local_geom;
     }
     if (training_geom != nullptr) {
-        derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
-            *training_geom, x, x_ind, uDdim, direction, first, second,
-            /*serial_per_rank=*/false);
+        derivatives_ready =
+            assembleDirectionalCovarianceDerivativesFromGeometry(
+                *training_geom, x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/false);
     }
     if (!derivatives_ready) {
-        assembleDirectionalCovarianceDerivatives(
-            x, x_ind, uDdim, direction, first, second,
-            /*serial_per_rank=*/false);
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second,
+                                                 /*serial_per_rank=*/false);
     }
 
     if (first.size() == 0 || second.size() == 0) return false;
@@ -106,12 +107,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             trace_ae = (Q.array() * (second * Qshrink).array()).sum();
         } else if (inv_noise > 0.0) {
             solve_first =
-                inv_noise *
-                (first - Qshrink * (Q.transpose() * first));
+                inv_noise * (first - Qshrink * (Q.transpose() * first));
             const double projected_trace =
                 (Q.array() * (second * Qshrink).array()).sum();
-            trace_ae =
-                inv_noise * (second.trace() - projected_trace);
+            trace_ae = inv_noise * (second.trace() - projected_trace);
         } else {
             return false;
         }
@@ -224,8 +223,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (!use_hssvd_curvature && use_hssvd_backend_ &&
         use_hssvd_objective_contractions_) {
         const double total_sigma2 =
-            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
-            jitter_sigma2;
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         auto install_noisy_hssvd_objective =
             [&](const StableBasisND& basis, const Eigen::VectorXd& y_factor,
                 const bool unpermute_from_factor_layout) {
@@ -295,9 +293,8 @@ bool GaussianProcessRegression::assembleExactHessian(
                     if (use_correction_) {
                         const double K_sum = noisy_cov.diagonal().sum();
                         const Eigen::Index n_ind = noisy_cov.rows();
-                        const double denom =
-                            1.0 / correction_eps_ -
-                            static_cast<double>(n_ind * n_ind);
+                        const double denom = 1.0 / correction_eps_ -
+                                             static_cast<double>(n_ind * n_ind);
                         if (std::abs(denom) > 1e-30) {
                             const double corr = K_sum * K_sum / denom;
                             noisy_cov.diagonal().array() += corr;
@@ -342,17 +339,17 @@ bool GaussianProcessRegression::assembleExactHessian(
     EigenMatrix invC;
     if (!use_hssvd_curvature) {
         if (b.rows() != y.rows() || L.rows() == 0) {
-        // A stable-basis or scoped-sample fit can consume the shared
-        // factor cache and leave the dense mirror empty while the
-        // decomposed flag still reads true; the mean solve aborts by
-        // contract on a consumed factor, so re-create it from the
-        // current training state first.
-        if (L.rows() == 0 && x.rows() > 0) {
-            (void)decomposeCovarianceMatrix(x, x_ind);
-            if (!is_decomposed_succesfully) return false;
+            // A stable-basis or scoped-sample fit can consume the shared
+            // factor cache and leave the dense mirror empty while the
+            // decomposed flag still reads true; the mean solve aborts by
+            // contract on a consumed factor, so re-create it from the
+            // current training state first.
+            if (L.rows() == 0 && x.rows() > 0) {
+                (void)decomposeCovarianceMatrix(x, x_ind);
+                if (!is_decomposed_succesfully) return false;
+            }
+            calculateMeanPrediction(y);
         }
-        calculateMeanPrediction(y);
-    }
         alpha = linalg::back_solve(L, b);
         if (!use_solve_based_trace) {
             invC = linalg::cholesky_inverse(L);
@@ -579,10 +576,9 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     };
 
     const linalg::ProbeExecutor probe_exec;
-    const Eigen::VectorXd probe_values =
-        probe_exec.run(n_probes, probe_by_index,
-                       linalg::KernelInverse::Kind::RankLocal,
-                       linalg::MpiContext::local());
+    const Eigen::VectorXd probe_values = probe_exec.run(
+        n_probes, probe_by_index, linalg::KernelInverse::Kind::RankLocal,
+        linalg::MpiContext::local());
     if (probe_values.size() != n_probes || !probe_values.allFinite()) {
         return false;
     }

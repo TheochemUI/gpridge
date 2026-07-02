@@ -24,9 +24,12 @@ def main() -> None:
 
     assert sp.simplify(normalized_deficit.subs(variance, 0)) == 0
     assert sp.simplify(normalized_deficit.subs(variance, threshold) - 1) == 0
-    assert sp.simplify(
-        normalized_deficit.subs(variance, threshold * (1 + eps)) - (1 + eps)
-    ) == 0
+    assert (
+        sp.simplify(
+            normalized_deficit.subs(variance, threshold * (1 + eps)) - (1 + eps)
+        )
+        == 0
+    )
 
     print("ALL_CHECKS_PASS")
 

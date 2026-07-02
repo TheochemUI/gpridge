@@ -20,8 +20,7 @@ namespace io {
 // file-open modes). Keeps the dependency chain at raw libhdf5, so the
 // EESSI HDF5 module is usable without the conda-forge HighFive SONAME
 // pin dragging conda HDF5 along at link time.
-class H5Dumper
-{
+class H5Dumper {
 public:
     enum class Mode { OpenOrCreate, Overwrite };
 

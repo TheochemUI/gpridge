@@ -19,8 +19,7 @@ TEST(CutlassGemmTest, DefaultBuildReportsCutlassUnavailable)
 
     const gpr::EigenMatrix A = gpr::EigenMatrix::Identity(2, 2);
     const gpr::EigenMatrix B = gpr::EigenMatrix::Identity(2, 2);
-    EXPECT_THROW((void)gpr::linalg::cutlass::gemm_nn(A, B),
-                 std::logic_error);
+    EXPECT_THROW((void)gpr::linalg::cutlass::gemm_nn(A, B), std::logic_error);
 #else
     GTEST_SKIP() << "CUTLASS-enabled builds exercise the CUDA path.";
 #endif
@@ -42,13 +41,8 @@ TEST(CutlassGemmTest, GemmMatchesEigenWhenCutlassIsAvailable)
 
     gpr::EigenMatrix A(3, 4);
     gpr::EigenMatrix B(4, 2);
-    A << 1.0, 2.0, -1.0, 0.5,
-         0.0, -3.0, 4.0, 2.0,
-         5.0, 1.0, 2.5, -2.0;
-    B << 2.0, -1.0,
-         0.5, 3.0,
-         -4.0, 2.0,
-         1.5, 0.25;
+    A << 1.0, 2.0, -1.0, 0.5, 0.0, -3.0, 4.0, 2.0, 5.0, 1.0, 2.5, -2.0;
+    B << 2.0, -1.0, 0.5, 3.0, -4.0, 2.0, 1.5, 0.25;
 
     const gpr::EigenMatrix C = gpr::linalg::cutlass::gemm_nn(A, B);
     const gpr::EigenMatrix ref = A * B;

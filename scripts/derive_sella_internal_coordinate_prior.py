@@ -26,9 +26,7 @@ def require_true(name: str, expr: sp.Boolean) -> None:
 
 def main() -> None:
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
-    dax, day, daz, dbx, dby, dbz = sp.symbols(
-        "dax day daz dbx dby dbz", real=True
-    )
+    dax, day, daz, dbx, dby, dbz = sp.symbols("dax day daz dbx dby dbz", real=True)
     s1, s2 = sp.symbols("s1 s2", positive=True)
     q1, q2, q1r, q2r = sp.symbols("q1 q2 q1r q2r", real=True)
     c11, c12, c22 = sp.symbols("c11 c12 c22", real=True)
@@ -63,11 +61,10 @@ def main() -> None:
     Sigma = sp.diag(s1**2, s2**2)
     D = sp.diag(c11, c22)
     residual = (q - qref).T * Sigma.inv() * (q - qref)
-    scaled_residual = (
-        (D * q - D * qref).T * (D * Sigma * D).inv() * (D * q - D * qref)
+    scaled_residual = (D * q - D * qref).T * (D * Sigma * D).inv() * (D * q - D * qref)
+    require_zero(
+        "gaussian_internal_prior_scale_invariance", residual[0] - scaled_residual[0]
     )
-    require_zero("gaussian_internal_prior_scale_invariance",
-                 residual[0] - scaled_residual[0])
 
     C = sp.Matrix([[1, 1, 0], [0, 0, 1]])
     Ufree = sp.Matrix([[1], [-1], [0]]) / sp.sqrt(2)
@@ -79,9 +76,9 @@ def main() -> None:
     xi_scaled = scale * xi + shift
     xj_scaled = scale * xj + shift
     xk_scaled = scale * xk + shift
-    gabriel_margin_scaled = (
-        xk_scaled - (xi_scaled + xj_scaled) / 2
-    ) ** 2 - (xj_scaled - xi_scaled) ** 2 / 4
+    gabriel_margin_scaled = (xk_scaled - (xi_scaled + xj_scaled) / 2) ** 2 - (
+        xj_scaled - xi_scaled
+    ) ** 2 / 4
     require_zero(
         "gabriel_margin_scale_translation_equivariance",
         gabriel_margin_scaled - scale**2 * gabriel_margin,

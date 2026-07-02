@@ -22,8 +22,8 @@
 #include <vector>
 
 #include "../../backend/Macros.h"
-#include "../Enums.h"
 #include "../../structures/Structures.h"
+#include "../Enums.h"
 
 namespace gpr {
 
@@ -124,10 +124,12 @@ public:
      * @param k Neighbourhood size
      * @return Ascending-sorted row indices of the k nearest points
      */
-    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new,
-                                     int k) const;
+    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new, int k) const;
 
-    int nTraining() const { return static_cast<int>(R_train_.rows()); }
+    int nTraining() const
+    {
+        return static_cast<int>(R_train_.rows());
+    }
 
 private:
     EigenMatrix R_train_;  // (n_samples x dim)

@@ -118,7 +118,10 @@ public:
     // True iff libscalapack loaded and every required symbol resolved. Backend
     // dispatch must check this before calling any member; otherwise fall back
     // to the Eigen serial path.
-    bool available() const noexcept { return available_; }
+    bool available() const noexcept
+    {
+        return available_;
+    }
 
 private:
     void* handle_ = nullptr;
@@ -136,8 +139,8 @@ private:
         // conda-forge scalapack 2.1.0 bundles BLACS into libscalapack.so; try
         // the bare soname and common ABI versions. RTLD_GLOBAL so the loaded
         // ScaLAPACK resolves MPI against this process's linked libmpi.
-        const char* names[] = {"libscalapack.so",   "libscalapack.so.2",
-                               "libscalapack.so.2.1", "libscalapack.so.1",
+        const char* names[] = {"libscalapack.so",         "libscalapack.so.2",
+                               "libscalapack.so.2.1",     "libscalapack.so.1",
                                "libscalapack-openmpi.so", nullptr};
         for (int i = 0; names[i]; ++i) {
             handle_ = dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
@@ -238,20 +241,18 @@ inline void pdgesvd_(const char* jobu, const char* jobvt, const int* m,
                      const int* ivt, const int* jvt, const int* descvt,
                      double* work, const int* lwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdgesvd(jobu, jobvt, m, n, a, ia, ja,
-                                                  desca, s, u, iu, ju, descu, vt,
-                                                  ivt, jvt, descvt, work, lwork,
-                                                  info);
+    gpr::linalg::ScalapackLib::instance().pdgesvd(
+        jobu, jobvt, m, n, a, ia, ja, desca, s, u, iu, ju, descu, vt, ivt, jvt,
+        descvt, work, lwork, info);
 }
-inline void pdsyev_(const char* jobz, const char* uplo, const int* n,
-                    double* a, const int* ia, const int* ja, const int* desca,
-                    double* w, double* z, const int* iz, const int* jz,
-                    const int* descz, double* work, const int* lwork,
-                    int* info)
+inline void pdsyev_(const char* jobz, const char* uplo, const int* n, double* a,
+                    const int* ia, const int* ja, const int* desca, double* w,
+                    double* z, const int* iz, const int* jz, const int* descz,
+                    double* work, const int* lwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyev(
-        jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
-        info);
+    gpr::linalg::ScalapackLib::instance().pdsyev(jobz, uplo, n, a, ia, ja,
+                                                 desca, w, z, iz, jz, descz,
+                                                 work, lwork, info);
 }
 inline bool pdsyevr_available_()
 {
@@ -266,8 +267,8 @@ inline void pdsyevr_(const char* jobz, const char* range, const char* uplo,
                      const int* liwork, int* info)
 {
     gpr::linalg::ScalapackLib::instance().pdsyevr(
-        jobz, range, uplo, n, a, ia, ja, desca, vl, vu, il, iu, m, nz, w, z,
-        iz, jz, descz, work, lwork, iwork, liwork, info);
+        jobz, range, uplo, n, a, ia, ja, desca, vl, vu, il, iu, m, nz, w, z, iz,
+        jz, descz, work, lwork, iwork, liwork, info);
 }
 inline void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
                      const int* ja, const int* desca, int* info)
@@ -309,9 +310,8 @@ inline void pdsyrk_(const char* uplo, const char* trans, const int* n,
                     const double* beta, double* c, const int* ic, const int* jc,
                     const int* descc)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyrk(uplo, trans, n, k, alpha, a, ia,
-                                                 ja, desca, beta, c, ic, jc,
-                                                 descc);
+    gpr::linalg::ScalapackLib::instance().pdsyrk(
+        uplo, trans, n, k, alpha, a, ia, ja, desca, beta, c, ic, jc, descc);
 }
 inline void pdtran_(const int* m, const int* n, const double* alpha,
                     const double* a, const int* ia, const int* ja,

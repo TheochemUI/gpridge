@@ -54,6 +54,7 @@ Run via the symbolic pixi feature:
 
     pixi run -e symbolic pytest python/tests/test_sympy_kernel_approximations.py -v
 """
+
 import numpy as np
 import sympy as sp
 
@@ -70,7 +71,7 @@ def _build_3pt_gp_problem():
     xs = [0, 1, 2]
     n = len(xs)
     # Squared-exp kernel. Diagonal = 1.
-    K = sp.Matrix(n, n, lambda i, j: sp.exp(-(xs[i] - xs[j]) ** 2 / ls**2))
+    K = sp.Matrix(n, n, lambda i, j: sp.exp(-((xs[i] - xs[j]) ** 2) / ls**2))
     K_y = K + sn**2 * sp.eye(n)
     y_syms = sp.symbols("y0 y1 y2", real=True)
     y = sp.Matrix(y_syms)
@@ -136,7 +137,7 @@ def test_kernel_perturbation_propagates_through_gradient():
         # perturbation theory does not apply at this theta.
         assert residual <= 100.0 * eps_val**2 + 1e-12, (
             f"Linearization residual {residual} exceeds O(eps^2) = "
-            f"{100.0 * eps_val ** 2} at eps={eps_val}. The perturbation "
+            f"{100.0 * eps_val**2} at eps={eps_val}. The perturbation "
             f"theorem breaks down -- check that the kernel is non-"
             f"degenerate at the test point."
         )
@@ -148,10 +149,10 @@ def test_kernel_perturbation_propagates_through_gradient():
     sens_coeff = sp.diff(grad_pert_ls, eps).subs(eps, 0)
     sens_val = float(sens_coeff.subs(subs_base).evalf())
     assert np.isfinite(sens_val), (
-        f"Sensitivity coefficient is non-finite at the test point. The "
-        f"perturbation theorem requires the gradient to be smooth in eps "
-        f"at eps = 0, i.e. K_y is non-singular and the trace formula is "
-        f"differentiable."
+        "Sensitivity coefficient is non-finite at the test point. The "
+        "perturbation theorem requires the gradient to be smooth in eps "
+        "at eps = 0, i.e. K_y is non-singular and the trace formula is "
+        "differentiable."
     )
     # The ratio |sens_val / g0| is the relative gradient sensitivity --
     # a kernel implementation that holds ||E||_F / ||K||_F <= 1e-6
@@ -190,9 +191,7 @@ def test_kernel_perturbation_propagates_through_gradient():
 # ----------------------------------------------------------------------
 def test_cache_bias_grows_with_new_observation():
     ls, sn = sp.symbols("ls sn", positive=True, real=True)
-    y0_a, y0_b, y_new, x_query = sp.symbols(
-        "y0_a y0_b y_new x_query", real=True
-    )
+    y0_a, y0_b, y_new, x_query = sp.symbols("y0_a y0_b y_new x_query", real=True)
 
     # Stage 0: training set X_0 = (0, 1), y_0 = (y0_a, y0_b).
     K_0 = sp.Matrix(
@@ -205,8 +204,7 @@ def test_cache_bias_grows_with_new_observation():
     y_0 = sp.Matrix([[y0_a], [y0_b]])
     alpha_0 = K_0_y.inv() * y_0
     k_q_0 = sp.Matrix(
-        [[sp.exp(-(x_query - 0) ** 2 / ls**2),
-          sp.exp(-(x_query - 1) ** 2 / ls**2)]]
+        [[sp.exp(-((x_query - 0) ** 2) / ls**2), sp.exp(-((x_query - 1) ** 2) / ls**2)]]
     )
     mu_cached = (k_q_0 * alpha_0)[0, 0]
 
@@ -224,9 +222,9 @@ def test_cache_bias_grows_with_new_observation():
     k_q_t = sp.Matrix(
         [
             [
-                sp.exp(-(x_query - 0) ** 2 / ls**2),
-                sp.exp(-(x_query - 1) ** 2 / ls**2),
-                sp.exp(-(x_query - 2) ** 2 / ls**2),
+                sp.exp(-((x_query - 0) ** 2) / ls**2),
+                sp.exp(-((x_query - 1) ** 2) / ls**2),
+                sp.exp(-((x_query - 2) ** 2) / ls**2),
             ]
         ]
     )
@@ -237,8 +235,7 @@ def test_cache_bias_grows_with_new_observation():
     # with y_new (the new observation's residual against the
     # cached-fit's extrapolation at x = 2).
     bias = mu_uncached - mu_cached
-    subs = {ls: 1.0, sn: 0.1, y0_a: 1.0, y0_b: 0.5, y_new: -0.3,
-            x_query: 0.5}
+    subs = {ls: 1.0, sn: 0.1, y0_a: 1.0, y0_b: 0.5, y_new: -0.3, x_query: 0.5}
     bias_val = float(bias.subs(subs).evalf())
     assert abs(bias_val) > 1e-3, (
         f"Cache bias = {bias_val} at the test point is too small to be "
@@ -304,20 +301,16 @@ def test_bma_vs_laplace_two_sigma_bound_from_total_variance():
     v_k = sp.Matrix([0.04, 0.05, 0.04])  # within-model variances
 
     # Weight schemes: w_LAP nearly uniform; w_BMA tilted by delta.
-    w_lap = sp.Matrix([sp.Rational(1, 3), sp.Rational(1, 3),
-                       sp.Rational(1, 3)])
+    w_lap = sp.Matrix([sp.Rational(1, 3), sp.Rational(1, 3), sp.Rational(1, 3)])
     delta = sp.symbols("delta", real=True)
     w_bma = sp.Matrix(
-        [sp.Rational(1, 3) + delta, sp.Rational(1, 3) - delta,
-         sp.Rational(1, 3)]
+        [sp.Rational(1, 3) + delta, sp.Rational(1, 3) - delta, sp.Rational(1, 3)]
     )
 
     def mixture_mean_var(w, mu, v):
         mu_bar = sum(w[k, 0] * mu[k, 0] for k in range(w.rows))
         within = sum(w[k, 0] * v[k, 0] for k in range(w.rows))
-        between = sum(
-            w[k, 0] * (mu[k, 0] - mu_bar) ** 2 for k in range(w.rows)
-        )
+        between = sum(w[k, 0] * (mu[k, 0] - mu_bar) ** 2 for k in range(w.rows))
         return mu_bar, within + between
 
     mu_bar_lap, var_lap = mixture_mean_var(w_lap, mu_k, v_k)
@@ -442,8 +435,7 @@ def test_serial_per_rank_kernel_assembly_invariant():
 # mode.
 # ----------------------------------------------------------------------
 def test_svgd_single_particle_gaussian_collapses_to_gradient_descent():
-    theta, mu, sigma = sp.symbols("theta mu sigma", real=True,
-                                  positive=True)
+    theta, mu, sigma = sp.symbols("theta mu sigma", real=True, positive=True)
     # Log-target (Gaussian): log p(theta) = -(theta - mu)^2 / (2 sigma^2)
     log_p = -((theta - mu) ** 2) / (2 * sigma**2)
     # Score = grad log p.
@@ -493,9 +485,7 @@ def test_svgd_single_particle_gaussian_collapses_to_gradient_descent():
     base = {mu: 0.0, sigma: 1.0, eps: 0.1}
     theta_curr = sp.Float(2.0)  # start far from mu = 0
     for _ in range(20):
-        theta_next = float(
-            update.subs({**base, theta: theta_curr}).evalf()
-        )
+        theta_next = float(update.subs({**base, theta: theta_curr}).evalf())
         theta_curr = sp.Float(theta_next)
     # After 20 steps with eps = 0.1 on N(0, 1), the contraction factor
     # is (1 - eps/sigma^2) = 0.9 per step, so |theta_20| = 2 * 0.9^20 ~
@@ -565,12 +555,9 @@ def test_bma_mean_equals_laplace_mean_at_quadratic_limit():
     # numerically. This catches any algebraic-simplification surprise
     # that sp.simplify might miss.
     sample_grids = [
-        {theta_k[0]: -1.0, theta_k[1]: 0.0, theta_k[2]: 1.0,
-         phi_curvature: 1.0},
-        {theta_k[0]: -2.0, theta_k[1]: 0.0, theta_k[2]: 2.0,
-         phi_curvature: 0.5},
-        {theta_k[0]: -0.5, theta_k[1]: 0.1, theta_k[2]: 0.7,
-         phi_curvature: 5.0},
+        {theta_k[0]: -1.0, theta_k[1]: 0.0, theta_k[2]: 1.0, phi_curvature: 1.0},
+        {theta_k[0]: -2.0, theta_k[1]: 0.0, theta_k[2]: 2.0, phi_curvature: 0.5},
+        {theta_k[0]: -0.5, theta_k[1]: 0.1, theta_k[2]: 0.7, phi_curvature: 5.0},
     ]
     for sub in sample_grids:
         b = float(mu_bma.subs(sub).evalf())
@@ -621,9 +608,7 @@ def test_bma_grid_integration_converges_to_posterior():
     for n_grid in refinement_levels:
         h = (t_hi - t_lo) / n_grid
         nodes = np.array([t_lo + (i + 0.5) * h for i in range(n_grid)])
-        w_vals = np.exp(
-            -0.5 * (nodes - mu0_val) ** 2 / sigma0_val**2
-        )
+        w_vals = np.exp(-0.5 * (nodes - mu0_val) ** 2 / sigma0_val**2)
         Z_num = float(np.sum(w_vals)) * h
         mean_num = float(np.sum(w_vals * nodes)) * h / Z_num
         errs.append(abs(mean_num - mean_exact_val))
@@ -751,5 +736,5 @@ def test_svgd_multi_particle_converges_to_posterior_moments():
     # collapse-to-point or particle-divergence regressions).
     assert sigma_target**2 / 4 < emp_var < 4 * sigma_target**2, (
         f"SVGD empirical variance {emp_var} far from target "
-        f"sigma^2 = {sigma_target ** 2} after T={T} iters."
+        f"sigma^2 = {sigma_target**2} after T={T} iters."
     )

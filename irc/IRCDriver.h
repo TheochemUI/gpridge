@@ -62,7 +62,6 @@
 #define GPR_IRC_IRCDRIVER_H_
 
 #include <Eigen/Dense>
-
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -121,15 +120,15 @@ struct IRCOptions {
 };
 
 struct IRCStep {
-    Eigen::VectorXd positions;     // plain Cartesians, length 3N
-    Eigen::VectorXd gradient;      // plain Cartesians, length 3N
+    Eigen::VectorXd positions;  // plain Cartesians, length 3N
+    Eigen::VectorXd gradient;   // plain Cartesians, length 3N
     double energy = 0.0;
-    double g_norm = 0.0;           // |g_mw|, mass-weighted
-    double cumulative_arc = 0.0;   // arc length in mass-weighted coords
+    double g_norm = 0.0;          // |g_mw|, mass-weighted
+    double cumulative_arc = 0.0;  // arc length in mass-weighted coords
 };
 
 struct IRCBranch {
-    std::vector<IRCStep> path;     // includes the saddle as path[0]
+    std::vector<IRCStep> path;  // includes the saddle as path[0]
     bool converged = false;
     int gradient_evals = 0;
     double final_energy = 0.0;
@@ -142,13 +141,13 @@ struct IRCResult {
 
 // Gradient functor: (positions) -> (energy, gradient).
 // Both vectors are length 3N in plain Cartesian.
-using GradientFn = std::function<
-    std::pair<double, Eigen::VectorXd>(const Eigen::VectorXd&)>;
+using GradientFn =
+    std::function<std::pair<double, Eigen::VectorXd>(const Eigen::VectorXd&)>;
 
 class IRCDriver {
 public:
     IRCDriver(GradientFn gradient_fn,
-              Eigen::VectorXd masses,             // length N (amu)
+              Eigen::VectorXd masses,  // length N (amu)
               IRCOptions options = {});
 
     // Trace the IRC from the saddle. The saddle Hessian is used only

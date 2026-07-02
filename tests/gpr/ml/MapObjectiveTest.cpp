@@ -2,11 +2,11 @@
 // Copyright (c) 2022 Theochem
 // See LICENSE for details.
 
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
 #include <cmath>
 #include <limits>
-
-#include <gtest/gtest.h>
-#include <Eigen/Dense>
 
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/prior/PriorSqrtt.h"
@@ -15,13 +15,13 @@
 
 namespace {
 
-using funcmin::MapObjectiveConfig;
 using funcmin::applyMapPenalty;
 using funcmin::applyMapPenaltyGradient;
 using funcmin::mapBayesPriorWeight;
 using funcmin::mapConfigFromSettings;
 using funcmin::mapHalfCauchyASq;
 using funcmin::mapMaxLogMagnSigma2;
+using funcmin::MapObjectiveConfig;
 using funcmin::mapPenaltyDirectionalCurvature;
 
 // Fixed fixture used for annealed bit-identical checks and mode contrasts.
@@ -69,11 +69,11 @@ void defaultPenaltyReference(const Eigen::VectorXd& w, double signal_variance,
         const double ell_sq = std::exp(2.0 * w(i));
         const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
         if (denom_ls > 0.0) {
-            energy += bayes_prior_weight *
-                      (student_t_norm *
-                           std::log1p(ell_sq /
-                                      (student_t_nu * student_t_sigma_sq)) -
-                       w(i));
+            energy +=
+                bayes_prior_weight *
+                (student_t_norm *
+                     std::log1p(ell_sq / (student_t_nu * student_t_sigma_sq)) -
+                 w(i));
             if (gradient != nullptr) {
                 (*gradient)(i) +=
                     bayes_prior_weight *
@@ -96,7 +96,8 @@ void defaultPenaltyReference(const Eigen::VectorXd& w, double signal_variance,
 TEST(MapObjectiveTest, DefaultWeightModeIsAnnealed)
 {
     gpr::ScgOptimizationSettings settings;
-    EXPECT_EQ(settings.map_prior_weight_mode, gpr::MapPriorWeightMode::Annealed);
+    EXPECT_EQ(settings.map_prior_weight_mode,
+              gpr::MapPriorWeightMode::Annealed);
     gpr::GPRSetup setup;
     EXPECT_EQ(setup.map_prior_weight_mode, gpr::MapPriorWeightMode::Annealed);
     EXPECT_FALSE(setup.map_use_configured_priors);
@@ -188,7 +189,8 @@ TEST(MapObjectiveTest, ConfiguredPriorsDifferFromWeaklyInformativeDefaults)
 
     EXPECT_FALSE(std::abs(e_def - e_cfg) < 1e-14)
         << "configured PriorSqrtt/PriorT must change the MAP penalty; "
-           "e_def=" << e_def << " e_cfg=" << e_cfg;
+           "e_def="
+        << e_def << " e_cfg=" << e_cfg;
 
     // Configured path must actually call PriorSqrtt for magn: recompute
     // independently through the shipped Prior class and check agreement.
@@ -252,8 +254,7 @@ TEST(MapObjectiveTest, DirectionalCurvatureMatchesDefaultPriorFormulas)
     const double denom = half_cauchy_A_sq + sigma_m_sq;
     const double half_cauchy_curv =
         denom > 0.0 ? half_cauchy_A_sq * sigma_m_sq / (denom * denom) : 0.0;
-    double expected =
-        bayes_prior_weight * half_cauchy_curv * p(0) * p(0);
+    double expected = bayes_prior_weight * half_cauchy_curv * p(0) * p(0);
     constexpr double student_t_nu = 4.0;
     constexpr double student_t_sigma_sq = 1.0;
     constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);

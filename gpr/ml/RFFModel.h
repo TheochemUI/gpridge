@@ -5,9 +5,8 @@
 #ifndef GPR_ML_RFFMODEL_H_
 #define GPR_ML_RFFMODEL_H_
 
-#include <memory>
-
 #include <Eigen/Dense>
+#include <memory>
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -62,12 +61,9 @@ public:
      * @param noise_var Energy observation noise variance.
      * @param grad_noise_var Gradient observation noise variance.
      */
-    void build(SexpatCF& kernel,
-               const AtomsConfiguration& conf_info,
-               const Observation& training_data,
-               int D_rff,
-               double noise_var = 1e-6,
-               double grad_noise_var = 1e-4);
+    void build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
+               const Observation& training_data, int D_rff,
+               double noise_var = 1e-6, double grad_noise_var = 1e-4);
 
     /**
      * @brief Predict energy and gradient at test configurations.
@@ -88,7 +84,10 @@ public:
      */
     void calculateVariance(Observation& image) const;
 
-    bool isBuilt() const { return built_; }
+    bool isBuilt() const
+    {
+        return built_;
+    }
     [[nodiscard]] NormalEquationBackend normalEquationBackend() const noexcept
     {
         return normal_equation_backend_;
@@ -110,11 +109,11 @@ private:
     NormalEquationBackend normal_equation_backend_ =
         NormalEquationBackend::Eigen;
 
-    EigenMatrix W_;            // (D_rff x d_feat) frequency matrix
-    Eigen::VectorXd b_;        // (D_rff,) random phases
-    double c_ = 0.0;          // sigma * sqrt(2/D_rff)
+    EigenMatrix W_;      // (D_rff x d_feat) frequency matrix
+    Eigen::VectorXd b_;  // (D_rff,) random phases
+    double c_ = 0.0;     // sigma * sqrt(2/D_rff)
 
-    Eigen::VectorXd alpha_;    // (D_rff + 1,) BLR weights (last entry = const)
+    Eigen::VectorXd alpha_;  // (D_rff + 1,) BLR weights (last entry = const)
 
     // KernelInverse over the BLR system A = sum_r Z_r^T diag(prec_r) Z_r + I.
     // Held by unique_ptr so the concrete impl is selected at build()-time:
@@ -131,10 +130,10 @@ private:
     // through the abstract base, no #ifdef leakage into the predict path.
     std::unique_ptr<linalg::KernelInverse> inverse_;
 
-    double e_ref_ = 0.0;       // training_data.E(0, 0); subtracted before
-                               // BLR fit, added back to predict mean for
-                               // numerical stability (matches ChemGP's
-                               // RFF integration in chemgp-core/src/predict.rs).
+    double e_ref_ = 0.0;  // training_data.E(0, 0); subtracted before
+                          // BLR fit, added back to predict mean for
+                          // numerical stability (matches ChemGP's
+                          // RFF integration in chemgp-core/src/predict.rs).
 
     AtomsConfiguration conf_info_;
 };

@@ -60,11 +60,14 @@ def main() -> None:
     # The two orders are not identical. The first-order d2 term is generically
     # nonzero.
     first_order = sp.expand(diff.subs({d1: 0, d3: 0}))  # isolate the d2 term
-    require("fp_orders_differ_at_first_order",
-            sp.simplify(first_order - d2 * ((x1 + x2) - (x3 + x4))) == 0)
-    require("fp_difference_generically_nonzero",
-            sp.simplify(first_order.subs({x1: 1, x2: 1, x3: 0, x4: 0, d2: 1}))
-            == 2)  # concrete witness: nonzero
+    require(
+        "fp_orders_differ_at_first_order",
+        sp.simplify(first_order - d2 * ((x1 + x2) - (x3 + x4))) == 0,
+    )
+    require(
+        "fp_difference_generically_nonzero",
+        sp.simplify(first_order.subs({x1: 1, x2: 1, x3: 0, x4: 0, d2: 1})) == 2,
+    )  # concrete witness: nonzero
 
     # (3) Canonical-order reduction is partition-invariant. Model the
     # accumulation as a left fold over the index-sorted sequence; two different
@@ -90,8 +93,10 @@ def main() -> None:
     xk = sp.symbols("xk", real=True)
     step_np1 = xk - alpha * g_np1
     step_np6 = xk - alpha * g_np6
-    require("trajectory_invariant_under_equal_assembled_inputs",
-            sp.simplify((step_np1 - step_np6).subs(g_np6, g_np1)) == 0)
+    require(
+        "trajectory_invariant_under_equal_assembled_inputs",
+        sp.simplify((step_np1 - step_np6).subs(g_np6, g_np1)) == 0,
+    )
 
     print("ALL_CHECKS_PASS")
 

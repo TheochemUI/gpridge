@@ -32,7 +32,8 @@ namespace {
 
 class ScalapackMPIConsistencyTest : public ::testing::Test {
 protected:
-    gpr::InputParameters makeParams() {
+    gpr::InputParameters makeParams()
+    {
         gpr::InputParameters p;
         p.dimer_sep.value = 0.01;
         p.method_rot.value = "LBFGS_alg";
@@ -106,7 +107,8 @@ protected:
         return p;
     }
 
-    gpr::AtomsConfiguration makeConfig() {
+    gpr::AtomsConfiguration makeConfig()
+    {
         gpr::AtomsConfiguration cfg;
         gpr::Index_t n_atoms = 2;
         cfg.positions.resize(1, 3 * n_atoms);
@@ -145,7 +147,8 @@ protected:
         int gpr_calls;
     };
 
-    DimerResult runDimer() {
+    DimerResult runDimer()
+    {
 #ifdef GPR_LINALG_SCALAPACK
         // Force MPI_Init early via DistributedState's idempotent initialiser.
         // The dimer HDF5 trace writer uses MPI_Initialized for rank gating,
@@ -155,19 +158,23 @@ protected:
         auto params = makeParams();
         auto atoms_config = makeConfig();
 
-        pot::PotentialWrapper pot(
-            []([[maybe_unused]] long N, const double* R, const int*, double* F,
-               double* U, double*, const double*) {
-                const double k = 1.0, r0 = 2.9;
-                double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
-                double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-10) r = 1e-10;
-                double dr = r - r0;
-                if (U) *U = 0.5 * k * dr * dr;
-                double f_mag = -k * dr / r;
-                F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-                F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
-            });
+        pot::PotentialWrapper pot([]([[maybe_unused]] long N, const double* R,
+                                     const int*, double* F, double* U, double*,
+                                     const double*) {
+            const double k = 1.0, r0 = 2.9;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            double f_mag = -k * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
 
         gpr::Observation init_mid;
         init_mid.R.resize(1, 6);
@@ -294,8 +301,9 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
     gpr::linalg::DistributedState::instance().initialize();
 
     int local_oracle_calls = 0;
-    auto oracle = [&local_oracle_calls](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&local_oracle_calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         ++local_oracle_calls;
         const double energy = 0.5 * x.squaredNorm();
         return {energy, x};
@@ -431,8 +439,7 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     // Verify all ranks agree on log-det
     double ld_max = 0.0;
     MPI_Allreduce(&ld, &ld_max, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-    EXPECT_NEAR(ld, ld_max, 1e-12)
-        << "All ranks must compute the same log-det";
+    EXPECT_NEAR(ld, ld_max, 1e-12) << "All ranks must compute the same log-det";
 #endif
 }
 

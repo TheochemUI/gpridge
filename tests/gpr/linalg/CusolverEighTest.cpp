@@ -35,7 +35,8 @@ Eigen::MatrixXd makeSymFixture(int n)
     std::normal_distribution<double> nd(0.0, 1.0);
     Eigen::MatrixXd A(n, n);
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) A(i, j) = nd(rng);
+        for (int j = 0; j < n; ++j)
+            A(i, j) = nd(rng);
     Eigen::MatrixXd K = A * A.transpose();
     K.diagonal().array() += 1e-2;
     return 0.5 * (K + K.transpose());
@@ -56,8 +57,7 @@ void expectMatchesReference(const Eigen::MatrixXd& sym,
 
     // Ascending eigenvalues match elementwise.
     for (Eigen::Index i = 0; i < evals.size(); ++i)
-        EXPECT_NEAR(evals(i), ref.eigenvalues()(i), tol)
-            << "eigenvalue " << i;
+        EXPECT_NEAR(evals(i), ref.eigenvalues()(i), tol) << "eigenvalue " << i;
 
     // Reconstruction is sign-invariant and orthogonality-aware.
     const Eigen::MatrixXd recon =
@@ -66,9 +66,9 @@ void expectMatchesReference(const Eigen::MatrixXd& sym,
 
     // Columns are orthonormal.
     const Eigen::MatrixXd gram = evecs.transpose() * evecs;
-    EXPECT_LT((gram - Eigen::MatrixXd::Identity(gram.rows(), gram.cols()))
-                  .norm(),
-              tol * std::sqrt(static_cast<double>(gram.rows())));
+    EXPECT_LT(
+        (gram - Eigen::MatrixXd::Identity(gram.rows(), gram.cols())).norm(),
+        tol * std::sqrt(static_cast<double>(gram.rows())));
 }
 
 TEST(CusolverEighTest, InstanceDoesNotCrash)

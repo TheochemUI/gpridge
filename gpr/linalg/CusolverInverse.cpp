@@ -18,7 +18,8 @@ bool CusolverInverse::factorise(const EigenMatrix& K)
 Eigen::VectorXd CusolverInverse::solve(const Eigen::VectorXd& b) const
 {
     if (!factored_) {
-        throw std::logic_error("CusolverInverse: solve called before factorise");
+        throw std::logic_error(
+            "CusolverInverse: solve called before factorise");
     }
     // K x = b  with K = L L^T:  L y = b (forward), L^T x = y (back).
     return back_solve(L_, forward_solve(L_, b));

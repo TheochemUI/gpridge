@@ -24,7 +24,10 @@ struct OieOracleConsensus {
     bool from_rejected = false;
     Eigen::VectorXd positions;
 
-    [[nodiscard]] bool has_oracle() const noexcept { return image_index >= 0; }
+    [[nodiscard]] bool has_oracle() const noexcept
+    {
+        return image_index >= 0;
+    }
 };
 
 struct OwnedImageState {
@@ -70,8 +73,8 @@ inline OwnedImageState allreduceOwnedImageState(
         valid_local[static_cast<std::size_t>(i)] =
             local_state.valid[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
     }
-    MPI_Allreduce(valid_local.data(), valid_global.data(), n, MPI_INT,
-                  MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(valid_local.data(), valid_global.data(), n, MPI_INT, MPI_MAX,
+                  MPI_COMM_WORLD);
     consensus.valid.resize(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
         consensus.valid[static_cast<std::size_t>(i)] =
@@ -124,8 +127,7 @@ inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
     consensus.resize(dim);
     if (rank == root_rank && dim > 0) consensus = local_vector;
     if (dim > 0) {
-        MPI_Bcast(consensus.data(), dim, MPI_DOUBLE, root_rank,
-                  MPI_COMM_WORLD);
+        MPI_Bcast(consensus.data(), dim, MPI_DOUBLE, root_rank, MPI_COMM_WORLD);
     }
 #endif
 
@@ -182,10 +184,11 @@ inline OieOracleConsensus broadcastOieOracleConsensus(
     return consensus;
 }
 
-inline void broadcastEndpointAssignmentState(
-    Eigen::VectorXd& positions, std::vector<int>& atomic_numbers,
-    std::vector<uint64_t>& atom_ids, std::vector<char>& moving_atoms,
-    int root_rank = 0)
+inline void broadcastEndpointAssignmentState(Eigen::VectorXd& positions,
+                                             std::vector<int>& atomic_numbers,
+                                             std::vector<uint64_t>& atom_ids,
+                                             std::vector<char>& moving_atoms,
+                                             int root_rank = 0)
 {
     (void)positions;
     (void)atomic_numbers;
@@ -213,8 +216,8 @@ inline void broadcastEndpointAssignmentState(
                  static_cast<int>(atom_ids.size()),
                  static_cast<int>(moving_atoms.size())};
     }
-    MPI_Bcast(sizes.data(), static_cast<int>(sizes.size()), MPI_INT,
-              root_rank, MPI_COMM_WORLD);
+    MPI_Bcast(sizes.data(), static_cast<int>(sizes.size()), MPI_INT, root_rank,
+              MPI_COMM_WORLD);
 
     positions.resize(sizes[0]);
     atomic_numbers.resize(static_cast<std::size_t>(sizes[1]));

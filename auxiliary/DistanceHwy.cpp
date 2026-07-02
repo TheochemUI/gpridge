@@ -6,10 +6,10 @@
 
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/auxiliary/DistanceHwy.cpp"
+#include "DistanceHwy.h"
+
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
-
-#include "DistanceHwy.h"
 
 HWY_BEFORE_NAMESPACE();
 namespace gpr {
@@ -19,8 +19,8 @@ namespace HWY_NAMESPACE {
 namespace hn = hwy::HWY_NAMESPACE;
 
 void AccumulateInvrDiffSq(double* HWY_RESTRICT dist,
-                           const double* HWY_RESTRICT src,
-                           double broadcast_val, double scale, int64_t count)
+                          const double* HWY_RESTRICT src, double broadcast_val,
+                          double scale, int64_t count)
 {
     const hn::ScalableTag<double> d;
     const size_t N = hn::Lanes(d);
@@ -57,8 +57,8 @@ namespace hwy_kernels {
 HWY_EXPORT(AccumulateInvrDiffSq);
 
 void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
-                              const double* HWY_RESTRICT src,
-                              double broadcast_val, double scale, int64_t count)
+                             const double* HWY_RESTRICT src,
+                             double broadcast_val, double scale, int64_t count)
 {
     HWY_DYNAMIC_DISPATCH(AccumulateInvrDiffSq)
     (dist, src, broadcast_val, scale, count);

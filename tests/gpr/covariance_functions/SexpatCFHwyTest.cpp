@@ -1,11 +1,14 @@
 #ifdef USE_HIGHWAY
 #include <gtest/gtest.h>
+
 #include <cfloat>
 #include <cmath>
 #include <vector>
+
 #include "../../../gpr/covariance_functions/SexpatCFHwy.h"
 
-TEST(SexpatCFHwy, HwyExpTruncateBasic) {
+TEST(SexpatCFHwy, HwyExpTruncateBasic)
+{
     std::vector<double> d = {0.0, 0.5, 1.0, 2.0, 3.0, 0.1, 0.8, 1.5, 2.5, 0.3};
     std::vector<double> C(d.size(), 0.0);
     double magnSigma2 = 2.0;
@@ -21,7 +24,8 @@ TEST(SexpatCFHwy, HwyExpTruncateBasic) {
     }
 }
 
-TEST(SexpatCFHwy, HwyExpTruncateTruncation) {
+TEST(SexpatCFHwy, HwyExpTruncateTruncation)
+{
     std::vector<double> d = {100.0, 50.0, 30.0, 200.0};
     std::vector<double> C(d.size(), 999.0);
     double magnSigma2 = 1.0;
@@ -36,14 +40,17 @@ TEST(SexpatCFHwy, HwyExpTruncateTruncation) {
     }
 }
 
-TEST(SexpatCFHwy, HwyExpTruncateSqBasic) {
-    std::vector<double> d_sq = {0.0, 0.25, 1.0, 4.0, 0.01, 0.64, 2.25, 6.25, 9.0, 0.09};
+TEST(SexpatCFHwy, HwyExpTruncateSqBasic)
+{
+    std::vector<double> d_sq = {0.0,  0.25, 1.0,  4.0, 0.01,
+                                0.64, 2.25, 6.25, 9.0, 0.09};
     std::vector<double> C(d_sq.size(), 0.0);
     double magnSigma2 = 3.0;
     double eps = 1e-15;
 
     gpr::hwy_kernels::se_kernel_exp_truncate_sq(
-        d_sq.data(), C.data(), magnSigma2, eps, static_cast<int64_t>(d_sq.size()));
+        d_sq.data(), C.data(), magnSigma2, eps,
+        static_cast<int64_t>(d_sq.size()));
 
     for (size_t i = 0; i < d_sq.size(); ++i) {
         double expected = magnSigma2 * std::exp(-0.5 * d_sq[i]);
@@ -52,15 +59,16 @@ TEST(SexpatCFHwy, HwyExpTruncateSqBasic) {
     }
 }
 
-TEST(SexpatCFHwy, HwyScalarTail) {
+TEST(SexpatCFHwy, HwyScalarTail)
+{
     // count=3 is smaller than any SIMD width, exercising the scalar tail path
     std::vector<double> d = {0.5, 1.0, 2.0};
     std::vector<double> C(3, 0.0);
     double magnSigma2 = 2.0;
     double eps = 1e-15;
 
-    gpr::hwy_kernels::se_kernel_exp_truncate(
-        d.data(), C.data(), magnSigma2, eps, 3);
+    gpr::hwy_kernels::se_kernel_exp_truncate(d.data(), C.data(), magnSigma2,
+                                             eps, 3);
 
     for (size_t i = 0; i < 3; ++i) {
         double expected = magnSigma2 * std::exp(-0.5 * d[i] * d[i]);
@@ -73,8 +81,8 @@ TEST(SexpatCFHwy, HwyScalarTail) {
     std::vector<double> C_sq(3, 0.0);
     double magnSigma2_sq = 3.0;
 
-    gpr::hwy_kernels::se_kernel_exp_truncate_sq(
-        d_sq.data(), C_sq.data(), magnSigma2_sq, eps, 3);
+    gpr::hwy_kernels::se_kernel_exp_truncate_sq(d_sq.data(), C_sq.data(),
+                                                magnSigma2_sq, eps, 3);
 
     for (size_t i = 0; i < 3; ++i) {
         double expected = magnSigma2_sq * std::exp(-0.5 * d_sq[i]);
@@ -83,4 +91,4 @@ TEST(SexpatCFHwy, HwyScalarTail) {
     }
 }
 
-#endif // USE_HIGHWAY
+#endif  // USE_HIGHWAY

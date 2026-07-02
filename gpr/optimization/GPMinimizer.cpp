@@ -16,8 +16,8 @@ namespace gpr {
 namespace optim {
 
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
-                                const AtomsConfiguration& atoms_config,
-                                const MinimizationConfig& config)
+                               const AtomsConfiguration& atoms_config,
+                               const MinimizationConfig& config)
 {
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
@@ -146,7 +146,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         // Check if within trust region (distance to nearest training point)
         double min_dist = std::numeric_limits<double>::infinity();
-        for (const auto& x_t : train_R) {
+        for (const auto& x_t: train_R) {
             double d_t = (x_new - x_t).norm();
             min_dist = std::min(min_dist, d_t);
         }

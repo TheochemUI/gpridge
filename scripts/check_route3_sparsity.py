@@ -59,7 +59,8 @@ def vecchia_sparse_invchol_error(K, X, m):
         sel = prev[np.argsort(d)[:m]]
         idx = np.append(sel, i)
         Theta = Ko[np.ix_(idx, idx)]
-        e = np.zeros(len(idx)); e[-1] = 1.0
+        e = np.zeros(len(idx))
+        e[-1] = 1.0
         # KL-optimal column: L[idx, i] = Theta^-1 e / sqrt(e^T Theta^-1 e)
         sol = np.linalg.solve(Theta, e)
         L[idx, i] = sol / np.sqrt(sol[-1])
@@ -74,21 +75,27 @@ def main() -> int:
     noise = 1e-3
     d2 = np.sum(X**2, 1)[:, None] - 2 * X @ X.T + np.sum(X**2, 1)[None, :]
     r = np.sqrt(np.maximum(d2, 0.0))
-    K_se = np.exp(-0.5 * d2 / 0.8**2) + noise * np.eye(n)              # smooth (d016-like)
-    K_matern = (1.0 + r / 0.8) * np.exp(-r / 0.8) + noise * np.eye(n)  # rough-ish (Matern 3/2)
-    K_exp = np.exp(-r / 0.8) + noise * np.eye(n)                       # Matern 1/2 (roughest)
+    K_se = np.exp(-0.5 * d2 / 0.8**2) + noise * np.eye(n)  # smooth (d016-like)
+    K_matern = (1.0 + r / 0.8) * np.exp(-r / 0.8) + noise * np.eye(
+        n
+    )  # rough-ish (Matern 3/2)
+    K_exp = np.exp(-r / 0.8) + noise * np.eye(n)  # Matern 1/2 (roughest)
 
     print(f"[route3] N={n}, d={d}; rel ||L L^T - K^-1|| vs neighbour count m")
-    print(f"{'m':>4} {'SE (d016-like)':>16} {'Matern3/2':>12} {'Matern1/2':>12}  fill%@m")
+    print(
+        f"{'m':>4} {'SE (d016-like)':>16} {'Matern3/2':>12} {'Matern1/2':>12}  fill%@m"
+    )
     for m in (4, 8, 16, 32, 64, n - 1):
         e_se = vecchia_sparse_invchol_error(K_se, X, m)
         e_m32 = vecchia_sparse_invchol_error(K_matern, X, m)
         e_m12 = vecchia_sparse_invchol_error(K_exp, X, m)
         fill = 100.0 * min(m + 1, n) / n
         print(f"{m:>4} {e_se:>16.2e} {e_m32:>12.2e} {e_m12:>12.2e}  {fill:>6.1f}")
-    print("\nVerdict: Route 3 viable for the SE/inverse-distance kernel iff the SE column "
-          "reaches small error at small m (sparse). If SE needs m~N while Matern1/2 is "
-          "already accurate at small m, screening fails for the smooth kernel -> Route 3 dead.")
+    print(
+        "\nVerdict: Route 3 viable for the SE/inverse-distance kernel iff the SE column "
+        "reaches small error at small m (sparse). If SE needs m~N while Matern1/2 is "
+        "already accurate at small m, screening fails for the smooth kernel -> Route 3 dead."
+    )
     return 0
 
 
