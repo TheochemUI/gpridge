@@ -798,11 +798,11 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // not re-introduce the image-count-dependent whole-band spring stranding
     // (01_hcn).
     //
-    // Interior CI-adjacent images MUST carry current true-PES gradients: a
-    // missing neighbor used to be skipped, which made the certificate pass
-    // vacuously under the softened OIE gate and let hook acceptance lock on
-    // an off-path or false stationary point. Endpoints (fixed reactant /
-    // product) are not intermediates and remain excluded from the check.
+    // Interior CI-adjacent images MUST carry current true-PES gradients:
+    // missing neighbors make the certificate vacuous under the softened OIE
+    // gate and can let hook acceptance lock on an off-path or false stationary
+    // point. Endpoints (fixed reactant / product) are not intermediates and
+    // remain excluded from the check.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& img = path.image(j);
@@ -2244,13 +2244,9 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
         // Negative-curvature pairs would give rho = 1/(s.y) < 0 which
         // makes the two-loop recursion produce ascent directions on
         // exactly the imaginary mode the CI needs to climb. Standard
-        // L-BFGS in optimisation libraries skips the update silently;
-        // we do the same. KEEP the existing history -- a single bad
-        // (s, y) is no reason to throw away accumulated curvature
-        // from earlier valid pairs (the legacy clearHistory() here
-        // collapsed the chain L-BFGS to steepest descent across long
-        // stretches of indefinite-Hessian NEB iters, costing 2-5
-        // extra outer iters per Baker24 small-molecule cell).
+        // L-BFGS in optimisation libraries skips the update silently.
+        // Retain existing history because one invalid (s, y) pair does
+        // not invalidate accumulated curvature from accepted pairs.
         return false;
     }
 
@@ -2365,9 +2361,8 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
         z = gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
     } else {
-        // Sketched-Nystrom H0 if a SketchedHessianH0 has been built
-        // since the last rebuild() call; otherwise the legacy scalar
-        // H0 = gamma * I.
+        // Sketched-Nystrom H0 if a SketchedHessianH0 has data for the current
+        // rebuild epoch; otherwise use scalar H0 = gamma * I.
         if (sketched_h0_ && sketched_h0_->ready()) {
             auto apply_h0 =
                 [this, H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
@@ -4910,11 +4905,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // worst_idx slot for CI refinement.
 
             // Drop high-gradient training points before retraining.
-            // Without this the variance-driven worst-image picker can
-            // pile crashed geometries onto the training set, poisoning
-            // the GP fit. NEB-local policy; AtomicDimer removed its
-            // pruning (it discarded fresh oracle corrections on
-            // high-force landscapes).
+            // Variance-driven worst-image picks can pile crashed geometries
+            // onto the training set and poison the GP fit. This is an
+            // NEB-local policy; AtomicDimer keeps fresh oracle corrections
+            // on high-force landscapes.
             if (!oracle_positions_batch.empty()) {
                 pruneTrainingObservations(training_obs, config,
                                           start_prune_at_state,
@@ -5301,9 +5295,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 ci_force_now < model_noise_tol) {
                 // Non-vacuous adj cert: fill missing CI-adjacent true
                 // gradients before deciding (same stencil as OCI handoff /
-                // hook accept). Without this the certificate fails by
-                // missing evidence and never re-tries once the CI force is
-                // already below tolerance.
+                // hook accept). The certificate requires current true-PES
+                // gradients for the local CI stencil.
                 std::vector<char> conv_image_evaluated(
                     static_cast<std::size_t>(path.numImages()), 0);
                 std::vector<char> conv_image_observed_current(
@@ -5359,18 +5352,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             ++stencil_appended;
                         }
                     }
-                    // Session.h: training_obs mutated between retrains leaves
-                    // the shared distributed Cholesky factor stale; the next
-                    // GP use (variance probe / relaxation) aborts.
+                    // Session training rows and the shared distributed
+                    // Cholesky factor must remain size-consistent before any
+                    // GP variance probe or relaxation solve.
                     if (session && stencil_appended > 0) {
                         session->refreshCovarianceCache();
                     }
                     path.computeNEBForces();
                     if (conv_ci_idx > 0 &&
                         conv_ci_idx < path.numImages() - 1) {
-                        // Match the pre-fill gate: conv_tol is max-component
-                        // (L_inf), not L2. Post-fill .norm() made acceptance
-                        // spuriously stricter on multi-atom cells.
+                        // Match the pre-fill gate: conv_tol uses the max force
+                        // component (L_inf), not the Euclidean norm.
                         const auto f_ci = path.nebForce(conv_ci_idx);
                         ci_force_now = f_ci.size() > 0
                                            ? f_ci.cwiseAbs().maxCoeff()
@@ -5638,9 +5630,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 ++hook_stencil_appended;
                             }
                         }
-                        // Same hazard as the CI-only stencil fill: append
-                        // without refreshCovarianceCache leaves the shared
-                        // Cholesky factor size-mismatched for the next GP use.
+                        // Hook-stencil training rows and the shared
+                        // distributed Cholesky factor must remain
+                        // size-consistent before any GP variance probe or
+                        // relaxation solve.
                         if (session && hook_stencil_appended > 0) {
                             session->refreshCovarianceCache();
                         }
@@ -6161,9 +6154,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             OuterIterCompositionTraceRecord rec;
             rec.outer_idx = outer;
-            // Standard/AIE re-eval the full band; OIE uses acquisition (the
-            // primary target is not retained on this legacy branch, so -1
-            // means "band-wide / acquisition-driven").
+            // Standard/AIE re-eval the full band; OIE uses acquisition. This
+            // composition branch does not retain the primary target, so -1
+            // means "band-wide / acquisition-driven".
             rec.oracle_target_image = -1;
             rec.max_oracle_force = post_max_force;
             rec.n_uneval = 0;
