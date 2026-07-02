@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file OuterIterCompositionTraceTest.cpp
+ * @brief Golden-trace regression for one whole gpNEB outer-loop composition.
+ *
+ * The repo unit-tests detail:: predicates in isolation; this harness locks the
+ * composed outer iteration (oracle target, theta, barrier estimate, which
+ * certificates fired, CI index, max oracle force) against checked-in golden
+ * files under tests/reference/gpr/neb/golden/.
+ *
+ * Regeneration (single command, from the build tree / repo root with workdir
+ * set to the source root as meson registers it):
+ *
+ *   GPR_REGEN_GOLDEN=1 meson test -C <builddir> test_outer_iter_composition_trace
+ *
+ * or, running the binary directly from the repo root:
+ *
+ *   GPR_REGEN_GOLDEN=1 ./<builddir>/tests/test_outer_iter_composition_trace
+ */
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/OuterIterCompositionTrace.h"
+#include "../../../gpr/potentials/AnalyticalPotentials.h"
+
+namespace {
+
+namespace fs = std::filesystem;
+
+bool regenGolden()
+{
+    const char* env = std::getenv("GPR_REGEN_GOLDEN");
+    return env != nullptr && env[0] != '\0' && std::string(env) != "0";
+}
+
+std::string goldenPath(const char* name)
+{
+    return std::string("tests/reference/gpr/neb/golden/") + name;
+}
+
+// Muller-Brown oracle (same as GPNEBTest).
+auto mbOracle()
+{
+    return [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        std::vector<double> xy = {x(0), x(1)};
+        auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
+        return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
+    };
+}
+
+auto harmonicOracle()
+{
+    return [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+}
+
+gpr::InputParameters makeTwoAtomGPParams()
+{
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-5;
+    params.jitter_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-7;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 1;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.lambda_limit.value = 1e16;
+    params.lambda.value = 100.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    return params;
+}
+
+gpr::AtomsConfiguration makeTwoAtomGPConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 2;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+void assertMatchesGolden(
+    const char* fixture_name,
+    const std::vector<gpr::neb::OuterIterCompositionTraceRecord>& got)
+{
+    ASSERT_FALSE(got.empty()) << fixture_name << ": expected non-empty trace";
+    const std::string path = goldenPath(fixture_name);
+    if (regenGolden()) {
+        ASSERT_TRUE(gpr::neb::writeCompositionTraceFile(path, got))
+            << "failed to write " << path;
+        // Still require parse round-trip after regen so a bad writer fails CI
+        // rather than silently polluting goldens.
+        std::vector<gpr::neb::OuterIterCompositionTraceRecord> reloaded;
+        std::string err;
+        ASSERT_TRUE(gpr::neb::readCompositionTraceFile(path, reloaded, &err))
+            << err;
+        ASSERT_TRUE(gpr::neb::compositionTracesTextuallyEqual(got, reloaded));
+        return;
+    }
+    ASSERT_TRUE(fs::exists(path))
+        << "missing golden " << path
+        << "; regenerate with GPR_REGEN_GOLDEN=1 meson test -C <build> "
+           "test_outer_iter_composition_trace";
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> expected;
+    std::string err;
+    ASSERT_TRUE(gpr::neb::readCompositionTraceFile(path, expected, &err))
+        << err;
+    const std::string got_text = gpr::neb::formatCompositionTrace(got);
+    const std::string exp_text = gpr::neb::formatCompositionTrace(expected);
+    EXPECT_EQ(got_text, exp_text)
+        << "composition trace mismatch for " << fixture_name
+        << "\n--- got ---\n"
+        << got_text << "\n--- expected ---\n"
+        << exp_text
+        << "\nRegenerate with GPR_REGEN_GOLDEN=1 if the change is intentional.";
+}
+
+}  // namespace
+
+TEST(OuterIterCompositionTraceFormat, RoundTripEmpty)
+{
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> empty;
+    const std::string text = gpr::neb::formatCompositionTrace(empty);
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> parsed;
+    std::string err;
+    ASSERT_TRUE(gpr::neb::parseCompositionTrace(text, parsed, &err)) << err;
+    EXPECT_TRUE(parsed.empty());
+    EXPECT_TRUE(gpr::neb::compositionTracesTextuallyEqual(empty, parsed));
+}
+
+TEST(OuterIterCompositionTraceFormat, RoundTripRecord)
+{
+    gpr::neb::OuterIterCompositionTraceRecord rec;
+    rec.outer_idx = 2;
+    rec.oracle_target_image = 3;
+    rec.barrier_estimate = 1.25;
+    rec.ci_index = 3;
+    rec.max_oracle_force = 0.42;
+    rec.n_uneval = 1;
+    rec.ci_active = true;
+    rec.certificates.n_uneval_zero = false;
+    rec.certificates.mep_force_ok = true;
+    rec.certificates.true_saddle_energy = true;
+    rec.theta = {1.0, 1e-5, 0.5};
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> in{rec};
+    const std::string text = gpr::neb::formatCompositionTrace(in);
+    std::vector<gpr::neb::OuterIterCompositionTraceRecord> out;
+    std::string err;
+    ASSERT_TRUE(gpr::neb::parseCompositionTrace(text, out, &err)) << err;
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(out[0].outer_idx, 2);
+    EXPECT_EQ(out[0].oracle_target_image, 3);
+    EXPECT_DOUBLE_EQ(out[0].barrier_estimate, 1.25);
+    EXPECT_EQ(out[0].theta.size(), 3u);
+    EXPECT_TRUE(gpr::neb::compositionTracesTextuallyEqual(in, out));
+}
+
+// Fixture 1: Muller-Brown Standard (analytic PES, no GP theta).
+TEST(OuterIterCompositionTraceGolden, MullerBrownStandard)
+{
+    Eigen::VectorXd min1(2), min2(2);
+    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.max_outer_iter = 8;
+    config.conv_tol = 1.0;
+    config.spring_constant = 0.5;
+    config.inner_step_size = 0.001;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.seed = 42;
+    config.record_composition_trace = true;
+
+    auto result = gpr::neb::gpNEB(mbOracle(), min1, min2, 5, config);
+    ASSERT_GT(result.outer_iterations, 0);
+    assertMatchesGolden("muller_brown_standard.trace",
+                        result.composition_trace);
+}
+
+// Fixture 2: Muller-Brown model-free OIE (acquisition-driven oracle picks).
+TEST(OuterIterCompositionTraceGolden, MullerBrownOie)
+{
+    Eigen::VectorXd min1(2), min2(2);
+    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::OIE;
+    config.max_outer_iter = 6;
+    config.conv_tol = 1.0;
+    config.spring_constant = 0.5;
+    config.inner_step_size = 0.001;
+    config.evals_per_iter = 1;
+    config.acquisition = gpr::neb::AcquisitionType::MaxForce;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.seed = 42;
+    config.record_composition_trace = true;
+
+    auto result = gpr::neb::gpNEB(mbOracle(), min1, min2, 5, config);
+    ASSERT_GT(result.outer_iterations, 0);
+    assertMatchesGolden("muller_brown_oie.trace", result.composition_trace);
+}
+
+// Fixture 3: small harmonic GP-OIE (full outer composition with theta).
+// This is the path covering GPNEB.cpp's ~2100-line GP-OIE loop body.
+TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    // Short linear chain in 6-D (2 atoms x 3).
+    constexpr int n_images = 5;
+    gpr::EigenMatrix initial_path(n_images, 6);
+    const Eigen::RowVectorXd reactant =
+        makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(2) += 0.2;
+    product(5) -= 0.2;
+    for (Eigen::Index i = 0; i < initial_path.rows(); ++i) {
+        const double t = static_cast<double>(i) /
+                         static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(i) = (1.0 - t) * reactant + t * product;
+    }
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = initial_path;
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 3;
+    cfg.conv_tol = 1e6;  // do not converge early; lock a fixed outer count
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.seed = 42;
+    cfg.gp_setup = session.gp_setup;
+    cfg.hyperparameter_mode =
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
+    cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
+    cfg.use_hssvd_solver = true;
+    cfg.hssvd_dual_lapack_rrr = true;
+    cfg.hssvd_dual_chop_tol = 1.0e-5;
+    cfg.hssvd_local_active_set_size = 7;
+    cfg.hssvd_local_posterior_active_set_size = 11;
+    cfg.per_image_min_train = 5;
+    cfg.per_image_knn = 13;
+    cfg.disable_output_normalization = true;
+    cfg.gp_warm_start_max_iter = 1;
+    cfg.record_composition_trace = true;
+
+    const Eigen::VectorXd initial = initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state =
+        initial_path.row(initial_path.rows() - 1).transpose();
+    auto result = gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
+                                 /*n_images=*/n_images - 2, cfg, &session);
+
+    ASSERT_EQ(result.outer_iterations, 3);
+    ASSERT_EQ(result.composition_trace.size(), 3u);
+    // Theta must be present on the GP-OIE composition path.
+    for (const auto& rec : result.composition_trace) {
+        EXPECT_GE(rec.theta.size(), 2u)
+            << "GP-OIE composition record must capture theta";
+        EXPECT_GE(rec.outer_idx, 0);
+    }
+    assertMatchesGolden("harmonic_gp_oie.trace", result.composition_trace);
+}
+
+// Structural check: the shipped recorder flag and result field exist and are
+// driven by gpNEB (not a reimplemented shadow path).
+TEST(OuterIterCompositionTraceGolden, ConfigFlagDrivesResultField)
+{
+    Eigen::VectorXd a(2), b(2);
+    a << -1.0, 0.0;
+    b << 1.0, 0.0;
+    auto oracle = [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+
+    gpr::neb::GPNEBConfig off;
+    off.mode = gpr::neb::NEBMode::Standard;
+    off.max_outer_iter = 2;
+    off.conv_tol = -1.0;
+    off.climbing_image = false;
+    off.verbose = false;
+    off.record_composition_trace = false;
+    auto r_off = gpr::neb::gpNEB(oracle, a, b, 3, off);
+    EXPECT_TRUE(r_off.composition_trace.empty());
+
+    gpr::neb::GPNEBConfig on = off;
+    on.record_composition_trace = true;
+    auto r_on = gpr::neb::gpNEB(oracle, a, b, 3, on);
+    EXPECT_FALSE(r_on.composition_trace.empty());
+    EXPECT_EQ(static_cast<int>(r_on.composition_trace.size()),
+              r_on.outer_iterations);
+}

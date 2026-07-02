@@ -44,6 +44,8 @@ test_array = [  #
         files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
     ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
+    ['test_outer_iter_composition_trace',
+        files('gpr/neb/OuterIterCompositionTraceTest.cpp')],
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
