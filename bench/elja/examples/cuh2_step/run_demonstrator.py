@@ -137,7 +137,6 @@ def main() -> int:
         forces[:] = F
         return float(U)
 
-    n_atoms = n_cu + n_h
     cfg = atoms_config_from_ase(atoms, frozen_indices=frozen)
     # Type indices follow main.cpp: H -> 0, Cu -> 1 (n_atom_types = 2).
     atom_types = np.array([1] * n_cu + [0] * n_h, dtype=np.int32)

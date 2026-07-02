@@ -188,7 +188,7 @@ class TimeARDGridSearch:
 
         # Simple RBF kernel builder for benchmarking
         def kernel_builder(lengthscales, noise):
-            ls = np.array(lengthscales)
+            _ = np.array(lengthscales)
             n = len(self.y)
             # Simple isotropic RBF for benchmark purposes
             K = np.eye(n) * (1.0 + noise)

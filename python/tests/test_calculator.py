@@ -15,7 +15,7 @@ import pytest
 class TestGPRCalculator:
     @pytest.fixture
     def simple_system(self):
-        ase = pytest.importorskip("ase")
+        pytest.importorskip("ase")
         from ase.calculators.emt import EMT
         from ase import Atoms
 
@@ -24,7 +24,7 @@ class TestGPRCalculator:
         return atoms
 
     def test_instantiation(self):
-        ase = pytest.importorskip("ase")
+        pytest.importorskip("ase")
         from ase.calculators.emt import EMT
         from gpr_optim import GPRCalculator
 

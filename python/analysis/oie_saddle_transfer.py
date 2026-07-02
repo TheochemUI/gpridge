@@ -37,19 +37,19 @@ import mpmath as mp
 mp.mp.dps = 50
 
 
-def transfer(u, s2, l=1, a=1):
-    l = mp.mpf(l)
-    d = mp.mpf(u) * l
+def transfer(u, s2, ell=1, a=1):
+    ell = mp.mpf(ell)
+    d = mp.mpf(u) * ell
     a = mp.mpf(a)
 
     def k00(p, q):
-        return mp.e ** (-((p - q) ** 2) / (2 * l**2))
+        return mp.e ** (-((p - q) ** 2) / (2 * ell**2))
 
     def k01(p, q):
-        return ((p - q) / l**2) * k00(p, q)
+        return ((p - q) / ell**2) * k00(p, q)
 
     def k11(p, q):
-        return (1 / l**2 - (p - q) ** 2 / l**4) * k00(p, q)
+        return (1 / ell**2 - (p - q) ** 2 / ell**4) * k00(p, q)
 
     pts = [d, -d]
     n = 2
@@ -66,10 +66,12 @@ def transfer(u, s2, l=1, a=1):
     alpha = mp.lu_solve(K, y)
 
     def d2k00(p):
-        return (-(1 / l**2) + p**2 / l**4) * mp.e ** (-(p**2) / (2 * l**2))
+        return (-(1 / ell**2) + p**2 / ell**4) * mp.e ** (-(p**2) / (2 * ell**2))
 
     def d2k01(p):
-        return (3 * p / l**4 - p**3 / l**6) * mp.e ** (-(p**2) / (2 * l**2))
+        return (3 * p / ell**4 - p**3 / ell**6) * mp.e ** (
+            -(p**2) / (2 * ell**2)
+        )
 
     c = sum(alpha[j] * d2k00(pts[j]) for j in range(n)) + sum(
         alpha[n + j] * d2k01(pts[j]) for j in range(n)
