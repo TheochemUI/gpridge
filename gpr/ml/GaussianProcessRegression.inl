@@ -1660,6 +1660,11 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     use_ls_prior_ = parameters.ls_prior;
     principled_nugget_ = parameters.principled_nugget;
     kappa_max_ = parameters.kappa_max;
+    scg_opt_settings.map_prior_weight_mode = parameters.map_prior_weight_mode;
+    scg_opt_settings.map_use_configured_magn_prior =
+        parameters.map_use_configured_priors;
+    scg_opt_settings.map_use_configured_lengthscale_prior =
+        parameters.map_use_configured_priors;
     hyperparameter_optimization_mode_ =
         (parameters.optimization_alg == INLA_opt)
             ? HyperparameterOptimizationMode::INLA
