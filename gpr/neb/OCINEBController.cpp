@@ -63,6 +63,29 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     return true;
 }
 
+bool shouldRejectUncertifiedMmfRecoveryHandback(
+    double recovery_force, double recovery_displacement,
+    double max_displacement, double force_tolerance)
+{
+    if (!std::isfinite(recovery_force) || recovery_force <= 0.0) {
+        return false;
+    }
+    if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0) {
+        return false;
+    }
+    if (!std::isfinite(max_displacement) || max_displacement <= 0.0) {
+        return false;
+    }
+    if (!std::isfinite(recovery_displacement) ||
+        recovery_displacement <= max_displacement) {
+        return false;
+    }
+    // Outside the EMD trust ball a recovery phase is directional evidence, not
+    // a saddle certificate. At convergence-scale force it can anchor the chain
+    // to an off-path saddle without the dimer angle certificate.
+    return (recovery_force - force_tolerance) <= force_tolerance;
+}
+
 /// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
 /// that improves the worse metric can advance (Baker 15: all-phase reject
 /// when NEB-only baseline was already low while the true residual stayed
@@ -1223,40 +1246,62 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 selected_candidate != recovery_candidates.end()
                     ? selected_candidate->recovery_force
                     : std::numeric_limits<double>::infinity();
+            const double recovery_displacement =
+                selected_candidate != recovery_candidates.end()
+                    ? selected_candidate->displacement
+                    : std::numeric_limits<double>::infinity();
             const double best_force =
                 (best_grad.size() > 0)
                     ? best_grad.norm()
                     : std::numeric_limits<double>::infinity();
-            path.image(ci_image_idx).positions = best_pos;
-            path.image(ci_image_idx).energy = best.energy + e0;
-            path.image(ci_image_idx).gradient = best_grad;
-            path.image(ci_image_idx).evaluated = true;
-            result.newForce = best_force;
-            // Curvature + force saddle certificate for a burst that exhausted
-            // its phase/step budget without the dimer declaring full
-            // convergence (the common 08/20 path: the dimer finds a clear
-            // negative-curvature mode and drives the chain NEB force down, but
-            // a flat / late saddle keeps the raw force in the
-            // (conv_tol, 2 conv_tol) band so getConverged() never fires).
-            // Recovery must not set min_mode_angle_certified from curvature +
-            // force alone (no rotation omega): that pseudo-angle let Baker 17
-            // accept a high false ridge while Helped angle-primary exit fired.
-            // Force certification below is the recovery acceptance path;
-            // true omega cert remains Helped-only (isMinModeAngleCertified).
-            result.min_mode_angle_certified = false;
-            if (isRank0()) {
-                std::cout << "[ocineb] burst @ outer hook: "
-                          << (hit_step_budget ? "step-budget" : "alignment")
-                          << " termination, advanced CI to force-improving "
-                          << "negative-curvature phase " << recovery_phase
-                          << "/" << history.size() << " (curv = "
-                          << best.curvature
-                          << ", NEB force " << pre_neb_force << " -> "
-                          << recovery_neb_force << ", raw force " << pre_force
-                          << " -> " << best_force
-                          << ", saddle_certified="
-                          << (result.min_mode_angle_certified ? 1 : 0) << ")"
-                          << std::endl;
+            const bool reject_uncertified_handback =
+                detail::shouldRejectUncertifiedMmfRecoveryHandback(
+                    best_force, recovery_displacement, burst_disp_cap,
+                    cfg_.force_tolerance);
+            if (reject_uncertified_handback) {
+                path.image(ci_image_idx).positions = savedPositions;
+                path.image(ci_image_idx).evaluated = true;
+                result.newForce = pre_force;
+                if (isRank0()) {
+                    std::cout << "[ocineb] burst @ outer hook: recovery "
+                              << "rejected (EMD displacement "
+                              << recovery_displacement << " > cap "
+                              << burst_disp_cap << ", raw force "
+                              << best_force << " within convergence band), "
+                              << "restored CI position" << std::endl;
+                }
+            } else {
+                path.image(ci_image_idx).positions = best_pos;
+                path.image(ci_image_idx).energy = best.energy + e0;
+                path.image(ci_image_idx).gradient = best_grad;
+                path.image(ci_image_idx).evaluated = true;
+                result.newForce = best_force;
+                // Curvature + force saddle certificate for a burst that
+                // exhausted its phase/step budget without the dimer declaring
+                // full convergence (the common 08/20 path: the dimer finds a
+                // clear negative-curvature mode and drives the chain NEB force
+                // down, but a flat / late saddle keeps the raw force in the
+                // (conv_tol, 2 conv_tol) band so getConverged() never fires).
+                // Recovery must not set min_mode_angle_certified from
+                // curvature + force alone (no rotation omega): that
+                // pseudo-angle let Baker 17 accept a high false ridge while
+                // Helped angle-primary exit fired. Force certification below
+                // is the recovery acceptance path; true omega cert remains
+                // Helped-only (isMinModeAngleCertified).
+                result.min_mode_angle_certified = false;
+                if (isRank0()) {
+                    std::cout
+                        << "[ocineb] burst @ outer hook: "
+                        << (hit_step_budget ? "step-budget" : "alignment")
+                        << " termination, advanced CI to force-improving "
+                        << "negative-curvature phase " << recovery_phase << "/"
+                        << history.size() << " (curv = " << best.curvature
+                        << ", NEB force " << pre_neb_force << " -> "
+                        << recovery_neb_force << ", raw force " << pre_force
+                        << " -> " << best_force << ", saddle_certified="
+                        << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                        << std::endl;
+                }
             }
         }
     }
