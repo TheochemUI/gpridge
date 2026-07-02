@@ -747,6 +747,26 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     scg_opt_settings.tail_lower_barrier =
         -std::numeric_limits<double>::infinity();
 
+    // Refresh configured MAP prior parameters from the live SexpatCF hierarchy
+    // when the opt-in flags are set (default off keeps weakly-informative
+    // half-Cauchy / Student-t defaults identical to the built-in MAP priors).
+    if (sexpat_cov_func != nullptr) {
+        if (scg_opt_settings.map_use_configured_magn_prior) {
+            const PriorBase magn_p =
+                sexpat_cov_func->getPriorParametersSqrtt();
+            scg_opt_settings.map_magn_prior_mu = magn_p.getMu();
+            scg_opt_settings.map_magn_prior_s2 = magn_p.getS2();
+            scg_opt_settings.map_magn_prior_nu = magn_p.getNu();
+        }
+        if (scg_opt_settings.map_use_configured_lengthscale_prior) {
+            const PriorBase ls_p =
+                sexpat_cov_func->getPriorParametersGaussian();
+            scg_opt_settings.map_lengthscale_prior_mu = ls_p.getMu();
+            scg_opt_settings.map_lengthscale_prior_s2 = ls_p.getS2();
+            scg_opt_settings.map_lengthscale_prior_nu = ls_p.getNu();
+        }
+    }
+
     std::visit(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;

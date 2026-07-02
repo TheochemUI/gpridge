@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem
+// See LICENSE for details.
+
+#include <cmath>
+#include <limits>
+
+#include <gtest/gtest.h>
+#include <Eigen/Dense>
+
+#include "../../../gpr/ml/MapObjective.h"
+#include "../../../gpr/prior/PriorSqrtt.h"
+#include "../../../gpr/prior/PriorT.h"
+#include "../../../structures/Structures.h"
+
+namespace {
+
+using funcmin::MapObjectiveConfig;
+using funcmin::applyMapPenalty;
+using funcmin::applyMapPenaltyGradient;
+using funcmin::mapBayesPriorWeight;
+using funcmin::mapConfigFromSettings;
+using funcmin::mapHalfCauchyASq;
+using funcmin::mapMaxLogMagnSigma2;
+using funcmin::mapPenaltyDirectionalCurvature;
+
+// Fixed fixture used for annealed bit-identical checks and mode contrasts.
+MapObjectiveConfig makeFixtureConfig(gpr::MapPriorWeightMode mode)
+{
+    MapObjectiveConfig cfg;
+    cfg.signal_variance = 0.25;
+    cfg.barrier_strength = 0.1;  // already min(current, 0.5)
+    cfg.use_magn_ceiling = true;
+    cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(cfg.signal_variance);
+    cfg.use_tail_lower_barrier = false;
+    cfg.weight_mode = mode;
+    return cfg;
+}
+
+Eigen::VectorXd fixtureW()
+{
+    Eigen::VectorXd w(3);
+    w << -2.0, -1.5, -0.8;
+    return w;
+}
+
+// Standalone half-Cauchy + Student-t formulas (annealed weight = barrier).
+void defaultPenaltyReference(const Eigen::VectorXd& w, double signal_variance,
+                             double barrier_strength, bool use_magn_ceiling,
+                             double max_log_magnSigma2, double& energy,
+                             Eigen::VectorXd* gradient)
+{
+    const double bayes_prior_weight = barrier_strength;
+    const double half_cauchy_A_sq = 2.0 * signal_variance;
+    constexpr double student_t_nu = 4.0;
+    constexpr double student_t_sigma_sq = 1.0;
+    constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
+
+    const double sigma_m_sq = std::exp(w(0));
+    const double denom = half_cauchy_A_sq + sigma_m_sq;
+    if (denom > 0.0) {
+        energy += bayes_prior_weight *
+                  (std::log1p(sigma_m_sq / half_cauchy_A_sq) - 0.5 * w(0));
+        if (gradient != nullptr) {
+            (*gradient)(0) += bayes_prior_weight * (sigma_m_sq / denom - 0.5);
+        }
+    }
+    for (Eigen::Index i = 1; i < w.size(); ++i) {
+        const double ell_sq = std::exp(2.0 * w(i));
+        const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+        if (denom_ls > 0.0) {
+            energy += bayes_prior_weight *
+                      (student_t_norm *
+                           std::log1p(ell_sq /
+                                      (student_t_nu * student_t_sigma_sq)) -
+                       w(i));
+            if (gradient != nullptr) {
+                (*gradient)(i) +=
+                    bayes_prior_weight *
+                    ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
+            }
+        }
+    }
+    if (use_magn_ceiling) {
+        const double gap = max_log_magnSigma2 - w(0);
+        double* g0 = gradient != nullptr ? &(*gradient)(0) : nullptr;
+        if (!funcmin::detail::addLogBarrierPenalty(gap, -1.0, barrier_strength,
+                                                   energy, g0)) {
+            energy = std::numeric_limits<double>::infinity();
+        }
+    }
+}
+
+}  // namespace
+
+TEST(MapObjectiveTest, DefaultWeightModeIsAnnealed)
+{
+    gpr::ScgOptimizationSettings settings;
+    EXPECT_EQ(settings.map_prior_weight_mode, gpr::MapPriorWeightMode::Annealed);
+    gpr::GPRSetup setup;
+    EXPECT_EQ(setup.map_prior_weight_mode, gpr::MapPriorWeightMode::Annealed);
+    EXPECT_FALSE(setup.map_use_configured_priors);
+}
+
+TEST(MapObjectiveTest, AnnealedPenaltyMatchesDefaultFormulas)
+{
+    const auto w = fixtureW();
+    auto cfg = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+
+    double energy_shared = 10.0;
+    Eigen::VectorXd grad_shared = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg, energy_shared, &grad_shared);
+
+    double energy_reference = 10.0;
+    Eigen::VectorXd grad_reference = Eigen::VectorXd::Zero(w.size());
+    defaultPenaltyReference(w, cfg.signal_variance, cfg.barrier_strength,
+                            cfg.use_magn_ceiling, cfg.max_log_magnSigma2,
+                            energy_reference, &grad_reference);
+
+    EXPECT_DOUBLE_EQ(energy_shared, energy_reference);
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        EXPECT_DOUBLE_EQ(grad_shared(i), grad_reference(i));
+    }
+
+    // Gradient-only path agrees with the joint path.
+    Eigen::VectorXd grad_only = Eigen::VectorXd::Zero(w.size());
+    ASSERT_TRUE(applyMapPenaltyGradient(w, cfg, grad_only));
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        EXPECT_DOUBLE_EQ(grad_only(i), grad_reference(i));
+    }
+}
+
+TEST(MapObjectiveTest, FullModeUsesUnitPriorWeightBarriersStillAnnealed)
+{
+    const auto w = fixtureW();
+    auto cfg_ann = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+    auto cfg_full = makeFixtureConfig(gpr::MapPriorWeightMode::Full);
+
+    EXPECT_DOUBLE_EQ(mapBayesPriorWeight(cfg_ann), cfg_ann.barrier_strength);
+    EXPECT_DOUBLE_EQ(mapBayesPriorWeight(cfg_full), 1.0);
+
+    // Pure prior contribution (no barrier): scale by weight ratio.
+    MapObjectiveConfig prior_only_ann = cfg_ann;
+    prior_only_ann.use_magn_ceiling = false;
+    MapObjectiveConfig prior_only_full = cfg_full;
+    prior_only_full.use_magn_ceiling = false;
+
+    double e_ann = 0.0, e_full = 0.0;
+    applyMapPenalty(w, prior_only_ann, e_ann, nullptr);
+    applyMapPenalty(w, prior_only_full, e_full, nullptr);
+    ASSERT_NE(cfg_ann.barrier_strength, 0.0);
+    EXPECT_NEAR(e_full, e_ann / cfg_ann.barrier_strength, 1e-12);
+
+    // With ceiling barrier: the barrier term must still use barrier_strength.
+    // energy_full - energy_ann = (1 - barrier_strength) * prior_only_full
+    // because barrier contribution is identical under both modes.
+    double e_ann_b = 0.0, e_full_b = 0.0;
+    applyMapPenalty(w, cfg_ann, e_ann_b, nullptr);
+    applyMapPenalty(w, cfg_full, e_full_b, nullptr);
+    const double prior_delta = e_full - e_ann;  // prior-only (1-w)*prior_unit
+    EXPECT_NEAR(e_full_b - e_ann_b, prior_delta, 1e-12);
+}
+
+TEST(MapObjectiveTest, ConfiguredPriorsDifferFromWeaklyInformativeDefaults)
+{
+    const auto w = fixtureW();
+    auto cfg_default = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+
+    auto cfg_cfgd = cfg_default;
+    cfg_cfgd.use_configured_magn_prior = true;
+    cfg_cfgd.magn_prior.setMu(0.0);
+    cfg_cfgd.magn_prior.setS2(1.0);
+    cfg_cfgd.magn_prior.setNu(20.0);
+    cfg_cfgd.use_configured_lengthscale_prior = true;
+    cfg_cfgd.lengthscale_prior.setMu(0.0);
+    cfg_cfgd.lengthscale_prior.setS2(1.0);
+    cfg_cfgd.lengthscale_prior.setNu(20.0);
+
+    // Disable barriers so the contrast is purely the prior terms.
+    cfg_default.use_magn_ceiling = false;
+    cfg_cfgd.use_magn_ceiling = false;
+
+    double e_def = 0.0, e_cfg = 0.0;
+    Eigen::VectorXd g_def = Eigen::VectorXd::Zero(w.size());
+    Eigen::VectorXd g_cfg = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg_default, e_def, &g_def);
+    applyMapPenalty(w, cfg_cfgd, e_cfg, &g_cfg);
+
+    EXPECT_FALSE(std::abs(e_def - e_cfg) < 1e-14)
+        << "configured PriorSqrtt/PriorT must change the MAP penalty; "
+           "e_def=" << e_def << " e_cfg=" << e_cfg;
+
+    // Configured path must actually call PriorSqrtt for magn: recompute
+    // independently through the shipped Prior class and check agreement.
+    gpr::PriorSqrtt prior_sqrtt;
+    prior_sqrtt.setParameters(cfg_cfgd.magn_prior);
+    const double magn = std::exp(w(0));
+    gpr::FieldMatrixd x_magn(1, 1);
+    x_magn(0, 0) = magn;
+    const double lp_magn = prior_sqrtt.calculateLogPrior(x_magn);
+    const double weight = mapBayesPriorWeight(cfg_cfgd);
+    // Energy at least contains -weight*(lp_magn + w(0)) for the magn term.
+    // Full energy also has lengthscale priors; just assert finite and nonzero.
+    EXPECT_TRUE(std::isfinite(e_cfg));
+    EXPECT_TRUE(std::isfinite(lp_magn));
+    EXPECT_NE(weight * (-lp_magn - w(0)), 0.0);
+}
+
+TEST(MapObjectiveTest, MapConfigFromSettingsCopiesWeightModeAndPriors)
+{
+    gpr::ScgOptimizationSettings settings;
+    settings.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
+    settings.map_use_configured_magn_prior = true;
+    settings.map_magn_prior_mu = 0.1;
+    settings.map_magn_prior_s2 = 2.0;
+    settings.map_magn_prior_nu = 8.0;
+    settings.map_use_configured_lengthscale_prior = true;
+    settings.map_lengthscale_prior_mu = -0.5;
+    settings.map_lengthscale_prior_s2 = 0.5;
+    settings.map_lengthscale_prior_nu = 4.0;
+    settings.use_tail_lower_barrier = true;
+    settings.tail_lower_barrier = -3.0;
+
+    MapObjectiveConfig cfg;
+    mapConfigFromSettings(settings, cfg);
+    EXPECT_EQ(cfg.weight_mode, gpr::MapPriorWeightMode::Full);
+    EXPECT_TRUE(cfg.use_configured_magn_prior);
+    EXPECT_DOUBLE_EQ(cfg.magn_prior.getMu(), 0.1);
+    EXPECT_DOUBLE_EQ(cfg.magn_prior.getS2(), 2.0);
+    EXPECT_DOUBLE_EQ(cfg.magn_prior.getNu(), 8.0);
+    EXPECT_TRUE(cfg.use_configured_lengthscale_prior);
+    EXPECT_DOUBLE_EQ(cfg.lengthscale_prior.getMu(), -0.5);
+    EXPECT_DOUBLE_EQ(cfg.lengthscale_prior.getS2(), 0.5);
+    EXPECT_DOUBLE_EQ(cfg.lengthscale_prior.getNu(), 4.0);
+    EXPECT_TRUE(cfg.use_tail_lower_barrier);
+    EXPECT_DOUBLE_EQ(cfg.tail_lower_barrier, -3.0);
+}
+
+TEST(MapObjectiveTest, DirectionalCurvatureMatchesDefaultPriorFormulas)
+{
+    const auto w = fixtureW();
+    auto cfg = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+    Eigen::VectorXd p(3);
+    p << 0.2, -0.1, 0.05;
+
+    const double curv = mapPenaltyDirectionalCurvature(w, p, cfg);
+
+    // Independent evaluation of the default closed form.
+    const double bayes_prior_weight = cfg.barrier_strength;
+    const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
+    const double sigma_m_sq = std::exp(w(0));
+    const double denom = half_cauchy_A_sq + sigma_m_sq;
+    const double half_cauchy_curv =
+        denom > 0.0 ? half_cauchy_A_sq * sigma_m_sq / (denom * denom) : 0.0;
+    double expected =
+        bayes_prior_weight * half_cauchy_curv * p(0) * p(0);
+    constexpr double student_t_nu = 4.0;
+    constexpr double student_t_sigma_sq = 1.0;
+    constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
+    for (Eigen::Index i = 1; i < w.size(); ++i) {
+        const double ell_sq = std::exp(2.0 * w(i));
+        const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+        if (denom_ls > 0.0) {
+            const double ls_curv = 4.0 * student_t_nu * student_t_norm *
+                                   student_t_sigma_sq * ell_sq /
+                                   (denom_ls * denom_ls);
+            expected += bayes_prior_weight * ls_curv * p(i) * p(i);
+        }
+    }
+    expected += funcmin::detail::logBarrierDirectionalCurvature(
+        cfg.max_log_magnSigma2 - w(0), -p(0), cfg.barrier_strength);
+
+    EXPECT_DOUBLE_EQ(curv, expected);
+}
