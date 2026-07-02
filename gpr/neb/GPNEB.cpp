@@ -1887,7 +1887,8 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
     if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
-        ci_activation_needs_oracle || !isInterior(image_index)) {
+        ci_activation_needs_oracle || !isInterior(image_index) ||
+        hasTrueCurrentOracleData(image_index)) {
         return fallback;
     }
     return decision(image_index, arm);
