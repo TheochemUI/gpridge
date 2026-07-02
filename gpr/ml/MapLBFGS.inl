@@ -170,128 +170,25 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     }
     const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
                                                     : 1.0;
-    const double max_log_magnSigma2 =
-        std::max(std::log(2.0), std::log(100.0 * signal_variance));
+    const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    const double bayes_prior_weight = barrier_strength;
-    const double half_cauchy_A_sq = 2.0 * signal_variance;
-    constexpr double student_t_nu = 4.0;
-    constexpr double student_t_sigma_sq = 1.0;
-    constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
+    MapObjectiveConfig map_cfg;
+    map_cfg.signal_variance = signal_variance;
+    map_cfg.barrier_strength = barrier_strength;
+    map_cfg.use_magn_ceiling = use_magn_ceiling;
+    map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
+    map_cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
+    map_cfg.tail_lower_barrier = settings.tail_lower_barrier;
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
                                  double& energy,
                                  Eigen::VectorXd* gradient) {
-        if (!std::isfinite(energy)) {
-            if (gradient != nullptr) gradient->setZero();
-            return;
-        }
-
-        const double sigma_m_sq = std::exp(w_current(0));
-        const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
-            energy += bayes_prior_weight *
-                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
-                       0.5 * w_current(0));
-            if (gradient != nullptr) {
-                (*gradient)(0) += bayes_prior_weight *
-                                  (sigma_m_sq / denom - 0.5);
-            }
-        }
-
-        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w_current(i));
-            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
-            if (denom_ls > 0.0) {
-                energy += bayes_prior_weight *
-                          (student_t_norm *
-                               std::log1p(
-                                   ell_sq /
-                                   (student_t_nu * student_t_sigma_sq)) -
-                           w_current(i));
-                if (gradient != nullptr) {
-                    (*gradient)(i) +=
-                        bayes_prior_weight *
-                        ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
-                }
-            }
-        }
-
-        if (use_magn_ceiling) {
-            const double boundary_gap = max_log_magnSigma2 - w_current(0);
-            double* grad0 = gradient != nullptr ? &(*gradient)(0) : nullptr;
-            if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
-                                              barrier_strength, energy,
-                                              grad0)) {
-                energy = std::numeric_limits<double>::infinity();
-            }
-        }
-
-        if (!std::isfinite(energy)) return;
-
-        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
-            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double gap =
-                    w_current(i) - settings.tail_lower_barrier;
-                double* gradi = gradient != nullptr ? &(*gradient)(i) : nullptr;
-                if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
-                                                  energy, gradi)) {
-                    energy = std::numeric_limits<double>::infinity();
-                    if (gradient != nullptr) gradient->setZero();
-                    return;
-                }
-            }
-        }
+        applyMapPenalty(w_current, map_cfg, energy, gradient);
     };
 
     auto apply_map_penalty_gradient = [&](const Eigen::VectorXd& w_current,
                                           Eigen::VectorXd& gradient) {
-        if (gradient.size() != w_current.size()) return false;
-
-        const double sigma_m_sq = std::exp(w_current(0));
-        const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
-            gradient(0) +=
-                bayes_prior_weight * (sigma_m_sq / denom - 0.5);
-        }
-
-        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w_current(i));
-            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
-            if (denom_ls > 0.0) {
-                gradient(i) +=
-                    bayes_prior_weight *
-                    ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
-            }
-        }
-
-        if (use_magn_ceiling) {
-            const double boundary_gap = max_log_magnSigma2 - w_current(0);
-            double ignored_energy = 0.0;
-            double* grad0 = &gradient(0);
-            if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
-                                              barrier_strength,
-                                              ignored_energy, grad0)) {
-                gradient.setZero();
-                return false;
-            }
-        }
-
-        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
-            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double gap =
-                    w_current(i) - settings.tail_lower_barrier;
-                double ignored_energy = 0.0;
-                double* gradi = &gradient(i);
-                if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
-                                                  ignored_energy, gradi)) {
-                    gradient.setZero();
-                    return false;
-                }
-            }
-        }
-
-        return gradient.allFinite();
+        return applyMapPenaltyGradient(w_current, map_cfg, gradient);
     };
 
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
