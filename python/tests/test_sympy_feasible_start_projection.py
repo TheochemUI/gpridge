@@ -41,23 +41,23 @@ def test_upper_barrier_projection_satisfies_kkt_symbolically():
 
 def test_tail_floor_projection_satisfies_kkt_symbolically():
     """max(z, l) is the exact Euclidean projection onto y >= l."""
-    l = sp.Symbol("l", real=True)
+    lower_bound = sp.Symbol("l", real=True)
     delta = sp.Symbol("delta", positive=True)
 
-    interior_y = l + delta
+    interior_y = lower_bound + delta
     interior_mu = sp.Integer(0)
     assert sp.simplify(interior_y - interior_y - interior_mu) == 0
     assert interior_mu >= 0
-    assert sp.simplify(l - interior_y) <= 0
-    assert sp.simplify(interior_mu * (l - interior_y)) == 0
+    assert sp.simplify(lower_bound - interior_y) <= 0
+    assert sp.simplify(interior_mu * (lower_bound - interior_y)) == 0
 
-    violating_z = l - delta
-    boundary_y = l
+    violating_z = lower_bound - delta
+    boundary_y = lower_bound
     boundary_mu = delta
     assert sp.simplify(boundary_y - violating_z - boundary_mu) == 0
     assert boundary_mu >= 0
-    assert sp.simplify(l - boundary_y) == 0
-    assert sp.simplify(boundary_mu * (l - boundary_y)) == 0
+    assert sp.simplify(lower_bound - boundary_y) == 0
+    assert sp.simplify(boundary_mu * (lower_bound - boundary_y)) == 0
 
 
 def _repair_start(z0, z_tail, max_log_magnsigma2, tail_floor):
