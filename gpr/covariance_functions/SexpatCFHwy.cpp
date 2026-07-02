@@ -4,15 +4,20 @@
 
 #ifdef USE_HIGHWAY
 
+// clang-format off
+// Highway dynamic-dispatch: foreach_target.h re-includes this TU per SIMD
+// target; the local header and math-inl MUST come after it or every target
+// namespace sees a stale single-target definition (redefinition errors).
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/covariance_functions/SexpatCFHwy.cpp"
-#include "SexpatCFHwy.h"
-
-#include <hwy/contrib/math/math-inl.h>
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
+#include <hwy/contrib/math/math-inl.h>
 
 #include <cmath>
+
+#include "SexpatCFHwy.h"
+// clang-format on
 
 HWY_BEFORE_NAMESPACE();
 namespace gpr {
