@@ -3332,11 +3332,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Prior outer exited unc_halt with zero accepted L-BFGS steps (feeds
         // isUncHaltFreezePlateau for Baker 19-style freezes).
         bool prev_outer_zero_step_unc_halt = false;
-        // Classical-rescue state (see GPNEBConfig::classical_rescue):
-        // posterior-predictive refutation of the surrogate by the latest
-        // oracle evaluations, plus whether the last inner relaxation failed.
-        bool rescue_surrogate_refuted = false;
-        bool rescue_last_inner_failed = false;
+        // Classical-rescue stall tracking (see GPNEBConfig::classical_rescue):
+        // consecutive outers whose inner relaxation failed while the true
+        // band force did not decrease.
+        int rescue_stalled_outers = 0;
+        double rescue_prev_oracle_force =
+            std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             if (session) {
@@ -3460,8 +3461,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // its current geometry, one steepest-descent step along the true
             // NEB force scaled by the L-BFGS H0 inverse curvature and capped
             // at lbfgs_max_move, then retrain on the harvested data.
-            if (config.classical_rescue && rescue_surrogate_refuted &&
-                rescue_last_inner_failed) {
+            if (config.classical_rescue &&
+                rescue_stalled_outers >= config.classical_rescue_patience) {
                 std::vector<Eigen::VectorXd> rescue_positions;
                 std::vector<NEBOracleEvaluationContext> rescue_contexts;
                 std::vector<int> rescue_indices;
@@ -3536,7 +3537,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   << std::endl;
                     }
                 }
-                rescue_surrogate_refuted = false;
+                rescue_stalled_outers = 0;
             }
 
             // ---- Inner GP relaxation ------------------------------------
@@ -4894,32 +4895,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
                         oracle_results[k].gradient;
-                    if (config.classical_rescue && updates_current_path &&
-                        !path.image(image_idx).evaluated) {
-                        // Posterior-predictive check: the image energy still
-                        // holds the GP prediction, posterior_variance the
-                        // latent variance published before the pick; the
-                        // predictive variance adds the likelihood noise. The
-                        // surrogate is refuted when its own predictive
-                        // interval at the SAME beta_t the confidence gate
-                        // uses excludes the measurement.
-                        const double mu_gp = path.image(image_idx).energy;
-                        const double var_pred =
-                            std::max(0.0,
-                                     path.image(image_idx).posterior_variance) +
-                            std::max(0.0, gp.getSigma2());
-                        if (std::isfinite(mu_gp) && var_pred > 0.0) {
-                            const double beta_t = oie::ucbBeta(
-                                outer + 1,
-                                std::max(1, path.numImages() - 2));
-                            const double z =
-                                std::abs(e_oracle - mu_gp) /
-                                std::sqrt(var_pred);
-                            if (z > beta_t) {
-                                rescue_surrogate_refuted = true;
-                            }
-                        }
-                    }
                     if (updates_current_path) {
                         path.image(image_idx).energy = e_oracle;
                         path.image(image_idx).gradient = g_oracle;
@@ -5113,8 +5088,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 last_outer_oracle_force = max_oracle_force;
             }
             if (config.classical_rescue) {
-                rescue_last_inner_failed =
+                const bool inner_failed =
                     std::strcmp(inner_exit, "converged") != 0;
+                const bool true_force_progress =
+                    std::isfinite(max_oracle_force) &&
+                    max_oracle_force < rescue_prev_oracle_force;
+                if (inner_failed && !true_force_progress) {
+                    ++rescue_stalled_outers;
+                } else {
+                    rescue_stalled_outers = 0;
+                }
+                if (std::isfinite(max_oracle_force) &&
+                    max_oracle_force > 0.0) {
+                    rescue_prev_oracle_force = max_oracle_force;
+                }
             }
             const double current_ci_merit_force = detail::oieClimbMeritForce(
                 ci_active,
