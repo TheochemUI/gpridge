@@ -1317,8 +1317,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    for (const StagedDimerObservation& staged: staged_dimer_observations) {
-        if (!detail::shouldCommitMmfObservation(
+    for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
+        const StagedDimerObservation& staged = staged_dimer_observations[si];
+        const bool is_final = si + 1 == staged_dimer_observations.size();
+        // The displacement cap keeps mid-burst rows from flooding the GP with
+        // far-field data, but the burst's FINAL evaluation is the candidate
+        // saddle measurement: committing it is what converts a rejected burst
+        // into information. With it, the retrained GP either confirms the
+        // candidate (the band relaxes toward it next outer) or refutes it
+        // (a wrong ridge stops re-attracting the dimer). Dropping it made
+        // rejected bursts a no-op, so the loop retried identically-fated
+        // outers with zero new knowledge -- convergence then hinged on the
+        // FP-level coin flip of whether the first burst happened to certify.
+        if (!is_final &&
+            !detail::shouldCommitMmfObservation(
                 staged.positions, savedPositions, session.atoms_config,
                 burst_disp_cap)) {
             continue;
