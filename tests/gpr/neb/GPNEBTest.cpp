@@ -907,6 +907,34 @@ TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
         /*ci_candidate_variance=*/0.01));
 }
 
+TEST(GPNEBTest, BestPathSnapshotRequiresSaddleBracket)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    // Endpoints are evaluated by construction of the driver; set energies.
+    path.image(0).energy = 0.0;
+    path.image(4).energy = -0.5;
+
+    // Sagged band: interior true energies BELOW both endpoints (the band
+    // slid into a valley; its max force is low but it brackets nothing).
+    for (int i = 1; i <= 3; ++i) {
+        path.image(i).energy = -1.0 - 0.1 * i;
+        path.image(i).evaluated = true;
+    }
+    EXPECT_FALSE(gpr::neb::detail::bandBracketsSaddle(path));
+
+    // Bracketing band: one evaluated interior image above both endpoints.
+    path.image(2).energy = 0.7;
+    EXPECT_TRUE(gpr::neb::detail::bandBracketsSaddle(path));
+
+    // A fully GP-predicted interior (nothing evaluated) carries no true-PES
+    // evidence and must not be eligible.
+    for (int i = 1; i <= 3; ++i) path.image(i).evaluated = false;
+    EXPECT_FALSE(gpr::neb::detail::bandBracketsSaddle(path));
+}
+
 TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
 {
     Eigen::VectorXd init(1), final_state(1);
