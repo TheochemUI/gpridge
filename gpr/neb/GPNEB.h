@@ -693,6 +693,12 @@ void refreshOieClimbingImageMarker(
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                              GlobalLBFGSOptimizer& optimizer);
 
+/// Saddle-bracket eligibility for the best-path restart snapshot: evaluated
+/// interior TRUE energies must place a maximum above both endpoints (force
+/// alone favours minima, so a valley-sagged band would otherwise become the
+/// permanent restart anchor). At least one evaluated interior image required.
+[[nodiscard]] bool bandBracketsSaddle(const NEBPath& path);
+
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
 
