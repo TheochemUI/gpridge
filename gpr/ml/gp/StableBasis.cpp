@@ -1959,7 +1959,8 @@ void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
 
 void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                                          const Eigen::MatrixXd& residuals,
-                                         Eigen::MatrixXd& A_E) const
+                                         Eigen::MatrixXd& A_E,
+                                         Eigen::VectorXd* kself_exact) const
 {
     Eigen::MatrixXd Phi;
     std::vector<Eigen::MatrixXd> dPhi;
@@ -1968,6 +1969,18 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
     const Eigen::Index N = midx_.rows();
     Eigen::MatrixXd Phi_s =
         Phi.array().rowwise() * sqrt_lam_.transpose().array();
+    if (kself_exact) {
+        // Exact prior diagonal of the represented kernel: the residual
+        // factor exp(-(r_x - r_y)^2)-style terms equal 1 on the diagonal, so
+        // k(x*,x*) = k_span(u*,u*) = ||Phi_s(u*)||^2 (Mercer-accurate). The
+        // DESIGN row norm instead carries exp(-2||r||^2)(1 + 2||r||^2 + ...)
+        // -- a first-order residual expansion whose Parseval mass UNDERSTATES
+        // the diagonal off-span, making the posterior overconfident exactly
+        // at extrapolation.
+        kself_exact->resize(m);
+        for (Eigen::Index i = 0; i < m; ++i)
+            (*kself_exact)(i) = Phi_s.row(i).squaredNorm();
+    }
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
     const double sqrt2 = std::sqrt(2.0);
     for (Eigen::Index i = 0; i < m; ++i) {
@@ -2637,7 +2650,8 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
 }
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
-    const Eigen::MatrixXd& A_E, double sigma2) const
+    const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
+    double sigma2) const
 {
     // Exact noisy-GP posterior variance in the eigenbasis:
     //   var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*
@@ -2672,7 +2686,10 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         const double projected = (p.array().square() * d).sum();
         const double complement =
             sigma2 > 0.0 ? kperp.squaredNorm() / sigma2 : 0.0;
-        const double kself = A_E.row(i).squaredNorm();
+        // Exact prior diagonal from the caller's map (a truncated design's
+        // row norm is a Parseval LOWER bound and understates prior mass
+        // off-span/out-of-domain -- overconfidence at extrapolation).
+        const double kself = kself_exact(i);
         var(i) = std::max(0.0, kself - projected - complement);
     }
     return var;
@@ -2684,7 +2701,12 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    return rangeVarianceFromDesign(A_E, sigma2);
+    // Non-affine design: the row norm IS the Mercer-truncated diagonal
+    // (accurate in-domain at the configured degree).
+    Eigen::VectorXd kself(A_E.rows());
+    for (Eigen::Index i = 0; i < A_E.rows(); ++i)
+        kself(i) = A_E.row(i).squaredNorm();
+    return rangeVarianceFromDesign(A_E, kself, sigma2);
 }
 
 Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
@@ -2692,8 +2714,9 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     double sigma2) const
 {
     Eigen::MatrixXd A_E;
-    designAtAffineEnergy(Ustar, residuals, A_E);
-    return rangeVarianceFromDesign(A_E, sigma2);
+    Eigen::VectorXd kself;
+    designAtAffineEnergy(Ustar, residuals, A_E, &kself);
+    return rangeVarianceFromDesign(A_E, kself, sigma2);
 }
 
 double StableBasisND::conditionNumber() const
