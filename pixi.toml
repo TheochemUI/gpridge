@@ -180,8 +180,8 @@ torch = { version = ">=2.7.1, <3", index = "https://download.pytorch.org/whl/cu1
 metatomic-torch = ">=0.1.2, <0.2"
 metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
-vesin-torch = ">=0.5.2, <0.6"
-vesin = ">=0.5.2, <0.6"
+vesin-torch = ">=0.3.7, <0.4"
+vesin = ">=0.3.7, <0.4"
 
 [feature.cutlass.tasks]
 test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include -Dcutlass_cuda_arch=89 && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
@@ -314,18 +314,19 @@ torch = ">=2.7.1, <3"
 metatomic-torch = ">=0.1.2, <0.2"
 metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
-vesin-torch = ">=0.5.2, <0.6"
-vesin = ">=0.5.2, <0.6"
+vesin-torch = ">=0.3.7, <0.4"
+vesin = ">=0.3.7, <0.4"
 pycapnp = "==2.1.0"
 # FireWorks driver + the bench HuggingFace fetch live in the same env
 # so the FW worker runs natively in scalapack (no nested pixi run when
 # the firetask shells into mpirun -- the worker is already activated).
 fireworks = ">=2.1.3, <3"
 huggingface-hub = ">=0.26, <1"
-# vesin pinned >=0.5.2 to match the rgpot MetatomicPot neighbor code
-# (struct VesinDevice + VesinOptions.algorithm, the 0.5 ABI) and
-# metatrain 2026.2 / upet 0.2.1. Model staging via feature.petmad_assets
-# still expects a pre-staged .pt at PETMAD_MODEL_DIR.
+# upet 0.2.1+ depends on metatrain 2026.2 which requires vesin>=0.5.2,
+# clashing with this env's vesin<0.4 pin (gpr_optim's C++ binding is
+# linked against the older vesin ABI). Stage models from a sister
+# pixi env (feature.petmad_assets has upet 0.2.1) -- the FW prep
+# firetask now expects a pre-staged .pt at PETMAD_MODEL_DIR.
 
 [feature.scalapack.tasks]
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
