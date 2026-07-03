@@ -3332,12 +3332,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Prior outer exited unc_halt with zero accepted L-BFGS steps (feeds
         // isUncHaltFreezePlateau for Baker 19-style freezes).
         bool prev_outer_zero_step_unc_halt = false;
-        // Classical-rescue stall tracking (see GPNEBConfig::classical_rescue):
-        // consecutive outers whose inner relaxation failed while the true
-        // band force did not decrease.
-        int rescue_stalled_outers = 0;
-        double rescue_prev_oracle_force =
-            std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             if (session) {
@@ -3451,93 +3445,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.image(i).positions, session->per_image_knn);
                     session->setImageNeighborhood(i, neigh);
                 }
-            }
-
-            // ---- Classical rescue ---------------------------------------
-            // The classical OCINEB steps on true forces and converges; the
-            // GP loop must degrade into that behaviour when the surrogate is
-            // confidently wrong (inner relaxation failing, true band force
-            // not decreasing). One rescue = oracle every interior image at
-            // its current geometry, one steepest-descent step along the true
-            // NEB force scaled by the L-BFGS H0 inverse curvature and capped
-            // at lbfgs_max_move, then retrain on the harvested data.
-            if (config.classical_rescue &&
-                rescue_stalled_outers >= config.classical_rescue_patience) {
-                std::vector<Eigen::VectorXd> rescue_positions;
-                std::vector<NEBOracleEvaluationContext> rescue_contexts;
-                std::vector<int> rescue_indices;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const auto& img = path.image(i);
-                    if (img.evaluated && img.gradient.size() > 0) continue;
-                    rescue_positions.push_back(img.positions);
-                    NEBOracleEvaluationContext ctx;
-                    ctx.image_index = i;
-                    ctx.force_quality = true;
-                    rescue_contexts.push_back(ctx);
-                    rescue_indices.push_back(i);
-                }
-                if (!rescue_indices.empty()) {
-                    const auto rescue_results = parallelEvaluate(
-                        rescue_positions, oracle, &rescue_contexts,
-                        config.oracle_evaluation_context);
-                    result.oracle_calls +=
-                        static_cast<int>(rescue_indices.size());
-                    result.oracle_calls_outer +=
-                        static_cast<int>(rescue_indices.size());
-                    int rescue_appended = 0;
-                    for (std::size_t k = 0; k < rescue_indices.size(); ++k) {
-                        const int idx = rescue_indices[k];
-                        path.image(idx).energy = rescue_results[k].energy;
-                        path.image(idx).gradient = rescue_results[k].gradient;
-                        path.image(idx).evaluated = true;
-                        if (session) {
-                            session->appendObservation(
-                                idx, path.image(idx).positions,
-                                rescue_results[k].energy,
-                                rescue_results[k].gradient);
-                            ++rescue_appended;
-                        }
-                    }
-                    if (session && rescue_appended > 0) {
-                        session->refreshCovarianceCache();
-                    }
-                }
-                path.computeNEBForces();
-                const double rescue_alpha =
-                    (config.lbfgs_inverse_curvature > 0.0 &&
-                     std::isfinite(config.lbfgs_inverse_curvature))
-                        ? config.lbfgs_inverse_curvature
-                        : 0.01;
-                double rescue_max_step = 0.0;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    Eigen::VectorXd step = rescue_alpha * path.nebForce(i);
-                    const double mx = step.cwiseAbs().maxCoeff();
-                    if (mx > config.lbfgs_max_move && mx > 0.0) {
-                        step *= config.lbfgs_max_move / mx;
-                    }
-                    rescue_max_step =
-                        std::max(rescue_max_step, step.cwiseAbs().maxCoeff());
-                    path.image(i).positions += step;
-                    path.image(i).evaluated = false;
-                }
-                if (session) session->refitGP(false);
-                {
-                    int rescue_log_rank = 0;
-#ifdef GPR_HAVE_MPI
-                    int rescue_mpi_up = 0;
-                    MPI_Initialized(&rescue_mpi_up);
-                    if (rescue_mpi_up)
-                        MPI_Comm_rank(MPI_COMM_WORLD, &rescue_log_rank);
-#endif
-                    if (config.verbose && rescue_log_rank == 0) {
-                        std::cout << "[gp_oie] classical rescue at outer="
-                                  << outer
-                                  << " evaluated=" << rescue_indices.size()
-                                  << " max_step=" << rescue_max_step
-                                  << std::endl;
-                    }
-                }
-                rescue_stalled_outers = 0;
             }
 
             // ---- Inner GP relaxation ------------------------------------
@@ -5086,22 +4993,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                 last_outer_oracle_force = max_oracle_force;
-            }
-            if (config.classical_rescue) {
-                const bool inner_failed =
-                    std::strcmp(inner_exit, "converged") != 0;
-                const bool true_force_progress =
-                    std::isfinite(max_oracle_force) &&
-                    max_oracle_force < rescue_prev_oracle_force;
-                if (inner_failed && !true_force_progress) {
-                    ++rescue_stalled_outers;
-                } else {
-                    rescue_stalled_outers = 0;
-                }
-                if (std::isfinite(max_oracle_force) &&
-                    max_oracle_force > 0.0) {
-                    rescue_prev_oracle_force = max_oracle_force;
-                }
             }
             const double current_ci_merit_force = detail::oieClimbMeritForce(
                 ci_active,
