@@ -2639,35 +2639,41 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, double sigma2) const
 {
-    // var(x*) = k(x*,x*) - range projection of k*(x*) onto the training
-    // eigenbasis, with
-    //   k(x*,x*) = A_E.row(i).squaredNorm()  (prior self-covariance of the
-    //               same design used for Kstar = A_E A_train^T; for the affine
-    //               / no-output-norm map this is NON-stationary and grows at
-    //               extrapolation, so a constant overall_scale_ would
-    //               understate it),
-    //   k*(x*)   = A_E A_train^T  (one row per test point).
-    // RKHS-range predictive variance: subtract only
-    //   sum_r p_r^2 / (S_r^2 + sigma2), NOT the full k*^T (K+sigma2 I)^{-1} k*.
-    // The full inverse adds (1/sigma2)||k* - Psi Psi^T k*||^2 -- the squared
-    // norm of k*'s component orthogonal to the training range, divided by the
-    // numerical nugget sigma2 (~1e-6). At an extrapolation geometry that
-    // orthogonal component is nonzero and the term EXPLODES, driving the
-    // posterior variance negative (clamped to 0) exactly where the GP is
-    // extrapolating -- false confidence the acquisition can never correct.
-    // The data lives in range(Psi) and carries zero information about the
-    // orthogonal directions, so those stay at prior variance: the range
-    // projection is the calibrated reduction.
+    // Exact noisy-GP posterior variance in the eigenbasis:
+    //   var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*
+    //           = kself - sum_r p_r^2/(S_r^2+sigma2) - ||kperp||^2/sigma2,
+    // with p = Psi^T k*, kperp = (I - Psi Psi^T) k*, and
+    //   kself = A_E.row(i).squaredNorm() (non-stationary for the affine /
+    //   no-output-norm design; a constant scale would understate it),
+    //   k*    = A_E A_train^T.
+    // The complement term is unconditional posterior algebra: the noise
+    // covariance sigma2*I spans every direction, so k*'s component outside
+    // range(Psi) reduces variance by ||kperp||^2/sigma2 exactly (verified
+    // against the dense LDLT reference; dropping it overstated variance by
+    // O(0.1) on rank-deficient affine designs and mis-calibrated every
+    // variance consumer). The historical hazard was NUMERICAL: a single
+    // projection leaves cancellation residue O(u*cond)||k*|| in kperp, and
+    // dividing by a 1e-8 nugget amplifies it into false (even negative)
+    // confidence at extrapolation. One reorthogonalization pass (classical
+    // Gram-Schmidt twice) drops the residue to O(u^2) amplitudes, making the
+    // term stable in both regimes; the final clamp keeps roundoff from
+    // producing a negative variance.
     const Eigen::Index m = A_E.rows();
     const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
     const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
     Eigen::VectorXd var(m);
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
-        const Eigen::VectorXd p = Psi_.transpose() * ks;      // rank
+        Eigen::VectorXd p = Psi_.transpose() * ks;            // rank
+        Eigen::VectorXd kperp = ks - Psi_ * p;
+        const Eigen::VectorXd p2 = Psi_.transpose() * kperp;
+        kperp.noalias() -= Psi_ * p2;
+        p += p2;
         const double projected = (p.array().square() * d).sum();
+        const double complement =
+            sigma2 > 0.0 ? kperp.squaredNorm() / sigma2 : 0.0;
         const double kself = A_E.row(i).squaredNorm();
-        var(i) = kself - projected;
+        var(i) = std::max(0.0, kself - projected - complement);
     }
     return var;
 }
