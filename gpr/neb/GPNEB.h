@@ -286,18 +286,18 @@ struct GPNEBConfig {
                                      // semantics as run-to-convergence rather
                                      // than as a fixed short burst.
     // Classical rescue: inherit the classical OCINEB convergence guarantee.
-    // Trigger is a Bayesian posterior-predictive check, not a counter: every
-    // oracle evaluation is compared against the GP's own predictive
-    // distribution at that point, and the surrogate counts as REFUTED when
-    // |y_oracle - mu_gp| > beta_t * sqrt(var_gp + sigma_n^2) with the same
-    // GP-UCB beta_t schedule the confidence gate uses (no new constants; a
-    // collapsed-variance wrong-mean model is correctly refuted by any
-    // mismatch). When the surrogate is refuted AND the inner relaxation
-    // failed, spend ONE classical iteration (oracle every interior image,
-    // one capped steepest-descent step along the true NEB force with the
-    // L-BFGS H0 inverse-curvature scale) and retrain. Worst case -- rescue
-    // firing every outer -- is classical OCINEB cost, which converges.
+    // When the GP inner relaxation fails (itercap/drift/unc_halt) for
+    // classical_rescue_patience consecutive outers while the true band force
+    // does not decrease, the surrogate is confidently wrong somewhere it has
+    // not been corrected; spend ONE classical iteration (oracle every
+    // interior image, one capped steepest-descent step along the true NEB
+    // force with the L-BFGS H0 inverse-curvature scale) and retrain. Worst
+    // case -- rescue firing every outer -- is classical OCINEB cost, which
+    // converges. Patience 2 is structural: one failed outer is routine right
+    // after new data lands; two consecutive with no true-force progress is a
+    // stall.
     bool classical_rescue = true;
+    int classical_rescue_patience = 2;
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
                                      // nebmmf reference config used to
