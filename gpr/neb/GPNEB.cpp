@@ -835,6 +835,32 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
     return true;
 }
 
+/// Saddle-bracket eligibility for the best-path snapshot: the band's
+/// evaluated TRUE energies must place an interior maximum above both
+/// endpoints. Force alone favours minima (any stationary point has low
+/// force), so a band sagged into a valley would otherwise become the
+/// permanent restart anchor -- the band-level analogue of the force-only
+/// burst-acceptance bug. Requires at least one evaluated interior image;
+/// a fully GP-predicted band carries no true-PES evidence either way and
+/// is not eligible (the initial interpolation seeds the anchor instead).
+bool bandBracketsSaddle(const NEBPath& path)
+{
+    const int n = path.numImages();
+    if (n < 3) return false;
+    const double e0 = path.image(0).energy;
+    const double en = path.image(n - 1).energy;
+    if (!std::isfinite(e0) || !std::isfinite(en)) return false;
+    double imax = -std::numeric_limits<double>::infinity();
+    bool any_evaluated = false;
+    for (int i = 1; i < n - 1; ++i) {
+        const auto& img = path.image(i);
+        if (!img.evaluated || !std::isfinite(img.energy)) continue;
+        any_evaluated = true;
+        imax = std::max(imax, img.energy);
+    }
+    return any_evaluated && imax > std::max(e0, en);
+}
+
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
 {
     return selectOieClimbingImageIndex(ci_active, path, std::vector<double>{},
@@ -4987,7 +5013,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // restore relaxes from this snapshot, so a band with any exploded
             // image never becomes the anchor.
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0 &&
-                max_oracle_force < best_oracle_force) {
+                max_oracle_force < best_oracle_force &&
+                detail::bandBracketsSaddle(path)) {
                 best_oracle_force = max_oracle_force;
                 best_path_positions = snapshotPathPositions();
             }
