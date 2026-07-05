@@ -1335,8 +1335,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 burst_disp_cap)) {
             continue;
         }
+        // The final candidate-saddle row is the measurement the burst
+        // information gate waits on; the admission gate must not be able
+        // to silently drop it (a dropped row leaves ntrain frozen and the
+        // growth gate closed forever).
         session.appendObservation(ci_image_idx, staged.positions, staged.energy,
-                                  staged.gradient);
+                                  staged.gradient,
+                                  /*certificate_row=*/is_final);
     }
     if (session.training_obs.R.rows() > observation_count_before) {
         session.refreshCovarianceCache();
