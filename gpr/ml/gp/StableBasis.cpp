@@ -2335,6 +2335,11 @@ Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
 Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
     const Eigen::MatrixXd& rhs, double sigma2) const
 {
+    // Same regularized operator as the mean path: every mean, logdet,
+    // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
+    // sigma2 here yields moments of a DIFFERENT posterior (systematic
+    // overconfidence exactly when the floor is active).
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     if (rhs.rows() != Psi_.rows() || Psi_.cols() != Sr_.size() ||
         !(sigma2 > 0.0)) {
         return Eigen::VectorXd();
@@ -2353,6 +2358,11 @@ Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
 
 Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
 {
+    // Same regularized operator as the mean path: every mean, logdet,
+    // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
+    // sigma2 here yields moments of a DIFFERENT posterior (systematic
+    // overconfidence exactly when the floor is active).
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
         return Eigen::VectorXd();
     }
@@ -2394,6 +2404,11 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
 Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
     const Eigen::MatrixXd& dK, double sigma2) const
 {
+    // Same regularized operator as the mean path: every mean, logdet,
+    // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
+    // sigma2 here yields moments of a DIFFERENT posterior (systematic
+    // overconfidence exactly when the floor is active).
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) ||
         dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
         return Eigen::VectorXd();
@@ -2653,6 +2668,11 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
     double sigma2) const
 {
+    // Same regularized operator as the mean path: every mean, logdet,
+    // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
+    // sigma2 here yields moments of a DIFFERENT posterior (systematic
+    // overconfidence exactly when the floor is active).
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     // Exact noisy-GP posterior variance in the eigenbasis:
     //   var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*
     //           = kself - sum_r p_r^2/(S_r^2+sigma2) - ||kperp||^2/sigma2,

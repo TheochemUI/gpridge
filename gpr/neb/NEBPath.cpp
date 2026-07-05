@@ -482,7 +482,12 @@ void NEBPath::computeNEBForces()
     const bool use_energy_weighting =
         complete_measured_profile || finite_legacy_profile;
 
-    const double E_ref = std::min(images_[0].energy, images_[n - 1].energy);
+    // Variable-spring reference is the HIGHER endpoint (Henkelman-
+    // Jonsson JCP 113, 9901 (2000), eq. 12; eOn NudgedElasticBand):
+    // springs stiffen only over the barrier-region energies above both
+    // minima. min() stretches the ramp across the whole reaction energy
+    // and mis-weights every spring on exothermic bands.
+    const double E_ref = std::max(images_[0].energy, images_[n - 1].energy);
     double E_max = E_ref;
     for (int i = 0; i < n; ++i) {
         E_max = std::max(E_max, images_[i].energy);

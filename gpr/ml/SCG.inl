@@ -229,8 +229,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 while ((!std::isfinite(tmp) || isInfCoeff(r_new) ||
                         isNanCoeff(r_new)) &&
                        !std::isnan(f_old)) {
+                    // Enlarge only the finite-difference probe step; kappa
+                    // is |p|^2 and feeds the Levenberg-Marquardt damping
+                    // (delta = gamma + lambda * kappa, lambda -= gamma /
+                    // kappa). Scaling kappa 1/4 per retry corrupts that
+                    // scale (Netlab scg.m / Moller 1993 never touch it);
+                    // sigma is consumed directly in gamma = p.(r_new-r) /
+                    // sigma, so doubling it needs no compensation.
                     sigma = 2. * sigma;
-                    kappa = 0.25 * kappa;
                     x_plus = w + sigma * p;
                     evaluate_penalized(x_plus, tmp, r_new);
                 }
