@@ -3374,6 +3374,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // isUncHaltFreezePlateau for Baker 19-style freezes).
         bool prev_outer_zero_step_unc_halt = false;
 
+        // Interior-position signature of the last fixed point that
+        // triggered a reparametrization; a fixed point recurring at the
+        // same signature means redistribution cannot unstick the band.
+        Eigen::VectorXd fixed_point_reparam_signature;
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
             if (session) {
@@ -5811,14 +5815,54 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (now.array() == then_pos.array()).all();
                 }
                 if (state_unchanged) {
-                    if (config.verbose && log_rank == 0) {
-                        std::cout << "[gp_oie] outer=" << outer
-                                  << " fixed-point: no acquisition target, "
-                                     "no accepted step, state unchanged; "
-                                     "stopping unconverged"
-                                  << std::endl;
+                    const Eigen::Index image_dof_fp =
+                        path.image(1).positions.size();
+                    Eigen::VectorXd signature(
+                        static_cast<Eigen::Index>(path.numImages() - 2) *
+                        image_dof_fp);
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        signature.segment(
+                            static_cast<Eigen::Index>(i - 1) * image_dof_fp,
+                            image_dof_fp) = path.image(i).positions;
                     }
-                    break;
+                    const bool recurring =
+                        fixed_point_reparam_signature.size() ==
+                            signature.size() &&
+                        (fixed_point_reparam_signature.array() ==
+                         signature.array())
+                            .all();
+                    if (!recurring) {
+                        // A fixed point is a discretization the outer map
+                        // cannot improve: a kinked image stuck in a wall
+                        // blocks both relaxation (trust-bounded) and
+                        // acquisition (its data is already held), e.g. a
+                        // certified saddle vetoed by one off-path image.
+                        // Arc-length/geodesic redistribution is the
+                        // canonical NEB remedy; anchor the climbing image
+                        // so a certified saddle survives. Stop only if the
+                        // identical fixed point recurs afterwards.
+                        fixed_point_reparam_signature = signature;
+                        reparametrizeBandForConfig(
+                            path, config, ci_active ? ci_idx : -1);
+                        band_optimizer.reset();
+                        if (config.verbose && log_rank == 0) {
+                            std::cout
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point: reparametrizing band "
+                                   "(anchor="
+                                << (ci_active ? ci_idx : -1) << ")"
+                                << std::endl;
+                        }
+                    } else {
+                        if (config.verbose && log_rank == 0) {
+                            std::cout
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point recurred after "
+                                   "reparametrization; stopping unconverged"
+                                << std::endl;
+                        }
+                        break;
+                    }
                 }
             }
         }
