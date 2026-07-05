@@ -4394,10 +4394,12 @@ TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
     const double retained_curvature = optimizer.lastCurvatureDot();
     EXPECT_GT(retained_curvature, 0.0);
 
-    // eOn semantics: a negative-curvature pair is admitted, not
-    // skipped; only a degenerate dot (rho undefined) is dropped.
+    // eOn semantics: the negative-curvature pair is admitted (no Wolfe
+    // skip); the resulting two-loop direction is ascent, so the angle
+    // reset -- eOn's own guard -- flushes the history and falls back to
+    // steepest descent.
     ASSERT_TRUE(optimizer.step(objective, 1.0));
-    EXPECT_EQ(optimizer.historySize(), 2);
+    EXPECT_EQ(optimizer.historySize(), 0);
     EXPECT_LT(optimizer.lastCurvatureDot(), 0.0);
 }
 
