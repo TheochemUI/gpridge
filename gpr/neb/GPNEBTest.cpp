@@ -1518,10 +1518,10 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
     path.image(1).energy = 0.2;
     path.image(2).energy = -0.5;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 
     path.image(1).evaluated = true;
-    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
@@ -1535,7 +1535,7 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
     path.image(1).evaluated = true;
     path.image(2).energy = -0.281186;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
