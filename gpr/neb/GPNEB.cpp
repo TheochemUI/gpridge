@@ -4036,10 +4036,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
-                    const Eigen::VectorXd acquisition_positions =
+                    Eigen::VectorXd acquisition_positions =
                         use_rejected_certification_positions
                             ? rejected_certification_positions
                             : proposal_positions;
+                    // Acquisition rows share the surrogate's trust
+                    // contract: every training row comes from a
+                    // trust-certified position. Clip the rejected or
+                    // drifted proposal onto the outer trust envelope
+                    // before it can become an oracle target. An
+                    // unclipped proposal driven by a broken GP mean
+                    // can sit arbitrarily far outside the data
+                    // (overlapping atoms, keV-scale energies), and a
+                    // single such row is outside anything a
+                    // stationary kernel with one lengthscale can
+                    // represent: the hyperparameter fit flattens the
+                    // model (lengthscales at the bound, posterior ==
+                    // prior) and the outer loop spins on unc_halt.
+                    (void)projectProposalToOuterTrust(acquisition_positions);
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
                     int acquisition_var_idx =
