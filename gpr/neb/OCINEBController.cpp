@@ -306,8 +306,6 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool trap_surface_updated, MmfInformationGate info_gate,
                       bool ci_is_energy_maximum)
 {
-    (void)
-        current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
@@ -327,6 +325,17 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
+        return false;
+    }
+    // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
+    // image, so the burst fires when the CI force has dropped to the
+    // adaptive threshold (baseline-calibrated, tightened on success and
+    // backed off on reject). Without this bound a noise-floor-opened
+    // gate fires bursts at wall-scale forces (Baker 12: rejected bursts
+    // at 24.7 and 80.1 eV/A burning 40+ oracle calls each), where a
+    // local saddle refinement is meaningless by construction.
+    if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
+        convForce > current_threshold) {
         return false;
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
