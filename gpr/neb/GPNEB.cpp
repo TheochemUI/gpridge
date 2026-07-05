@@ -4937,8 +4937,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (k == 0) {
                         oracle_updates_current_path = updates_current_path;
                     }
-                    any_oracle_path_update =
-                        any_oracle_path_update || updates_current_path;
+                    // A rewrite that reproduces the image's stored state
+                    // bitwise changes nothing; counting it as an update
+                    // suppresses the fixed-point detector and the loop
+                    // replays verbatim at one wasted oracle call per outer.
+                    if (updates_current_path) {
+                        const auto& image_prior = path.image(image_idx);
+                        const bool state_changes =
+                            !image_prior.evaluated ||
+                            image_prior.energy != oracle_results[k].energy ||
+                            image_prior.gradient.size() !=
+                                oracle_results[k].gradient.size() ||
+                            (image_prior.gradient.size() > 0 &&
+                             !(image_prior.gradient.array() ==
+                               oracle_results[k].gradient.array())
+                                  .all());
+                        any_oracle_path_update =
+                            any_oracle_path_update || state_changes;
+                    }
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
                         oracle_results[k].gradient;
@@ -5417,7 +5433,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (session) {
                             session->appendObservation(
                                 image_idx, path.image(image_idx).positions,
-                                e_oracle, g_oracle);
+                                e_oracle, g_oracle,
+                                /*certificate_row=*/true);
                             ++stencil_appended;
                         }
                     }
@@ -5819,8 +5836,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // so a certified saddle survives. Stop only if the
                         // identical fixed point recurs afterwards.
                         fixed_point_reparam_signature = signature;
-                        reparametrizeBandForConfig(
-                            path, config, ci_active ? ci_idx : -1);
+                        // The outer loop's snapshot restore runs at the top
+                        // of the next outer and would clobber an in-place
+                        // redistribution; route through the same pending
+                        // flag the hook uses so the reparametrization is
+                        // applied AFTER the restore.
+                        hook_reparam_pending = true;
+                        hook_reparam_anchor_idx = ci_active ? ci_idx : -1;
                         band_optimizer.reset();
                         if (config.verbose && log_rank == 0) {
                             std::cout
