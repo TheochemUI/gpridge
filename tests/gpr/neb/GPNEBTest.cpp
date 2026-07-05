@@ -3737,7 +3737,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
 // Confident CI with surplus force leases; trap leases regardless of threshold.
 // Near-tol residual (within one force_tolerance of tol) does not lease — MMF
 // is not a convergence certifier on noise-scale residuals (eOn handover).
-TEST(OCINEBControllerTest, AdaptiveThresholdDoesNotBlockConfidentLease)
+TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -3745,19 +3745,26 @@ TEST(OCINEBControllerTest, AdaptiveThresholdDoesNotBlockConfidentLease)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
 
-    // Surplus force (0.170828 - tol > tol) + posterior confident: lease even
-    // when a stale adaptive threshold would have blocked the old policy.
+    // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
+    // image, so the burst fires only once the CI force has dropped to
+    // the adaptive threshold. Within the threshold + surplus force +
+    // posterior confident: fire.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, true,
                                  /*current_threshold=*/0.297106, false, false,
                                  false));
 
-    EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/2.5, true, 1, 8, true,
-                                 /*current_threshold=*/0.36, false, false,
-                                 false));
+    // Wall-scale force far above the threshold: a local saddle
+    // refinement is meaningless there; no burst.
+    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/2.5, true, 1, 8, true,
+                                  /*current_threshold=*/0.36, false, false,
+                                  false));
 
-    // Trap path still leases with unconfident posterior.
+    // Trap path bypasses the threshold bound.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, false,
                                  /*current_threshold=*/0.297106, true, false,
+                                 false));
+    EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/2.5, true, 1, 8, false,
+                                 /*current_threshold=*/0.36, true, false,
                                  false));
 
     // Within one tol of convergence: no lease (not a certifier).
