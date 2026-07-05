@@ -1376,6 +1376,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // the failed lease's own staged rows.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
+        noteMmfRejectCiPosition(savedPositions);
     }
 
     // ---- Final convergence + reset-optimizer decision ----
@@ -1489,7 +1490,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double noise_floor = sess.gp.getSigma2();
                 if (std::isfinite(chain_var) && std::isfinite(noise_floor) &&
                     noise_floor > 0.0 && chain_var <= noise_floor) {
-                    controller->openInformationGateAtNoiseFloor();
+                    controller->openInformationGateAtNoiseFloor(
+                        path.image(ci_image_idx).positions);
                 }
             }
             const bool ci_is_energy_max =
