@@ -1799,7 +1799,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
-    const std::vector<double>& per_image_var)
+    const std::vector<double>& per_image_var,
+    double acquisition_noise_floor)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -1807,7 +1808,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       image_evaluated_(image_evaluated),
       image_observed_current_(image_observed_current),
       image_posterior_certified_current_(image_posterior_certified_current),
-      per_image_var_(per_image_var)
+      per_image_var_(per_image_var),
+      acquisition_noise_floor_(acquisition_noise_floor)
 {
 }
 
@@ -1846,23 +1848,33 @@ bool OieOracleTargetPlanner::hasCurrentOracleData(int idx) const
     return hasTrueCurrentOracleData(idx) || isPosteriorCertified(idx);
 }
 
+bool OieOracleTargetPlanner::clearsNoiseFloor(int idx) const
+{
+    if (!(acquisition_noise_floor_ > 0.0)) return true;
+    if (idx < 0 || idx >= static_cast<int>(per_image_var_.size())) return true;
+    const double variance = per_image_var_[idx];
+    return std::isfinite(variance) && variance > acquisition_noise_floor_;
+}
+
 int OieOracleTargetPlanner::firstUnobservedInterior() const
 {
     for (int i = 1; i < n_images_ - 1; ++i) {
-        if (!hasCurrentOracleData(i)) return i;
+        if (!hasCurrentOracleData(i) && clearsNoiseFloor(i)) return i;
     }
     return -1;
 }
 
 int OieOracleTargetPlanner::bestVarianceTarget(int max_var_idx) const
 {
-    if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx)) {
+    if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx) &&
+        clearsNoiseFloor(max_var_idx)) {
         return max_var_idx;
     }
     double best = -std::numeric_limits<double>::infinity();
     int best_idx = -1;
     for (int i = 1; i < n_images_ - 1; ++i) {
         if (hasCurrentOracleData(i)) continue;
+        if (!clearsNoiseFloor(i)) continue;
         const double variance = i < static_cast<int>(per_image_var_.size())
                                     ? per_image_var_[i]
                                     : -std::numeric_limits<double>::infinity();
@@ -4643,7 +4655,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
-                image_posterior_certified_current, per_image_var);
+                image_posterior_certified_current, per_image_var,
+                std::max(0.0, gp.getSigma2()));
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
@@ -4688,11 +4701,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the override through only for informative targets;
                 // otherwise the planner's own arms, which carry this
                 // exclusion, decide.
+                const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
                 const bool tpe_target_informative =
                     tpe.image_index >= 1 &&
                     tpe.image_index < path.numImages() - 1 &&
                     !image_observed_current[static_cast<std::size_t>(
-                        tpe.image_index)];
+                        tpe.image_index)] &&
+                    (!(tpe_noise_floor > 0.0) ||
+                     (detail::sanitizePosteriorVariance(
+                          per_image_var[tpe.image_index]) > tpe_noise_floor));
                 if (tpe_target_informative) {
                     local_oracle_decision =
                         oracle_target_planner.selectPosteriorAcquisitionTarget(
@@ -4738,7 +4755,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (ps.image_index >= 0 && ps.image_index + 1 > 0 &&
                         ps.image_index + 1 < n_im_ps - 1 &&
                         !image_observed_current[static_cast<std::size_t>(
-                            ps.image_index + 1)]) {
+                            ps.image_index + 1)] &&
+                        detail::sanitizePosteriorVariance(
+                            per_image_var[ps.image_index + 1]) >
+                            std::max(0.0, gp.getSigma2())) {
                         local_oracle_decision =
                             oracle_target_planner
                                 .selectPosteriorAcquisitionTarget(
@@ -4945,9 +4965,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // bitwise changes nothing; counting it as an update
                     // suppresses the fixed-point detector and the loop
                     // replays verbatim at one wasted oracle call per outer.
+                    bool oracle_state_changes = false;
                     if (updates_current_path) {
                         const auto& image_prior = path.image(image_idx);
-                        const bool state_changes =
+                        oracle_state_changes =
                             !image_prior.evaluated ||
                             image_prior.energy != oracle_results[k].energy ||
                             image_prior.gradient.size() !=
@@ -4956,8 +4977,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                              !(image_prior.gradient.array() ==
                                oracle_results[k].gradient.array())
                                   .all());
-                        any_oracle_path_update =
-                            any_oracle_path_update || state_changes;
                     }
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
@@ -4996,6 +5015,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         appendObservation(training_obs, oracle_positions,
                                           e_oracle, g_oracle);
                     }
+                    // Oracle progress requires durable evidence: a path
+                    // write whose row the admission gate dropped is wiped
+                    // by the outer-top restore and re-derivation, so it
+                    // must not suppress the fixed-point detector.
+                    any_oracle_path_update =
+                        any_oracle_path_update ||
+                        (oracle_state_changes &&
+                         detail::hasPosition(training_obs, oracle_positions));
                 }
             }
 

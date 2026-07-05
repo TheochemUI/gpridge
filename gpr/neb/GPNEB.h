@@ -883,12 +883,18 @@ struct OieOracleTargetDecision {
 
 class OieOracleTargetPlanner {
 public:
+    /// ~acquisition_noise_floor~: likelihood noise sigma_n^2. A
+    /// candidate whose predictive energy variance sits at or below it
+    /// yields a row the admission gate drops, so the exploration arms
+    /// skip it; certificate arms are unaffected. Non-positive
+    /// disables the floor.
     OieOracleTargetPlanner(
         int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
         const std::vector<char>& image_evaluated,
         const std::vector<char>& image_observed_current,
         const std::vector<char>& image_posterior_certified_current,
-        const std::vector<double>& per_image_var);
+        const std::vector<double>& per_image_var,
+        double acquisition_noise_floor);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -919,6 +925,8 @@ private:
     const std::vector<char>& image_observed_current_;
     const std::vector<char>& image_posterior_certified_current_;
     const std::vector<double>& per_image_var_;
+    double acquisition_noise_floor_ = 0.0;
+    [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
 [[nodiscard]] int selectOieOracleTarget(
