@@ -6,6 +6,7 @@
 #define GPR_NEB_LAZYPOTENTIALORACLE_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -35,7 +36,7 @@ struct LazyPotentialOracleState {
 
     std::function<pot::PotentialWrapper()> factory;
     std::unique_ptr<pot::PotentialWrapper> potential;
-    long variance_samples = 0;
+    std::vector<double> variance_samples;
 };
 
 }  // namespace detail
@@ -81,9 +82,26 @@ inline NEBOracle makeLazyPotentialOracle(
                                      *oracle_variance_updates_enabled;
         if (record_variance && oracle_variance_mean &&
             std::isfinite(variance) && variance > 0.0) {
-            ++state->variance_samples;
-            const double n = static_cast<double>(state->variance_samples);
-            *oracle_variance_mean += (variance - *oracle_variance_mean) / n;
+            // Median, not mean: the model-noise floor should describe the
+            // majority region the surrogate actually works in. A minority
+            // of wall-region calls carries eV-scale model uncertainty
+            // (repulsive geometries on the initial interpolated band), and
+            // a running mean lets that heavy tail set the floor for the
+            // whole run -- the saddle-region data, where the model is
+            // confident to ~1e-3 eV, then swims in a fake noise bath and
+            // the likelihood smooths the fit flat.
+            auto& samples = state->variance_samples;
+            samples.push_back(variance);
+            std::vector<double> sorted(samples);
+            std::nth_element(sorted.begin(),
+                             sorted.begin() + sorted.size() / 2, sorted.end());
+            double median = sorted[sorted.size() / 2];
+            if (sorted.size() % 2 == 0) {
+                const double lo = *std::max_element(
+                    sorted.begin(), sorted.begin() + sorted.size() / 2);
+                median = 0.5 * (lo + median);
+            }
+            *oracle_variance_mean = median;
         }
         return {energy, -forces};
     };
