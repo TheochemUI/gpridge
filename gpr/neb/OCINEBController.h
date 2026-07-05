@@ -364,11 +364,27 @@ public:
     /// noise floor: the OIE has no admissible information left to
     /// supply, so waiting for training growth is vacuous and the
     /// burst's own fresh oracle rows are the only remaining
-    /// information source. Opens the gate.
-    void openInformationGateAtNoiseFloor()
+    /// information source. Opens the gate -- unless the climbing image
+    /// still sits bitwise at the position of the last REJECTED burst:
+    /// the fresh dimer is a deterministic function of its seed
+    /// geometry, so re-firing there replays the identical rejected
+    /// trajectory every outer.
+    void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position)
     {
+        if (mmf_reject_ci_position_.size() > 0 &&
+            mmf_reject_ci_position_.size() == ci_position.size() &&
+            (mmf_reject_ci_position_.array() == ci_position.array()).all()) {
+            return;
+        }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
+    }
+
+    /// Record the seed geometry of a rejected burst (see
+    /// ~openInformationGateAtNoiseFloor~).
+    void noteMmfRejectCiPosition(const Eigen::VectorXd& ci_position)
+    {
+        mmf_reject_ci_position_ = ci_position;
     }
 
     /// True iff the GP-NEB picker should spend its current oracle on the
@@ -438,6 +454,7 @@ private:
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject_ = 0;
+    Eigen::VectorXd mmf_reject_ci_position_;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
