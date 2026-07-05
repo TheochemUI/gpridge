@@ -184,6 +184,12 @@ struct GPNEBConfig {
     // reproduce ChemGP's gp_neb_oie path-seeded start.
     bool seed_full_chain = false;
     double ucb_kappa = 1.0;
+    /// Acquisition seed offset for independent restarts: added to the
+    /// outer counter wherever a deterministic acquisition seed is
+    /// derived (TPE round, PS-BAX sampler), so restart k explores a
+    /// different deterministic trajectory than restart k-1 while a
+    /// single run stays bitwise reproducible.
+    int acquisition_seed_offset = 0;
     int evals_per_iter = 1;    // OIE: images per outer iteration
     bool use_triplet = false;  // evaluate i-1, i, i+1
     unsigned int seed = 42;

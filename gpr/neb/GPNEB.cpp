@@ -4736,7 +4736,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 probeChainGradientVariance(&tpe_force_variance);
                 const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
                     tpe_energies, per_image_var, tpe_force, tpe_force_variance,
-                    outer + 1);
+                    outer + 1 + config.acquisition_seed_offset);
                 // An image whose current chain position already holds true
                 // oracle data cannot yield information: the row dedups
                 // away and the outer state replays verbatim (Baker 10
@@ -4790,7 +4790,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     EigenMatrix K_post_ps;
                     gp.calculateChainPosteriorCovariance(chain_pos, K_post_ps);
                     const std::uint64_t ps_seed =
-                        (static_cast<std::uint64_t>(outer + 1) << 32) ^
+                        (static_cast<std::uint64_t>(
+                             outer + 1 + config.acquisition_seed_offset)
+                         << 32) ^
                         static_cast<std::uint64_t>(n_im_ps);
                     const oie::PsBaxPickResult ps =
                         oie::selectPsBaxOracleTarget(interior_mean, K_post_ps,
