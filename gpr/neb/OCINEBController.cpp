@@ -1472,6 +1472,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             // OIE already ran this outer: advance two-step information gate.
             controller->noteMmfTrainingGrowth(ntrain_now);
+            // A chain posterior everywhere at or below the likelihood
+            // noise floor has no admissible information left for the OIE
+            // to supply -- the admission gate keeps the training set
+            // frozen, so waiting for growth deadlocks against it while
+            // the CI sits unrefined. The burst's own fresh oracle rows
+            // are then the only remaining information source.
+            {
+                const double chain_var =
+                    sess.last_max_chain_energy_variance;
+                const double noise_floor = sess.gp.getSigma2();
+                if (std::isfinite(chain_var) && std::isfinite(noise_floor) &&
+                    noise_floor > 0.0 && chain_var <= noise_floor) {
+                    controller->openInformationGateAtNoiseFloor();
+                }
+            }
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
 

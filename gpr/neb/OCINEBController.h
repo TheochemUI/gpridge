@@ -360,6 +360,17 @@ public:
     /// OIE grew the training set: advance the two-step information gate.
     void noteMmfTrainingGrowth(std::size_t ntrain_now);
 
+    /// The chain posterior is everywhere at or below the likelihood
+    /// noise floor: the OIE has no admissible information left to
+    /// supply, so waiting for training growth is vacuous and the
+    /// burst's own fresh oracle rows are the only remaining
+    /// information source. Opens the gate.
+    void openInformationGateAtNoiseFloor()
+    {
+        mmf_info_gate_ = detail::MmfInformationGate::Open;
+        ntrain_at_last_mmf_reject_ = 0;
+    }
+
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
     bool wantsCurrentCiOracle(double convForce, bool ci_active,

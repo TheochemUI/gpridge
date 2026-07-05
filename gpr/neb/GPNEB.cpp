@@ -4238,6 +4238,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
+            if (session) {
+                session->last_max_chain_energy_variance = max_chain_var;
+            }
             const double uncertainty_threshold =
                 detail::effectivePosteriorVarianceThreshold(
                     config,
