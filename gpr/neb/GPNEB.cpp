@@ -5688,8 +5688,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " bar=" << bar
                           << " ntrain=" << training_obs.R.rows()
                           << " exit=" << inner_exit << " bms=" << band_max_step
-                          << " kappa=" << band_optimizer.lastCurvatureScale()
-                          << std::endl;
+                          << " kappa=" << band_optimizer.lastCurvatureScale();
+                {
+                    const auto& ls =
+                        gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+                    double lmin = std::numeric_limits<double>::infinity();
+                    double lmax = 0.;
+                    for (Eigen::Index k = 0; k < ls.size(); ++k) {
+                        const double v = *(ls.data() + k);
+                        lmin = std::min(lmin, v);
+                        lmax = std::max(lmax, v);
+                    }
+                    std::cout << " mag2="
+                              << gp.getSexpAtCovarianceFunction()
+                                     .getMagnSigma2()
+                              << " s2n=" << gp.getSigma2() << " lmin=" << lmin
+                              << " lmax=" << lmax;
+                }
+                std::cout << std::endl;
             }
             // Non-converged outers still contribute one composition snapshot.
             push_composition_trace();
