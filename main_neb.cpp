@@ -230,6 +230,11 @@ struct CliArgs {
     bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
     MetatomicSO3Policy metatomic_so3_policy =
         MetatomicSO3Policy::Adaptive;     // --metatomic-so3-policy
+    // --max-wall-seconds S: independent-restart budget. A run that ends
+    // unconverged with wall remaining restarts the whole search (fresh
+    // session, fresh GP, shifted acquisition seeds) until the budget is
+    // spent or an attempt converges. 0 disables (single attempt).
+    double max_wall_seconds = 0.0;
     // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
     // own per-atom energy_uncertainty head (silently disabled when the model
     // lacks that output); the reported mean feeds the oracle noise RMS used
@@ -494,6 +499,8 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--metatomic-so3-policy") == 0)
             a.metatomic_so3_policy =
                 parseMetatomicSO3Policy(next("--metatomic-so3-policy"));
+        else if (std::strcmp(argv[i], "--max-wall-seconds") == 0)
+            a.max_wall_seconds = std::atof(next("--max-wall-seconds"));
         else if (std::strcmp(argv[i], "--metatomic-uncertainty") == 0)
             a.metatomic_uncertainty =
                 std::atof(next("--metatomic-uncertainty"));
@@ -1588,8 +1595,8 @@ int main(int argc, char** argv)
     // OCINEB controller: NEB + optional dimer refinement on the
     // climbing image, sharing a single ActiveLearningSession so the
     // dimer phase warm-starts on the NEB's accumulated training_obs.
-    gpr::neb::ActiveLearningSession session;
-    session.gp_setup = config.gp_setup;
+    auto session_owner = std::make_unique<gpr::neb::ActiveLearningSession>();
+    session_owner->gp_setup = config.gp_setup;
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
@@ -1630,9 +1637,46 @@ int main(int argc, char** argv)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
 
+    // Independent restarts within the wall budget: the search dynamics
+    // are chaotic, so per-attempt success is a Bernoulli draw; k
+    // independent attempts within the same budget raise the success
+    // probability to 1 - (1-p)^k. Each attempt gets a fresh session and
+    // GP and a shifted deterministic acquisition seed, so a single
+    // attempt stays bitwise reproducible while attempts differ.
     auto oci =
         gpr::neb::runOCINEB(oracle, reactant.positions, product.positions,
-                            cli.n_images, config, oci_config, session);
+                            cli.n_images, config, oci_config, *session_owner);
+    if (cli.max_wall_seconds > 0.0) {
+        int restart_attempt = 0;
+        double last_attempt_s = std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - t_start)
+                                    .count();
+        while (!(oci.dimer_ran ? oci.dimer_converged
+                               : oci.neb_result.converged)) {
+            const double elapsed_now =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - t_start)
+                    .count();
+            if (elapsed_now + last_attempt_s > cli.max_wall_seconds) break;
+            ++restart_attempt;
+            std::cout << "[gprn] restart " << restart_attempt
+                      << ": unconverged with wall remaining (elapsed="
+                      << elapsed_now << "s of " << cli.max_wall_seconds
+                      << "s)" << std::endl;
+            const auto attempt_t0 = std::chrono::steady_clock::now();
+            session_owner =
+                std::make_unique<gpr::neb::ActiveLearningSession>();
+            session_owner->gp_setup = config.gp_setup;
+            config.acquisition_seed_offset =
+                restart_attempt * (config.max_outer_iter + 1);
+            oci = gpr::neb::runOCINEB(oracle, reactant.positions,
+                                      product.positions, cli.n_images, config,
+                                      oci_config, *session_owner);
+            last_attempt_s = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - attempt_t0)
+                                 .count();
+        }
+    }
     auto& result = oci.neb_result;
     auto t_end = std::chrono::steady_clock::now();
     double elapsed_s = std::chrono::duration<double>(t_end - t_start).count();
