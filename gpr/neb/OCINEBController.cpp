@@ -926,6 +926,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         gpr::AtomsConfiguration tmp;
         gpr::InputParameters parameters =
             detail::buildDimerParameters(neb_config, cfg_, tmp);
+        // The fresh dimer's own likelihood must carry the same model-noise
+        // floor the session GP uses: its rows come from the same oracle,
+        // whose reported energy uncertainty (running median) IS the data
+        // noise. A default 1e-5 likelihood against near-duplicate dimer
+        // steps makes the local fit near-singular and its min-mode
+        // curvature garbage (observed -253 to -1.2e11 on the rejected
+        // bursts of 01/03/25), so every recovery phase rejects.
+        if (neb_config.oracle_noise_rms != nullptr) {
+            const double rms = *neb_config.oracle_noise_rms;
+            if (std::isfinite(rms) && rms > 0.0) {
+                parameters.gp_sigma2.value = std::max(
+                    parameters.gp_sigma2.value, rms * rms);
+            }
+        }
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                          session.atoms_config);
         dimer.setUseHssvdAnalyticCurvature(
