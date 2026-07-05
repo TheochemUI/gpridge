@@ -611,7 +611,7 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                          double entry_energy_variance,
                                          double inner_unc_threshold,
                                          double ci_gp_force,
-                                         double max_gp_force);
+                                         double max_gp_force, double l_char);
 
 /// True when entry variance is pathological and the prior outer froze on
 /// unc_halt with zero accepted steps (Baker 19 freeze; F_ci stays O(1)).
