@@ -523,7 +523,17 @@ void GaussianProcessRegression::setHyperparameters(
     // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
     // cancellation actually harms the forces on the HS-SVD path.
     if (disable_output_normalization_) {
-        y_mean_ = 0.0;
+        // The flag disables SCALE standardization (the HS-SVD stable
+        // basis solves at cond=1 regardless of target scale). Mean
+        // centering is a different object: it is the constant prior
+        // mean. A zero-mean GP on raw absolute energies reverts every
+        // extrapolation toward 0 eV absolute (a phantom wall hundreds
+        // of eV above the band), seeds the signal variance at
+        // mean(y^2) ~ E_abs^2 instead of the barrier-scale variance,
+        // and the constant-offset kernel that could absorb the offset
+        // is zeroed below under the assumption that centering
+        // happened. Center the mean; keep the scale raw.
+        y_mean_ = mean_y;
         y_scale_ = 1.0;
     } else {
         y_mean_ = mean_y;
