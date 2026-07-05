@@ -138,6 +138,13 @@ struct ActiveLearningSession {
     /// the converged mode has negative curvature.
     int ci_stable_outer_count = 0;
 
+    /// Latest max per-image chain energy variance from the GP-NEB
+    /// outer loop's acquisition probe. NaN until the first probe. The
+    /// OCINEB hook compares it against the likelihood noise floor to
+    /// decide whether the OIE can still supply admissible information.
+    double last_max_chain_energy_variance =
+        std::numeric_limits<double>::quiet_NaN();
+
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
     /// distributed Cholesky used for chain-wide variance probes.
