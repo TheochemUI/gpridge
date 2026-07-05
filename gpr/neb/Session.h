@@ -390,6 +390,12 @@ struct ActiveLearningSession {
     {
         if (!initialised) return true;
         if (training_obs.R.rows() == 0) return true;
+        // The global gp only holds a usable predictive model after the
+        // first refit or covariance refresh; the active-owner marker
+        // alone does not imply materialized training state, and a
+        // variance probe through a data-less gp reads empty internal
+        // matrices. Admit unconditionally until a model exists.
+        if (!gp_model_ready_) return true;
         const double sigma2 = gp.getSigma2();
         if (!std::isfinite(sigma2) || !(sigma2 > 0.0)) return true;
         gpr::Observation mean_probe;
@@ -756,6 +762,7 @@ struct ActiveLearningSession {
         gp.optimize(training_obs);
         gp.applyLikelihoodNoiseVarianceFloor(likelihoodNoiseFloorSigma2(),
                                              training_obs);
+        gp_model_ready_ = true;
         markActiveModel(-1);
     }
 
@@ -778,11 +785,13 @@ struct ActiveLearningSession {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
         gp.updateModelWithFullData(training_obs);
+        gp_model_ready_ = true;
         markActiveModel(-1);
     }
 
 private:
     const double* likelihood_noise_floor_rms_ = nullptr;
+    bool gp_model_ready_ = false;
 
     [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
     {
