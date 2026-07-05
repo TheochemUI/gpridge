@@ -2278,14 +2278,12 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
             .setZero();
     }
     last_curvature_dot_ = s0.dot(y0);
-    if (!std::isfinite(last_curvature_dot_) || last_curvature_dot_ < 1e-30) {
-        // Reject pairs with s . y <= 0 (Wolfe curvature condition).
-        // Negative-curvature pairs would give rho = 1/(s.y) < 0 which
-        // makes the two-loop recursion produce ascent directions on
-        // exactly the imaginary mode the CI needs to climb. Standard
-        // L-BFGS in optimisation libraries skips the update silently.
-        // Retain existing history because one invalid (s, y) pair does
-        // not invalidate accumulated curvature from accepted pairs.
+    // eOn's band L-BFGS admits every pair; only a degenerate dot (rho
+    // undefined) is skipped. The climbing image's dof are excluded from
+    // the pair above, so the dot reflects the conservative subspace and
+    // negative values are rare rather than structural.
+    if (!std::isfinite(last_curvature_dot_) ||
+        std::abs(last_curvature_dot_) < 1e-30) {
         return false;
     }
 
