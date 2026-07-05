@@ -503,7 +503,7 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
 /// CatLearn halt (skip-all-inner0 alone regressed 09@0.001, 19@2.37).
 bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
                            double inner_unc_threshold, double ci_gp_force,
-                           double max_gp_force, double l_char)
+                           double max_gp_force)
 {
     constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
     if (!ci_active) return false;
@@ -525,14 +525,13 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     // Residual-force scale vs sqrt(energy variance): excludes early exploration
     // where CI is accidentally low while max_F is still O(100) (Baker 17 outer0
     // F~263, var~331 → 2*sqrt(v)~36). See derive_late_ridge_force_scale.py.
+    // Calibrated screen, not a derived tolerance: the 2.0 was fitted
+    // against observed force scales with an implied 1 A displacement
+    // (derive_late_ridge_force_scale.py), so the length conversion is
+    // absorbed by the calibration constant.
     constexpr double kForceVarScale = 2.0;
-    // sqrt(energy variance) is an eV scale; dividing by the band's
-    // characteristic displacement makes the comparison force-vs-force
-    // (eV/A) instead of force-vs-energy.
-    const double safe_l_char =
-        (std::isfinite(l_char) && l_char > 0.0) ? l_char : 1.0;
     const double force_scale =
-        kForceVarScale * std::sqrt(entry_energy_variance) / safe_l_char;
+        kForceVarScale * std::sqrt(entry_energy_variance);
     if (!(max_gp_force < force_scale)) return false;
     return true;
 }
@@ -3998,8 +3997,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     plateau_max_force = std::numeric_limits<double>::infinity();
                 late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
                     ci_active, entry_energy_variance_probe.first,
-                    inner_unc_threshold, plateau_ci_force, plateau_max_force,
-                    config.lbfgs_max_move);
+                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
                 freeze_unc_plateau = detail::isUncHaltFreezePlateau(
                     entry_energy_variance_probe.first, inner_unc_threshold,
                     prev_outer_zero_step_unc_halt);
