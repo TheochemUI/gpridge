@@ -894,7 +894,7 @@ public:
         const std::vector<char>& image_observed_current,
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
-        double acquisition_noise_floor);
+        double acquisition_noise_floor = 0.0);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
