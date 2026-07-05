@@ -38,8 +38,14 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
         K_qq.rows() != Kstar.cols() || K_qq.cols() != Kstar.cols())
         return false;
 
+    // Invert the SAME regularized operator as every scalar mean and
+    // variance path: the condition floor on sigma2 must apply here too,
+    // or the chain covariance is a moment of a different, systematically
+    // overconfident posterior whenever the floor is active.
+    const double sigma2_eff =
+        conditionFlooredSigma2ForSpectrum(singular_values, total_sigma2);
     const Eigen::ArrayXd inv_projected =
-        (singular_values.array().square() + total_sigma2).inverse();
+        (singular_values.array().square() + sigma2_eff).inverse();
     K_post = K_qq;
     for (Eigen::Index j = 0; j < Kstar.cols(); ++j) {
         const Eigen::VectorXd projected = psi.transpose() * Kstar.col(j);

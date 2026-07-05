@@ -139,7 +139,12 @@ double emdMedianPairwiseDistance(const gpr::Coord& R_train,
 
 double sanitizePosteriorVariance(double variance)
 {
-    return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
+    // Preserve +Inf: it is the conservative maximally-uncertain
+    // sentinel (fillConservativeVariance); collapsing it to 0 inverted
+    // the meaning to fully-confident at exactly the degenerate states
+    // that must keep sampling. NaN and negatives clamp to 0.
+    if (std::isnan(variance)) return 0.0;
+    return variance > 0.0 ? variance : 0.0;
 }
 
 double oieTerminalSweepReferenceForce(double pre_oracle_relaxed_force,
@@ -498,7 +503,7 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
 /// CatLearn halt (skip-all-inner0 alone regressed 09@0.001, 19@2.37).
 bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
                            double inner_unc_threshold, double ci_gp_force,
-                           double max_gp_force)
+                           double max_gp_force, double l_char)
 {
     constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
     if (!ci_active) return false;
@@ -521,8 +526,13 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     // where CI is accidentally low while max_F is still O(100) (Baker 17 outer0
     // F~263, var~331 → 2*sqrt(v)~36). See derive_late_ridge_force_scale.py.
     constexpr double kForceVarScale = 2.0;
+    // sqrt(energy variance) is an eV scale; dividing by the band's
+    // characteristic displacement makes the comparison force-vs-force
+    // (eV/A) instead of force-vs-energy.
+    const double safe_l_char =
+        (std::isfinite(l_char) && l_char > 0.0) ? l_char : 1.0;
     const double force_scale =
-        kForceVarScale * std::sqrt(entry_energy_variance);
+        kForceVarScale * std::sqrt(entry_energy_variance) / safe_l_char;
     if (!(max_gp_force < force_scale)) return false;
     return true;
 }
@@ -3156,8 +3166,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         auto computeGlobalVariances = [&](const std::vector<char>& required,
                                           std::vector<double>& global_variance,
-                                          const auto& scoreVariance,
-                                          bool want_gradient_variance) {
+                                          const auto& scoreVariance) {
             const int n_im = path.numImages();
             const double nan = std::numeric_limits<double>::quiet_NaN();
             global_variance.assign(n_im, 0.0);
@@ -3182,15 +3191,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 continue;
                             }
                             gpr::Observation probe = makeProbe(i);
-                            // The energy-only fast path never fills G, so
-                            // a gradient-variance score over it is
-                            // identically zero; gradient probes need the
-                            // full dispatch (HS-SVD fills G there).
-                            if (want_gradient_variance) {
-                                model.calculateVarianceDispatched(probe);
-                            } else {
-                                model.calculateEnergyVarianceDispatched(probe);
-                            }
+                            // Chain probes always take energy AND forces:
+                            // the energy-only fast path zeros the G block,
+                            // which killed the gradient-variance channel
+                            // silently under the HS-SVD backend.
+                            model.calculateVarianceDispatched(probe);
                             const double score = scoreVariance(probe);
                             local_state.valid[static_cast<std::size_t>(i)] = 1;
                             local_state.variance[static_cast<std::size_t>(i)] =
@@ -3218,11 +3223,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < n_im - 1; ++i) {
                     if (!required[i]) continue;
                     gpr::Observation probe = makeProbe(i);
-                    if (want_gradient_variance) {
-                        model.calculateVarianceDispatched(probe);
-                    } else {
-                        model.calculateEnergyVarianceDispatched(probe);
-                    }
+                    model.calculateVarianceDispatched(probe);
                     const double score = scoreVariance(probe);
                     global_variance[i] = score > 0.0 ? score : nan;
                 }
@@ -3688,8 +3689,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // refinement for acquisition scoring.
             auto probeChainVariance = [&](std::vector<double>* per_image_var,
                                           const auto& scoreVariance,
-                                          bool force_global_only,
-                                          bool want_gradient_variance) {
+                                          bool force_global_only) {
                 const int n_im = path.numImages();
                 if (per_image_var) {
                     per_image_var->assign(n_im, 0.0);
@@ -3704,7 +3704,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 std::vector<double> global_variance;
                 computeGlobalVariances(global_required, global_variance,
-                                       scoreVariance, want_gradient_variance);
+                                       scoreVariance);
                 double max_var = 0.0;
                 int max_idx = 1;
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -3716,13 +3716,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         gpr::Observation local_variance = makeProbe(i);
                         {
                             auto model = session->acquireImageModel(i);
-                            if (want_gradient_variance) {
-                                model.gp().calculateVarianceDispatched(
-                                    local_variance);
-                            } else {
-                                model.gp().calculateEnergyVarianceDispatched(
-                                    local_variance);
-                            }
+                            model.gp().calculateVarianceDispatched(
+                                local_variance);
                         }
                         const double local_variance_score =
                             scoreVariance(local_variance);
@@ -3752,7 +3747,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         [](const gpr::Observation& variance) {
                             return detail::observationEnergyVariance(variance);
                         },
-                        force_global_only, /*want_gradient_variance=*/false);
+                        force_global_only);
                 };
             auto probeChainGradientVariance =
                 [&](std::vector<double>* per_image_var,
@@ -3763,7 +3758,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return detail::observationGradientVarianceTrace(
                                 variance);
                         },
-                        force_global_only, /*want_gradient_variance=*/true);
+                        force_global_only);
                 };
             detail::NEBBandObjectiveGeodesicOptions geodesic_options;
             geodesic_options.enabled = config.sidpp_geodesic;
@@ -4003,7 +3998,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     plateau_max_force = std::numeric_limits<double>::infinity();
                 late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
                     ci_active, entry_energy_variance_probe.first,
-                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
+                    inner_unc_threshold, plateau_ci_force, plateau_max_force,
+                    config.lbfgs_max_move);
                 freeze_unc_plateau = detail::isUncHaltFreezePlateau(
                     entry_energy_variance_probe.first, inner_unc_threshold,
                     prev_outer_zero_step_unc_halt);
@@ -4444,14 +4440,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                 } else {
-                    // Default UCB: F_NEB(i) + kappa * sigma_triplet(i).
+                    // Default UCB: F_NEB(i) + kappa * sigma_F,triplet(i).
+                    // The exploitation term is a force (eV/A), so the
+                    // exploration term must be a FORCE standard deviation;
+                    // adding sqrt(energy variance) (eV) mixed dimensions
+                    // and mis-weighted exploration by the energy scale.
+                    std::vector<double> ucb_grad_var(n_im, 0.0);
+                    probeChainGradientVariance(&ucb_grad_var);
                     for (int i = 1; i < n_im - 1; ++i) {
                         const double v_minus =
-                            (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
+                            (i - 1 >= 1) ? ucb_grad_var[i - 1] : 0.0;
                         const double v_plus =
-                            (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
+                            (i + 1 <= n_im - 2) ? ucb_grad_var[i + 1] : 0.0;
                         const double v_triplet =
-                            per_image_var[i] + v_minus + v_plus;
+                            ucb_grad_var[i] + v_minus + v_plus;
                         const double f_neb = path.nebForce(i).norm();
                         const double score =
                             f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));

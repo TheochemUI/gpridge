@@ -2260,6 +2260,12 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
         (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
 }
+
+double conditionFlooredSigma2ForSpectrum(const Eigen::VectorXd& Sr,
+                                         double sigma2)
+{
+    return conditionFlooredSigma2(Sr, sigma2);
+}
 }  // namespace
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
