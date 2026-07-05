@@ -2595,13 +2595,15 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
     EXPECT_FALSE(
         gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
+    // Dimensional floor: the oracle noise is an energy RMS (eV); the
+    // resolvable force scale is sigma_E / lbfgs_max_move (eV/A).
     double oracle_noise_rms = 0.12;
     config.oracle_noise_rms = &oracle_noise_rms;
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.12);
+                     0.12 / config.lbfgs_max_move);
     EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
-    oracle_noise_rms = 0.02;
+    oracle_noise_rms = 0.02 * config.lbfgs_max_move;
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
                      0.05);
     EXPECT_FALSE(
