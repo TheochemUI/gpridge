@@ -666,9 +666,23 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
     }
     const auto& saddle = path.image(saddle_index);
     if (!saddle.evaluated) return false;
-    return isTruePesSaddleEnergyCandidate(
-        saddle.energy, path.image(0).energy,
-        path.image(path.numImages() - 1).energy);
+    if (!isTruePesSaddleEnergyCandidate(
+            saddle.energy, path.image(0).energy,
+            path.image(path.numImages() - 1).energy)) {
+        return false;
+    }
+    // The certificate is a band-maximum claim, not an above-the-endpoints
+    // claim. Any other interior image holding a HIGHER true-PES energy is
+    // a direct counterexample: the refined point is a shoulder or side
+    // stationary point, not the barrier top, and accepting it reports a
+    // barrier below the band's own measured maximum.
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == saddle_index) continue;
+        const auto& image = path.image(i);
+        if (!image.evaluated || !std::isfinite(image.energy)) continue;
+        if (image.energy > saddle.energy) return false;
+    }
+    return true;
 }
 
 int activeClimbingMarkerIndex(const NEBPath& path)
