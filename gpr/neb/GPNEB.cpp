@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -3374,6 +3375,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool prev_outer_zero_step_unc_halt = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            const auto outer_wall_t0 = std::chrono::steady_clock::now();
             if (session) {
                 session->ci_active_at_outer_start = ci_active;
                 if (ci_active)
@@ -5779,6 +5781,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " s2n=" << gp.getSigma2() << " lmin=" << lmin
                               << " lmax=" << lmax;
                 }
+                std::cout << " dt="
+                          << std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() -
+                                 outer_wall_t0)
+                                 .count();
                 std::cout << std::endl;
             }
             // Non-converged outers still contribute one composition snapshot.
