@@ -230,7 +230,12 @@ struct CliArgs {
     bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
     MetatomicSO3Policy metatomic_so3_policy =
         MetatomicSO3Policy::Adaptive;     // --metatomic-so3-policy
-    double metatomic_uncertainty = -1.0;  // --metatomic-uncertainty thr (eV)
+    // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
+    // own per-atom energy_uncertainty head (silently disabled when the model
+    // lacks that output); the reported mean feeds the oracle noise RMS used
+    // by model-noise-floor certification. Default on: the signal comes from
+    // the model itself, not from this gate value.
+    double metatomic_uncertainty = 1.0;
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
     // The gprn binary forwards each of these onto the GP-OIE GPNEBConfig
