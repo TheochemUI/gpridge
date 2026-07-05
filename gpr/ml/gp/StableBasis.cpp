@@ -2263,10 +2263,9 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
 
 }  // namespace
 
-double conditionFlooredSigma2ForSpectrum(const Eigen::VectorXd& Sr,
-                                         double sigma2)
+double StableBasisND::conditionFlooredNoise(double sigma2) const
 {
-    return conditionFlooredSigma2(Sr, sigma2);
+    return conditionFlooredSigma2(Sr_, sigma2);
 }
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
