@@ -432,6 +432,9 @@ private:
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
 
     void optimizeGPRModel();
+    /// Re-impose the caller-supplied likelihood noise floor after a
+    /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
+    void applyLikelihoodNoiseFloorAfterRefit();
     void refreshGPRModelFixedTheta();
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
@@ -946,6 +949,18 @@ public:
     {
         alignment_abort_tol_ = tol;
     }
+    /// Likelihood noise floor (sigma_n^2, energy units squared) applied
+    /// after every internal hyperparameter refit. The dimer's rows come
+    /// from the same oracle as the caller's session GP, so its
+    /// likelihood must carry the same reported-noise floor; the refit
+    /// re-seeds sigma2 from data statistics and would otherwise fit
+    /// near-duplicate dimer steps against a vanishing nugget
+    /// (near-singular local covariance, garbage min-mode curvature).
+    /// NaN or non-positive disables.
+    void setLikelihoodNoiseFloorSigma2(double floor_sigma2) noexcept
+    {
+        likelihood_noise_floor_sigma2_ = floor_sigma2;
+    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -1026,6 +1041,8 @@ private:
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
+    double likelihood_noise_floor_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
     double alignment_abort_tol_ = 0.0;
     bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
