@@ -5625,112 +5625,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
                 bool hook_certified = false;
-                const bool hook_energy_ok =
-                    detail::hasTruePesSaddleEnergyCertificate(
-                        path, hook_ci_idx, config.conv_tol);
-                // Hook acceptance must not rely on a vacuous adjacent-force
-                // certificate. If interior CI-neighbors lack current true-PES
-                // gradients, fill them now with the same stencil targets the
-                // OCI handoff uses, then decide on evidence.
-                if (hook_converged && hook_energy_ok) {
-                    std::vector<char> hook_image_evaluated(
-                        static_cast<std::size_t>(path.numImages()), 0);
-                    std::vector<char> hook_image_observed_current(
-                        static_cast<std::size_t>(path.numImages()), 0);
-                    for (int i = 0; i < path.numImages(); ++i) {
-                        const auto& img = path.image(i);
-                        if (img.evaluated && img.gradient.size() > 0) {
-                            hook_image_evaluated[static_cast<std::size_t>(i)] =
-                                1;
-                            hook_image_observed_current
-                                [static_cast<std::size_t>(i)] = 1;
-                        }
+                // The dimer's own certificate is the finalizer (classical
+                // OCI-NEB): a Helped burst with second-order evidence has
+                // converged the TRUE-force dimer onto a first-order saddle
+                // (force below tolerance, negative curvature along the
+                // certified min mode). The band's remaining role is
+                // bracketing and tangent seeding; band-side gates on this
+                // path (band-maximum energy, stencil fills, CI-adjacent
+                // perpendicular force) only veto true-force-certified
+                // saddles through wall-stuck discretization artifacts and
+                // unresolved far images.
+                if (hook_converged) {
+                    hook_certified = true;
+                    result.converged = true;
+                    result.convergence_status =
+                        detail::convergenceStatusForCurrentTolerance(config);
+                    converged_worst_idx = hook_ci_idx;
+                    if (config.record_composition_trace) {
+                        composition_rec.certificates.certified_hook_branch =
+                            true;
+                        composition_rec.ci_index = hook_ci_idx;
+                        composition_rec.max_oracle_force = max_oracle_force;
                     }
-                    const auto missing_stencil =
-                        detail::selectOciHandoffStencilOracleTargets(
-                            hook_ci_idx, path.numImages(), hook_image_evaluated,
-                            hook_image_observed_current);
-                    // Fill only CI-adjacent missing rows (not re-oracling CI
-                    // itself if already true); stencil helper also lists CI
-                    // when missing, which we still want for a complete local
-                    // force certificate before accepting.
-                    if (!missing_stencil.empty()) {
-                        std::vector<Eigen::VectorXd> stencil_positions;
-                        stencil_positions.reserve(missing_stencil.size());
-                        std::vector<NEBOracleEvaluationContext>
-                            stencil_contexts;
-                        stencil_contexts.reserve(missing_stencil.size());
-                        for (const int stencil_idx: missing_stencil) {
-                            stencil_positions.push_back(
-                                path.image(stencil_idx).positions);
-                            NEBOracleEvaluationContext ctx;
-                            ctx.image_index = stencil_idx;
-                            ctx.force_quality = true;
-                            ctx.current_chain_certificate = true;
-                            ctx.force_stencil = true;
-                            stencil_contexts.push_back(ctx);
-                        }
-                        const auto stencil_results = parallelEvaluate(
-                            stencil_positions, oracle, &stencil_contexts,
-                            config.oracle_evaluation_context);
-                        result.oracle_calls +=
-                            static_cast<int>(missing_stencil.size());
-                        result.oracle_calls_outer +=
-                            static_cast<int>(missing_stencil.size());
-                        int hook_stencil_appended = 0;
-                        for (std::size_t k = 0; k < missing_stencil.size();
-                             ++k) {
-                            const int image_idx = missing_stencil[k];
-                            const double e_oracle = stencil_results[k].energy;
-                            const Eigen::VectorXd& g_oracle =
-                                stencil_results[k].gradient;
-                            path.image(image_idx).energy = e_oracle;
-                            path.image(image_idx).gradient = g_oracle;
-                            path.image(image_idx).evaluated = true;
-                            if (session) {
-                                session->appendObservation(
-                                    image_idx, path.image(image_idx).positions,
-                                    e_oracle, g_oracle);
-                                ++hook_stencil_appended;
-                            }
-                        }
-                        // Hook-stencil training rows and the shared
-                        // distributed Cholesky factor must remain
-                        // size-consistent before any GP variance probe or
-                        // relaxation solve.
-                        if (session && hook_stencil_appended > 0) {
-                            session->refreshCovarianceCache();
-                        }
-                        path.computeNEBForces();
-                    }
-                    if (detail::ciAdjacentPerpendicularForceConverged(
-                            path, hook_ci_idx, model_noise_tol)) {
-                        hook_certified = true;
-                        result.converged = true;
-                        result.convergence_status =
-                            detail::convergenceStatusForCurrentTolerance(
-                                config);
-                        converged_worst_idx = hook_ci_idx;
-                        if (config.record_composition_trace) {
-                            composition_rec.certificates.ci_adjacent_perp =
-                                true;
-                            composition_rec.certificates.certified_hook_branch =
-                                true;
-                            composition_rec.ci_index = hook_ci_idx;
-                            composition_rec.max_oracle_force = max_oracle_force;
-                        }
-                        push_composition_trace();
-                        break;
-                    }
-                }
-                // Restore only when energy cert failed. Neighbor-force failure
-                // keeps the second-order MMF climbing-image geometry.
-                if (detail::shouldRestoreRejectedOieHookConvergence(
-                        hook_converged, hook_certified, hook_energy_ok)) {
-                    restorePathPositions(pre_hook_positions);
-                    path.computeNEBForces();
-                    hook_converged = false;
-                    hook_moved_chain = false;
+                    push_composition_trace();
+                    break;
                 }
                 hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
                 if (hook_moved_chain) {
