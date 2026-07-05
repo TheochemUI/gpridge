@@ -5635,7 +5635,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // perpendicular force) only veto true-force-certified
                 // saddles through wall-stuck discretization artifacts and
                 // unresolved far images.
-                if (hook_converged) {
+                // Mountain-pass necessity, not a band gate: any continuous
+                // reactant->product path has its maximum at or above the
+                // higher endpoint, so a certified saddle BELOW an endpoint
+                // is provably not the pass between these endpoints (a side
+                // saddle in another basin; Baker 08 accepted one at a
+                // negative forward barrier). Band-interior images are not
+                // consulted.
+                const bool hook_pass_candidate =
+                    detail::isTruePesSaddleEnergyCandidate(
+                        path.image(hook_ci_idx).energy, path.image(0).energy,
+                        path.image(path.numImages() - 1).energy);
+                if (hook_converged && hook_pass_candidate) {
                     hook_certified = true;
                     result.converged = true;
                     result.convergence_status =
