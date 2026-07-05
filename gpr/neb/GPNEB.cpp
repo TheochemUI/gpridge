@@ -69,8 +69,19 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
     double tol = config.conv_tol;
     if (!(std::isfinite(tol) && tol >= 0.0)) return tol;
     if (config.oracle_noise_rms && std::isfinite(*config.oracle_noise_rms) &&
-        *config.oracle_noise_rms > tol) {
-        tol = *config.oracle_noise_rms;
+        *config.oracle_noise_rms > 0.0) {
+        // conv_tol is a force (eV/A); the oracle noise is an energy RMS
+        // (eV). The force resolvable from energies known to sigma_E over
+        // displacements of the band's step scale is sigma_E / L, with L
+        // the L-BFGS step cap -- the characteristic displacement of the
+        // dynamics. Flooring a force with a raw energy assumes L = 1 A.
+        const double l_char =
+            (std::isfinite(config.lbfgs_max_move) &&
+             config.lbfgs_max_move > 0.0)
+                ? config.lbfgs_max_move
+                : 1.0;
+        const double force_floor = *config.oracle_noise_rms / l_char;
+        if (force_floor > tol) tol = force_floor;
     }
     return tol;
 }
