@@ -4848,7 +4848,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     local_oracle_decision.arm == detail::OieOracleSelectionArm::
                                                      CurrentChainPriority ||
                         local_oracle_decision.arm ==
-                            detail::OieOracleSelectionArm::CurrentClimbingImage,
+                            detail::OieOracleSelectionArm::
+                                CurrentClimbingImage ||
+                        local_oracle_decision.arm ==
+                            detail::OieOracleSelectionArm::FrozenSweep,
                     /*force_stencil=*/false);
             }
             if (!ci_active) {
@@ -4944,8 +4947,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // there is no per-image storage; fall back to a
                     // global-only append.
                     if (session) {
+                        // Certificate rows (chain-position confirmations,
+                        // stencil fills, sweep confirmations) are evidence
+                        // for the convergence certificate, not information
+                        // for the model: image_observed_current is derived
+                        // from training_obs membership, so a certificate
+                        // row dropped by the information gate leaves the
+                        // image permanently unconfirmed and the sweep
+                        // refires the same confirmation until the wall.
+                        const bool certificate_row =
+                            oracle_context_batch[k].current_chain_certificate ||
+                            oracle_context_batch[k].force_stencil;
                         session->appendObservation(image_idx, oracle_positions,
-                                                   e_oracle, g_oracle);
+                                                   e_oracle, g_oracle,
+                                                   certificate_row);
                     } else {
                         appendObservation(training_obs, oracle_positions,
                                           e_oracle, g_oracle);
