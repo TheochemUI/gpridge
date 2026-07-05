@@ -4829,6 +4829,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        /*force_stencil=*/true);
                 }
             }
+            // The frozen sweep confirms remaining images on the true PES
+            // with the band frozen, so confirmation order cannot matter.
+            // Confirm every missing interior image in one batched outer:
+            // one image per outer pays a full probe + refit cycle per
+            // confirmation, which is pure certification latency on a band
+            // that has already physically converged.
+            if (frozen_sweep) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (image_observed_current[static_cast<std::size_t>(i)]) {
+                        continue;
+                    }
+                    appendOracleTarget(i, path.image(i).positions,
+                                       /*rejected_position=*/false,
+                                       /*force_quality=*/true,
+                                       /*posterior_acquisition=*/false,
+                                       /*current_chain_certificate=*/true,
+                                       /*force_stencil=*/false);
+                }
+            }
             if (!oracle_positions_batch.empty()) {
                 const auto oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
