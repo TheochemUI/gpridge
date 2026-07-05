@@ -1103,6 +1103,20 @@ public:
         const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
         int n_dof);
 
+    /// Exclude one dof segment (the climbing image) from curvature
+    /// pairs. The CI's force component along the tangent is inverted,
+    /// so its contribution to s . y is negative by construction and a
+    /// dominant CI rejects every pair (empty history, kappa = 0,
+    /// static step cap, limit cycle at kappa * band_max_step). The
+    /// remaining band is a conservative field; the recursion
+    /// preconditions that subspace and the CI dof fall back to the H0
+    /// scaling. Negative offset disables.
+    void setCurvatureExclusion(Eigen::Index offset, Eigen::Index len) noexcept
+    {
+        curvature_exclude_offset_ = offset;
+        curvature_exclude_len_ = len;
+    }
+
     [[nodiscard]] int iteration() const
     {
         return iteration_;
@@ -1148,6 +1162,8 @@ private:
     Eigen::VectorXd r_prev_;
     Eigen::VectorXd f_prev_;
     double last_curvature_dot_ = 0.0;
+    Eigen::Index curvature_exclude_offset_ = -1;
+    Eigen::Index curvature_exclude_len_ = 0;
     bool max_move_warned_ = false;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
