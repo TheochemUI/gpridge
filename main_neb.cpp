@@ -1643,6 +1643,9 @@ int main(int argc, char** argv)
     // probability to 1 - (1-p)^k. Each attempt gets a fresh session and
     // GP and a shifted deterministic acquisition seed, so a single
     // attempt stays bitwise reproducible while attempts differ.
+    if (cli.max_wall_seconds > 0.0) {
+        config.attempt_wall_seconds = cli.max_wall_seconds;
+    }
     auto oci =
         gpr::neb::runOCINEB(oracle, reactant.positions, product.positions,
                             cli.n_images, config, oci_config, *session_owner);
@@ -1669,6 +1672,11 @@ int main(int argc, char** argv)
             session_owner->gp_setup = config.gp_setup;
             config.acquisition_seed_offset =
                 restart_attempt * (config.max_outer_iter + 1);
+            config.attempt_wall_seconds =
+                cli.max_wall_seconds -
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - t_start)
+                    .count();
             oci = gpr::neb::runOCINEB(oracle, reactant.positions,
                                       product.positions, cli.n_images, config,
                                       oci_config, *session_owner);
