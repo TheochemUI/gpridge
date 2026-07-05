@@ -659,8 +659,13 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   double reactant_energy,
                                                   double product_energy);
 
+/// ~force_quiet_tol~: an evaluated interior image only counts as a
+/// band-maximum counterexample when its stored true gradient norm is at
+/// or below this tolerance; a non-stationary point's energy is an upper
+/// bound on the MEP nearby and refutes nothing.
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
-                                                     int saddle_index);
+                                                     int saddle_index,
+                                                     double force_quiet_tol);
 
 /// MEP certificate: every interior CI-adjacent image must carry a current
 /// true-PES gradient whose perpendicular component is below ~conv_tol~.

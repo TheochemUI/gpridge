@@ -660,7 +660,8 @@ bool isTruePesSaddleEnergyCandidate(double saddle_energy,
            saddle_ulp_above >= product_energy;
 }
 
-bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
+bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
+                                       double force_quiet_tol)
 {
     if (saddle_index <= 0 || saddle_index >= path.numImages() - 1) {
         return false;
@@ -673,14 +674,23 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
         return false;
     }
     // The certificate is a band-maximum claim, not an above-the-endpoints
-    // claim. Any other interior image holding a HIGHER true-PES energy is
-    // a direct counterexample: the refined point is a shoulder or side
-    // stationary point, not the barrier top, and accepting it reports a
-    // barrier below the band's own measured maximum.
+    // claim. A counterexample must itself be force-quiet: a
+    // non-stationary evaluated image relaxes downhill, so its energy is
+    // an UPPER bound on the MEP nearby and refutes nothing about the
+    // pass height (a wall-stuck discretization artifact would otherwise
+    // veto a dimer-certified saddle forever). A force-quiet interior
+    // image holding a HIGHER true-PES energy is a genuine
+    // counterexample: the refined point is a shoulder or side stationary
+    // point, not the barrier top.
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == saddle_index) continue;
         const auto& image = path.image(i);
         if (!image.evaluated || !std::isfinite(image.energy)) continue;
+        if (std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
+            image.gradient.size() > 0 &&
+            image.gradient.norm() > force_quiet_tol) {
+            continue;
+        }
         if (image.energy > saddle.energy) return false;
     }
     return true;
@@ -843,7 +853,8 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
     if (config.climbing_image_converged_only && ci_active &&
         modelNoiseRaisesConvergenceTolerance(config)) {
         const int ci_idx = path.highestEnergyImageIndex();
-        return hasTruePesSaddleEnergyCertificate(path, ci_idx) &&
+        return hasTruePesSaddleEnergyCertificate(path, ci_idx,
+                                                 config.conv_tol) &&
                ciAdjacentPerpendicularForceConverged(path, ci_idx,
                                                      model_noise_tol);
     }
@@ -3568,8 +3579,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const int ci_inner_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
                 const bool ci_saddle_energy_certified =
-                    detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              ci_inner_idx);
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, ci_inner_idx, config.conv_tol);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double force_i = path.nebForce(i).norm();
                     max_inner = std::max(max_inner, force_i);
@@ -5149,7 +5160,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.climbing_image_converged_only));
             if (detail::shouldRetainOieBestClimbSnapshot(
                     ci_active, current_ci_merit_force, best_climb_oracle_force,
-                    detail::hasTruePesSaddleEnergyCertificate(path, ci_idx))) {
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, ci_idx, config.conv_tol))) {
                 best_climb_oracle_force = current_ci_merit_force;
                 best_climb_positions = snapshotPathPositions();
                 have_best_climb_positions = true;
@@ -5283,7 +5295,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // a true gradient (be evaluated this outer) for ci_force_now to be
             // a true-PES quantity.
             const bool ci_true_saddle_energy_ok =
-                detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx);
+                detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx,
+                                                          config.conv_tol);
             const bool same_previous_ci_oracle =
                 previous_ci_oracle_index &&
                 *previous_ci_oracle_index == conv_ci_idx;
@@ -5613,8 +5626,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 bool hook_certified = false;
                 const bool hook_energy_ok =
-                    detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              hook_ci_idx);
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, hook_ci_idx, config.conv_tol);
                 // Hook acceptance must not rely on a vacuous adjacent-force
                 // certificate. If interior CI-neighbors lack current true-PES
                 // gradients, fill them now with the same stencil targets the
@@ -5730,8 +5743,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (!result.converged && !hook_converged && ci_gp_min_trap &&
                     previous_ci_oracle_position && previous_ci_oracle_force &&
                     same_previous_ci_oracle &&
-                    detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              hook_ci_idx)) {
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, hook_ci_idx, config.conv_tol)) {
                     if (detail::applyOieBbForceCorrection(
                             path, hook_ci_idx, *previous_ci_oracle_position,
                             *previous_ci_oracle_force, hook_ci_force_vector,
@@ -5775,7 +5788,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force, best_climb_oracle_force,
                         detail::hasTruePesSaddleEnergyCertificate(
-                            path, hook_ci_idx))) {
+                            path, hook_ci_idx, config.conv_tol))) {
                     best_climb_oracle_force = hook_ci_merit_force;
                     best_climb_positions = snapshotPathPositions();
                     have_best_climb_positions = true;
