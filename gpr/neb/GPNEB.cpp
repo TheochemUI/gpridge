@@ -5154,8 +5154,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             auto [max_oracle_force, max_oracle_force_idx] =
                 wholeBandMaxNebForce();
+            // The batch can hold stencil or sweep confirmations with no
+            // planner pick (worst_idx = -1); batch[0]'s path update then
+            // says nothing about a worst image, and nebForce(-1) is out
+            // of bounds.
             double oracle_target_force =
-                oracle_updates_current_path
+                (oracle_updates_current_path && worst_idx > 0 &&
+                 worst_idx < n_imgs - 1)
                     ? path.nebForce(worst_idx).norm()
                     : std::numeric_limits<double>::infinity();
             if (current_ci_oracle_updates_path && ci_idx > 0 &&
