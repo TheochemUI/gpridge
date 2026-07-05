@@ -2268,8 +2268,15 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
                                   const Eigen::VectorXd& f1,
                                   const Eigen::VectorXd& f0)
 {
-    const Eigen::VectorXd s0 = objective.difference(r1, r0);
-    const Eigen::VectorXd y0 = f0 - f1;
+    Eigen::VectorXd s0 = objective.difference(r1, r0);
+    Eigen::VectorXd y0 = f0 - f1;
+    if (curvature_exclude_offset_ >= 0 && curvature_exclude_len_ > 0 &&
+        curvature_exclude_offset_ + curvature_exclude_len_ <= s0.size()) {
+        s0.segment(curvature_exclude_offset_, curvature_exclude_len_)
+            .setZero();
+        y0.segment(curvature_exclude_offset_, curvature_exclude_len_)
+            .setZero();
+    }
     last_curvature_dot_ = s0.dot(y0);
     if (!std::isfinite(last_curvature_dot_) || last_curvature_dot_ < 1e-30) {
         // Reject pairs with s . y <= 0 (Wolfe curvature condition).
@@ -3593,6 +3600,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                     ci_active, path, band_optimizer);
                 path.computeNEBForces();
+                {
+                    // The CI's inverted tangent force poisons every
+                    // curvature pair (s . y < 0 whenever its dof
+                    // dominate), which empties the L-BFGS history and
+                    // freezes the adaptive step cap. Exclude the current
+                    // climbing image's dof segment from curvature
+                    // accounting; follows the marker on every refresh.
+                    const int climb_idx =
+                        detail::activeClimbingMarkerIndex(path);
+                    const Eigen::Index dof_ex =
+                        path.image(1).positions.size();
+                    if (ci_active && climb_idx > 0 &&
+                        climb_idx < path.numImages() - 1 && dof_ex > 0) {
+                        band_optimizer.setCurvatureExclusion(
+                            static_cast<Eigen::Index>(climb_idx - 1) * dof_ex,
+                            dof_ex);
+                    } else {
+                        band_optimizer.setCurvatureExclusion(-1, 0);
+                    }
+                }
                 max_inner = 0.0;
                 double ci_inner = std::numeric_limits<double>::infinity();
                 const int ci_inner_idx =
