@@ -112,6 +112,13 @@ private:
 // Validated in scripts/hssvd_gradient_prototype.py (cond 6.4e13 -> 1.0,
 // off-node energy 1.5e-6 / gradient 4.4e-6) and symbolically in
 // scripts/derive_hssvd_gradient.py (A_full A_full^T == K_full to 2.2e-16).
+/// Condition-floored likelihood noise for a given retained singular
+/// spectrum: the same floor every StableBasisND mean/logdet/LOO/
+/// variance path applies. Exposed so chain-covariance assembly in
+/// Variance.cpp inverts the SAME regularized operator.
+[[nodiscard]] double conditionFlooredSigma2ForSpectrum(
+    const Eigen::VectorXd& Sr, double sigma2);
+
 class StableBasisND {
 public:
     // Factorize on training points X (M x d). eps = per-dimension shape (length
