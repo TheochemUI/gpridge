@@ -3401,10 +3401,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // isUncHaltFreezePlateau for Baker 19-style freezes).
         bool prev_outer_zero_step_unc_halt = false;
 
-        // Interior-position signature of the last fixed point that
-        // triggered a reparametrization; a fixed point recurring at the
-        // same signature means redistribution cannot unstick the band.
-        Eigen::VectorXd fixed_point_reparam_signature;
+        // Interior-position signatures of fixed points seen since the
+        // training set last changed; a fixed point recurring at any seen
+        // signature means redistribution cannot unstick the band (a
+        // two-state reparametrization ping-pong recurs at the second
+        // visit). New information (training growth) resets the set.
+        std::vector<Eigen::VectorXd> fixed_point_signatures;
+        Eigen::Index fixed_point_signatures_ntrain = -1;
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
             if (session) {
@@ -4265,9 +4268,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
-            if (session) {
-                session->last_max_chain_energy_variance = max_chain_var;
-            }
             const double uncertainty_threshold =
                 detail::effectivePosteriorVarianceThreshold(
                     config,
@@ -4460,6 +4460,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.ucb_kappa, uncertainty_threshold,
                     image_observed_current, image_evaluated);
             int ci_idx = current_observation_state.ci_idx;
+            if (session) {
+                // The MMF noise-floor opener asks whether the OIE can
+                // still supply admissible information; that is a
+                // statement about images the acquisition can select, so
+                // the published maximum runs over images WITHOUT current
+                // true data (an already-observed position can never
+                // supply a row).
+                double selectable_max = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (image_evaluated[static_cast<std::size_t>(i)] ||
+                        image_observed_current[static_cast<std::size_t>(i)]) {
+                        continue;
+                    }
+                    selectable_max = std::max(
+                        selectable_max,
+                        detail::sanitizePosteriorVariance(per_image_var[i]));
+                }
+                session->last_max_chain_energy_variance = selectable_max;
+            }
             const double current_true_activation_force =
                 detail::oieCurrentTrueForceCertificate(path, image_evaluated,
                                                        image_observed_current);
@@ -5005,9 +5024,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // row dropped by the information gate leaves the
                         // image permanently unconfirmed and the sweep
                         // refires the same confirmation until the wall.
+                        const bool force_quiet_witness =
+                            updates_current_path &&
+                            std::isfinite(config.conv_tol) &&
+                            config.conv_tol > 0.0 &&
+                            g_oracle.size() > 0 &&
+                            g_oracle.norm() <= config.conv_tol;
                         const bool certificate_row =
                             oracle_context_batch[k].current_chain_certificate ||
-                            oracle_context_batch[k].force_stencil;
+                            oracle_context_batch[k].force_stencil ||
+                            // A force-quiet chain-position measurement is
+                            // band-maximum certificate evidence (witness or
+                            // counterexample) by the certificate's own
+                            // criterion; dropping it makes the certificate
+                            // verdict flicker with gate decisions.
+                            force_quiet_witness;
                         session->appendObservation(image_idx, oracle_positions,
                                                    e_oracle, g_oracle,
                                                    certificate_row);
@@ -5860,12 +5891,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             static_cast<Eigen::Index>(i - 1) * image_dof_fp,
                             image_dof_fp) = path.image(i).positions;
                     }
-                    const bool recurring =
-                        fixed_point_reparam_signature.size() ==
-                            signature.size() &&
-                        (fixed_point_reparam_signature.array() ==
-                         signature.array())
-                            .all();
+                    if (training_obs.R.rows() != fixed_point_signatures_ntrain) {
+                        fixed_point_signatures.clear();
+                        fixed_point_signatures_ntrain = training_obs.R.rows();
+                    }
+                    bool recurring = false;
+                    for (const Eigen::VectorXd& seen: fixed_point_signatures) {
+                        if (seen.size() == signature.size() &&
+                            (seen.array() == signature.array()).all()) {
+                            recurring = true;
+                            break;
+                        }
+                    }
                     if (!recurring) {
                         // A fixed point is a discretization the outer map
                         // cannot improve: a kinked image stuck in a wall
@@ -5876,7 +5913,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // canonical NEB remedy; anchor the climbing image
                         // so a certified saddle survives. Stop only if the
                         // identical fixed point recurs afterwards.
-                        fixed_point_reparam_signature = signature;
+                        fixed_point_signatures.push_back(signature);
                         // The outer loop's snapshot restore runs at the top
                         // of the next outer and would clobber an in-place
                         // redistribution; route through the same pending
