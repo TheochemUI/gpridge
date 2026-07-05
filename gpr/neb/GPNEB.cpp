@@ -2606,7 +2606,8 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 // Mutates training_obs in place. Disabled by default (use_prune=false).
 void pruneTrainingObservations(gpr::Observation& training_obs,
                                const gpr::neb::GPNEBConfig& config,
-                               int& start_prune_at, double& prune_threshold)
+                               int& start_prune_at, double& prune_threshold,
+                               std::vector<int>* removed_rows)
 {
     if (!config.use_prune) return;
     const Eigen::Index n = training_obs.E.size();
@@ -2632,6 +2633,9 @@ void pruneTrainingObservations(gpr::Observation& training_obs,
             }
         }
         if (worst_row < 0) break;  // nothing exceeds threshold
+        if (removed_rows) {
+            removed_rows->push_back(static_cast<int>(worst_row));
+        }
 
         // Remove worst_row from E ((n,1) matrix), R + G ((n,D) matrices).
         // obs.R/E/G are gpr::Coord/FieldMatrixd (RowMajor); use the same
@@ -5007,9 +5011,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // NEB-local policy; AtomicDimer keeps fresh oracle corrections
             // on high-force landscapes.
             if (!oracle_positions_batch.empty()) {
+                // Row removal shifts every subsequent training index; the
+                // per-image models hold direct/selected indices into
+                // training_obs and must compact in the same order the
+                // rows were dropped.
+                std::vector<int> pruned_rows;
                 pruneTrainingObservations(training_obs, config,
                                           start_prune_at_state,
-                                          prune_threshold_state);
+                                          prune_threshold_state, &pruned_rows);
+                if (session) {
+                    for (const int removed_row: pruned_rows) {
+                        session->compactAfterRowRemoval(removed_row);
+                    }
+                }
             }
 
             // Warm-start the hyperparam optimizer after the first

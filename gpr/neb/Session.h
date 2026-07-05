@@ -235,6 +235,31 @@ struct ActiveLearningSession {
             invalidateMaterialization();
         }
 
+        /// A global training row was removed: drop references to it and
+        /// shift every index above it down by one, in the same order the
+        /// removals happened. The materialized local factor is stale
+        /// afterwards regardless of membership, so it is invalidated.
+        void compactAfterRowRemoval(int removed_row)
+        {
+            auto compact = [removed_row](std::vector<int>& indices) {
+                std::size_t w = 0;
+                for (std::size_t r = 0; r < indices.size(); ++r) {
+                    if (indices[r] == removed_row) continue;
+                    indices[w++] = indices[r] > removed_row ? indices[r] - 1
+                                                            : indices[r];
+                }
+                indices.resize(w);
+            };
+            const std::size_t direct_before = direct_indices_.size();
+            compact(selected_indices_);
+            compact(direct_indices_);
+            if (direct_indices_.size() < direct_before &&
+                direct_observation_count_ > 0) {
+                --direct_observation_count_;
+            }
+            invalidateMaterialization();
+        }
+
         void replaceNeighborhood(gpr::Observation observations,
                                  std::vector<int> selected_indices)
         {
@@ -761,6 +786,15 @@ struct ActiveLearningSession {
         } else {
             auto model = acquireGlobalModel();
             model.gp().calculateEnergyVarianceDispatched(probe);
+        }
+    }
+
+    /// A row was removed from ~training_obs~ (high-gradient prune):
+    /// compact every per-image model's index views in step.
+    void compactAfterRowRemoval(int removed_row)
+    {
+        for (auto& model: image_models) {
+            model.compactAfterRowRemoval(removed_row);
         }
     }
 
