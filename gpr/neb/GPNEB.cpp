@@ -4662,11 +4662,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
                     tpe_energies, per_image_var, tpe_force, tpe_force_variance,
                     outer + 1);
-                local_oracle_decision =
-                    oracle_target_planner.selectPosteriorAcquisitionTarget(
-                        local_oracle_decision, tpe.image_index,
-                        detail::OieOracleSelectionArm::TPE,
-                        ci_activation_needs_oracle);
+                // An image whose current chain position already holds true
+                // oracle data cannot yield information: the row dedups
+                // away and the outer state replays verbatim (Baker 10
+                // re-oracled its max-force image for 40 identical outers
+                // while a genuinely uncertain image sat unqueried). Let
+                // the override through only for informative targets;
+                // otherwise the planner's own arms, which carry this
+                // exclusion, decide.
+                const bool tpe_target_informative =
+                    tpe.image_index >= 1 &&
+                    tpe.image_index < path.numImages() - 1 &&
+                    !image_observed_current[static_cast<std::size_t>(
+                        tpe.image_index)];
+                if (tpe_target_informative) {
+                    local_oracle_decision =
+                        oracle_target_planner.selectPosteriorAcquisitionTarget(
+                            local_oracle_decision, tpe.image_index,
+                            detail::OieOracleSelectionArm::TPE,
+                            ci_activation_needs_oracle);
+                }
             }
             // PS-BAX acquisition (opt-in). Same priority gating as the TPE arm.
             // Draw band-energy samples from the existing chain posterior
@@ -4703,7 +4718,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                      /*num_samples=*/256,
                                                      ps_seed);
                     if (ps.image_index >= 0 && ps.image_index + 1 > 0 &&
-                        ps.image_index + 1 < n_im_ps - 1) {
+                        ps.image_index + 1 < n_im_ps - 1 &&
+                        !image_observed_current[static_cast<std::size_t>(
+                            ps.image_index + 1)]) {
                         local_oracle_decision =
                             oracle_target_planner
                                 .selectPosteriorAcquisitionTarget(
