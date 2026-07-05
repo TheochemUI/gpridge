@@ -4071,20 +4071,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     (void)projectProposalToOuterTrust(acquisition_positions);
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
+                    std::vector<double> acquisition_energy_var(path.numImages(),
+                                                               0.0);
                     int acquisition_var_idx =
                         drift_break ? max_drift_image : -1;
-                    if (detail::shouldProbeRejectedProposalVariance(
-                            certified, drift_break)) {
+                    {
                         band_objective.setPositions(acquisition_positions);
                         if (band_objective.refresh(false)) {
-                            const auto acquisition_variance_probe =
-                                probeChainGradientVariance(
-                                    &acquisition_per_image_var,
-                                    /*force_global_only=*/true);
-                            acquisition_var_idx =
-                                acquisition_variance_probe.second;
+                            if (detail::shouldProbeRejectedProposalVariance(
+                                    certified, drift_break)) {
+                                const auto acquisition_variance_probe =
+                                    probeChainGradientVariance(
+                                        &acquisition_per_image_var,
+                                        /*force_global_only=*/true);
+                                acquisition_var_idx =
+                                    acquisition_variance_probe.second;
+                            }
+                            // Information gate for the acquisition itself:
+                            // predictive energy variance at each candidate
+                            // position. A candidate the posterior already
+                            // predicts within the likelihood noise buys no
+                            // information; oracling it produces a row the
+                            // admission gate drops and the outer state
+                            // repeats verbatim (Baker 03 re-oracled the
+                            // same clipped trust-boundary point for ~900
+                            // outers).
+                            probeChainEnergyVariance(
+                                &acquisition_energy_var,
+                                /*force_global_only=*/true);
                         }
                     }
+                    const double acquisition_noise_floor =
+                        std::max(0.0, gp.getSigma2());
                     std::vector<char> proposal_eligible(path.numImages(), 0);
                     std::vector<double> proposal_acquisition_score =
                         acquisition_per_image_var;
@@ -4095,7 +4113,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             : 1.0;
                     const Eigen::Index image_dof = band_objective.imageDof();
                     for (int i = 1; i < path.numImages() - 1; ++i) {
-                        proposal_eligible[i] = 1;
+                        proposal_eligible[i] =
+                            detail::sanitizePosteriorVariance(
+                                acquisition_energy_var[i]) >
+                                    acquisition_noise_floor
+                                ? 1
+                                : 0;
                         double variance_margin =
                             detail::sanitizePosteriorVariance(
                                 acquisition_per_image_var[i]) /
@@ -4739,6 +4762,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // certificates, and a proposal-position row cannot mark the
             // image evaluated.
             bool oracle_updates_current_path = false;
+            bool any_oracle_path_update = false;
             bool current_ci_oracle_updates_path = false;
             double current_ci_oracle_force =
                 std::numeric_limits<double>::infinity();
@@ -4873,6 +4897,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (k == 0) {
                         oracle_updates_current_path = updates_current_path;
                     }
+                    any_oracle_path_update =
+                        any_oracle_path_update || updates_current_path;
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
                         oracle_results[k].gradient;
@@ -5757,14 +5783,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             // Non-converged outers still contribute one composition snapshot.
             push_composition_trace();
-            // Fixed point of the outer map: no acquisition target exists
-            // (worst_idx < 0), the inner loop accepted no step, and
-            // neither the training set nor any image position changed
-            // since the outer started, so every subsequent outer replays
-            // this state verbatim. Iterating a fixed point cannot
-            // converge; report the honest non-convergence immediately.
-            if (!result.converged && !frozen_sweep && worst_idx < 0 &&
-                accepted_inner_steps == 0 &&
+            // Fixed point of the outer map: no acquisition changed the
+            // path or the training set, and every image position matches
+            // the outer's start bitwise, so every subsequent outer
+            // replays this state verbatim (the optimizer is reset at the
+            // inner break, so steps taken and then reverted replay too).
+            // Iterating a fixed point cannot converge; report the honest
+            // non-convergence immediately.
+            if (!result.converged && !frozen_sweep &&
+                (worst_idx < 0 || !any_oracle_path_update) &&
                 training_obs.R.rows() == outer_start_ntrain) {
                 bool state_unchanged = true;
                 for (int i = 1; i < path.numImages() - 1 && state_unchanged;
