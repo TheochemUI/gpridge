@@ -2261,12 +2261,13 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
 }
 
+}  // namespace
+
 double conditionFlooredSigma2ForSpectrum(const Eigen::VectorXd& Sr,
                                          double sigma2)
 {
     return conditionFlooredSigma2(Sr, sigma2);
 }
-}  // namespace
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
     const Eigen::VectorXd& y, double sigma2) const
