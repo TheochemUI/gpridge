@@ -1421,25 +1421,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Terminality requires a LOCAL refinement: a certified saddle that
-    // walked beyond the displacement cap, or descended below the seed CI
-    // energy without improving the chain force, demonstrably refined a
-    // DIFFERENT stationary point than the one the band brackets (Baker
-    // 19 terminated on a side saddle 1.2 eV below its own hump; Baker 16
-    // on a lower-mechanism saddle). Such a burst still commits its rows
-    // and moves the CI -- the band reparametrizes toward the candidate
-    // and, if it is the true pass, the next in-cap burst certifies
-    // terminally from the re-bracketed climbing image.
-    const bool refinement_local =
-        (burst_disp_cap <= 0.0 ||
-         (std::isfinite(helped_emd_disp) &&
-          helped_emd_disp <= burst_disp_cap)) &&
-        (!helped_descended_below_seed || helped_force_improves);
-    result.convergedAfterMMF =
-        refinement_local &&
-        detail::mmfBurstConvergedAfterAcceptance(
-            force_certified, helped_angle_certified,
-            result.final_mode_curvature);
+    // Classical no-GP OCINEB measurements on this exact oracle refute
+    // the earlier locality gate here: the far-walked certified saddles
+    // it blocked (Baker 19 at 0.456 vs classical 0.4506, Baker 16 at
+    // 0.281 vs classical 0.280, Baker 17 at 1.3025 vs classical 1.3026)
+    // were the CLASSICAL answers; the band's own hump was the artifact.
+    // A certified true-force saddle above both endpoints terminates
+    // (the pass-candidate check in the hook guards the one genuine
+    // failure ever observed, a below-endpoint side saddle on 08).
+    result.convergedAfterMMF = detail::mmfBurstConvergedAfterAcceptance(
+        force_certified, helped_angle_certified, result.final_mode_curvature);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
