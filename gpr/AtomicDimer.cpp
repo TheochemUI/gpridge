@@ -350,6 +350,16 @@ void AtomicDimer::clear()
     optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 }
 
+void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
+{
+    if (!std::isfinite(likelihood_noise_floor_sigma2_) ||
+        !(likelihood_noise_floor_sigma2_ > 0.0)) {
+        return;
+    }
+    (void)gpr_model->applyLikelihoodNoiseVarianceFloor(
+        likelihood_noise_floor_sigma2_, all_obs);
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
     const auto start = std::chrono::steady_clock::now();
@@ -2384,6 +2394,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             gpr_model->setHyperparameters(all_obs, atoms_config);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
                 optimizeGPRModel();
+            applyLikelihoodNoiseFloorAfterRefit();
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
@@ -2495,6 +2506,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 reinitialize_hyperparameters, reinitialize_hyperparameters);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
                 optimizeGPRModel();
+            applyLikelihoodNoiseFloorAfterRefit();
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
