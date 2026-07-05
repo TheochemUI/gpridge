@@ -3156,7 +3156,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         auto computeGlobalVariances = [&](const std::vector<char>& required,
                                           std::vector<double>& global_variance,
-                                          const auto& scoreVariance) {
+                                          const auto& scoreVariance,
+                                          bool want_gradient_variance) {
             const int n_im = path.numImages();
             const double nan = std::numeric_limits<double>::quiet_NaN();
             global_variance.assign(n_im, 0.0);
@@ -3181,7 +3182,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 continue;
                             }
                             gpr::Observation probe = makeProbe(i);
-                            model.calculateEnergyVarianceDispatched(probe);
+                            // The energy-only fast path never fills G, so
+                            // a gradient-variance score over it is
+                            // identically zero; gradient probes need the
+                            // full dispatch (HS-SVD fills G there).
+                            if (want_gradient_variance) {
+                                model.calculateVarianceDispatched(probe);
+                            } else {
+                                model.calculateEnergyVarianceDispatched(probe);
+                            }
                             const double score = scoreVariance(probe);
                             local_state.valid[static_cast<std::size_t>(i)] = 1;
                             local_state.variance[static_cast<std::size_t>(i)] =
@@ -3209,7 +3218,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < n_im - 1; ++i) {
                     if (!required[i]) continue;
                     gpr::Observation probe = makeProbe(i);
-                    model.calculateEnergyVarianceDispatched(probe);
+                    if (want_gradient_variance) {
+                        model.calculateVarianceDispatched(probe);
+                    } else {
+                        model.calculateEnergyVarianceDispatched(probe);
+                    }
                     const double score = scoreVariance(probe);
                     global_variance[i] = score > 0.0 ? score : nan;
                 }
@@ -3675,7 +3688,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // refinement for acquisition scoring.
             auto probeChainVariance = [&](std::vector<double>* per_image_var,
                                           const auto& scoreVariance,
-                                          bool force_global_only) {
+                                          bool force_global_only,
+                                          bool want_gradient_variance) {
                 const int n_im = path.numImages();
                 if (per_image_var) {
                     per_image_var->assign(n_im, 0.0);
@@ -3690,7 +3704,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 std::vector<double> global_variance;
                 computeGlobalVariances(global_required, global_variance,
-                                       scoreVariance);
+                                       scoreVariance, want_gradient_variance);
                 double max_var = 0.0;
                 int max_idx = 1;
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -3702,8 +3716,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         gpr::Observation local_variance = makeProbe(i);
                         {
                             auto model = session->acquireImageModel(i);
-                            model.gp().calculateEnergyVarianceDispatched(
-                                local_variance);
+                            if (want_gradient_variance) {
+                                model.gp().calculateVarianceDispatched(
+                                    local_variance);
+                            } else {
+                                model.gp().calculateEnergyVarianceDispatched(
+                                    local_variance);
+                            }
                         }
                         const double local_variance_score =
                             scoreVariance(local_variance);
@@ -3733,7 +3752,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         [](const gpr::Observation& variance) {
                             return detail::observationEnergyVariance(variance);
                         },
-                        force_global_only);
+                        force_global_only, /*want_gradient_variance=*/false);
                 };
             auto probeChainGradientVariance =
                 [&](std::vector<double>* per_image_var,
@@ -3744,7 +3763,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return detail::observationGradientVarianceTrace(
                                 variance);
                         },
-                        force_global_only);
+                        force_global_only, /*want_gradient_variance=*/true);
                 };
             detail::NEBBandObjectiveGeodesicOptions geodesic_options;
             geodesic_options.enabled = config.sidpp_geodesic;
