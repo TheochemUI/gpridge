@@ -3852,6 +3852,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     return v;
                 }();
+            const Eigen::Index outer_start_ntrain = training_obs.R.rows();
             gpr::TrustRadius drift_metric;
             drift_metric.setAtomsConfiguration(atoms_config);
             drift_metric.setDistanceMetric(config.trust_metric);
@@ -5737,6 +5738,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             // Non-converged outers still contribute one composition snapshot.
             push_composition_trace();
+            // Fixed point of the outer map: no acquisition target exists
+            // (worst_idx < 0), the inner loop accepted no step, and
+            // neither the training set nor any image position changed
+            // since the outer started, so every subsequent outer replays
+            // this state verbatim. Iterating a fixed point cannot
+            // converge; report the honest non-convergence immediately.
+            if (!result.converged && !frozen_sweep && worst_idx < 0 &&
+                accepted_inner_steps == 0 &&
+                training_obs.R.rows() == outer_start_ntrain) {
+                bool state_unchanged = true;
+                for (int i = 1; i < path.numImages() - 1 && state_unchanged;
+                     ++i) {
+                    const Eigen::VectorXd& now = path.image(i).positions;
+                    const Eigen::VectorXd& then_pos =
+                        outer_start_image_positions[i];
+                    state_unchanged =
+                        now.size() == then_pos.size() &&
+                        (now.array() == then_pos.array()).all();
+                }
+                if (state_unchanged) {
+                    if (config.verbose && log_rank == 0) {
+                        std::cout << "[gp_oie] outer=" << outer
+                                  << " fixed-point: no acquisition target, "
+                                     "no accepted step, state unchanged; "
+                                     "stopping unconverged"
+                                  << std::endl;
+                    }
+                    break;
+                }
+            }
         }
 
         // Barrier from the convergence-gate's stored oracle data,
