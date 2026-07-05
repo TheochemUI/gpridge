@@ -190,6 +190,12 @@ struct GPNEBConfig {
     /// different deterministic trajectory than restart k-1 while a
     /// single run stays bitwise reproducible.
     int acquisition_seed_offset = 0;
+    /// Per-attempt wall budget in seconds. The outer loop exits
+    /// honestly (unconverged, verdict printed) when its own elapsed
+    /// time exceeds this, so a grinding attempt yields the remaining
+    /// budget to the caller's restart loop instead of being killed
+    /// verdict-less from outside. Non-positive disables.
+    double attempt_wall_seconds = 0.0;
     int evals_per_iter = 1;    // OIE: images per outer iteration
     bool use_triplet = false;  // evaluate i-1, i, i+1
     unsigned int seed = 42;

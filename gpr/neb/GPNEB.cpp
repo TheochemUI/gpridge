@@ -3424,8 +3424,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // visit). New information (training growth) resets the set.
         std::vector<Eigen::VectorXd> fixed_point_signatures;
         Eigen::Index fixed_point_signatures_ntrain = -1;
+        const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
+            if (config.attempt_wall_seconds > 0.0 &&
+                std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
+                        .count() > config.attempt_wall_seconds) {
+                break;
+            }
             if (session) {
                 session->ci_active_at_outer_start = ci_active;
                 if (ci_active)
