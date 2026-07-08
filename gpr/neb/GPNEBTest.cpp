@@ -2146,6 +2146,17 @@ TEST(GPNEBTest, ActiveOieRestartKeepsLowerBarrierLatestClimbBranch)
         /*latest_climb_ci_idx=*/15, /*latest_climb_barrier=*/0.015));
 }
 
+TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
+{
+    // Baker 01: certified ~2.17 eV climb must not lose to a lower-force
+    // uncertified shoulder that later force-quiets at 0.53 eV.
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.8, /*latest_climb_force=*/0.2,
+        /*best_climb_ci_idx=*/5, /*best_climb_barrier=*/2.17,
+        /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
+}
+
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldPreferLatestOieClimbRestart(

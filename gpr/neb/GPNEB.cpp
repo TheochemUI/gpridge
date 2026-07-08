@@ -761,12 +761,22 @@ bool shouldUseOieBestClimbRestart(bool ci_active,
           std::isfinite(best_climb_force) && best_climb_force > 0.0)) {
         return false;
     }
+    // Energy-certified indices (ci_idx > 0) come from
+    // hasTruePesSaddleEnergyCertificate at snapshot time. An uncertified
+    // latest path must not displace a certified best climb: Baker 01 lost a
+    // ~2.17 eV certified pass to a lower-force uncertified shoulder that
+    // later force-quieted at 0.53 eV.
+    const bool best_certified = best_climb_ci_idx > 0;
+    const bool latest_certified = latest_climb_ci_idx > 0;
+    if (best_certified && !latest_certified) {
+        return true;
+    }
     if (std::isfinite(latest_restart_force) && latest_restart_force > 0.0 &&
         latest_restart_force < best_climb_force) {
         return false;
     }
     const bool latest_is_lower_barrier_branch =
-        latest_climb_ci_idx > 0 && best_climb_ci_idx > 0 &&
+        latest_certified && best_certified &&
         latest_climb_ci_idx != best_climb_ci_idx &&
         std::isfinite(latest_climb_barrier) &&
         std::isfinite(best_climb_barrier) &&
@@ -1103,24 +1113,19 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           double convergence_force)
 {
     if (!std::isfinite(convergence_force)) return false;
-    if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
-        convergence_force < config.conv_tol) {
-        return true;
-    }
-
-    const double model_noise_tol = effectiveModelNoiseTolerance(config);
-    if (!(std::isfinite(model_noise_tol) &&
-          convergence_force < model_noise_tol)) {
+    if (!(std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
+          convergence_force < config.conv_tol)) {
+        // Do not accept under a raised model-noise force floor alone.
+        // Baker 01 locked a false 0.53 eV shoulder that way.
         return false;
     }
 
-    if (config.climbing_image_converged_only && ci_active &&
-        modelNoiseRaisesConvergenceTolerance(config)) {
+    if (config.climbing_image_converged_only && ci_active) {
         const int ci_idx = path.highestEnergyImageIndex();
         return hasTruePesSaddleEnergyCertificate(path, ci_idx,
                                                  config.conv_tol) &&
                ciAdjacentPerpendicularForceConverged(path, ci_idx,
-                                                     model_noise_tol);
+                                                     config.conv_tol);
     }
     return true;
 }
@@ -5911,11 +5916,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
-                // Model-noise floor band (force in [conv_tol, model_noise_tol)):
-                // fill missing CI-adjacent true gradients and require the MEP
-                // adj-perp certificate so off-path / plateau accepts need a
-                // co-located band (Baker 21 / 03-19 class).
+                std::isfinite(config.conv_tol) &&
+                ci_force_now < config.conv_tol) {
+                // Chemistry force only for CI-only acceptance. Accepting under
+                // a raised model-noise floor let Baker 01 lock a 0.53 eV
+                // shoulder while max_oracle_F stayed ~1 eV/A (status
+                // "model-noise floor"). Fill adj stencil and require MEP
+                // adj-perp at the chemistry tol (Baker 21 / 03-19 class).
                 std::vector<char> conv_image_evaluated(
                     static_cast<std::size_t>(path.numImages()), 0);
                 std::vector<char> conv_image_observed_current(
@@ -5991,18 +5998,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const bool adj_perp_ok =
                     std::isfinite(ci_force_now) &&
-                    ci_force_now < model_noise_tol &&
+                    ci_force_now < config.conv_tol &&
                     detail::ciAdjacentPerpendicularForceConverged(
-                        path, conv_ci_idx, model_noise_tol);
+                        path, conv_ci_idx, config.conv_tol);
                 if (config.record_composition_trace) {
                     composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
                     composition_rec.certificates.ci_force_ok =
-                        (ci_force_now < model_noise_tol);
+                        (ci_force_now < config.conv_tol);
                 }
                 if (adj_perp_ok) {
                     result.converged = true;
                     result.convergence_status =
-                        detail::convergenceStatusForCurrentTolerance(config);
+                        GPNEBConvergenceStatus::ForceTolerance;
                     converged_worst_idx = conv_ci_idx;
                     if (config.record_composition_trace) {
                         composition_rec.certificates.certified_ci_only_branch =
@@ -6015,15 +6022,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (n_uneval == 0) {
                 // Every intermediate image carries oracle-grade data at its
                 // current geometry. Accept when the band force is below
-                // conv_tol everywhere and (for CI-NEB) the climbing image is
-                // also below conv_tol on the true PES.
-                const bool mep_ok = max_oracle_force < model_noise_tol;
-                const bool ci_ok = !ci_active || ci_force_now < model_noise_tol;
+                // chemistry conv_tol everywhere and (for CI-NEB) the climbing
+                // image is also below conv_tol on the true PES. Do not use a
+                // raised model-noise force floor here (Baker 01 false lock).
+                const bool mep_ok = max_oracle_force < config.conv_tol;
+                const bool ci_ok =
+                    !ci_active || ci_force_now < config.conv_tol;
                 if (mep_ok && ci_ok &&
                     (!ci_active || ci_true_saddle_energy_ok)) {
                     result.converged = true;
                     result.convergence_status =
-                        detail::convergenceStatusForCurrentTolerance(config);
+                        GPNEBConvergenceStatus::ForceTolerance;
                     converged_worst_idx =
                         (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
                             ? conv_ci_idx
