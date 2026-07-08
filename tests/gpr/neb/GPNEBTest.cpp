@@ -4504,6 +4504,11 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                   /*current_threshold=*/0.36, false, false,
                                   false));
 
+    // Unset thr: confidence alone must not lease (wall-scale pre-seed).
+    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/556.0, true, 1, 8, true,
+                                  /*current_threshold=*/-1.0, false, false,
+                                  false));
+
     // Exhausted band information turns the dimer into the remaining
     // true-PES information source, so neither the adaptive threshold nor
     // posterior confidence blocks the burst.
@@ -4877,21 +4882,25 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
     cfg.trigger_factor = 0.31;
     gpr::neb::OCINEBController controller(cfg);
 
-    controller.recordMmfHandoffForce(65.17);
-    EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
+    // Wall-scale non-quiet handoff must not seed thr (Baker 01 F0 thrash).
+    controller.recordMmfHandoffForce(65.17, /*oie_acquisition_quiet=*/false);
+    EXPECT_LT(controller.threshold(), 0.0);
 
-    // Later lower residuals must not re-baseline before the first burst;
-    // threshold stays at 0.31 * first handoff so force can fall under it.
-    controller.recordMmfHandoffForce(7.8412);
-    EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
-    // Without confidence / OIE-quiet / exhaustion, still no lease.
-    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/7.8412,
+    // First quiet residual seeds thr = trigger_factor * F_quiet.
+    controller.recordMmfHandoffForce(7.8412, /*oie_acquisition_quiet=*/true);
+    EXPECT_NEAR(controller.threshold(), 7.8412 * 0.31, 1e-12);
+
+    // Later quieter residuals must not re-baseline before the first burst.
+    controller.recordMmfHandoffForce(2.0, /*oie_acquisition_quiet=*/true);
+    EXPECT_NEAR(controller.threshold(), 7.8412 * 0.31, 1e-12);
+    // Without confidence / exhaustion, still no lease.
+    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/2.0,
                                           /*ci_active=*/true,
                                           /*climbingImage=*/7,
                                           /*numImages=*/18,
                                           /*ci_posterior_confident=*/false));
     // Force under fixed threshold + confidence leases.
-    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/7.8412,
+    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/2.0,
                                          /*ci_active=*/true,
                                          /*climbingImage=*/7,
                                          /*numImages=*/18,
@@ -4914,12 +4923,14 @@ TEST(OCINEBControllerTest, HandoffBaselineRequiresUsefulAdaptiveThreshold)
 
     const double threshold_at_convergence =
         cfg.force_tolerance / cfg.trigger_factor;
-    controller.recordMmfHandoffForce(threshold_at_convergence);
+    controller.recordMmfHandoffForce(threshold_at_convergence,
+                                     /*oie_acquisition_quiet=*/true);
     EXPECT_LT(controller.threshold(), 0.0);
 
     const double useful_handoff = 0.191457;
     ASSERT_GT(useful_handoff * cfg.trigger_factor, cfg.force_tolerance);
-    controller.recordMmfHandoffForce(useful_handoff);
+    controller.recordMmfHandoffForce(useful_handoff,
+                                     /*oie_acquisition_quiet=*/true);
     EXPECT_NEAR(controller.threshold(), useful_handoff * cfg.trigger_factor,
                 1e-12);
 
