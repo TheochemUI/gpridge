@@ -200,7 +200,8 @@ enum class MmfInformationGate : std::uint8_t {
     MmfInformationGate info_gate = MmfInformationGate::Open,
     bool ci_is_energy_maximum = false,
     bool band_information_exhausted = false, bool oie_acquisition_quiet = false,
-    bool oie_acquisition_stalled = false);
+    bool oie_acquisition_stalled = false,
+    bool force_improving_recovery_active = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -353,6 +354,7 @@ struct OCINEBDiagnostics {
     bool trap_surface_updated = false;
     bool uncertified_hook_reject_active = false;
     bool oie_quiet_handoff_stalled = false;
+    bool force_improving_recovery_active = false;
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject = 0;
     long mmf_reject_climbing_image = -1;
@@ -497,6 +499,7 @@ public:
                 trap_surface_updated_,
                 uncertified_hook_reject_active_,
                 oie_quiet_handoff_stalled_,
+                force_improving_recovery_active_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
                 mmf_reject_climbing_image_};
@@ -546,6 +549,7 @@ private:
     bool trap_surface_updated_ = false;
     bool uncertified_hook_reject_active_ = false;
     bool oie_quiet_handoff_stalled_ = false;
+    bool force_improving_recovery_active_ = false;
     double best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate mmf_info_gate_ =
