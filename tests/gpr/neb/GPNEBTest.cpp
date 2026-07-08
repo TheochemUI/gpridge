@@ -2872,6 +2872,16 @@ TEST(GPNEBTest, TerminalSweepStartsFromCiOnlyPosteriorCertificate)
         /*ci_force_confident=*/true));
 }
 
+TEST(GPNEBTest, TerminalSweepWaitsForCiOnlyConvergencePath)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
+        /*relaxed_gp_force=*/4.0, /*max_chain_var=*/12.0,
+        /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
+        /*max_true_force_eval=*/3.5, /*conv_tol=*/0.05,
+        /*ci_force_confident=*/true,
+        /*ci_only_convergence_active=*/true));
+}
+
 TEST(GPNEBTest, TerminalSweepReferenceForceUsesPostOracleTrueData)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieTerminalSweepReferenceForce(
