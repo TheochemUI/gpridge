@@ -4104,13 +4104,15 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
     // Soft quiet is bounded by the adaptive threshold, not by an absolute
-    // force cutoff. A quiet stall must not void that bar either.
+    // force cutoff. Quiet non-improvement means OIE is no longer moving the
+    // handoff, so the free function permits a lease. The controller applies
+    // post-reject backoff before setting the stalled flag.
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(shouldTriggerMmf(
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
