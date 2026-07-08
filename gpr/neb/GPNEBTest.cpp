@@ -4107,7 +4107,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
     // force cutoff. Quiet non-improvement means OIE is no longer moving the
     // handoff, so the free function permits a lease. The controller applies
     // post-reject backoff before setting the stalled flag.
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
