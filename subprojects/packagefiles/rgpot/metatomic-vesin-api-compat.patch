@@ -1,0 +1,34 @@
+diff --git i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc w/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
+index af8020d..e143f8b 100644
+--- i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
++++ w/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
+@@ -413,14 +413,16 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+   auto cutoff = request->engine_cutoff(m_config.length_unit);
+-  // vesin 0.5+: VesinOptions gained `sorted` and `algorithm` (default zero =
+-  // VesinAutoAlgorithm). Zero-init then set only the fields we care about so
+-  // newer fields stay at safe defaults.
++  // Support vesin headers with and without an explicit algorithm selector.
++  // Zero-init then set only the fields present across supported headers.
+   VesinOptions options{};
+   options.cutoff = cutoff;
+   options.full = request->full_list();
+   options.sorted = false;
++#ifdef RGPOT_VESIN_HAS_ALGORITHM
+   options.algorithm = VesinAutoAlgorithm;
++#endif
+   options.return_shifts = true;
+   options.return_distances = false;
+   options.return_vectors = true;
+@@ -426,9 +428,12 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+   VesinNeighborList *vesin_nl = new VesinNeighborList();
+-  // vesin 0.5+: VesinDevice is struct { VesinDeviceKind type; int device_id; }.
+-  // (0.3–0.4 briefly used an enum typedef; we require >=0.5 for the struct
+-  // API.)
++  // Support both struct and enum VesinDevice APIs.
++#ifdef RGPOT_VESIN_DEVICE_STRUCT
+   VesinDevice cpu{VesinCPU, /*device_id=*/0};
++#else
++  VesinDevice cpu = VesinCPU;
++#endif
+   const char *error_message = nullptr;
+   int status = vesin_neighbors(
