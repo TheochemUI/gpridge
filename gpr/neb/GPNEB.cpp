@@ -485,15 +485,13 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
         max_band_force > conv_tol) {
         return true;
     }
-    // Near-saddle CI residual while whole-band max force is off-CI: open the
-    // controller so its adaptive threshold / OIE-quiet lease can arbitrate
-    // MMF handoff. Do not require the current outer oracle to sit on the CI
-    // stencil: rejected acquisitions park worst_idx off-CI even when the CI
-    // carries saddle-scale residual (Baker 06: arm=rejected, F_ci~0.06-2,
-    // max force off-CI, zero MMF without this open).
-    constexpr double near_saddle_mmf_force_cap = 8.0;  // eV/A
+    // OIE-quiet CI residual while whole-band max force is off-CI: open the
+    // controller so its adaptive threshold, quiet-stall state, and reject
+    // backoff can arbitrate MMF handoff.
     if (std::isfinite(ci_force) && std::isfinite(conv_tol) && conv_tol > 0.0 &&
-        ci_force > conv_tol && ci_force <= near_saddle_mmf_force_cap) {
+        ci_force > conv_tol &&
+        isOieAcquisitionQuietForMmf(max_chain_energy_variance,
+                                    posterior_variance_threshold)) {
         return true;
     }
     return false;
@@ -508,8 +506,7 @@ bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     if (!ci_active) return false;
     if (ci_idx <= 0 || ci_idx >= n_images - 1) return false;
     if (!(std::isfinite(conv_tol) && conv_tol > 0.0 &&
-          std::isfinite(ci_force) && ci_force > conv_tol &&
-          ci_force <= kNearSaddleMmfForceCapEvA)) {
+          std::isfinite(ci_force) && ci_force > conv_tol)) {
         return false;
     }
     return isOieAcquisitionQuietForMmf(max_chain_energy_variance,
