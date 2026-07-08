@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -122,9 +123,8 @@ struct GPNEBConfig {
     // CI activation controls. Standard true-force NEB follows eOn's
     // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE uses
     // the same threshold shape with a current whole-band force certificate.
-    // Defaults match eOn nebmmf's [Nudged Elastic Band] settings
-    // ci_after = 0.5 and ci_after_rel = 0.8 used to generate the
-    // Baker24 neb_loose reference numbers.
+    // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
+    // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 
@@ -299,9 +299,8 @@ struct GPNEBConfig {
                                      // than as a fixed short burst.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
-                                     // nebmmf reference config used to
-                                     // generate the Baker24 neb_loose
-                                     // results: [Optimizer] max_move = 0.1.
+                                     // nebmmf reference config:
+                                     // [Optimizer] max_move = 0.1.
                                      // eOn's general optimizer default is
                                      // 0.2, but the NEB chain L-BFGS is
                                      // run with a 2x tighter cap because
@@ -407,10 +406,8 @@ struct GPNEBConfig {
     // before it wanders into the ill-conditioned extrapolation region that
     // stalls the Cholesky/predict. The effective halt is
     // max(max_inner_chain_uncertainty, inner_unc_relative * sigma_f^2).
-    // Default 0.0 (disabled), matching gprn CLI (main_neb.cpp): the relative
-    // halt broke 112 of 136 inner relaxations on the hardest Baker cell and
-    // Terra Baker 15_hocl thrashing (exit=unc_halt, force never certified).
-    // Set 0.5 only when deliberately wanting half-signal extrapolation halt.
+    // Default 0.0 (disabled), matching gprn CLI. Set 0.5 only when
+    // deliberately wanting half-signal extrapolation halt.
     // 0 disables the relative term.
     double inner_unc_relative = 0.0;
 
@@ -426,19 +423,13 @@ struct GPNEBConfig {
     int unc_probe_stride = 5;
 
     // Best-path-restart guard (CatLearn ML-NEB; analog of
-    // activelearning/activelearning.py:initiate_structure +
-    // check_fmax). At the end of each outer iter, track the chain
-    // positions at the outer iter where max_oracle_force at the
-    // picked image was the lowest seen so far. If a later outer's
-    // max_oracle_force is more than best_path_restart_factor x the
-    // best seen, rewind the chain to the best snapshot before the
-    // next outer's inner relaxation. Protects against the surrogate
-    // developing a fictitious low-force basin (observed: 01_hcn
-    // 18-image, bar=2.62 at outer 8 -> bar=8.07 at outer 99 as the
-    // chain falls into a wrong basin near image 11). Disabled when
-    // <= 1.0. Default 2.0: any oracle force >= 2 x best triggers
-    // rewind.
-    double best_path_restart_factor = 2.0;
+    // CatLearn best-path rewind (activelearning.py check_fmax): track the
+    // chain at the lowest whole-band max force seen. If a later outer's
+    // force is strictly worse than that held best (same observable, no
+    // multiplicative threshold), rewind before the next inner relaxation.
+    // Legacy field name retained for config compatibility; the numeric
+    // value is unused (strict inequality only; no free force-ratio knob).
+    double best_path_restart_factor = 0.0;
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
@@ -459,10 +450,9 @@ struct GPNEBConfig {
     // calibrated for dimer sampling near a stationary point where
     // forces should be small. For NEB, the oracle samples along a
     // reaction path where forces are naturally O(1-10) eV/A even at a
-    // converged image, so the dimer defaults would prune every point
-    // we just added; we observed ntrain stuck at 32 with prune+append
-    // cancelling each iter. Default off; the warm-start fix below is
-    // what stabilises the GP for NEB. Callers can opt in via
+    // converged image, so the dimer defaults can prune newly admitted points
+    // and leave the training size stagnant. Default off; the warm-start fix
+    // below is what stabilises the GP for NEB. Callers can opt in via
     // --use-prune true with a NEB-appropriate prune_threshold (>= 100
     // eV/A) when sampling explicitly crashed geometries.
     bool use_prune = false;
@@ -470,13 +460,9 @@ struct GPNEBConfig {
     int nprune_vals = 1;             // attempt to drop this many per call
     double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
-    // The adaptive trust machinery strangles the inner relaxation: on
-    // the Baker 01_hcn probe it broke 98 of 101 rounds after 1-2 GP
-    // steps (112 oracle calls to converge) where the published
-    // fixed-EMD certificate lets the surrogate relax the band fully
-    // (15 of 18 rounds reach surrogate convergence, 29 calls, same
-    // barrier to 1 meV). Off by default; the calibrated fixed radius
-    // below is the certificate.
+    // The adaptive trust machinery can throttle inner relaxation before the
+    // surrogate reaches a useful band optimum. Off by default; the calibrated
+    // fixed radius below is the certificate.
     bool use_adaptive_trust = false;
     double trust_radius = 0.5;
     double trust_adaptive_A = 1.3;
@@ -613,24 +599,30 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                          double ci_gp_force,
                                          double max_gp_force);
 
-/// True when entry variance is pathological and the prior outer froze on
-/// unc_halt with zero accepted steps (Baker 19 freeze; F_ci stays O(1)).
-/// Gates first-iter unc_halt skip only; combines with late-ridge via OR.
-[[nodiscard]] bool isUncHaltFreezePlateau(double entry_energy_variance,
-                                          double inner_unc_threshold,
-                                          bool prev_outer_zero_step_unc_halt);
+/// True when entry variance is pathological after a zero-step unc_halt, or
+/// when repeated zero-step unc_halts confirm a zero-information re-probe loop.
+/// Gates first-iter / whole-outer unc_halt skip; combines with late-ridge.
+[[nodiscard]] bool isUncHaltFreezePlateau(
+    double entry_energy_variance, double inner_unc_threshold,
+    bool prev_outer_zero_step_unc_halt,
+    int consecutive_zero_step_unc_halts = 0);
 
 /// CatLearn unc_halt probe cadence. `late_ridge_plateau` skips iter 0 only;
-/// `freeze_plateau` disables probes for the whole outer (trust/drift still
-/// bound motion; Baker 19 alternating inner=0/5 under first-iter-only).
+/// `freeze_plateau` disables probes for the whole outer while trust/drift
+/// still bound motion.
 [[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
                                            bool late_ridge_plateau,
                                            bool freeze_plateau = false);
 
+/// Force-ratio best-path restart gate. Always false: best-climb, equal, and
+/// best-path snapshots are restored by explicit priority rather than a free
+/// multiplicative force-ratio threshold.
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
-                                            double current_force,
-                                            double restart_factor);
+                                            double current_force);
 
+/// True when a best certified-climb geometry is available to seed the next
+/// outer. No force-ratio gate: a multiplicative restart factor is not a
+/// Bayesian/chemical scale.
 [[nodiscard]] bool shouldUseOieBestClimbRestart(bool ci_active,
                                                 bool have_best_climb_positions,
                                                 double best_climb_force);
@@ -736,6 +728,24 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
+// Robust variance of finite training energies: chemistry/data scale for the
+// reaction, independent of the fitted magnSigma2.
+[[nodiscard]] double robustEnergyVarianceFromObservations(
+    const gpr::Observation& training_obs);
+
+// Primary CatLearn scale for relative uncertainty (fitted magnSigma2).
+[[nodiscard]] double signalVarianceForUncertaintyHalt(
+    double fitted_magn_sigma2, double robust_training_energy_variance);
+
+// CatLearn relative halt OR data-scale runaway absolute halt (see impl).
+[[nodiscard]] bool chainVarianceDemandsUncertaintyHalt(
+    double max_chain_energy_variance, double fitted_magn_sigma2,
+    double robust_training_energy_variance, double inner_unc_relative);
+
+// MAD-only robust energy variance (clash-resistant; for runaway halt).
+[[nodiscard]] double robustEnergyVarianceMadOnly(
+    const gpr::Observation& training_obs);
+
 [[nodiscard]] double updateInitialForceBaseline(double current_baseline,
                                                 double oracle_force,
                                                 bool ci_active);
@@ -780,10 +790,17 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
+/// OCI-MMF burst gate. Stencil / CI-quiet / overconfident-residual legs.
+/// Overconfident leg uses the same Bayesian scale as CatLearn unc_halt
+/// (inner_unc_relative * fitted signal); no free force-ratio.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
-    int max_force_idx);
+    int max_force_idx,
+    double ci_force = std::numeric_limits<double>::infinity(),
+    double max_band_force = 0.0, double conv_tol = 0.0,
+    double max_chain_energy_variance = std::numeric_limits<double>::infinity(),
+    double fitted_signal_variance = 0.0, double inner_unc_relative = 0.0);
 
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);

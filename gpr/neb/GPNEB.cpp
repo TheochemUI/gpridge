@@ -27,6 +27,7 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -64,6 +65,127 @@ double effectivePosteriorVarianceThreshold(
     return base * signal;
 }
 
+double robustEnergyVarianceFromObservations(
+    const gpr::Observation& training_obs)
+{
+    // Two chemistry/data scales for the reaction energy surface:
+    // (1) MAD robust variance (same 1.4826 factor as use_ls_prior magnSigma2
+    //     anchor), resistant to isolated clashes.
+    // (2) Uniform-on-range variance of observed energies: (Emax-Emin)^2/12.
+    //     Active-learning sets can have tiny MAD when sampled energies are
+    //     nearly duplicated, while the path still spans a barrier; the range
+    //     term keeps the uncertainty halt on the observed reaction scale.
+    std::vector<double> evals;
+    evals.reserve(static_cast<std::size_t>(
+        std::max<Eigen::Index>(0, training_obs.E.size())));
+    for (Eigen::Index r = 0; r < training_obs.E.rows(); ++r) {
+        for (Eigen::Index c = 0; c < training_obs.E.cols(); ++c) {
+            const double ev = training_obs.E(r, c);
+            if (std::isfinite(ev)) evals.push_back(ev);
+        }
+    }
+    if (evals.size() < 2) return 0.0;
+    double e_min = evals[0];
+    double e_max = evals[0];
+    for (double ev: evals) {
+        e_min = std::min(e_min, ev);
+        e_max = std::max(e_max, ev);
+    }
+    const double span = e_max - e_min;
+    const double range_var =
+        (std::isfinite(span) && span > 0.0) ? (span * span) / 12.0 : 0.0;
+
+    std::vector<double> sorted = evals;
+    std::sort(sorted.begin(), sorted.end());
+    const auto median = [](std::vector<double>& v) {
+        const std::size_t m = v.size();
+        return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+    };
+    const double e_med = median(sorted);
+    std::vector<double> abs_dev(evals.size());
+    for (std::size_t i = 0; i < evals.size(); ++i)
+        abs_dev[i] = std::abs(evals[i] - e_med);
+    std::sort(abs_dev.begin(), abs_dev.end());
+    const double mad = median(abs_dev);
+    const double robust_std = 1.4826 * mad;
+    const double mad_var = robust_std * robust_std;
+    const double scale = std::max(
+        (std::isfinite(mad_var) && mad_var > 0.0) ? mad_var : 0.0,
+        (std::isfinite(range_var) && range_var > 0.0) ? range_var : 0.0);
+    return (std::isfinite(scale) && scale > 0.0) ? scale : 0.0;
+}
+
+double signalVarianceForUncertaintyHalt(double fitted_magn_sigma2,
+                                        double robust_training_energy_variance)
+{
+    // Primary CatLearn scale: fitted signal variance (posterior saturates at
+    // magnSigma2 in full extrapolation). Callers form
+    // threshold = inner_unc_relative * signal. Robust observed-energy variance
+    // is only a fallback when the fitted signal scale is unavailable.
+    if (std::isfinite(fitted_magn_sigma2) && fitted_magn_sigma2 > 0.0)
+        return fitted_magn_sigma2;
+    if (std::isfinite(robust_training_energy_variance) &&
+        robust_training_energy_variance > 0.0)
+        return robust_training_energy_variance;
+    return 0.0;
+}
+
+// True when the chain energy variance demands an uncertainty halt:
+// (CatLearn) max_var > relative * fitted_signal, OR
+// (runaway amplitude) fitted > data_energy_scale AND max_var >
+// data_energy_scale. The second clause catches fitted-amplitude runaway without
+// lowering the relative halt floor on mild cells.
+bool chainVarianceDemandsUncertaintyHalt(double max_chain_energy_variance,
+                                         double fitted_magn_sigma2,
+                                         double robust_training_energy_variance,
+                                         double inner_unc_relative)
+{
+    if (!(std::isfinite(max_chain_energy_variance) &&
+          max_chain_energy_variance > 0.0))
+        return false;
+    const bool fit_ok =
+        std::isfinite(fitted_magn_sigma2) && fitted_magn_sigma2 > 0.0;
+    const bool robust_ok = std::isfinite(robust_training_energy_variance) &&
+                           robust_training_energy_variance > 0.0;
+    if (fit_ok && inner_unc_relative > 0.0 &&
+        max_chain_energy_variance > inner_unc_relative * fitted_magn_sigma2)
+        return true;
+    if (fit_ok && robust_ok &&
+        fitted_magn_sigma2 > robust_training_energy_variance &&
+        max_chain_energy_variance > robust_training_energy_variance)
+        return true;
+    return false;
+}
+
+// Clash-resistant energy scale for the runaway absolute halt only.
+double robustEnergyVarianceMadOnly(const gpr::Observation& training_obs)
+{
+    std::vector<double> evals;
+    evals.reserve(static_cast<std::size_t>(
+        std::max<Eigen::Index>(0, training_obs.E.size())));
+    for (Eigen::Index r = 0; r < training_obs.E.rows(); ++r) {
+        for (Eigen::Index c = 0; c < training_obs.E.cols(); ++c) {
+            const double ev = training_obs.E(r, c);
+            if (std::isfinite(ev)) evals.push_back(ev);
+        }
+    }
+    if (evals.size() < 2) return 0.0;
+    std::vector<double> sorted = evals;
+    std::sort(sorted.begin(), sorted.end());
+    const auto median = [](std::vector<double>& v) {
+        const std::size_t m = v.size();
+        return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+    };
+    const double e_med = median(sorted);
+    std::vector<double> abs_dev(evals.size());
+    for (std::size_t i = 0; i < evals.size(); ++i)
+        abs_dev[i] = std::abs(evals[i] - e_med);
+    std::sort(abs_dev.begin(), abs_dev.end());
+    const double mad = median(abs_dev);
+    const double v = (1.4826 * mad) * (1.4826 * mad);
+    return (std::isfinite(v) && v > 0.0) ? v : 0.0;
+}
+
 double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 {
     double tol = config.conv_tol;
@@ -75,11 +197,10 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
         // displacements of the band's step scale is sigma_E / L, with L
         // the L-BFGS step cap -- the characteristic displacement of the
         // dynamics. Flooring a force with a raw energy assumes L = 1 A.
-        const double l_char =
-            (std::isfinite(config.lbfgs_max_move) &&
-             config.lbfgs_max_move > 0.0)
-                ? config.lbfgs_max_move
-                : 1.0;
+        const double l_char = (std::isfinite(config.lbfgs_max_move) &&
+                               config.lbfgs_max_move > 0.0)
+                                  ? config.lbfgs_max_move
+                                  : 1.0;
         const double force_floor = *config.oracle_noise_rms / l_char;
         if (force_floor > tol) tol = force_floor;
     }
@@ -193,21 +314,49 @@ bool shouldUseFixedThetaRefreshFromImspe(
            relative_gain < config.imspe_refit_skip_relative_tol;
 }
 
-bool shouldRunOciMmfHookOnCurrentTrueCi(bool ci_active, int hook_ci_idx,
-                                        int oracle_idx,
-                                        bool oracle_updates_current_path,
-                                        int n_images, bool hook_ci_evaluated,
-                                        int max_force_idx)
+bool shouldRunOciMmfHookOnCurrentTrueCi(
+    bool ci_active, int hook_ci_idx, int oracle_idx,
+    bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
+    int max_force_idx, double ci_force, double max_band_force, double conv_tol,
+    double max_chain_energy_variance, double fitted_signal_variance,
+    double inner_unc_relative)
 {
     (void)oracle_idx;
     (void)oracle_updates_current_path;
     if (!ci_active) return false;
     if (!hook_ci_evaluated) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    // Classical OCI: burst when the force residual lives on the CI stencil.
     const bool max_force_in_ci_stencil =
         max_force_idx >= hook_ci_idx - 1 && max_force_idx <= hook_ci_idx + 1;
-    if (!max_force_in_ci_stencil) return false;
-    return true;
+    if (max_force_in_ci_stencil) return true;
+    // CI-quiet / band-loud (Henkelman CI-NEB + eOn OCINEB): a true saddle has
+    // vanishing projected force on the climbing image; residual force on other
+    // images is a spring/band defect. Refining the CI with the dimer targets
+    // the geometrically relevant image instead of a spring-dominated neighbor.
+    if (std::isfinite(ci_force) && std::isfinite(max_band_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 && ci_force < conv_tol &&
+        max_band_force > conv_tol) {
+        return true;
+    }
+    // Overconfident freeze: acquisition returned no target (oracle_idx < 0)
+    // and chain posterior energy variance is below the Bayesian relative halt
+    // scale while true force remains above problem tolerance. The GP is
+    // confident and has nothing left to sample; only true-PES MMF can move the
+    // CI. Do not fire this leg while acquisition is still active, and do not
+    // fire during high-uncertainty exploration.
+    const bool acquisition_idle = (oracle_idx < 0);
+    if (acquisition_idle && inner_unc_relative > 0.0 &&
+        std::isfinite(fitted_signal_variance) && fitted_signal_variance > 0.0 &&
+        std::isfinite(max_chain_energy_variance) &&
+        max_chain_energy_variance >= 0.0 &&
+        max_chain_energy_variance <
+            inner_unc_relative * fitted_signal_variance &&
+        std::isfinite(max_band_force) && std::isfinite(conv_tol) &&
+        conv_tol > 0.0 && max_band_force > conv_tol) {
+        return true;
+    }
+    return false;
 }
 
 double observationEnergyVariance(const gpr::Observation& variance)
@@ -536,15 +685,20 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     return true;
 }
 
-/// Repeated unc_halt freeze: prior outer exited unc_halt with zero accepted
-/// steps and entry variance is pathological (Baker 19: F_ci stays O(1) so
-/// CI-ahead late-ridge never fires; band locks at max_gp_F for 900+ outers).
-/// Fast wrong-ridge accepts (Baker 17) never stall, so this does not widen
-/// early exploration the way unconditional skip-inner0 did.
+/// Repeated unc_halt freeze: a zero-step unc_halt paired with pathological
+/// entry variance means re-probing the same fixed point buys no information.
+/// Two consecutive zero-step unc_halts also identify a zero-information loop.
+/// Waive probes for one outer so L-BFGS can move under trust; unchanged-chain
+/// probes cannot reduce uncertainty.
 bool isUncHaltFreezePlateau(double entry_energy_variance,
                             double inner_unc_threshold,
-                            bool prev_outer_zero_step_unc_halt)
+                            bool prev_outer_zero_step_unc_halt,
+                            int consecutive_zero_step_unc_halts)
 {
+    // Confirmed stall: a repeated zero-step unc_halt means one re-probe
+    // failed to change the state.
+    if (consecutive_zero_step_unc_halts >= 2) return true;
+
     constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
     if (!prev_outer_zero_step_unc_halt) return false;
     if (!(std::isfinite(entry_energy_variance) && entry_energy_variance > 0.0))
@@ -554,24 +708,18 @@ bool isUncHaltFreezePlateau(double entry_energy_variance,
     if (!(entry_energy_variance > inner_unc_threshold &&
           entry_energy_variance > kPathologicalEntryEnergyVar))
         return false;
-    // Same residual-force scale as late-ridge
-    // (derive_late_ridge_force_scale.py) so a single early zero-step unc_halt
-    // under huge max_F cannot waive. max_gp_force is not an argument here —
-    // freeze only arms after a prior outer already stalled, which early
-    // multi-hundred-F outers do not sustain once variance drops below the
-    // pathological floor (Baker 17 outer1 var~6).
+    // Same residual-force scale as late-ridge. max_gp_force is not an
+    // argument here; freeze arms only after an explicit zero-step stall so
+    // early high-force exploration still probes.
     return true;
 }
 
 bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
                              bool late_ridge_plateau, bool freeze_plateau)
 {
-    // Freeze plateau (prior zero-step unc_halt + pathological var): disable
-    // probes for the whole outer so L-BFGS can relax under trust/drift —
-    // first-iter-only left Baker 19 oscillating inner=0/5 at F~13.5.
-    // Late-ridge (CI-ahead + force-scale gate) skips only iter 0; blanket
-    // late-ridge whole-outer without the force-scale gate let 17 lock wrong
-    // ridges. Trust cert still bounds every accepted step.
+    // Freeze plateau disables probes for the whole outer so L-BFGS can relax
+    // under trust/drift. Late-ridge skips only iter 0; the trust certificate
+    // still bounds every accepted step.
     if (inner_iter < 0) return false;
     if (freeze_plateau) return false;
     if (inner_iter == 0 && late_ridge_plateau) return false;
@@ -579,18 +727,25 @@ bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
     return inner_iter % unc_probe_stride == 0;
 }
 
-bool shouldUseBestPathRestart(double best_force, double current_force,
-                              double restart_factor)
+bool shouldUseBestPathRestart(double best_force, double current_force)
 {
-    return restart_factor > 1.0 && std::isfinite(best_force) &&
-           std::isfinite(current_force) && best_force > 0.0 &&
-           current_force > restart_factor * best_force;
+    // Force-ratio best-path restarts are off. Snapshot restore order is
+    // handled explicitly in the caller: latest_climb, latest_equal, then
+    // best_path when climb restart is inactive.
+    (void)best_force;
+    (void)current_force;
+    return false;
 }
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
                                   bool have_best_climb_positions,
                                   double best_climb_force)
 {
+    // No multiplicative restart factor (not a Bayesian/chemical scale).
+    // Hold the best true-PES-certified climb geometry when available;
+    // LOO hyperparameter objective is the production regularizer that
+    // keeps H2CO off the dual-channel NLML attractor while HCN still
+    // needs this information anchor each outer.
     return ci_active && have_best_climb_positions &&
            std::isfinite(best_climb_force) && best_climb_force > 0.0;
 }
@@ -617,7 +772,7 @@ bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
 {
     // Keep second-order MMF geometry when the energy-axis certificate holds
     // (true local max on the path). Only roll back when that certificate
-    // fails — otherwise neighbor force work undoes a certified saddle and
+    // fails; otherwise neighbor force work undoes a certified saddle and
     // the band thrash-loops at the outer cap with a correct barrier but
     // Converged:no.
     return hook_converged && !hook_certified && !true_pes_saddle_energy_ok;
@@ -1098,19 +1253,19 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
         max_gp_force < inner_conv_tol;
     const bool trust_fixed =
         inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
-    // Surrogate chaos trap (Baker 16 class): GP CI force is much larger than
-    // the true force and the inner loop exited on drift/itercap -- the global
-    // GP is not a fixed point but is still a bad lease for OCI (fresh local
-    // GP recovers; leasing the global GP burns dimer oracles on recovery-
-    // rejected bursts). Route to trap_detected => empty_obs local fit.
+    // Surrogate chaos trap (Baker 16 class): true CI force is already at
+    // the problem tolerance (chemically “quiet”) while the GP force is
+    // still above that same tolerance; the global GP is a bad OCI lease
+    // (fresh local GP recovers). Both thresholds are the problem’s force
+    // tolerance, not a free multiplicative factor.
     const bool surrogate_chaos =
         inner_exit != nullptr &&
         (std::strcmp(inner_exit, "drift") == 0 ||
          std::strcmp(inner_exit, "itercap") == 0 ||
          std::strcmp(inner_exit, "unc_halt") == 0) &&
         std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
-        max_gp_force > 0.0 && oracle_force > 0.0 &&
-        max_gp_force > 2.0 * std::max(oracle_force, conv_tol);
+        std::isfinite(conv_tol) && conv_tol > 0.0 && oracle_force <= conv_tol &&
+        max_gp_force > conv_tol;
     const bool oracle_mismatch_exceeds_inner_resolution =
         conv_tol >= 0.0 && inner_conv_tol > 0.0 &&
         std::isfinite(oracle_force) && std::isfinite(conv_tol) &&
@@ -1705,7 +1860,7 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         config, ci_active, outer, current_true_force, f0,
         ci_candidate_variance);
     // Confident saddle-exists: interior max above both endpoints with a
-    // posterior-confident peak and evaluated triplet — skips the band-force
+    // posterior-confident peak and evaluated triplet; skips the band-force
     // gate so late TS engage CI/MMF earlier (Baker 08/18/20), while
     // confidence+triplet avoid noisy early activation (passQ regression).
     bool confident_saddle_exists = false;
@@ -1819,8 +1974,7 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
-    const std::vector<double>& per_image_var,
-    double acquisition_noise_floor)
+    const std::vector<double>& per_image_var, double acquisition_noise_floor)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -2292,10 +2446,8 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
     Eigen::VectorXd y0 = f0 - f1;
     if (curvature_exclude_offset_ >= 0 && curvature_exclude_len_ > 0 &&
         curvature_exclude_offset_ + curvature_exclude_len_ <= s0.size()) {
-        s0.segment(curvature_exclude_offset_, curvature_exclude_len_)
-            .setZero();
-        y0.segment(curvature_exclude_offset_, curvature_exclude_len_)
-            .setZero();
+        s0.segment(curvature_exclude_offset_, curvature_exclude_len_).setZero();
+        y0.segment(curvature_exclude_offset_, curvature_exclude_len_).setZero();
     }
     last_curvature_dot_ = s0.dot(y0);
     // eOn's band L-BFGS admits every pair; only a degenerate dot (rho
@@ -3279,6 +3431,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const bool cold_start = (training_obs.R.rows() <= path.numImages());
         if (session) {
             session->refitGP(cold_start);
+            // Amplitude is owned by the hyperparameter objective; early
+            // training sets can have near-duplicate energies, so a MAD clamp
+            // would collapse the fitted signal. Data-scale runaway is handled
+            // by chainVarianceDemandsUncertaintyHalt.
         } else {
             gp.setHyperparameters(training_obs, atoms_config, cold_start,
                                   cold_start, cold_start);
@@ -3426,9 +3582,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // for the image it evaluates -- so it already tracks the MATLAB
         // reference's `uneval` mask.
         bool frozen_sweep = false;
-        // Prior outer exited unc_halt with zero accepted L-BFGS steps (feeds
-        // isUncHaltFreezePlateau for Baker 19-style freezes).
+        // A zero-step unc_halt feeds freeze plateau detection. Count
+        // consecutive stalls so a confirmed zero-information loop can waive
+        // probes even when entry variance is not pathological.
         bool prev_outer_zero_step_unc_halt = false;
+        int consecutive_zero_step_unc_halts = 0;
 
         // Interior-position signatures of fixed points seen since the
         // training set last changed; a fixed point recurring at any seen
@@ -3483,15 +3641,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // it would compound. The L-BFGS history is reset below
                 // regardless, so curvature pairs never carry across the
                 // restart.
+                //
                 const bool use_best_climb_restart =
                     detail::shouldUseOieBestClimbRestart(
                         ci_active, have_best_climb_positions,
                         best_climb_oracle_force);
+                // Force-ratio best-path gate is off (see
+                // shouldUseBestPathRestart). When climb restart is inactive,
+                // prefer latest_climb then latest_equal / best_path in the
+                // restore chain below.
                 const bool use_best_restart =
                     !use_best_climb_restart &&
-                    detail::shouldUseBestPathRestart(
-                        best_oracle_force, last_outer_oracle_force,
-                        config.best_path_restart_factor);
+                    detail::shouldUseBestPathRestart(best_oracle_force,
+                                                     last_outer_oracle_force);
                 const bool use_latest_climb = !use_best_climb_restart &&
                                               !use_best_restart && ci_active &&
                                               have_latest_climb_positions;
@@ -3637,8 +3799,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // accounting; follows the marker on every refresh.
                     const int climb_idx =
                         detail::activeClimbingMarkerIndex(path);
-                    const Eigen::Index dof_ex =
-                        path.image(1).positions.size();
+                    const Eigen::Index dof_ex = path.image(1).positions.size();
                     if (ci_active && climb_idx > 0 &&
                         climb_idx < path.numImages() - 1 && dof_ex > 0) {
                         band_optimizer.setCurvatureExclusion(
@@ -3958,50 +4119,75 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Condition-aware inner halt threshold, scale-relative to the GP
             // signal variance (so it self-calibrates per system). Computed once
             // per outer; theta is fixed across the inner loop.
+            const double fitted_magn_sigma2 =
+                gp.getSexpAtCovarianceFunction().getMagnSigma2();
+            // Combined (MAD + range) for diagnostics; MAD-only for the
+            // runaway absolute halt so clash-inflated energy spans cannot
+            // disable it.
+            const double robust_energy_var =
+                detail::robustEnergyVarianceFromObservations(training_obs);
+            const double robust_mad_only =
+                detail::robustEnergyVarianceMadOnly(training_obs);
             const double inner_unc_threshold = [&]() -> double {
+                // Diagnostic single threshold for plateau detection only.
+                // Halt decisions use chainVarianceDemandsUncertaintyHalt.
                 double scaled = 0.0;
                 if (config.inner_unc_relative > 0.0) {
-                    const double s2 =
-                        gp.getSexpAtCovarianceFunction().getMagnSigma2();
-                    if (std::isfinite(s2) && s2 > 0.0) {
+                    const double s2 = detail::signalVarianceForUncertaintyHalt(
+                        fitted_magn_sigma2, robust_energy_var);
+                    if (std::isfinite(s2) && s2 > 0.0)
                         scaled = config.inner_unc_relative * s2;
-                    }
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
             // Late classical-ridge: first-iter unc_halt skip only.
-            // Freeze plateau: whole-outer waive (must pass freeze_plateau
-            // separately — OR into late_ridge only got first-iter skip and
-            // left Baker 19 oscillating inner=0/5).
+            // Freeze plateau: whole-outer waive.
             bool late_ridge_unc_plateau = false;
             bool freeze_unc_plateau = false;
-            if (inner_unc_threshold > 0.0 && !frozen_sweep && ci_active) {
-                std::vector<double> entry_per_image_energy_var;
-                const auto entry_energy_variance_probe =
-                    probeChainEnergyVariance(&entry_per_image_energy_var,
-                                             /*force_global_only=*/true);
-                const int plateau_ci_idx =
-                    detail::selectOieClimbingImageIndex(ci_active, path);
-                double plateau_ci_force =
-                    std::numeric_limits<double>::infinity();
-                double plateau_max_force = 0.0;
-                bool any_force = false;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double fi = path.nebForce(i).norm();
-                    if (!std::isfinite(fi)) continue;
-                    any_force = true;
-                    plateau_max_force = std::max(plateau_max_force, fi);
-                    if (i == plateau_ci_idx) plateau_ci_force = fi;
-                }
-                if (!any_force)
-                    plateau_max_force = std::numeric_limits<double>::infinity();
-                late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
-                    ci_active, entry_energy_variance_probe.first,
-                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
+            if (inner_unc_threshold > 0.0 && !frozen_sweep) {
+                // Consecutive zero-step unc_halt confirmation applies with or
+                // without CI (pre-activation freezes are real).
                 freeze_unc_plateau = detail::isUncHaltFreezePlateau(
-                    entry_energy_variance_probe.first, inner_unc_threshold,
-                    prev_outer_zero_step_unc_halt);
+                    /*entry_energy_variance=*/0.0, inner_unc_threshold,
+                    prev_outer_zero_step_unc_halt,
+                    consecutive_zero_step_unc_halts);
+                if (ci_active) {
+                    std::vector<double> entry_per_image_energy_var;
+                    const auto entry_energy_variance_probe =
+                        probeChainEnergyVariance(&entry_per_image_energy_var,
+                                                 /*force_global_only=*/true);
+                    const int plateau_ci_idx =
+                        detail::selectOieClimbingImageIndex(ci_active, path);
+                    double plateau_ci_force =
+                        std::numeric_limits<double>::infinity();
+                    double plateau_max_force = 0.0;
+                    bool any_force = false;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double fi = path.nebForce(i).norm();
+                        if (!std::isfinite(fi)) continue;
+                        any_force = true;
+                        plateau_max_force = std::max(plateau_max_force, fi);
+                        if (i == plateau_ci_idx) plateau_ci_force = fi;
+                    }
+                    if (!any_force)
+                        plateau_max_force =
+                            std::numeric_limits<double>::infinity();
+                    late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
+                        ci_active, entry_energy_variance_probe.first,
+                        inner_unc_threshold, plateau_ci_force,
+                        plateau_max_force);
+                    freeze_unc_plateau =
+                        freeze_unc_plateau ||
+                        detail::isUncHaltFreezePlateau(
+                            entry_energy_variance_probe.first,
+                            inner_unc_threshold, prev_outer_zero_step_unc_halt,
+                            consecutive_zero_step_unc_halts);
+                }
             }
+            // Do not early-exit on non-improving force: the NEB force
+            // (spring + tangent projection) is non-conservative, so ||F||
+            // is not a merit function. Inner budget remains the configured
+            // cap; unc_halt / trust / drift bound unproductive motion.
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -4079,7 +4265,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // x lbfgs_max_move per probe interval.
                 //
                 // Late-ridge: skip iter==0 only. Freeze: no probes this outer.
-                if (inner_unc_threshold > 0.0 &&
+                if ((config.inner_unc_relative > 0.0 ||
+                     config.max_inner_chain_uncertainty > 0.0) &&
                     detail::shouldProbeInnerUncHalt(
                         inner, config.unc_probe_stride, late_ridge_unc_plateau,
                         freeze_unc_plateau)) {
@@ -4087,9 +4274,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(&proposal_per_image_energy_var,
                                                  /*force_global_only=*/true);
-                    if (std::isfinite(proposal_energy_variance_probe.first) &&
-                        proposal_energy_variance_probe.first >
-                            inner_unc_threshold) {
+                    const double max_var = proposal_energy_variance_probe.first;
+                    bool demand_halt = false;
+                    if (config.inner_unc_relative > 0.0) {
+                        demand_halt =
+                            detail::chainVarianceDemandsUncertaintyHalt(
+                                max_var, fitted_magn_sigma2, robust_mad_only,
+                                config.inner_unc_relative);
+                    }
+                    if (!demand_halt &&
+                        config.max_inner_chain_uncertainty > 0.0 &&
+                        std::isfinite(max_var) &&
+                        max_var > config.max_inner_chain_uncertainty) {
+                        demand_halt = true;
+                    }
+                    if (demand_halt) {
                         inner_exit = "unc_halt";
                         break;
                     }
@@ -4183,10 +4382,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             // position. A candidate the posterior already
                             // predicts within the likelihood noise buys no
                             // information; oracling it produces a row the
-                            // admission gate drops and the outer state
-                            // repeats verbatim (Baker 03 re-oracled the
-                            // same clipped trust-boundary point for ~900
-                            // outers).
+                            // admission gate drops and the outer state repeats
+                            // without new information.
                             probeChainEnergyVariance(
                                 &acquisition_energy_var,
                                 /*force_global_only=*/true);
@@ -4274,6 +4471,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             prev_outer_zero_step_unc_halt =
                 std::strcmp(inner_exit, "unc_halt") == 0 &&
                 accepted_inner_steps == 0;
+            if (prev_outer_zero_step_unc_halt) {
+                ++consecutive_zero_step_unc_halts;
+            } else {
+                consecutive_zero_step_unc_halts = 0;
+            }
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze
@@ -4564,9 +4766,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // interior image is a true energy maximum strictly above BOTH
             // endpoints (no single-hump assumption), independent of band force,
             // so the dimer refines that saddle. The predicate is data-derived
-            // (a pure energy comparison); no threshold. Do NOT enable for
-            // priorityCascade: early CI on noisy energy maxima regresses
-            // Baker 01/03/09/17/20/25 under the prior-CI Helped gate (passQ).
+            // (a pure energy comparison); no threshold. priorityCascade keeps
+            // CI activation tied to its own acquisition flow so noisy energy
+            // maxima do not feed the helped gate with a premature climb.
             if ((config.acquisition == AcquisitionType::TPE ||
                  config.acquisition == AcquisitionType::PSBAX) &&
                 !ci_active && config.climbing_image) {
@@ -5090,8 +5292,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const bool force_quiet_witness =
                             updates_current_path &&
                             std::isfinite(config.conv_tol) &&
-                            config.conv_tol > 0.0 &&
-                            g_oracle.size() > 0 &&
+                            config.conv_tol > 0.0 && g_oracle.size() > 0 &&
                             g_oracle.norm() <= config.conv_tol;
                         const bool certificate_row =
                             oracle_context_batch[k].current_chain_certificate ||
@@ -5174,6 +5375,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 } else {
                     if (session) {
                         session->refitGP(reinit_hyperparams);
+                        // No MAD amplitude clamp; see cold-start refit note.
                     } else {
                         gp.setHyperparameters(
                             training_obs, atoms_config, reinit_hyperparams,
@@ -5729,11 +5931,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             bool hook_converged = false;
             const std::vector<Eigen::VectorXd> pre_hook_positions =
                 snapshotPathPositions();
+            double hook_max_chain_var = std::numeric_limits<double>::infinity();
+            if (!per_image_var.empty()) {
+                hook_max_chain_var = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (i >= static_cast<int>(per_image_var.size())) break;
+                    const double v = per_image_var[static_cast<std::size_t>(i)];
+                    if (std::isfinite(v) && v > hook_max_chain_var)
+                        hook_max_chain_var = v;
+                }
+            }
             if (config.outer_iter_hook && session &&
                 detail::shouldRunOciMmfHookOnCurrentTrueCi(
                     ci_active, hook_ci_idx, worst_idx,
                     oracle_updates_current_path, path.numImages(),
-                    hook_ci_evaluated, max_oracle_force_idx)) {
+                    hook_ci_evaluated, max_oracle_force_idx, ci_force_now,
+                    max_oracle_force, config.conv_tol, hook_max_chain_var,
+                    fitted_magn_sigma2, config.inner_unc_relative)) {
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
@@ -5913,11 +6127,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         lmin = std::min(lmin, v);
                         lmax = std::max(lmax, v);
                     }
-                    std::cout << " mag2="
-                              << gp.getSexpAtCovarianceFunction()
-                                     .getMagnSigma2()
-                              << " s2n=" << gp.getSigma2() << " lmin=" << lmin
-                              << " lmax=" << lmax;
+                    std::cout
+                        << " mag2="
+                        << gp.getSexpAtCovarianceFunction().getMagnSigma2()
+                        << " s2n=" << gp.getSigma2() << " lmin=" << lmin
+                        << " lmax=" << lmax;
                 }
                 std::cout << " dt="
                           << std::chrono::duration<double>(
@@ -5944,11 +6158,47 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const Eigen::VectorXd& now = path.image(i).positions;
                     const Eigen::VectorXd& then_pos =
                         outer_start_image_positions[i];
-                    state_unchanged =
-                        now.size() == then_pos.size() &&
-                        (now.array() == then_pos.array()).all();
+                    state_unchanged = now.size() == then_pos.size() &&
+                                      (now.array() == then_pos.array()).all();
                 }
                 if (state_unchanged) {
+                    // Prefer CI-certified accept before reparam burn:
+                    // when the climbing image already carries a true-PES
+                    // saddle certificate under force tol, neighbour spring
+                    // forces that freeze the outer map are not a reason to
+                    // reparam and re-oracle. This matches the eOn
+                    // climbing_image_converged_only intent.
+                    const int fp_ci =
+                        detail::selectOieClimbingImageIndex(ci_active, path);
+                    const double fp_ci_force =
+                        (ci_active && fp_ci > 0 &&
+                         fp_ci < path.numImages() - 1 &&
+                         path.nebForce(fp_ci).size() > 0)
+                            ? path.nebForce(fp_ci).cwiseAbs().maxCoeff()
+                            : std::numeric_limits<double>::infinity();
+                    const double fp_noise_tol =
+                        detail::effectiveModelNoiseTolerance(config);
+                    const bool fp_ci_ok =
+                        ci_active &&
+                        detail::hasTruePesSaddleEnergyCertificate(
+                            path, fp_ci, config.conv_tol) &&
+                        std::isfinite(fp_ci_force) &&
+                        fp_ci_force < fp_noise_tol;
+                    if (fp_ci_ok) {
+                        result.converged = true;
+                        result.convergence_status =
+                            detail::convergenceStatusForCurrentTolerance(
+                                config);
+                        converged_worst_idx = fp_ci;
+                        if (config.verbose && log_rank == 0) {
+                            std::cout << "[gp_oie] outer=" << outer
+                                      << " fixed-point: accepting CI-certified "
+                                         "saddle (ci_force="
+                                      << fp_ci_force
+                                      << " < tol=" << fp_noise_tol << ")\n";
+                        }
+                        break;
+                    }
                     const Eigen::Index image_dof_fp =
                         path.image(1).positions.size();
                     Eigen::VectorXd signature(
@@ -5959,7 +6209,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             static_cast<Eigen::Index>(i - 1) * image_dof_fp,
                             image_dof_fp) = path.image(i).positions;
                     }
-                    if (training_obs.R.rows() != fixed_point_signatures_ntrain) {
+                    if (training_obs.R.rows() !=
+                        fixed_point_signatures_ntrain) {
                         fixed_point_signatures.clear();
                         fixed_point_signatures_ntrain = training_obs.R.rows();
                     }
@@ -5991,14 +6242,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         hook_reparam_anchor_idx = ci_active ? ci_idx : -1;
                         band_optimizer.reset();
                         if (config.verbose && log_rank == 0) {
-                            std::cout
-                                << "[gp_oie] outer=" << outer
-                                << " fixed-point: reparametrizing band "
-                                   "(anchor="
-                                << (ci_active ? ci_idx : -1) << ")"
-                                << std::endl;
+                            std::cout << "[gp_oie] outer=" << outer
+                                      << " fixed-point: reparametrizing band "
+                                         "(anchor="
+                                      << (ci_active ? ci_idx : -1) << ")"
+                                      << std::endl;
                         }
                     } else {
+                        // Reparametrization already tried and the map is
+                        // unchanged without a CI certificate; stop.
                         if (config.verbose && log_rank == 0) {
                             std::cout
                                 << "[gp_oie] outer=" << outer
