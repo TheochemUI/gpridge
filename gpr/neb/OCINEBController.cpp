@@ -48,8 +48,11 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // Chemical/algorithmic requirement: NEB force at the CI must strictly
     // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
-    (void)keep_force_improving_burst;
-    if (acceptance_force_threshold > 0.0 &&
+    // keep_force_improving_burst: accept any force-improving phase inside
+    // the EMD trust ball. The adaptive near-saddle bar is a lease trigger,
+    // not a recovery veto — voiding this flag forced thr-bar rejections of
+    // real saddle progress (Baker 01: min curv < 0, F not under thr).
+    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
         !(recovery_force < acceptance_force_threshold)) {
         return false;
@@ -370,17 +373,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
           convForce > force_tolerance)) {
         return false;
     }
-    // Trap: residual-scale only (100*tol). GP fixed point vs true force —
-    // lease when surface was updated, else first trap attempt. Wall-scale
-    // residuals must not trap-lease (Baker 01 outer=26 F~13 pure-reject).
+    // Trap: GP fixed point vs true force — lease when surface was updated,
+    // else first trap attempt. No residual-scale magic; thr/lease policy
+    // lives in the adaptive bar and recovery acceptance, not here.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
-        const double trap_residual_cap =
-            (std::isfinite(force_tolerance) && force_tolerance > 0.0)
-                ? 100.0 * force_tolerance
-                : std::numeric_limits<double>::infinity();
-        if (std::isfinite(convForce) && convForce <= trap_residual_cap) {
-            return true;
-        }
+        return true;
     }
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
@@ -746,14 +743,8 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
 void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
+    // Adaptive seed only: trigger_factor * baseline. No tol-multiple cap.
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
-    // Cap seed thr at 50*force_tol so wall-scale baselines (HCN F0~556)
-    // do not set an unreachable near-saddle bar that only trap-leases.
-    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
-        std::isfinite(current_threshold_) && current_threshold_ > 0.0) {
-        current_threshold_ =
-            std::min(current_threshold_, 50.0 * cfg_.force_tolerance);
-    }
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
