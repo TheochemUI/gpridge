@@ -746,16 +746,21 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (rejected_seed_replay && !trap_detected) {
         return false;
     }
+    const bool improved_under_backoff =
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+        std::isfinite(convForce) && convForce <= current_threshold_;
+    // After a non-Helped burst, soft quiet AND posterior-confidence leases
+    // reopen only under the backoff bar (data-derived from the failed
+    // lease). Confidence used to bypass the soft-quiet block and re-lease
+    // while F was still under a stale high threshold (Baker 01: mag2 poison
+    // from repeated partial-recovery harvests). Trap and true noise-floor
+    // exhaustion still lease independently of this policy.
+    if (soft_quiet_blocked_after_reject_ && !improved_under_backoff &&
+        !trap_detected && !band_information_exhausted) {
+        return false;
+    }
     bool soft_quiet = oie_acquisition_quiet;
-    // After a pure restore-reject, soft quiet reopens only when the residual
-    // is under the backoff bar derived from the failed lease. A quiet
-    // non-improvement at a high residual is not a noise-floor certificate.
-    // True arm=none freeze still leases via band_information_exhausted, which
-    // bypasses this soft-quiet policy.
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
-        const bool improved_under_backoff =
-            std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
-            std::isfinite(convForce) && convForce <= current_threshold_;
         soft_quiet = improved_under_backoff;
     }
     const bool soft_quiet_stalled =
@@ -1500,15 +1505,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    // Only harvest dimer rows when the burst moved the residual (Helped or
-    // force-improving recovery). Pure restore-rejects on ridge geometries
-    // can stage final rows that inflate magnSigma2 and leave OIE thrashing.
-    // Rejected-position and training-growth gates stop identical replays,
-    // so no-information rejects do not need a GP poison row.
-    const bool harvest_staged =
-        result.status == MMFStatus::Helped ||
-        (std::isfinite(result.newForce) && std::isfinite(pre_force) &&
-         pre_force > 0.0 && result.newForce < pre_force);
+    // Only harvest dimer rows on true Helped. Force-improving recoveries
+    // still advance CI geometry, but staged ridge/shoulder rows inflate
+    // magnSigma2 by 10^4–10^5 and leave OIE thrashing (Baker 01: partial
+    // F 31→3 harvest then outer 200+ with mag2~1e5). Pure restore-rejects
+    // never harvest.
+    const bool harvest_staged = result.status == MMFStatus::Helped;
     if (harvest_staged) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
             const StagedDimerObservation& staged =
