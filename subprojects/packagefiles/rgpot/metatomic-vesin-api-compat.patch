@@ -2,7 +2,7 @@ diff --git i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc w/CppCore/rgpot/Metatomi
 index af8020d..e143f8b 100644
 --- i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
 +++ w/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
-@@ -413,14 +413,16 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+@@ -413,11 +413,13 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
    auto cutoff = request->engine_cutoff(m_config.length_unit);
 -  // vesin 0.5+: VesinOptions gained `sorted` and `algorithm` (default zero =
 -  // VesinAutoAlgorithm). Zero-init then set only the fields we care about so
@@ -19,7 +19,7 @@ index af8020d..e143f8b 100644
    options.return_shifts = true;
    options.return_distances = false;
    options.return_vectors = true;
-@@ -426,9 +428,12 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+@@ -426,7 +428,10 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
    VesinNeighborList *vesin_nl = new VesinNeighborList();
 -  // vesin 0.5+: VesinDevice is struct { VesinDeviceKind type; int device_id; }.
 -  // (0.3–0.4 briefly used an enum typedef; we require >=0.5 for the struct
