@@ -818,10 +818,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure F->F lock applies to the rejected CI until Helped or noise-floor
-    // exhaust; independent CI markers keep their own posterior lease path.
+    // Pure F->F lock on the rejected CI. Reopen under the adaptive thr bar
+    // (near-saddle residual after OIE progress) or noise-floor exhaust.
+    // Baker 04 freezes at F~0.4 under thr~0.8 with pure_lock forever when
+    // exhaust never fires; near-bar reopen re-leases at saddle scale.
     if (pure_reject_lock_ && reject_gate_applies_to_ci &&
-        !band_information_exhausted) {
+        !improved_under_backoff && !band_information_exhausted) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
