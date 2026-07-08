@@ -4800,6 +4800,51 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*oie_acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     PostRejectSoftQuietStallReleasesAfterTrainingGrowth)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+    constexpr long ci = 13;
+    constexpr long n_images = 18;
+    constexpr std::size_t rejected_ntrain = 44;
+    const double rejected_force = 5.65067;
+    const double quiet_stalled_force = 8.31776;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(rejected_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
+                                              rejected_ntrain);
+
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
+    controller.recordMmfHandoffForce(quiet_stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+    EXPECT_FALSE(controller.shouldTrigger(
+        quiet_stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        rejected_ntrain + 1, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+    controller.recordMmfHandoffForce(quiet_stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+    ASSERT_GT(quiet_stalled_force, controller.threshold());
+    EXPECT_TRUE(controller.shouldTrigger(
+        quiet_stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
