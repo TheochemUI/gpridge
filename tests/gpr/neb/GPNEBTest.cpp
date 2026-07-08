@@ -3809,6 +3809,16 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                   /*current_threshold=*/0.36, false, false,
                                   false));
 
+    // Exhausted band information turns the dimer into the remaining
+    // true-PES information source, so neither the adaptive threshold nor
+    // posterior confidence blocks the burst.
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.5, true, 1, 8, false,
+        /*current_threshold=*/0.36, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/false,
+        /*band_information_exhausted=*/true));
+
     // Trap path bypasses the threshold bound.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, false,
                                  /*current_threshold=*/0.297106, true, false,
@@ -3821,6 +3831,20 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
     EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/0.05149, true, 1, 8, true,
                                   /*current_threshold=*/0.297106, false, false,
                                   false));
+
+    // Band information exhausted (chain var at noise floor): adaptive
+    // near-saddle threshold must not block (Baker 04 freeze, F_ci~0.5
+    // above a tightened threshold with ntrain frozen).
+    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8,
+                                  /*confident=*/false,
+                                  /*current_threshold=*/0.2, false, false,
+                                  false, MmfInformationGate::Open, false,
+                                  /*band_information_exhausted=*/false));
+    EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8,
+                                 /*confident=*/false,
+                                 /*current_threshold=*/0.2, false, false, false,
+                                 MmfInformationGate::Open, false,
+                                 /*band_information_exhausted=*/true));
 }
 
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)

@@ -304,7 +304,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
                       bool trap_surface_updated, MmfInformationGate info_gate,
-                      bool ci_is_energy_maximum)
+                      bool ci_is_energy_maximum, bool band_information_exhausted)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -327,22 +327,35 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
-    // image, so the burst fires when the CI force has dropped to the
-    // adaptive threshold (baseline-calibrated, tightened on success and
-    // backed off on reject). Without this bound a noise-floor-opened
-    // gate fires bursts at wall-scale forces (Baker 12: rejected bursts
-    // at 24.7 and 80.1 eV/A burning 40+ oracle calls each), where a
-    // local saddle refinement is meaningless by construction.
-    if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
-        convForce > current_threshold) {
-        return false;
+    // Band information exhausted (chain energy variance at/below the GP
+    // likelihood noise floor, ntrain frozen): the adaptive near-saddle
+    // force threshold must not block. Baker 04 freeze class: CI force
+    // plateaus at ~0.5 eV/A above a tightened threshold forever while
+    // acquisition returns worst=-1; only true-PES MMF can move the CI.
+    // Early high-force exploration is NOT information-exhausted (chain
+    // var >> noise), so the threshold still protects against wall-scale
+    // bursts (Baker 12 class).
+    if (!band_information_exhausted) {
+        // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
+        // image, so the burst fires when the CI force has dropped to the
+        // adaptive threshold (baseline-calibrated, tightened on success and
+        // backed off on reject). Without this bound a noise-floor-opened
+        // gate fires bursts at wall-scale forces (Baker 12: rejected bursts
+        // at 24.7 and 80.1 eV/A burning 40+ oracle calls each), where a
+        // local saddle refinement is meaningless by construction.
+        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
+            convForce > current_threshold) {
+            return false;
+        }
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
     // Absolute-force energy-maximum handoff is disabled; keep the parameter
-    // for API compatibility.
+    // for API compatibility. When information is exhausted the posterior
+    // confidence certificate is also vacuous (nothing left to sample) —
+    // residual force above tol is enough to hand off to true-PES MMF.
     (void)ci_is_energy_maximum;
+    if (band_information_exhausted) return true;
     return ci_posterior_confident;
 }
 
@@ -621,14 +634,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool ci_posterior_confident,
                                      bool trap_detected, std::size_t ntrain_now,
-                                     bool ci_is_energy_maximum) const
+                                     bool ci_is_energy_maximum,
+                                     bool band_information_exhausted) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    return detail::shouldTriggerMmf(cfg_, convForce, ci_active, climbingImage,
-                                    numImages, ci_posterior_confident,
-                                    current_threshold_, trap_detected,
-                                    trap_backoff_active_, trap_surface_updated_,
-                                    mmf_info_gate_, ci_is_energy_maximum);
+    return detail::shouldTriggerMmf(
+        cfg_, convForce, ci_active, climbingImage, numImages,
+        ci_posterior_confident, current_threshold_, trap_detected,
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
+        ci_is_energy_maximum, band_information_exhausted);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -1509,11 +1523,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // frozen, so waiting for growth deadlocks against it while
             // the CI sits unrefined. The burst's own fresh oracle rows
             // are then the only remaining information source.
+            bool band_information_exhausted = false;
             {
                 const double chain_var = sess.last_max_chain_energy_variance;
                 const double noise_floor = sess.gp.getSigma2();
                 if (std::isfinite(chain_var) && std::isfinite(noise_floor) &&
                     noise_floor > 0.0 && chain_var <= noise_floor) {
+                    band_information_exhausted = true;
                     controller->openInformationGateAtNoiseFloor(
                         path.image(ci_image_idx).positions);
                 }
@@ -1527,7 +1543,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<long>(path.numImages() - 2),
                     detail::ciPosteriorConfident(path, ci_image_idx,
                                                  neb_config.ucb_kappa),
-                    trap_detected, ntrain_now, ci_is_energy_max)) {
+                    trap_detected, ntrain_now, ci_is_energy_max,
+                    band_information_exhausted)) {
                 return;
             }
 
