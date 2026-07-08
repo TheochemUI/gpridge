@@ -742,7 +742,11 @@ bool shouldUseBestPathRestart(double best_force, double current_force)
 bool shouldUseOieBestClimbRestart(bool ci_active,
                                   bool have_best_climb_positions,
                                   double best_climb_force,
-                                  double latest_restart_force)
+                                  double latest_restart_force,
+                                  int best_climb_ci_idx,
+                                  double best_climb_barrier,
+                                  int latest_climb_ci_idx,
+                                  double latest_climb_barrier)
 {
     if (!(ci_active && have_best_climb_positions &&
           std::isfinite(best_climb_force) && best_climb_force > 0.0)) {
@@ -750,6 +754,15 @@ bool shouldUseOieBestClimbRestart(bool ci_active,
     }
     if (std::isfinite(latest_restart_force) && latest_restart_force > 0.0 &&
         latest_restart_force < best_climb_force) {
+        return false;
+    }
+    const bool latest_is_lower_barrier_branch =
+        latest_climb_ci_idx > 0 && best_climb_ci_idx > 0 &&
+        latest_climb_ci_idx != best_climb_ci_idx &&
+        std::isfinite(latest_climb_barrier) &&
+        std::isfinite(best_climb_barrier) &&
+        latest_climb_barrier < best_climb_barrier;
+    if (latest_is_lower_barrier_branch) {
         return false;
     }
     return true;
@@ -3653,11 +3666,58 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool hook_reparam_pending = false;
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
+        int latest_climb_ci_idx = -1;
+        int best_climb_ci_idx = -1;
+        double latest_climb_barrier =
+            std::numeric_limits<double>::infinity();
+        double best_climb_barrier = std::numeric_limits<double>::infinity();
         double best_oracle_force = std::numeric_limits<double>::infinity();
         double best_climb_oracle_force =
             std::numeric_limits<double>::infinity();
         double last_outer_oracle_force =
             std::numeric_limits<double>::infinity();
+        auto climbRestartBarrier = [&](int climb_idx) {
+            if (!(ci_active && climb_idx > 0 &&
+                  climb_idx < path.numImages() - 1)) {
+                return std::numeric_limits<double>::infinity();
+            }
+            const double saddle_energy = path.image(climb_idx).energy;
+            const double e0 = path.image(0).energy;
+            const double en = path.image(path.numImages() - 1).energy;
+            if (!std::isfinite(saddle_energy) || !std::isfinite(e0) ||
+                !std::isfinite(en)) {
+                return std::numeric_limits<double>::infinity();
+            }
+            return saddle_energy - std::min(e0, en);
+        };
+        auto certifiedClimbIndex = [&](int climb_idx) {
+            if (detail::hasTruePesSaddleEnergyCertificate(
+                    path, climb_idx, config.conv_tol)) {
+                return climb_idx;
+            }
+            return -1;
+        };
+        auto clearLatestClimbRestartSnapshot = [&]() {
+            have_latest_climb_positions = false;
+            latest_climb_from_drift = false;
+            latest_climb_ci_idx = -1;
+            latest_climb_barrier = std::numeric_limits<double>::infinity();
+        };
+        auto recordLatestClimbRestartSnapshot = [&](int climb_idx,
+                                                    bool from_drift) {
+            latest_climb_positions = snapshotPathPositions();
+            have_latest_climb_positions = true;
+            latest_climb_from_drift = from_drift;
+            latest_climb_ci_idx = certifiedClimbIndex(climb_idx);
+            latest_climb_barrier =
+                climbRestartBarrier(latest_climb_ci_idx);
+        };
+        auto recordBestClimbRestartSnapshot = [&](int climb_idx) {
+            best_climb_positions = snapshotPathPositions();
+            have_best_climb_positions = true;
+            best_climb_ci_idx = certifiedClimbIndex(climb_idx);
+            best_climb_barrier = climbRestartBarrier(best_climb_ci_idx);
+        };
         std::optional<Eigen::VectorXd> previous_ci_oracle_position;
         std::optional<Eigen::VectorXd> previous_ci_oracle_force;
         std::optional<int> previous_ci_oracle_index;
@@ -3757,7 +3817,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     !use_drift_climb_restart &&
                     detail::shouldUseOieBestClimbRestart(
                         ci_active, have_best_climb_positions,
-                        best_climb_oracle_force, last_outer_oracle_force);
+                        best_climb_oracle_force, last_outer_oracle_force,
+                        best_climb_ci_idx, best_climb_barrier,
+                        latest_climb_ci_idx, latest_climb_barrier);
                 if (use_drift_climb_restart) {
                     latest_climb_from_drift = false;
                 }
@@ -4616,10 +4678,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 have_latest_equal_positions = true;
             }
             if (ci_active && retain_restart_snapshot) {
-                latest_climb_positions = snapshotPathPositions();
-                have_latest_climb_positions = true;
-                latest_climb_from_drift =
-                    std::strcmp(inner_exit, "drift") == 0;
+                recordLatestClimbRestartSnapshot(
+                    detail::selectOieClimbingImageIndex(ci_active, path),
+                    std::strcmp(inner_exit, "drift") == 0);
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
@@ -5649,8 +5710,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::hasTruePesSaddleEnergyCertificate(
                         path, ci_idx, config.conv_tol))) {
                 best_climb_oracle_force = current_ci_merit_force;
-                best_climb_positions = snapshotPathPositions();
-                have_best_climb_positions = true;
+                recordBestClimbRestartSnapshot(ci_idx);
             }
             result.outer_iterations = outer + 1;
 
@@ -5763,8 +5823,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_ci_oracle_updates_path ? current_ci_oracle_force
                                                    : oracle_target_force,
                     config.conv_tol, config.inner_conv_tol, inner_exit)) {
-                have_latest_climb_positions = false;
-                latest_climb_from_drift = false;
+                clearLatestClimbRestartSnapshot();
             }
             // eOn climbing_image_converged_only parity. eOn's
             // convergenceForce() (NudgedElasticBand.cpp): when
@@ -6031,11 +6090,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (detail::applyOieBbForceCorrection(
                         path, conv_ci_idx, *previous_ci_oracle_position,
                         *previous_ci_oracle_force,
-                        current_ci_oracle_force_vector, config.conv_tol,
-                        band_max_step)) {
-                    latest_climb_positions = snapshotPathPositions();
-                    have_latest_climb_positions = true;
-                    latest_climb_from_drift = false;
+                    current_ci_oracle_force_vector, config.conv_tol,
+                    band_max_step)) {
+                    recordLatestClimbRestartSnapshot(conv_ci_idx,
+                                                     /*from_drift=*/false);
                     hook_reparam_pending = true;
                     hook_reparam_anchor_idx = conv_ci_idx;
                     frozen_sweep = false;
@@ -6189,9 +6247,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             path, hook_ci_idx, *previous_ci_oracle_position,
                             *previous_ci_oracle_force, hook_ci_force_vector,
                             config.conv_tol, band_max_step)) {
-                        latest_climb_positions = snapshotPathPositions();
-                        have_latest_climb_positions = true;
-                        latest_climb_from_drift = false;
+                        recordLatestClimbRestartSnapshot(
+                            hook_ci_idx, /*from_drift=*/false);
                         hook_reparam_pending = true;
                         hook_reparam_anchor_idx = hook_ci_idx;
                         frozen_sweep = false;
@@ -6221,9 +6278,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                     last_outer_oracle_force = max_oracle_force;
                 }
-                latest_climb_positions = snapshotPathPositions();
-                have_latest_climb_positions = true;
-                latest_climb_from_drift = false;
+                recordLatestClimbRestartSnapshot(hook_ci_idx,
+                                                 /*from_drift=*/false);
                 const double hook_ci_force =
                     (hook_ci_idx > 0 && hook_ci_idx < n_imgs - 1)
                         ? path.nebForce(hook_ci_idx).norm()
@@ -6240,8 +6296,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::hasTruePesSaddleEnergyCertificate(
                             path, hook_ci_idx, config.conv_tol))) {
                     best_climb_oracle_force = hook_ci_merit_force;
-                    best_climb_positions = snapshotPathPositions();
-                    have_best_climb_positions = true;
+                    recordBestClimbRestartSnapshot(hook_ci_idx);
                 }
             }
 

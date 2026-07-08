@@ -630,11 +630,21 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
-/// is the active trust-bounded climb branch.
+/// is the active trust-bounded climb branch. A finite lower-barrier latest
+/// branch at another climbing marker also takes priority because it represents
+/// the active saddle branch.
 [[nodiscard]] bool shouldUseOieBestClimbRestart(bool ci_active,
                                                 bool have_best_climb_positions,
                                                 double best_climb_force,
                                                 double latest_restart_force =
+                                                    std::numeric_limits<
+                                                        double>::infinity(),
+                                                int best_climb_ci_idx = -1,
+                                                double best_climb_barrier =
+                                                    std::numeric_limits<
+                                                        double>::infinity(),
+                                                int latest_climb_ci_idx = -1,
+                                                double latest_climb_barrier =
                                                     std::numeric_limits<
                                                         double>::infinity());
 
