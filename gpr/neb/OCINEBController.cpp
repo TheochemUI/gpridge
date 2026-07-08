@@ -396,12 +396,10 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // kNearSaddleMmfForceCapEvA when no baseline threshold is set so wall-
     // scale forces cannot lease (Baker 06: F~0.2-2.6, max_var << uncTol, zero
     // MMF without this leg; Baker 15 wall-scale rejects need the cap).
-    //
-    // Soft quiet is gated by trap_backoff_active in the free function when
-    // the controller threads it through; session-level post-reject block is
-    // applied in OCINEBController::shouldTrigger.
+    // Session-level post-reject soft-quiet policy lives in
+    // OCINEBController::shouldTrigger (not trap_backoff_active here).
     (void)ci_is_energy_maximum;
-    if (trap_backoff_active) return false;
+    (void)trap_backoff_active;
     return oie_acquisition_quiet && convForce <= kNearSaddleMmfForceCapEvA;
 }
 
@@ -702,10 +700,19 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // Session-level: soft quiet does not re-open after any reject until a
-    // Helped success (CI hops clear per-image trap_backoff).
-    const bool soft_quiet =
-        oie_acquisition_quiet && !soft_quiet_blocked_after_reject_;
+    // Session-level soft-quiet policy after reject:
+    // - blocked until residual drops under the post-reject threshold
+    //   (half-force / geo floor), so near-tol thrash cannot re-fire
+    // - then one soft lease is allowed without requiring Bayes-risk CI
+    //   confidence (Baker 01: permanent soft-quiet block left OIE to
+    //   grind 400+ outer oracles with no Helped).
+    bool soft_quiet = oie_acquisition_quiet;
+    if (soft_quiet_blocked_after_reject_) {
+        const bool improved_under_backoff =
+            std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+            std::isfinite(convForce) && convForce <= current_threshold_;
+        soft_quiet = oie_acquisition_quiet && improved_under_backoff;
+    }
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
