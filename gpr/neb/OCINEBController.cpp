@@ -745,11 +745,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (rejected_seed_replay && !trap_detected) {
         return false;
     }
-    // Pure restore-reject lock: no soft-quiet/confidence re-lease until
-    // Helped, trap, or noise-floor exhaustion (Baker 01 thrash of many pure
-    // rejects at F under a high adaptive bar). Force-improving recoveries
-    // clear this lock without Helped.
-    if (pure_reject_lock_ && !trap_detected && !band_information_exhausted) {
+    // Pure restore-reject lock: no soft-quiet / confidence / noise-floor
+    // re-lease until Helped or trap. Noise-floor must not clear thrash at
+    // the same rejected seed (Baker 01: arm=none repeatedly re-leased after
+    // pure rejects). openInformationGateAtNoiseFloor still opens the info
+    // gate when the CI has moved; the seed-replay check below covers the
+    // identical-geometry case.
+    if (pure_reject_lock_ && !trap_detected) {
         return false;
     }
     const bool improved_under_backoff =

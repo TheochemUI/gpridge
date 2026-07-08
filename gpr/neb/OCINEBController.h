@@ -402,8 +402,7 @@ public:
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
-        // Arm=none freeze: pure-reject lock must not starve the only remaining
-        // true-PES handoff once the band posterior is exhausted.
+        // CI moved off the last pure-reject seed: allow one noise-floor try.
         pure_reject_lock_ = false;
     }
 
