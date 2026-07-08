@@ -4373,8 +4373,7 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                  /*band_information_exhausted=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     BandInformationExhaustedRequiresNoiseOrPosteriorThreshold)
+TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 {
     using gpr::neb::detail::isBandInformationExhaustedForMmf;
 
@@ -4396,18 +4395,18 @@ TEST(OCINEBControllerTest,
         /*inner_unc_relative=*/0.0));
 
     EXPECT_FALSE(isBandInformationExhaustedForMmf(
-        /*max_chain_energy_variance=*/0.201,
+        /*max_chain_energy_variance=*/0.09,
         /*likelihood_noise_variance=*/0.0,
-        /*posterior_variance_threshold=*/0.2,
+        /*posterior_variance_threshold=*/0.1,
         /*inner_unc_relative=*/0.0));
-    EXPECT_TRUE(isBandInformationExhaustedForMmf(
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
         /*max_chain_energy_variance=*/0.00392422,
         /*likelihood_noise_variance=*/0.0,
         /*posterior_variance_threshold=*/0.768565,
         /*inner_unc_relative=*/0.0));
-    EXPECT_TRUE(isBandInformationExhaustedForMmf(
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
         /*max_chain_energy_variance=*/0.09,
-        /*likelihood_noise_variance=*/0.01,
+        /*likelihood_noise_variance=*/0.0,
         /*posterior_variance_threshold=*/0.1,
         /*inner_unc_relative=*/0.0));
     EXPECT_FALSE(isBandInformationExhaustedForMmf(
