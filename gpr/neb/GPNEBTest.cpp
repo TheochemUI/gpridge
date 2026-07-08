@@ -2387,6 +2387,11 @@ TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
         /*ci_active=*/true,
         /*candidate_force=*/std::numeric_limits<double>::infinity(),
         /*best_climb_force=*/1.0, /*true_saddle_energy_certificate=*/true));
+    // Lower-force collapsed shoulder must not replace a higher certified climb.
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/0.05,
+        /*best_climb_force=*/0.9, /*true_saddle_energy_certificate=*/true,
+        /*candidate_barrier=*/0.53, /*best_climb_barrier=*/2.17));
 }
 
 TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
