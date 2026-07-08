@@ -179,6 +179,9 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
     MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
 
+[[nodiscard]] bool
+isMmfAdaptiveThresholdSeeded(double current_threshold);
+
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
 /// exhaustion voids the adaptive force threshold (nothing left to sample at
@@ -528,8 +531,8 @@ private:
     /// Helped success. Unknown markers conservatively block all CIs.
     bool soft_quiet_blocked_after_reject_ = false;
 
-    /// After pure restore-reject (F->F): suppress re-leases on the rejected
-    /// CI marker until Helped or band noise-floor exhaust.
+    /// Pure restore-reject suppresses re-leases on the rejected CI marker
+    /// until Helped or band noise-floor exhaust.
     bool pure_reject_lock_ = false;
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
