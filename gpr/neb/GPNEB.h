@@ -968,6 +968,12 @@ struct ProposalAcquisitionTarget {
     {
         return image_index > 0 && positions.size() > 0;
     }
+
+    void clear()
+    {
+        image_index = -1;
+        positions.resize(0);
+    }
 };
 
 enum class OieOracleSelectionArm {
