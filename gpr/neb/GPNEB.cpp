@@ -741,15 +741,18 @@ bool shouldUseBestPathRestart(double best_force, double current_force)
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
                                   bool have_best_climb_positions,
-                                  double best_climb_force)
+                                  double best_climb_force,
+                                  double latest_restart_force)
 {
-    // No multiplicative restart factor (not a Bayesian/chemical scale).
-    // Hold the best true-PES-certified climb geometry when available;
-    // LOO hyperparameter objective is the production regularizer that
-    // keeps H2CO off the dual-channel NLML attractor while HCN still
-    // needs this information anchor each outer.
-    return ci_active && have_best_climb_positions &&
-           std::isfinite(best_climb_force) && best_climb_force > 0.0;
+    if (!(ci_active && have_best_climb_positions &&
+          std::isfinite(best_climb_force) && best_climb_force > 0.0)) {
+        return false;
+    }
+    if (std::isfinite(latest_restart_force) && latest_restart_force > 0.0 &&
+        latest_restart_force < best_climb_force) {
+        return false;
+    }
+    return true;
 }
 
 double oieRestartReferenceForce(bool ci_active, bool have_best_climb_positions,
@@ -3738,7 +3741,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const bool use_best_climb_restart =
                     detail::shouldUseOieBestClimbRestart(
                         ci_active, have_best_climb_positions,
-                        best_climb_oracle_force);
+                        best_climb_oracle_force, last_outer_oracle_force);
                 // Force-ratio best-path gate is off (see
                 // shouldUseBestPathRestart). When climb restart is inactive,
                 // prefer latest_climb then latest_equal / best_path in the
