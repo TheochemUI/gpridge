@@ -630,9 +630,18 @@ double oieSaddleCertificateDeficit(
         saddle_candidate_idx >= path.numImages() - 1) {
         return 0.0;
     }
-    (void)conv_tol;
 
     double deficit = 0.0;
+    // Force residual binds the saddle certificate so a high-force climbing
+    // candidate is oracled before free variance arms (Baker 01 mat26 path
+    // at outer-12 confirmation of image 15). Variance alone left the
+    // high-force CI unsampled while arm=variance wandered.
+    if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
+        const double force = path.nebForce(saddle_candidate_idx).norm();
+        if (force >= 0.0 && std::isfinite(force)) {
+            deficit = std::max(deficit, force / conv_tol);
+        }
+    }
     if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
         saddle_candidate_idx <
             static_cast<int>(posterior_energy_variance.size())) {
