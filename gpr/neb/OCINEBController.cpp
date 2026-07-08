@@ -802,14 +802,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure F→F reject lock: suppress soft-quiet/confidence re-leases on the
-    // rejected CI only. Reopen under the adaptive thr bar, on trap/exhaust,
-    // or when the climbing image has moved (reject_gate no longer applies).
-    // Absolute lock freezes Baker RED cells (01/03/04) after one Skipped
-    // burst while CI migrates and OIE exhausts.
+    // Pure F→F reject lock (same CI marker): suppress all re-leases until
+    // band information is exhausted (noise floor). Trap/near-bar reopen
+    // thrash-burned 20 dimer bursts without Helped on Baker 01 (v119).
+    // CI migration clears the marker via reject_gate_applies_to_ci.
     if (pure_reject_lock_ && reject_gate_applies_to_ci &&
-        !improved_under_backoff && !trap_detected &&
-        !band_information_exhausted && !recovery_stalled_handoff) {
+        !band_information_exhausted) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
