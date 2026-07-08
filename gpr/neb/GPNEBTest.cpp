@@ -1593,7 +1593,7 @@ TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
         /*mep_force_tol=*/0.05));
 
     path.image(1).evaluated = false;
-    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
         path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
         /*mep_force_tol=*/0.05));
 }

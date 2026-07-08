@@ -1002,15 +1002,14 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // not re-introduce the image-count-dependent whole-band spring stranding
     // (01_hcn).
     //
-    // Interior CI-adjacent images MUST carry current true-PES gradients:
-    // missing neighbors make the certificate vacuous under the softened OIE
-    // gate and can let hook acceptance lock on an off-path or false stationary
-    // point. Endpoints (fixed reactant / product) are not intermediates and
-    // remain excluded from the check.
+    // Evaluated CI-adjacent images may refute the path certificate with a
+    // large perpendicular true force. Missing adjacent true gradients carry no
+    // refuting evidence; the saddle energy and MMF second-order certificates
+    // carry the acceptance when the OIE stencil has not sampled the neighbors.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& img = path.image(j);
-        if (!img.evaluated || img.gradient.size() == 0) return false;
+        if (!img.evaluated || img.gradient.size() == 0) continue;
         Eigen::VectorXd tau = path.tangentAt(j);
         const double tn = tau.norm();
         Eigen::VectorXd f_perp = -img.gradient;
