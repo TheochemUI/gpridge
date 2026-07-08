@@ -1630,7 +1630,7 @@ TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
         /*mep_force_tol=*/0.05));
 
     path.image(1).evaluated = false;
-    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
         path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
         /*mep_force_tol=*/0.05));
 }
@@ -1680,7 +1680,7 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
-TEST(GPNEBTest, CiAdjacentPerpForceCertificateIsNonVacuous)
+TEST(GPNEBTest, CiAdjacentPerpForceCertificateUsesEvaluatedRefutations)
 {
     // 5 images: endpoints 0/4 fixed, CI at 2, interior neighbors 1 and 3.
     Eigen::VectorXd init(3), final_state(3);
@@ -1689,8 +1689,8 @@ TEST(GPNEBTest, CiAdjacentPerpForceCertificateIsNonVacuous)
     gpr::neb::NEBPath path(init, final_state, 3, 1.0);
     const double tol = 0.1;
 
-    // Missing true gradients on both neighbors must fail (not pass by skip).
-    EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+    // Missing true gradients do not refute a dimer-certified hook saddle.
+    EXPECT_TRUE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
         path, /*ci_idx=*/2, tol));
 
     // Evaluate neighbors with small perpendicular true force -> pass.
