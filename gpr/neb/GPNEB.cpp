@@ -1979,7 +1979,8 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
                               double uncertainty_threshold,
                               bool has_true_force_eval,
                               double max_true_force_eval, double conv_tol,
-                              bool ci_force_confident)
+                              bool ci_force_confident,
+                              bool ci_only_convergence_active)
 {
     if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
     const bool relaxed_force_ok =
@@ -1988,9 +1989,10 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
         return false;
     }
     // A local posterior certificate at the saddle can arm the full-band sweep
-    // while non-CI images carry large forces or variances. The CI-only
-    // convergence block is separate and requires a current true saddle energy
-    // plus a true saddle force below conv_tol before accepting the run.
+    // while non-CI images carry large forces or variances when whole-band
+    // convergence semantics apply. CI-only convergence uses its own true-PES
+    // saddle and adjacent-perpendicular certificates.
+    if (ci_force_confident && ci_only_convergence_active) return false;
     if (ci_force_confident) return true;
     if (!ci_force_confident &&
         !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
@@ -6018,7 +6020,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 frozen_sweep = detail::shouldStartTerminalSweep(
                     terminal_reference_force, max_chain_var,
                     uncertainty_threshold, has_true_force_eval,
-                    max_true_force_eval, config.conv_tol, ci_force_confident);
+                    max_true_force_eval, config.conv_tol, ci_force_confident,
+                    config.climbing_image_converged_only && ci_active);
             }
             if (!result.converged && !config.outer_iter_hook &&
                 (ci_gp_min_trap || ci_true_force_worsened) &&
