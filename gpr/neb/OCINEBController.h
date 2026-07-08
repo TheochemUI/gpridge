@@ -404,8 +404,10 @@ public:
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
-        // A moved marker at the noise floor has no useful OIE arm left.
-        pure_reject_lock_ = false;
+        // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
+        // Helped certificate. Only Helped (updateThresholdSuccess) or a
+        // climbing-image marker change should re-arm MMF after a pure
+        // restore-reject.
     }
 
     [[nodiscard]] bool rejectedMmfSeedPositionMatches(
