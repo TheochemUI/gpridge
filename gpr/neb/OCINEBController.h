@@ -486,9 +486,8 @@ private:
     bool soft_quiet_blocked_after_reject_ = false;
 
     /// Session reject budget: after this many rejected bursts, block further
-    /// soft-quiet AND confidence leases until Helped (Baker 01: 6+ rejects
-    /// via confidence after soft quiet was capped). Trap / noise-floor still
-    /// may lease.
+    /// soft-quiet AND confidence leases until Helped. Trap / noise-floor
+    /// still may lease.
     int mmf_reject_count_ = 0;
     static constexpr int kMaxMmfRejectsBeforeConfidenceBlock = 2;
 
