@@ -409,10 +409,45 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_active=*/true, /*hook_ci_idx=*/15, /*oracle_idx=*/15,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/15));
+    // Force not in CI stencil, CI not quiet, high uncertainty: withhold MMF.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
+        /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
+        /*max_chain_energy_variance=*/10.0, /*fitted_signal_variance=*/4.0,
+        /*inner_unc_relative=*/0.5));
+    // CI-quiet / band-loud: MMF must refine the CI.
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
+        /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
+    // Overconfident freeze: acquisition idle (oracle_idx < 0), low chain
+    // variance vs signal, force above tol, and max force off CI stencil.
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
+        /*inner_unc_relative=*/0.5));
+    // Same residual but acquisition still active: withhold.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/8,
+        /*oracle_updates_current_path=*/true, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
+        /*inner_unc_relative=*/0.5));
+    // High uncertainty: overconfident leg off.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/4, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/10,
+        /*ci_force=*/200.0, /*max_band_force=*/2500.0, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/43.7, /*fitted_signal_variance=*/4.67,
+        /*inner_unc_relative=*/0.5));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
@@ -931,7 +966,8 @@ TEST(GPNEBTest, BestPathSnapshotRequiresSaddleBracket)
 
     // A fully GP-predicted interior (nothing evaluated) carries no true-PES
     // evidence and must not be eligible.
-    for (int i = 1; i <= 3; ++i) path.image(i).evaluated = false;
+    for (int i = 1; i <= 3; ++i)
+        path.image(i).evaluated = false;
     EXPECT_FALSE(gpr::neb::detail::bandBracketsSaddle(path));
 }
 
@@ -1547,10 +1583,12 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
     path.image(1).energy = 0.2;
     path.image(2).energy = -0.5;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 
     path.image(1).evaluated = true;
-    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
@@ -1564,7 +1602,8 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
     path.image(1).evaluated = true;
     path.image(2).energy = -0.281186;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, CiAdjacentPerpForceCertificateIsNonVacuous)
@@ -1807,6 +1846,14 @@ TEST(GPNEBTest, UncHaltFreezePlateauRequiresPriorStallAndPathologicalVar)
     EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(548.7, 47.6, false));
     // Mild over-threshold only.
     EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(50.0, 10.0, true));
+    // Confirmed zero-information re-probe loop (two consecutive zero-step
+    // unc_halts): waive even when entry variance is not pathological.
+    EXPECT_TRUE(gpr::neb::detail::isUncHaltFreezePlateau(
+        /*entry_energy_variance=*/0.001, /*inner_unc_threshold=*/0.01,
+        /*prev_outer_zero_step_unc_halt=*/true,
+        /*consecutive_zero_step_unc_halts=*/2));
+    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(
+        0.001, 0.01, true, /*consecutive_zero_step_unc_halts=*/1));
 }
 
 TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
@@ -1944,9 +1991,13 @@ TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveCiWorsening)
 
 TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
 {
+    // Restore best certified climb whenever held, without a force-ratio gate.
     EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
         /*ci_active=*/true, /*have_best_climb_positions=*/true,
         /*best_climb_force=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/8.03));
     EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
         /*ci_active=*/false, /*have_best_climb_positions=*/true,
         /*best_climb_force=*/0.05));
@@ -1958,24 +2009,23 @@ TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
         /*best_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
-TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
+TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
 {
+    // Force-ratio restarts are permanently off (no free factor, no
+    // strict current>best substitute that rewinds past latest_climb).
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/20.0,
-        /*restart_factor=*/1.0));
+        /*best_force=*/5.0, /*current_force=*/5.1));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/10.0,
-        /*restart_factor=*/2.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/10.1,
-        /*restart_factor=*/2.0));
+        /*best_force=*/5.0, /*current_force=*/20.0));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/0.0, /*current_force=*/10.1,
-        /*restart_factor=*/2.0));
+        /*best_force=*/5.0, /*current_force=*/5.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/4.9));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/0.0, /*current_force=*/10.1));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
         /*best_force=*/5.0,
-        /*current_force=*/std::numeric_limits<double>::infinity(),
-        /*restart_factor=*/2.0));
+        /*current_force=*/std::numeric_limits<double>::infinity()));
 }
 
 TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
@@ -1985,12 +2035,11 @@ TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
         /*best_path_force=*/5.0, /*best_climb_force=*/20.0);
 
     EXPECT_DOUBLE_EQ(climb_reference, 20.0);
+    // Force-ratio gate off for any force pair.
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/20.0,
-        /*restart_factor=*/2.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/50.0,
-        /*restart_factor=*/2.0));
+        /*best_force=*/climb_reference, /*current_force=*/20.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/climb_reference, /*current_force=*/50.0));
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
                          /*ci_active=*/false,
@@ -4778,6 +4827,57 @@ TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 
     EXPECT_NEAR(gpr::neb::detail::maxBandMotion(limited, 6), 0.1, 1e-12);
     EXPECT_TRUE(limited.isApprox(step * 0.2, 1e-12));
+}
+
+// Cap fitted magnSigma2 by robust training energy variance so a runaway
+// amplitude cannot inflate inner_unc_relative * s2.
+TEST(GPNEBDetailTest, SignalVarianceForUncertaintyHaltCapsRunawayMagnSigma2)
+{
+    // Barrier-scale energies ~ O(1); MAD robust var stays O(1).
+    gpr::Observation obs;
+    obs.E.resize(5, 1);
+    obs.E << 0.0, 0.5, 1.0, 1.5, 2.0;
+    const double robust =
+        gpr::neb::detail::robustEnergyVarianceFromObservations(obs);
+    ASSERT_GT(robust, 0.0);
+    ASSERT_LT(robust, 10.0);
+
+    // Runaway fitted-signal case: max_var >> data scale, fit inflated.
+    EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
+        /*max_var=*/500.0, /*fit=*/4000.0, /*robust=*/1.0, /*rel=*/0.5));
+    // Mild well-trained cell: low max_var, large fit; no halt.
+    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
+        0.0009, 199.0, 0.33, 0.5));
+    // Standard CatLearn: max_var > relative * fit.
+    EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
+        60.0, 100.0, 80.0, 0.5));
+    // Fit slightly above robust but chain var still below robust; no halt.
+    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
+        1.07, 88.0, 8.0, 0.5));
+}
+
+TEST(GPNEBDetailTest, SignalVarianceForUncertaintyHaltUsesFitWhenRobustMissing)
+{
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::signalVarianceForUncertaintyHalt(1.5, 0.0), 1.5);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::signalVarianceForUncertaintyHalt(0.0, 2.0), 2.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::signalVarianceForUncertaintyHalt(0.0, 0.0), 0.0);
+}
+
+// Training-energy MAD is the only amplitude ceiling: pure data scale.
+TEST(GPNEBDetailTest, RobustEnergyVarianceMadOnlyPositiveForSpreadEnergies)
+{
+    gpr::Observation obs;
+    obs.E.resize(5, 1);
+    obs.E << 0.0, 0.5, 1.0, 1.5, 2.0;
+    const double mad = gpr::neb::detail::robustEnergyVarianceMadOnly(obs);
+    EXPECT_GT(mad, 0.0);
+    EXPECT_LT(mad, 10.0);
+    // Flat energies: MAD variance is zero (or near-zero).
+    obs.E << 1.0, 1.0, 1.0, 1.0, 1.0;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::robustEnergyVarianceMadOnly(obs), 0.0);
 }
 
 }  // namespace

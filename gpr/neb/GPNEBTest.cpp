@@ -411,7 +411,22 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
+        /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
+        /*max_chain_energy_variance=*/10.0, /*fitted_signal_variance=*/4.0,
+        /*inner_unc_relative=*/0.5));
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
+        /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
+        /*inner_unc_relative=*/0.5));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
@@ -1518,10 +1533,12 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
     path.image(1).energy = 0.2;
     path.image(2).energy = -0.5;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 
     path.image(1).evaluated = true;
-    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
@@ -1535,7 +1552,8 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
     path.image(1).evaluated = true;
     path.image(2).energy = -0.281186;
 
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
@@ -1880,24 +1898,21 @@ TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
         /*best_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
-TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
+TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/20.0,
-        /*restart_factor=*/1.0));
+        /*best_force=*/5.0, /*current_force=*/5.1));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/10.0,
-        /*restart_factor=*/2.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/10.1,
-        /*restart_factor=*/2.0));
+        /*best_force=*/5.0, /*current_force=*/20.0));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/0.0, /*current_force=*/10.1,
-        /*restart_factor=*/2.0));
+        /*best_force=*/5.0, /*current_force=*/5.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/4.9));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/0.0, /*current_force=*/10.1));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
         /*best_force=*/5.0,
-        /*current_force=*/std::numeric_limits<double>::infinity(),
-        /*restart_factor=*/2.0));
+        /*current_force=*/std::numeric_limits<double>::infinity()));
 }
 
 TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
@@ -1908,11 +1923,9 @@ TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
 
     EXPECT_DOUBLE_EQ(climb_reference, 20.0);
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/20.0,
-        /*restart_factor=*/2.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/50.0,
-        /*restart_factor=*/2.0));
+        /*best_force=*/climb_reference, /*current_force=*/20.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/climb_reference, /*current_force=*/50.0));
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
                          /*ci_active=*/false,

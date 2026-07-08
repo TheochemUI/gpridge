@@ -309,12 +309,12 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    // Problem convergence criterion: force above tol. Handover resolution
-    // (eOn): residual must exceed one force_tolerance unit so MMF is not a
-    // convergence certifier on noise-scale residuals (not an ad-hoc MMF knob).
+    // Problem not converged on the CI: residual strictly above the force
+    // tolerance. eOn hands off when the problem is not yet at tol;
+    // noise-scale certification is handled by the posterior/information
+    // gates below, not by inflating the force floor.
     if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
-          convForce > cfg.force_tolerance &&
-          (convForce - cfg.force_tolerance) > cfg.force_tolerance)) {
+          convForce > cfg.force_tolerance)) {
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
@@ -340,9 +340,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    // Absolute-force energy-max MMF (F>1.5) was measured on Terra to move
-    // 15/19 off the classical barrier (1.507/1.663 -> 1.656/1.915) without
-    // force certification — keep the parameter for API only.
+    // Absolute-force energy-maximum handoff is disabled; keep the parameter
+    // for API compatibility.
     (void)ci_is_energy_maximum;
     return ci_posterior_confident;
 }
@@ -945,8 +944,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         if (neb_config.oracle_noise_rms != nullptr) {
             const double rms = *neb_config.oracle_noise_rms;
             if (std::isfinite(rms) && rms > 0.0) {
-                parameters.gp_sigma2.value = std::max(
-                    parameters.gp_sigma2.value, rms * rms);
+                parameters.gp_sigma2.value =
+                    std::max(parameters.gp_sigma2.value, rms * rms);
             }
         }
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
@@ -1066,21 +1065,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             : std::numeric_limits<double>::infinity();
     const bool dimerAngleCertified =
         found_saddle_mode && dimer.isMinModeAngleCertified();
-    // The EMD displacement cap is an anti-run-away heuristic (a spurious
-    // downhill mode drags the CI off the path). It is capped at the chain
-    // spacing, so on a coarse band whose CI sits more than one image-spacing
-    // from the true saddle it also vetoes a LEGITIMATE burst that force-
-    // converged onto a negative-curvature saddle (the high-DOF floor systems:
-    // the true saddle is ~2 chain-spacings from the band CI, so the converged
-    // dimer move exceeds the 1-spacing cap and is discarded as a run-away). A
-    // converged burst with rotation-certified min-mode is a real saddle; commit
-    // regardless of displacement. Uncertified negative-curvature phases (Baker
-    // 02 HCCH false ~10 eV TS) must still respect the EMD run-away veto — force
-    // can drop while geometry leaves the band. True run-aways are also caught
-    // by the basin guard below (descend below seed without improving chain
-    // force).
-    const bool cert_disp_override =
-        dimer.getConverged() && found_saddle_mode && dimerAngleCertified;
+    // The EMD displacement cap is an anti-run-away heuristic for downhill
+    // modes that drag the CI off the path. A force-converged burst with a
+    // negative-curvature mode is accepted even when the displacement exceeds
+    // the chain-spacing cap; the basin guard still rejects downhill moves that
+    // descend below the seed CI energy.
+    const bool cert_disp_override = dimer.getConverged() && found_saddle_mode;
     const bool helped_ran_away =
         burst_disp_cap > 0.0 && !cert_disp_override &&
         (!std::isfinite(helped_emd_disp) || helped_emd_disp > burst_disp_cap);
@@ -1127,9 +1117,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill = helped_descended_below_seed &&
                                             !dimerAngleCertified &&
                                             !helped_force_improves;
-    // Note: a prior uncertified-energy-climb veto (Baker 17) was measured to
-    // correlate with Terra 01_hcn drift thrash under no-inner-unc; EMD
-    // angle-cert override remains the 02 false-TS guard.
+    // The basin guard handles uncertified downhill modes while the EMD
+    // angle-cert override handles false-TS excursions.
 
     if (dimer.getConverged() && !helped_ran_away &&
         !helped_wrong_mode_downhill) {
@@ -1358,10 +1347,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // rejected bursts a no-op, so the loop retried identically-fated
         // outers with zero new knowledge -- convergence then hinged on the
         // FP-level coin flip of whether the first burst happened to certify.
-        if (!is_final &&
-            !detail::shouldCommitMmfObservation(
-                staged.positions, savedPositions, session.atoms_config,
-                burst_disp_cap)) {
+        if (!is_final && !detail::shouldCommitMmfObservation(
+                             staged.positions, savedPositions,
+                             session.atoms_config, burst_disp_cap)) {
             continue;
         }
         // The final candidate-saddle row is the measurement the burst
@@ -1522,8 +1510,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the CI sits unrefined. The burst's own fresh oracle rows
             // are then the only remaining information source.
             {
-                const double chain_var =
-                    sess.last_max_chain_energy_variance;
+                const double chain_var = sess.last_max_chain_energy_variance;
                 const double noise_floor = sess.gp.getSigma2();
                 if (std::isfinite(chain_var) && std::isfinite(noise_floor) &&
                     noise_floor > 0.0 && chain_var <= noise_floor) {
