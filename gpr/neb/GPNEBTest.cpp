@@ -758,6 +758,42 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
     EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
 }
 
+TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(4);
+
+    Eigen::VectorXd grad(2);
+    grad << 1.5, -2.0;
+    auto append = [&](int image_idx, double x) {
+        Eigen::VectorXd pos(2);
+        pos << x, -0.5;
+        session.appendObservation(image_idx, pos, x, grad);
+    };
+
+    append(1, 0.0);
+    append(2, 1.0);
+    const Eigen::Index snapshot = session.training_obs.R.rows();
+    append(1, 2.0);
+    append(2, 3.0);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 4);
+    ASSERT_EQ(session.image_models[1].directIndices().size(), 2U);
+    ASSERT_EQ(session.image_models[2].directIndices().size(), 2U);
+
+    EXPECT_TRUE(session.rollbackTrainingObservations(snapshot));
+
+    EXPECT_EQ(session.training_obs.R.rows(), snapshot);
+    EXPECT_EQ(session.training_obs.E(snapshot - 1, 0), 1.0);
+    ASSERT_EQ(session.image_models[1].directIndices().size(), 1U);
+    ASSERT_EQ(session.image_models[2].directIndices().size(), 1U);
+    EXPECT_EQ(session.image_models[1].directIndices()[0], 0);
+    EXPECT_EQ(session.image_models[2].directIndices()[0], 1);
+    EXPECT_EQ(session.image_models[1].directObservationCount(), 1);
+    EXPECT_EQ(session.image_models[2].directObservationCount(), 1);
+    EXPECT_FALSE(session.rollbackTrainingObservations(snapshot));
+}
+
 TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
