@@ -1066,6 +1066,16 @@ bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
     return ciAdjacentPerpendicularForceConverged(path, saddle_index, force_tol);
 }
 
+bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
+                                    int saddle_index,
+                                    double energy_force_tol,
+                                    double mep_force_tol)
+{
+    return hook_converged &&
+           hasOieHookConvergenceCertificate(path, saddle_index,
+                                            energy_force_tol, mep_force_tol);
+}
+
 bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           const NEBPath& path, bool ci_active,
                                           double convergence_force)
@@ -5784,27 +5794,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
-                std::isfinite(config.conv_tol) &&
-                ci_force_now < config.conv_tol) {
-                // Chemistry-quiet climbing image: eOn
-                // climbing_image_converged_only — CI projected force under
-                // the true force tolerance plus the energy certificate.
-                // Neighbor spring/perp residuals must not strand a certified
-                // saddle (Baker 02 fixed-point class; 01_hcn spring stranding).
-                result.converged = true;
-                result.convergence_status =
-                    detail::convergenceStatusForCurrentTolerance(config);
-                converged_worst_idx = conv_ci_idx;
-                if (config.record_composition_trace) {
-                    composition_rec.certificates.ci_force_ok = true;
-                    composition_rec.certificates.certified_ci_only_branch =
-                        true;
-                }
-                push_composition_trace();
-                break;
-            }
-            if (ci_active && config.climbing_image_converged_only &&
-                ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
                 ci_force_now < model_noise_tol) {
                 // Model-noise floor band (force in [conv_tol, model_noise_tol)):
                 // fill missing CI-adjacent true gradients and require the MEP
@@ -6087,30 +6076,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
                 // A dimer/MMF burst is a local second-order saddle
-                // certificate. Chemistry-quiet CI force under conv_tol plus
-                // the true-PES energy certificate is eOn CI-only acceptance
-                // (Baker 02: adj-perp neighbors still hold spring/perp force
-                // after a single-image burst and must not veto). When the
-                // residual only sits under a raised model-noise floor, keep
-                // the full MEP adj-perp gate (Baker 21 off-path class).
-                const double hook_ci_force_linf =
-                    (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
-                     path.nebForce(hook_ci_idx).size() > 0)
-                        ? path.nebForce(hook_ci_idx).cwiseAbs().maxCoeff()
-                        : std::numeric_limits<double>::infinity();
-                const bool hook_energy_ok =
-                    detail::hasTruePesSaddleEnergyCertificate(
-                        path, hook_ci_idx, config.conv_tol);
-                const bool hook_chemistry_quiet =
-                    hook_energy_ok && std::isfinite(hook_ci_force_linf) &&
-                    std::isfinite(config.conv_tol) &&
-                    hook_ci_force_linf < config.conv_tol;
-                const bool hook_pass_candidate =
-                    hook_chemistry_quiet ||
-                    detail::hasOieHookConvergenceCertificate(
-                        path, hook_ci_idx, config.conv_tol,
+                // certificate. Final OCI-NEB convergence also requires the
+                // band to run through that saddle: the CI-adjacent true-PES
+                // perpendicular force certificate excludes off-path saddles
+                // while leaving spring-parallel force out of the MEP test.
+                const bool hook_certified =
+                    detail::shouldAcceptOieHookConvergence(
+                        hook_converged, path, hook_ci_idx, config.conv_tol,
                         detail::effectiveModelNoiseTolerance(config));
-                const bool hook_certified = hook_converged && hook_pass_candidate;
                 if (hook_certified) {
                     result.converged = true;
                     result.convergence_status =
@@ -6276,12 +6249,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                       (now.array() == then_pos.array()).all();
                 }
                 if (state_unchanged) {
-                    // Prefer CI-certified accept before reparam burn:
-                    // when the climbing image already carries a true-PES
-                    // saddle certificate under chemistry force tol, neighbour
-                    // spring forces that freeze the outer map are not a
-                    // reason to reparam and re-oracle (eOn
-                    // climbing_image_converged_only / Baker 02).
+                    // Prefer CI-certified accept before reparam burn when the
+                    // climbing image and its adjacent MEP certificate both
+                    // support the same true-PES saddle.
                     const int fp_ci =
                         detail::selectOieClimbingImageIndex(ci_active, path);
                     const double fp_ci_force =
@@ -6295,18 +6265,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const bool fp_energy_ok =
                         detail::hasTruePesSaddleEnergyCertificate(
                             path, fp_ci, config.conv_tol);
-                    const bool fp_chemistry_quiet =
-                        ci_active && fp_energy_ok &&
-                        std::isfinite(fp_ci_force) &&
-                        std::isfinite(config.conv_tol) &&
-                        fp_ci_force < config.conv_tol;
-                    const bool fp_noise_mep =
+                    const bool fp_ci_ok =
                         ci_active && fp_energy_ok &&
                         std::isfinite(fp_ci_force) &&
                         fp_ci_force < fp_noise_tol &&
                         detail::ciAdjacentPerpendicularForceConverged(
                             path, fp_ci, fp_noise_tol);
-                    const bool fp_ci_ok = fp_chemistry_quiet || fp_noise_mep;
                     if (fp_ci_ok) {
                         result.converged = true;
                         result.convergence_status =

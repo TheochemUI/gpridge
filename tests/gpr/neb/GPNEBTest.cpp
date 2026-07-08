@@ -1665,6 +1665,37 @@ TEST(GPNEBTest, OieHookConvergenceAllowsMissingAdjacentMepEvidence)
         /*mep_force_tol=*/0.05));
 }
 
+TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).positions = Eigen::VectorXd::Constant(2, i);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(2).gradient = Eigen::VectorXd::Constant(2, 0.01);
+    path.image(1).gradient = Eigen::VectorXd::Constant(2, 0.5);
+    path.computeNEBForces();
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptOieHookConvergence(
+        /*hook_converged=*/true, path, /*saddle_index=*/2,
+        /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
+    path.image(1).evaluated = false;
+    path.image(1).gradient = Eigen::VectorXd();
+    path.computeNEBForces();
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptOieHookConvergence(
+        /*hook_converged=*/true, path, /*saddle_index=*/2,
+        /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptOieHookConvergence(
+        /*hook_converged=*/false, path, /*saddle_index=*/2,
+        /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
+}
+
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
 {
     Eigen::VectorXd init(1), final_state(1);
