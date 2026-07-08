@@ -3978,7 +3978,7 @@ TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
 }
 
 TEST(OCINEBControllerTest,
-     NoiseFloorDoesNotReplayUncertifiedHookAtSameSeed)
+     NoiseFloorDoesNotReplayUncertifiedHookBeforeGrowth)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4000,9 +4000,14 @@ TEST(OCINEBControllerTest,
     Eigen::VectorXd moved_position(2);
     moved_position << 1.0, 2.25;
     controller.openInformationGateAtNoiseFloor(moved_position);
-    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
         /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
+
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*outerIter=*/3, /*ci_posterior_confident=*/true));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)

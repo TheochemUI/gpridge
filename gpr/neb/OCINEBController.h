@@ -380,6 +380,7 @@ public:
     /// trajectory every outer.
     void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position)
     {
+        if (uncertified_hook_reject_active_) return;
         if (mmf_reject_ci_position_.size() > 0 &&
             mmf_reject_ci_position_.size() == ci_position.size() &&
             (mmf_reject_ci_position_.array() == ci_position.array()).all()) {
@@ -448,6 +449,7 @@ private:
         bool trap_surface_updated = false;
         bool has_cached_mode = false;
         bool mmf_attempted = false;
+        bool uncertified_hook_reject_active = false;
         Eigen::VectorXd cached_mode;
     };
 
@@ -466,6 +468,7 @@ private:
     bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
     bool trap_surface_updated_ = false;
+    bool uncertified_hook_reject_active_ = false;
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject_ = 0;
