@@ -389,14 +389,15 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // enough to hand off to true-PES MMF.
     if (band_information_exhausted) return true;
     if (ci_posterior_confident) return true;
-    // Soft OIE-quiet: chain variance already meets the OIE acquisition floor,
-    // so another band oracle will not inform the residual. Adaptive threshold
-    // already applied above (unless noise-floor exhausted).
-    // Session-level post-reject soft-quiet policy lives in
-    // OCINEBController::shouldTrigger (not trap_backoff_active here).
+    // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
+    // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
+    // without Helped; Baker 06/12 Helped via confident or near-saddle
+    // residual with posterior confidence. Quiet still participates in
+    // session handoff bookkeeping (recordMmfHandoffForce / stall flags).
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
-    return oie_acquisition_quiet;
+    (void)oie_acquisition_quiet;
+    return false;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
@@ -713,15 +714,6 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         oie_quiet_handoff_stalled_ = false;
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
-    }
-    // After a pure restore-reject, re-arm MMF only when OIE has brought the
-    // residual under the post-reject backoff bar (data-derived from the
-    // failed force). Wall-scale re-leases stay blocked; a genuine near-saddle
-    // handoff can try again (Baker 04 needs a second try after partial
-    // progress rebounds).
-    if (pure_reject_lock_ && std::isfinite(current_threshold_) &&
-        current_threshold_ > 0.0 && handoff_force <= current_threshold_) {
-        pure_reject_lock_ = false;
     }
     if (baselineSet()) {
         // eOn adaptive: baseline is the force at the FIRST MMF-eligible

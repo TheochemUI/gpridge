@@ -4387,7 +4387,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         /*oie_acquisition_quiet=*/true));
     // Free-function soft quiet is not gated by trap_backoff_active; the
     // controller applies session-level re-open after force drop.
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/false, 0.0,
         /*trap_detected=*/false, /*trap_backoff_active=*/true, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
@@ -4783,9 +4783,17 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         /*convForce=*/0.5, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/24,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+    // Confidence still leases under the adaptive bar.
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/0.5, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
         /*trap_detected=*/false, /*ntrain_now=*/24,
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
