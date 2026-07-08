@@ -346,10 +346,13 @@ bool isMmfAdaptiveThresholdSeeded(double current_threshold)
 
 bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
                                         bool reject_gate_applies_to_ci,
-                                        bool improved_under_backoff)
+                                        bool improved_under_backoff,
+                                        bool improved_since_pure_reject)
 {
+    // Reopen pure-lock under thr bar OR residual below the pure-reject force
+    // (backoff thr can fall under residual so thr-only reopen never fires).
     return pure_reject_lock && reject_gate_applies_to_ci &&
-           improved_under_backoff;
+           (improved_under_backoff || improved_since_pure_reject);
 }
 
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
@@ -822,25 +825,30 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
+    const bool improved_since_pure_reject =
+        pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
+        pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
+        convForce < pure_reject_force_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
-    // Residuals inside the adaptive near-saddle bar can re-lease after OIE.
-    if (rejected_seed_replay && !trap_detected && !improved_under_backoff) {
+    // Residuals inside thr or below pure-reject force can re-lease after OIE.
+    if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
+        !improved_since_pure_reject) {
         return false;
     }
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure restore-reject lock on the rejected CI opens only when the current
-    // residual is inside the adaptive near-saddle bar or the band information
-    // is exhausted. Independent CI markers keep their posterior lease path.
+    // Pure restore-reject lock: reopen under thr, residual below pure-reject
+    // force, or noise-floor exhaust.
     if (pure_reject_lock_ && reject_gate_applies_to_ci &&
-        !improved_under_backoff && !band_information_exhausted) {
+        !improved_under_backoff && !improved_since_pure_reject &&
+        !band_information_exhausted) {
         return false;
     }
     const bool pure_reject_progress_release =
         detail::shouldLeaseAfterPureRejectProgress(
             pure_reject_lock_, reject_gate_applies_to_ci,
-            improved_under_backoff);
+            improved_under_backoff, improved_since_pure_reject);
     if (pure_reject_progress_release) {
         return true;
     }
@@ -1670,6 +1678,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
+        pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
         // Keep the pre-burst near-saddle bar. Partial recovery without Helped
         // remains guarded by training growth, rejected-seed replay, and the
@@ -1683,6 +1692,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         force_improving_recovery_active_ = true;
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
             result.status, force_improved, adaptive_threshold_seeded);
+        if (!pure_reject_lock_) {
+            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+        }
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
@@ -1694,15 +1706,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
             result.status, force_improved, adaptive_threshold_seeded);
+        if (pure_reject_lock_) {
+            pure_reject_force_ = threshold_pre_force;
+        }
     }
 
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
     // point (shoulders, minima), so force alone must not accept the burst.
-    // Helped convergence requires the dimer angle certificate. Recovery
-    // handbacks do not have that certificate, so their convergence path stays
-    // force + negative curvature after the recovery selector has accepted the
-    // phase.
+    // Helped with force certified + negative curv, or angle-certified Helped,
+    // is a saddle. Recovery uses force + negative curvature.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
