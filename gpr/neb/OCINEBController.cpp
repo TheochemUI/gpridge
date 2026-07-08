@@ -378,16 +378,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // also vacuous (nothing left to sample) — residual force above tol is
     // enough to hand off to true-PES MMF.
     //
-    // Absolute true-energy maxima hand off when the residual is in the
-    // near-saddle force window (tol < F <= 8 eV/A). Wall-scale energy maxima
-    // still need posterior confidence because local MMF handoff is not a
-    // meaningful refinement while the residual force is far from saddle scale.
+    // A true-energy maximum is an energy ordering fact, not a posterior
+    // handoff certificate. Without posterior confidence or exhausted band
+    // information, MMF can lock onto a side saddle on a high-energy ridge.
     if (band_information_exhausted) return true;
-    constexpr double near_saddle_energy_max_force_cap = 8.0;
-    if (ci_is_energy_maximum && std::isfinite(convForce) &&
-        convForce <= near_saddle_energy_max_force_cap) {
-        return true;
-    }
+    (void)ci_is_energy_maximum;
     return ci_posterior_confident;
 }
 
