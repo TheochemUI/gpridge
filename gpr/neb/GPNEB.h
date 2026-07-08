@@ -590,6 +590,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold);
 
+[[nodiscard]] double oieSaddleForceConfirmationDeficit(
+    int saddle_candidate_idx, const NEBPath& path, double conv_tol);
+
 [[nodiscard]] double oieSaddleNeighborhoodCertificateDeficit(
     int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
