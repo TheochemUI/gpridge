@@ -344,6 +344,14 @@ bool isMmfAdaptiveThresholdSeeded(double current_threshold)
     return std::isfinite(current_threshold) && current_threshold > 0.0;
 }
 
+bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
+                                        bool reject_gate_applies_to_ci,
+                                        bool improved_under_backoff)
+{
+    return pure_reject_lock && reject_gate_applies_to_ci &&
+           improved_under_backoff;
+}
+
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
                                       double posterior_variance_threshold,
@@ -829,6 +837,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_under_backoff && !band_information_exhausted) {
         return false;
     }
+    if (detail::shouldLeaseAfterPureRejectProgress(
+            pure_reject_lock_, reject_gate_applies_to_ci,
+            improved_under_backoff)) {
+        return true;
+    }
     // After a non-Helped force-improving burst, soft quiet and confidence
     // reopen only under the backoff bar. Trap and noise-floor still lease
     // independently until a pure reject sets pure_reject_lock_.
@@ -847,14 +860,21 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool confident_quiet_stalled_first_handoff =
         !mmf_attempted_ && ci_posterior_confident && ci_is_energy_maximum &&
         soft_quiet_stalled;
+    // After pure F→F, residual under thr is the near-saddle re-attempt
+    // certificate (Baker 04: pure_lock open under thr but soft quiet alone
+    // still does not lease). First-time soft quiet without pure_lock remains
+    // non-leasing (Baker 01 thrash).
+    const bool pure_reject_nearbar_escape =
+        pure_reject_lock_ && improved_under_backoff;
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
-        ci_posterior_confident, trigger_threshold, trap_detected,
-        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
-        ci_is_energy_maximum, band_information_exhausted, soft_quiet,
-        soft_quiet_stalled, force_improving_recovery_active_,
+        ci_posterior_confident || pure_reject_nearbar_escape,
+        trigger_threshold, trap_detected, trap_backoff_active_,
+        trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
+        band_information_exhausted, soft_quiet, soft_quiet_stalled,
+        force_improving_recovery_active_,
         confident_quiet_stalled_first_handoff);
 }
 
