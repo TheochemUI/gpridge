@@ -661,24 +661,14 @@ void OCINEBController::initBaseline(double baseline_force)
 void OCINEBController::recordMmfHandoffForce(double handoff_force)
 {
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
+    const double min_seed =
+        (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
+            ? 5.0 * cfg_.force_tolerance
+            : 0.25;
+    if (handoff_force < min_seed) {
+        return;
+    }
     if (!baselineSet()) {
-        // Near-chemistry residuals must not seed baseline = F with
-        // threshold = 0.31*F < F, which permanently blocks the adaptive
-        // trigger (Baker 06: zero MMF bursts). Seed a threshold just above
-        // the residual so one near-saddle attempt can fire.
-        const double min_seed =
-            (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
-                ? 5.0 * cfg_.force_tolerance
-                : 0.25;
-        if (handoff_force < min_seed) {
-            const double tf = (std::isfinite(cfg_.trigger_factor) &&
-                               cfg_.trigger_factor > 0.0)
-                                  ? cfg_.trigger_factor
-                                  : 0.31;
-            baseline_force_ = handoff_force / tf;
-            current_threshold_ = handoff_force * 1.05;
-            return;
-        }
         initBaseline(handoff_force);
         return;
     }
@@ -686,10 +676,6 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
     // the current climbing image, so the relative trigger threshold
     // reflects how far the band has relaxed. Ignore near-tol handoffs so
     // they cannot collapse the threshold under the residual.
-    const double min_seed =
-        (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
-            ? 5.0 * cfg_.force_tolerance
-            : 0.25;
     if (!mmf_attempted_ && handoff_force < baseline_force_ &&
         handoff_force >= min_seed) {
         initBaseline(handoff_force);
