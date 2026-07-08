@@ -258,9 +258,7 @@ struct OCINEBConfig {
 
     /// Per-burst dimer outer-iter cap (passes through to
     /// AtomicDimer's ~num_bigiter~). Alignment is the real terminator; this
-    /// is a hard oracle-budget ceiling so a rejected burst cannot burn
-    /// 40-60 force calls (Baker 01/15 thrash). Successful greened cells
-    /// Helped within ~15-27 phases (04/06/12).
+    /// is a hard oracle-budget ceiling for a rejected burst.
     int dimer_max_phases = 30;
 
     /// Per-burst dimer inner-iter cap (passes through to
@@ -407,12 +405,8 @@ public:
     }
 
     [[nodiscard]] bool rejectedMmfSeedPositionMatches(
-        const Eigen::VectorXd& ci_position) const
-    {
-        return mmf_reject_ci_position_.size() > 0 &&
-               mmf_reject_ci_position_.size() == ci_position.size() &&
-               (mmf_reject_ci_position_.array() == ci_position.array()).all();
-    }
+        const Eigen::VectorXd& ci_position,
+        const gpr::AtomsConfiguration* atoms_config = nullptr) const;
 
     /// Record the seed geometry of a rejected burst (see
     /// ~openInformationGateAtNoiseFloor~).
@@ -488,8 +482,8 @@ private:
 
     /// Session-level (not per-CI): after any rejected MMF burst, soft
     /// OIE-quiet leases are blocked until a Helped success. Per-CI
-    /// trap_backoff resets when the climbing image hops, which re-opened
-    /// soft quiet on Baker 01 and burned 40-60 oracle calls per hop.
+    /// trap_backoff resets when the climbing image hops, so soft quiet needs
+    /// a session-level block.
     bool soft_quiet_blocked_after_reject_ = false;
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
