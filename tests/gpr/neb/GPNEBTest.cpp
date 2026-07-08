@@ -4739,6 +4739,36 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
         /*numImages=*/18, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
+TEST(OCINEBControllerTest, TrapRetryTreatsTrainingGrowthAsPosteriorUpdate)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+
+    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
+    controller.initBaseline(10.0);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/8.0, ci_position, /*ntrain=*/40,
+        /*climbingImage=*/7);
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
+        /*numImages=*/18, /*outerIter=*/1,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/true,
+        /*ntrain_now=*/40, /*ci_is_energy_maximum=*/true));
+
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/41);
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
+        /*numImages=*/18, /*outerIter=*/2,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/true,
+        /*ntrain_now=*/41, /*ci_is_energy_maximum=*/true));
+}
+
 TEST(OCINEBControllerTest,
      CurrentCiOraclePriorityUsesUpdatedTrapBeforeStabilityReacquire)
 {
