@@ -392,15 +392,15 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet: chain variance already meets the OIE acquisition floor,
     // so another band oracle will not inform the residual. Adaptive threshold
-    // already applied above (unless noise-floor exhausted). Cap residual at
-    // kNearSaddleMmfForceCapEvA when no baseline threshold is set so wall-
-    // scale forces cannot lease (Baker 06: F~0.2-2.6, max_var << uncTol, zero
-    // MMF without this leg; Baker 15 wall-scale rejects need the cap).
+    // already applied above (unless noise-floor exhausted). Soft quiet uses
+    // kSoftQuietMmfForceCapEvA (tighter than the hook-open cap): Baker 06
+    // Helped at F~1.59; Baker 01 soft rejects at F~2.1 burned 90 dimer
+    // oracles with zero Helped.
     // Session-level post-reject soft-quiet policy lives in
     // OCINEBController::shouldTrigger (not trap_backoff_active here).
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
-    return oie_acquisition_quiet && convForce <= kNearSaddleMmfForceCapEvA;
+    return oie_acquisition_quiet && convForce <= kSoftQuietMmfForceCapEvA;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,

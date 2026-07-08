@@ -189,10 +189,14 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool isOieAcquisitionQuietForMmf(
     double max_chain_energy_variance, double posterior_variance_threshold);
 
-/// Near-saddle force cap (eV/A) for soft OIE-quiet / energy-max MMF leases
-/// when the adaptive baseline is not yet set. Matches
-/// ~shouldRunOciMmfHookOnCurrentTrueCi~ near-saddle open.
+/// Near-saddle force cap (eV/A) for opening the outer MMF hook.
+/// Matches ~shouldRunOciMmfHookOnCurrentTrueCi~ near-saddle open.
 inline constexpr double kNearSaddleMmfForceCapEvA = 8.0;
+
+/// Soft OIE-quiet lease force cap (eV/A). Tighter than the hook open cap:
+/// Baker 06 Helped at F~1.59; Baker 01 soft-quiet rejects at F~2.05–2.19
+/// burned 90 dimer oracles with no Helped. Soft quiet only below this.
+inline constexpr double kSoftQuietMmfForceCapEvA = 1.85;
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
