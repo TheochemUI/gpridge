@@ -700,18 +700,19 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // Session-level soft-quiet policy after reject:
-    // - blocked until residual drops under the post-reject threshold
-    //   (half-force / geo floor), so near-tol thrash cannot re-fire
-    // - then one soft lease is allowed without requiring Bayes-risk CI
-    //   confidence (Baker 01: permanent soft-quiet block left OIE to
-    //   grind 400+ outer oracles with no Helped).
-    bool soft_quiet = oie_acquisition_quiet;
-    if (soft_quiet_blocked_after_reject_) {
+    // Soft quiet: at most kMaxSoftQuietRejects rejected soft leases per
+    // session. Further soft attempts after that budget still recovery-reject
+    // on Baker 01 (10+ bursts, 40-70 oracle each). After the budget,
+    // only posterior confidence / noise-floor / trap may re-lease.
+    bool soft_quiet = oie_acquisition_quiet &&
+                      soft_quiet_reject_count_ < kMaxSoftQuietRejects;
+    if (soft_quiet && soft_quiet_blocked_after_reject_) {
+        // After a reject, also require residual under the half-force
+        // backoff threshold before the next soft attempt.
         const bool improved_under_backoff =
             std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
             std::isfinite(convForce) && convForce <= current_threshold_;
-        soft_quiet = oie_acquisition_quiet && improved_under_backoff;
+        soft_quiet = improved_under_backoff;
     }
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,

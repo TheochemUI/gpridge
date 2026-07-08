@@ -487,6 +487,12 @@ private:
     /// soft quiet on Baker 01 and burned 40-60 oracle calls per hop.
     bool soft_quiet_blocked_after_reject_ = false;
 
+    /// Soft-quiet reject budget: after this many rejected bursts in a
+    /// session, soft quiet is disabled until Helped (Baker 01: repeated
+    /// soft re-leases at improved force still recovery-reject).
+    int soft_quiet_reject_count_ = 0;
+    static constexpr int kMaxSoftQuietRejects = 2;
+
     // Per-climbing-image adaptive-state tracking (no stability counter:
     // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
