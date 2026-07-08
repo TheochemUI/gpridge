@@ -526,16 +526,16 @@ private:
     double current_threshold_ = -1.0;
     double baseline_force_ = -1.0;
 
-    /// Session-level (not per-CI): after any rejected MMF burst, soft
-    /// OIE-quiet leases are blocked until a Helped success. Per-CI
-    /// trap_backoff resets when the climbing image hops, so soft quiet needs
-    /// a session-level block.
+    /// Reject-marker scoped: after any rejected MMF burst, soft OIE-quiet
+    /// leases are blocked for the rejected climbing-image marker until a
+    /// Helped success. Unknown markers conservatively block all CIs.
     bool soft_quiet_blocked_after_reject_ = false;
 
-    /// Session-level: after a pure restore-reject (F→F, no accepted force
-    /// progress), suppress soft-quiet and confidence re-leases until Helped,
-    /// trap, or true noise-floor exhaustion. Force-improving recoveries do
-    /// not set this; they keep the backoff-bar reopen path.
+    /// Reject-marker scoped: after a pure restore-reject (F->F, no accepted
+    /// force progress), suppress soft-quiet and confidence re-leases on the
+    /// rejected climbing-image marker until Helped, trap, or true noise-floor
+    /// exhaustion. Force-improving recoveries keep the backoff-bar reopen
+    /// path.
     bool pure_reject_lock_ = false;
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
