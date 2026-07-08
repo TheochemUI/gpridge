@@ -648,6 +648,13 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force);
 
+/// True when a higher true-PES-certified climb snapshot should block accepting
+/// a collapsed lower-barrier path that has no MMF second-order certificate.
+[[nodiscard]] bool shouldBlockLowerBarrierAcceptForCertifiedBest(
+    bool have_best_climb_positions, int best_climb_ci_idx,
+    double best_climb_barrier, double best_climb_force, double current_barrier,
+    double chemistry_force_tol, bool current_has_second_order_certificate);
+
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest

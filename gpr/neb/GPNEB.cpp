@@ -859,6 +859,36 @@ bool shouldUseBestPathRestart(double best_force, double current_force)
     return false;
 }
 
+bool shouldBlockLowerBarrierAcceptForCertifiedBest(
+    bool have_best_climb_positions, int best_climb_ci_idx,
+    double best_climb_barrier, double best_climb_force,
+    double current_barrier, double chemistry_force_tol,
+    bool current_has_second_order_certificate)
+{
+    // Block accepting a collapsed barrier when a higher-energy true-PES
+    // certified climb snapshot still exists and the current path has no
+    // MMF/dimer second-order certificate. Baker 01: ~2.17 eV certified
+    // pass collapsed to a force-quiet 0.53 eV shoulder without MMF.
+    // Lower correct multi-channel TS (Baker 21 class) still wins when the
+    // higher snapshot never force-quieted (best_force stays large) or the
+    // lower path carries a second-order MMF certificate.
+    if (current_has_second_order_certificate) return false;
+    if (!have_best_climb_positions || best_climb_ci_idx <= 0) return false;
+    if (!std::isfinite(best_climb_barrier) || !std::isfinite(current_barrier)) {
+        return false;
+    }
+    constexpr double barrier_collapse_margin_eV = 0.2;
+    if (!(best_climb_barrier > current_barrier + barrier_collapse_margin_eV)) {
+        return false;
+    }
+    if (!(std::isfinite(chemistry_force_tol) && chemistry_force_tol > 0.0)) {
+        return false;
+    }
+    // Best was a near-saddle candidate, not a wall-scale high-force lock.
+    return std::isfinite(best_climb_force) && best_climb_force > 0.0 &&
+           best_climb_force < 10.0 * chemistry_force_tol;
+}
+
 bool shouldUseOieBestClimbRestart(bool ci_active,
                                   bool have_best_climb_positions,
                                   double best_climb_force,
@@ -6117,7 +6147,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     composition_rec.certificates.ci_force_ok =
                         (ci_force_now < config.conv_tol);
                 }
-                if (adj_perp_ok) {
+                const double current_accept_barrier =
+                    climbRestartBarrier(conv_ci_idx);
+                const bool block_collapsed_barrier =
+                    detail::shouldBlockLowerBarrierAcceptForCertifiedBest(
+                        have_best_climb_positions, best_climb_ci_idx,
+                        best_climb_barrier, best_climb_oracle_force,
+                        current_accept_barrier, config.conv_tol,
+                        /*current_has_second_order_certificate=*/false);
+                if (adj_perp_ok && block_collapsed_barrier &&
+                    have_best_climb_positions) {
+                    // Restore the higher certified climb and keep searching.
+                    if (detail::restoreOiePathPositions(
+                            path, best_climb_positions,
+                            /*preserve_climbing_marker=*/true)) {
+                        path.computeNEBForces();
+                        recordLatestClimbRestartSnapshot(best_climb_ci_idx,
+                                                         /*from_drift=*/false);
+                        band_optimizer.reset();
+                        frozen_sweep = false;
+                    }
+                } else if (adj_perp_ok) {
                     result.converged = true;
                     result.convergence_status =
                         GPNEBConvergenceStatus::ForceTolerance;
