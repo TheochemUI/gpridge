@@ -262,9 +262,11 @@ struct OCINEBConfig {
     double force_tolerance = 0.05;
 
     /// Per-burst dimer outer-iter cap (passes through to
-    /// AtomicDimer's ~num_bigiter~). Matches the N_mmf safety net in
-    /// ~max_steps~; the alignment criterion is the real terminator.
-    int dimer_max_phases = 1000;
+    /// AtomicDimer's ~num_bigiter~). Alignment is the real terminator; this
+    /// is a hard oracle-budget ceiling so a rejected burst cannot burn
+    /// 40-60 force calls (Baker 01/15 thrash). Successful greened cells
+    /// Helped within ~15-27 phases (04/06/12).
+    int dimer_max_phases = 30;
 
     /// Per-burst dimer inner-iter cap (passes through to
     /// AtomicDimer's ~num_iter~). Default 25.

@@ -161,11 +161,13 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
         current_force <= force_tolerance)
         return baseline_threshold;
 
-    // Geometric mean of the failed handoff force and the convergence
-    // tolerance (eOn-style adaptive MMF threshold): lies strictly between
-    // tol and F so a later trigger requires either a better band force or
-    // the force_at_last_reject gate below.
-    double threshold = std::sqrt(current_force * force_tolerance);
+    // After reject, require a substantial residual drop before re-lease.
+    // Pure geometric mean sqrt(F*tol) falls near chemistry tol and re-fires
+    // on the next near-tol residual (Baker 01: reject at F=2.2 then again at
+    // F=0.34 burning another 50+ oracle calls). Use half the failed force,
+    // floored at the geometric mean so eOn-style progress is still required.
+    const double geo = std::sqrt(current_force * force_tolerance);
+    double threshold = std::max(geo, 0.5 * current_force);
     if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
         threshold = std::min(threshold, baseline_threshold);
     return threshold;
