@@ -367,10 +367,9 @@ class OCINEBController {
 public:
     explicit OCINEBController(OCINEBConfig cfg);
 
-    /// Seed the adaptive threshold from the first MMF-eligible
-    /// conv_force. Soft-quiet near-saddle residuals are already
-    /// handoff candidates and must not create a self-blocking
-    /// lambda * force threshold.
+    /// Seed the adaptive threshold from the first residual whose resulting
+    /// adaptive bar remains above force_tolerance. Smaller bars cannot lease
+    /// MMF before NEB convergence.
     void initBaseline(double baseline_force);
     bool baselineSet() const
     {
