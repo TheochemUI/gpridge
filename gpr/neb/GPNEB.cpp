@@ -5134,23 +5134,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     image_observed_current, image_evaluated);
             int ci_idx = current_observation_state.ci_idx;
             if (session) {
-                // The MMF noise-floor opener asks whether the OIE can
-                // still supply admissible information; that is a
-                // statement about images the acquisition can select, so
-                // the published maximum runs over images WITHOUT current
-                // true data (an already-observed position can never
-                // supply a row).
-                double selectable_max = 0.0;
+                // Whole-chain max energy variance for MMF noise-floor
+                // exhaustion. Do NOT restrict to unobserved images: when
+                // every interior is observed, selectable_max was 0 and
+                // falsely certified noise-floor exhaustion every outer
+                // (Baker 01 arm=none freeze: 16+ identical MMF rejects).
+                double chain_max = 0.0;
+                bool any_var = false;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (image_evaluated[static_cast<std::size_t>(i)] ||
-                        image_observed_current[static_cast<std::size_t>(i)]) {
-                        continue;
-                    }
-                    selectable_max = std::max(
-                        selectable_max,
-                        detail::sanitizePosteriorVariance(per_image_var[i]));
+                    if (i >= static_cast<int>(per_image_var.size())) break;
+                    const double v =
+                        detail::sanitizePosteriorVariance(per_image_var[i]);
+                    if (!std::isfinite(v) || v < 0.0) continue;
+                    any_var = true;
+                    chain_max = std::max(chain_max, v);
                 }
-                session->last_max_chain_energy_variance = selectable_max;
+                session->last_max_chain_energy_variance =
+                    any_var ? chain_max
+                            : std::numeric_limits<double>::quiet_NaN();
             }
             const double current_true_activation_force =
                 detail::oieCurrentTrueForceCertificate(path, image_evaluated,

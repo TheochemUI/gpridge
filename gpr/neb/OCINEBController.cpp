@@ -700,25 +700,27 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, only trap or
-    // noise-floor exhaustion may re-lease (Baker 01 thrash via confidence
-    // after soft quiet was already capped).
+    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, only a trap may
+    // re-lease. Soft quiet, confidence, and noise-floor exhaustion all
+    // re-fired on Baker 01 arm=none freeze (false exhaustion from
+    // selectable_max=0) and burned 16+ identical rejects.
     const bool reject_budget_exhausted =
         mmf_reject_count_ >= kMaxMmfRejectsBeforeConfidenceBlock;
-    bool soft_quiet = oie_acquisition_quiet && !reject_budget_exhausted;
+    if (reject_budget_exhausted && !trap_detected) {
+        return false;
+    }
+    bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
         const bool improved_under_backoff =
             std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
             std::isfinite(convForce) && convForce <= current_threshold_;
         soft_quiet = improved_under_backoff;
     }
-    const bool confident =
-        ci_posterior_confident && !reject_budget_exhausted;
     return detail::shouldTriggerMmf(
-        cfg_, convForce, ci_active, climbingImage, numImages, confident,
-        current_threshold_, trap_detected, trap_backoff_active_,
-        trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
-        band_information_exhausted, soft_quiet);
+        cfg_, convForce, ci_active, climbingImage, numImages,
+        ci_posterior_confident, current_threshold_, trap_detected,
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
+        ci_is_energy_maximum, band_information_exhausted, soft_quiet);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
