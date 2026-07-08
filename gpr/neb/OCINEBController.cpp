@@ -9,6 +9,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <optional>
 
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
@@ -301,9 +302,10 @@ bool mmfBurstConvergedAfterAcceptance(bool force_certified,
 
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
-                                      double fitted_signal_variance,
+                                      double posterior_variance_threshold,
                                       double inner_unc_relative)
 {
+    (void)inner_unc_relative;
     if (!std::isfinite(max_chain_energy_variance) ||
         max_chain_energy_variance < 0.0) {
         return false;
@@ -313,19 +315,9 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
         max_chain_energy_variance <= likelihood_noise_variance) {
         return true;
     }
-    if (!(inner_unc_relative > 0.0 &&
-          std::isfinite(fitted_signal_variance) &&
-          fitted_signal_variance > 0.0 &&
-          std::isfinite(likelihood_noise_variance) &&
-          likelihood_noise_variance > 0.0)) {
-        return false;
-    }
-    if (!(max_chain_energy_variance <
-          inner_unc_relative * fitted_signal_variance)) {
-        return false;
-    }
-    return max_chain_energy_variance <=
-           10.0 * likelihood_noise_variance;
+    return std::isfinite(posterior_variance_threshold) &&
+           posterior_variance_threshold > 0.0 &&
+           max_chain_energy_variance <= posterior_variance_threshold;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
@@ -1595,9 +1587,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double noise_floor = sess.gp.getSigma2();
                 const double magn_sigma2 =
                     sess.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+                const double posterior_threshold =
+                    detail::effectivePosteriorVarianceThreshold(
+                        neb_config, std::optional<double>{magn_sigma2});
                 band_information_exhausted =
                     detail::isBandInformationExhaustedForMmf(
-                        chain_var, noise_floor, magn_sigma2,
+                        chain_var, noise_floor, posterior_threshold,
                         neb_config.inner_unc_relative);
                 if (band_information_exhausted) {
                     controller->openInformationGateAtNoiseFloor(
