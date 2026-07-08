@@ -837,9 +837,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_under_backoff && !band_information_exhausted) {
         return false;
     }
-    if (detail::shouldLeaseAfterPureRejectProgress(
+    const bool pure_reject_progress_release =
+        detail::shouldLeaseAfterPureRejectProgress(
             pure_reject_lock_, reject_gate_applies_to_ci,
-            improved_under_backoff)) {
+            improved_under_backoff);
+    if (pure_reject_progress_release) {
         return true;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
@@ -864,7 +866,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
-        ci_posterior_confident || pure_reject_nearbar_escape,
+        ci_posterior_confident || pure_reject_progress_release,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
