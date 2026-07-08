@@ -419,8 +419,9 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_active=*/true, /*hook_ci_idx=*/15, /*oracle_idx=*/15,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/15));
-    // Force not in CI stencil, CI not quiet, high uncertainty: withhold MMF.
-    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+    // Near-saddle CI residual (tol < F_ci <= 8 eV/A) opens the controller
+    // even when whole-band max force is off-CI (Baker 12 mat26 path).
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
@@ -428,12 +429,12 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*max_chain_energy_variance=*/10.0,
         /*posterior_variance_threshold=*/4.0,
         /*inner_unc_relative=*/0.5));
-    // Relative variance alone does not prove the band is at the noise floor.
+    // Wall-scale CI force still withholds when max force is off-CI.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
-        /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
+        /*ci_force=*/20.0, /*max_band_force=*/25.0, /*conv_tol=*/0.05,
         /*max_chain_energy_variance=*/1.0,
         /*posterior_variance_threshold=*/0.9,
         /*inner_unc_relative=*/0.5));
