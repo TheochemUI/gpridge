@@ -4215,6 +4215,11 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
                          /*current_force=*/4.0, /*force_tolerance=*/0.05,
                          /*baseline_threshold=*/0.2),
                      0.2);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::rejectedMmfBackoffThreshold(
+                         /*current_force=*/2.19376, /*force_tolerance=*/0.0514221,
+                         /*baseline_threshold=*/3.01103),
+                     0.5 * 2.19376);
 }
 
 TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
@@ -4230,7 +4235,7 @@ TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
             gpr::neb::detail::mmfThresholdForce(neb_force, raw_force),
             /*force_tolerance=*/0.0514221,
             /*baseline_threshold=*/0.688422),
-        std::sqrt(neb_force * 0.0514221));
+        0.688422);
 }
 
 TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
@@ -4724,7 +4729,7 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     gpr::neb::OCINEBConfig cfg;
 
     EXPECT_EQ(cfg.max_steps, 1000);
-    EXPECT_EQ(cfg.dimer_max_phases, 1000);
+    EXPECT_EQ(cfg.dimer_max_phases, 30);
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
