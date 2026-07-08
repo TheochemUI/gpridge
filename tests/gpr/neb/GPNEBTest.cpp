@@ -1672,14 +1672,16 @@ TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
     final_state << 4.0, 0.0;
     gpr::neb::NEBPath path(init, final_state, 3, 1.0);
     for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).positions = Eigen::VectorXd::Constant(2, i);
+        path.image(i).positions = Eigen::VectorXd::Zero(2);
+        path.image(i).positions[0] = static_cast<double>(i);
         path.image(i).energy = 0.0;
         path.image(i).evaluated = true;
         path.image(i).gradient = Eigen::VectorXd::Zero(2);
     }
     path.image(2).energy = 1.0;
     path.image(2).gradient = Eigen::VectorXd::Constant(2, 0.01);
-    path.image(1).gradient = Eigen::VectorXd::Constant(2, 0.5);
+    path.image(1).gradient = Eigen::VectorXd::Zero(2);
+    path.image(1).gradient[1] = 0.5;
     path.computeNEBForces();
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptOieHookConvergence(
