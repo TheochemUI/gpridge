@@ -177,8 +177,7 @@ enum class MmfInformationGate : std::uint8_t {
     double final_mode_curvature);
 
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
-    MMFStatus status, bool force_improved, bool adaptive_threshold_seeded,
-    bool handoff_above_threshold = true);
+    MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
 
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
