@@ -805,7 +805,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
-    soft_quiet_reject_count_ = 0;
+    mmf_reject_count_ = 0;
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     ntrain_at_last_mmf_reject_ = 0;
 }
@@ -820,7 +820,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
-    ++soft_quiet_reject_count_;
+    ++mmf_reject_count_;
     // Training snapshot is set by the caller (run / outer hook) via
     // noteMmfRejectTrainingSnapshot — gate transitions there.
 }
@@ -1449,34 +1449,35 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
-        const StagedDimerObservation& staged = staged_dimer_observations[si];
-        const bool is_final = si + 1 == staged_dimer_observations.size();
-        // The displacement cap keeps mid-burst rows from flooding the GP with
-        // far-field data, but the burst's FINAL evaluation is the candidate
-        // saddle measurement: committing it is what converts a rejected burst
-        // into information. With it, the retrained GP either confirms the
-        // candidate (the band relaxes toward it next outer) or refutes it
-        // (a wrong ridge stops re-attracting the dimer). Dropping it made
-        // rejected bursts a no-op, so the loop retried identically-fated
-        // outers with zero new knowledge -- convergence then hinged on the
-        // FP-level coin flip of whether the first burst happened to certify.
-        if (!is_final && !detail::shouldCommitMmfObservation(
-                             staged.positions, savedPositions,
-                             session.atoms_config, burst_disp_cap)) {
-            continue;
+    // Only harvest dimer rows when the burst moved the residual (Helped or
+    // force-improving recovery). Pure restore-rejects on ridge geometries
+    // (Baker 01: force F->F, min curv -1e11) previously staged final rows
+    // that inflated magnSigma2 by 10^4 and left OIE thrashing for hundreds
+    // of outer oracles. Session reject budget already stops identical
+    // re-leases, so no-information rejects no longer need a GP poison row.
+    const bool harvest_staged =
+        result.status == MMFStatus::Helped ||
+        (std::isfinite(result.newForce) && std::isfinite(pre_force) &&
+         pre_force > 0.0 && result.newForce < pre_force);
+    if (harvest_staged) {
+        for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
+            const StagedDimerObservation& staged =
+                staged_dimer_observations[si];
+            const bool is_final = si + 1 == staged_dimer_observations.size();
+            if (!is_final &&
+                !detail::shouldCommitMmfObservation(
+                    staged.positions, savedPositions, session.atoms_config,
+                    burst_disp_cap)) {
+                continue;
+            }
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient,
+                                      /*certificate_row=*/is_final);
         }
-        // The final candidate-saddle row is the measurement the burst
-        // information gate waits on; the admission gate must not be able
-        // to silently drop it (a dropped row leaves ntrain frozen and the
-        // growth gate closed forever).
-        session.appendObservation(ci_image_idx, staged.positions, staged.energy,
-                                  staged.gradient,
-                                  /*certificate_row=*/is_final);
-    }
-    if (session.training_obs.R.rows() > observation_count_before) {
-        session.refreshCovarianceCache();
-        recordMmfPosteriorUpdate();
+        if (session.training_obs.R.rows() > observation_count_before) {
+            session.refreshCovarianceCache();
+            recordMmfPosteriorUpdate();
+        }
     }
 
     if (isRank0()) {
