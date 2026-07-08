@@ -485,12 +485,6 @@ private:
     /// soft quiet on Baker 01 and burned 40-60 oracle calls per hop.
     bool soft_quiet_blocked_after_reject_ = false;
 
-    /// Session reject budget: after this many rejected bursts, block further
-    /// soft-quiet AND confidence leases until Helped. Trap / noise-floor
-    /// still may lease.
-    int mmf_reject_count_ = 0;
-    static constexpr int kMaxMmfRejectsBeforeConfidenceBlock = 2;
-
     // Per-climbing-image adaptive-state tracking (no stability counter:
     // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
