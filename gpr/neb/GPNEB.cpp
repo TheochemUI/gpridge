@@ -1047,7 +1047,8 @@ bool isTruePesSaddleEnergyCandidate(double saddle_energy,
 }
 
 bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
-                                       double force_quiet_tol)
+                                       double force_quiet_tol,
+                                       bool force_quiet_adjacent)
 {
     if (saddle_index <= 0 || saddle_index >= path.numImages() - 1) {
         return false;
@@ -1059,6 +1060,11 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             path.image(path.numImages() - 1).energy)) {
         return false;
     }
+    const auto force_exceeds_tol = [force_quiet_tol](const Image& image) {
+        return std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
+               image.gradient.size() > 0 &&
+               image.gradient.norm() > force_quiet_tol;
+    };
     // Strict local maximum on the band: both adjacent images, when they
     // carry true energies, must sit strictly below the candidate. A flat
     // product-adjacent basin (Baker 03 H2CO dual-channel bar~0.02 with
@@ -1072,10 +1078,14 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
     // and were ignored. After an MMF move that lowers only the CI, the band
     // must re-relax (or reparam) until neighbors sit below the refined
     // saddle; that is the correct NEB ordering, not a certificate hole.
+    // A dimer/MMF hook carries a second-order saddle certificate and can use
+    // force-quiet adjacent refutations here; the separate adjacent
+    // perpendicular-force certificate checks that the path runs through it.
     for (const int adj : {saddle_index - 1, saddle_index + 1}) {
         if (adj <= 0 || adj >= path.numImages() - 1) continue;
         const auto& neigh = path.image(adj);
         if (!neigh.evaluated || !std::isfinite(neigh.energy)) continue;
+        if (force_quiet_adjacent && force_exceeds_tol(neigh)) continue;
         if (!(neigh.energy < saddle.energy)) return false;
     }
     // The certificate is a band-maximum claim, not an above-the-endpoints
@@ -1091,11 +1101,7 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         if (i == saddle_index) continue;
         const auto& image = path.image(i);
         if (!image.evaluated || !std::isfinite(image.energy)) continue;
-        if (std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
-            image.gradient.size() > 0 &&
-            image.gradient.norm() > force_quiet_tol) {
-            continue;
-        }
+        if (force_exceeds_tol(image)) continue;
         if (image.energy > saddle.energy) return false;
     }
     return true;
@@ -1243,7 +1249,8 @@ bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
                                       double mep_force_tol)
 {
     if (!hasTruePesSaddleEnergyCertificate(path, saddle_index,
-                                           energy_force_tol)) {
+                                           energy_force_tol,
+                                           /*force_quiet_adjacent=*/true)) {
         return false;
     }
     const double force_tol =
