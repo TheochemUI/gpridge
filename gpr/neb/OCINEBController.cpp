@@ -338,10 +338,10 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
     if (force_improved) return false;
-    // Near-saddle pure rejects (handoff already under thr) keep soft_block
-    // only. Pure-lock is for wall-scale F→F thrash (Baker 01/04 HIGH: pure
-    // lock under thr after residual reopen burned 2-3 short pure rejects
-    // before Helped, e~100).
+    // Near-saddle pure rejects (handoff already under threshold) keep a soft
+    // block. Pure-lock is reserved for large-force restore-reject loops where
+    // the handoff starts above the adaptive threshold and the burst provides
+    // no force progress.
     return handoff_above_threshold;
 }
 
@@ -1684,7 +1684,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status != MMFStatus::PositiveCurvature;
     const bool adaptive_threshold_seeded =
         detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
-    // Handoff was above thr when the burst leased (wall-scale F→F candidate).
+    // A handoff above the adaptive threshold identifies a large-force
+    // restore-reject loop.
     const bool handoff_above_threshold =
         adaptive_threshold_seeded && std::isfinite(threshold_pre_force) &&
         threshold_pre_force > current_threshold_;
