@@ -4060,23 +4060,28 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Energy-max without posterior does not lease (absolute-floor trial moved
-// 15/19 off classical barriers without force cert).
-TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
+// Near-saddle true-energy maximum hands off without posterior confidence
+// (Baker 12 path). Wall-scale energy maxima still require confidence.
+TEST(OCINEBControllerTest, NearSaddleEnergyMaximumLeasesWithoutConfidence)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
-    const double F15 = 1.82052;
+    const double F_near = 1.82052;
+    const double F_wall = 24.7;
 
-    EXPECT_FALSE(shouldTriggerMmf(cfg, F15, true, 1, 16, /*confident=*/false,
+    EXPECT_TRUE(shouldTriggerMmf(cfg, F_near, true, 1, 16, /*confident=*/false,
+                                 0.0, false, false, false,
+                                 gpr::neb::detail::MmfInformationGate::Open,
+                                 /*ci_is_energy_maximum=*/true));
+    EXPECT_FALSE(shouldTriggerMmf(cfg, F_wall, true, 1, 16, /*confident=*/false,
                                   0.0, false, false, false,
                                   gpr::neb::detail::MmfInformationGate::Open,
                                   /*ci_is_energy_maximum=*/true));
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, F15, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
+        cfg, F_near, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
 }
 
