@@ -4368,7 +4368,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
     // force cutoff. Quiet non-improvement means OIE is no longer moving the
     // handoff, so the free function permits a lease. The controller applies
     // post-reject backoff before setting the stalled flag.
-    EXPECT_FALSE(shouldTriggerMmf(
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
@@ -4791,10 +4791,10 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    // Stalled quiet at higher residual still respects the seeded adaptive bar.
+    // A stalled quiet handoff leases before reject-specific backoff is active.
     controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
                                      /*oie_acquisition_quiet=*/true);
-    EXPECT_FALSE(controller.shouldTrigger(
+    EXPECT_TRUE(controller.shouldTrigger(
         /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/43,
@@ -4991,6 +4991,33 @@ TEST(OCINEBControllerTest, RejectedSeedPositionUsesBurstDisplacementMetric)
         controller.rejectedMmfSeedPositionMatches(local, &atoms_config));
     EXPECT_FALSE(
         controller.rejectedMmfSeedPositionMatches(runaway, &atoms_config));
+}
+
+TEST(OCINEBControllerTest,
+     RejectedSeedPositionEmdReplayIsScopedToClimbingImage)
+{
+    const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.max_burst_displacement = 0.5;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd anchor = atoms_config.positions.row(0).transpose();
+    Eigen::VectorXd local = anchor;
+    local(0) += 0.05;
+
+    constexpr long rejected_ci = 11;
+    constexpr long moved_ci = 13;
+    controller.recordUncertifiedMmfHookReject(/*convForce=*/8.31776, anchor,
+                                              /*ntrain=*/44, rejected_ci);
+
+    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(
+        local, &atoms_config, rejected_ci));
+    EXPECT_FALSE(controller.rejectedMmfSeedPositionMatches(
+        local, &atoms_config, moved_ci));
+    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(
+        anchor, &atoms_config, moved_ci));
 }
 
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)

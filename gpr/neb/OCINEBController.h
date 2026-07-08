@@ -394,34 +394,40 @@ public:
     /// the fresh dimer is a deterministic function of its seed
     /// geometry, so re-firing there replays the identical rejected
     /// trajectory every outer.
-    void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position)
+    void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position,
+                                         long climbingImage = -1)
     {
         if (uncertified_hook_reject_active_) return;
-        if (rejectedMmfSeedPositionMatches(ci_position)) {
+        if (rejectedMmfSeedPositionMatches(ci_position, nullptr,
+                                           climbingImage)) {
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
-        // CI moved off the last pure-reject seed: allow one noise-floor try.
+        // A moved marker at the noise floor has no useful OIE arm left.
         pure_reject_lock_ = false;
     }
 
     [[nodiscard]] bool rejectedMmfSeedPositionMatches(
         const Eigen::VectorXd& ci_position,
-        const gpr::AtomsConfiguration* atoms_config = nullptr) const;
+        const gpr::AtomsConfiguration* atoms_config = nullptr,
+        long climbingImage = -1) const;
 
     /// Record the seed geometry of a rejected burst (see
     /// ~openInformationGateAtNoiseFloor~).
-    void noteMmfRejectCiPosition(const Eigen::VectorXd& ci_position)
+    void noteMmfRejectCiPosition(const Eigen::VectorXd& ci_position,
+                                 long climbingImage = -1)
     {
         mmf_reject_ci_position_ = ci_position;
+        mmf_reject_climbing_image_ = climbingImage;
     }
 
     /// Treat a force-converged MMF burst that failed GP-NEB's on-path
     /// certificate as a rejected lease for adaptive-trigger purposes.
     void recordUncertifiedMmfHookReject(double convForce,
                                         const Eigen::VectorXd& ci_position,
-                                        std::size_t ntrain);
+                                        std::size_t ntrain,
+                                        long climbingImage = -1);
 
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
@@ -511,6 +517,7 @@ private:
         detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject_ = 0;
     Eigen::VectorXd mmf_reject_ci_position_;
+    long mmf_reject_climbing_image_ = -1;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
