@@ -624,21 +624,13 @@ double oieSaddleCertificateDeficit(
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold)
 {
+    (void)conv_tol;
     if (saddle_candidate_idx <= 0 ||
         saddle_candidate_idx >= path.numImages() - 1) {
         return 0.0;
     }
 
     double deficit = 0.0;
-    // Force residual binds the saddle certificate so a high-force climbing
-    // candidate is oracled before free variance arms. Variance alone is not a
-    // saddle certificate when the local force is still above tolerance.
-    if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
-        const double force = path.nebForce(saddle_candidate_idx).norm();
-        if (force >= 0.0 && std::isfinite(force)) {
-            deficit = std::max(deficit, force / conv_tol);
-        }
-    }
     if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
         saddle_candidate_idx <
             static_cast<int>(posterior_energy_variance.size())) {
@@ -648,6 +640,19 @@ double oieSaddleCertificateDeficit(
         }
     }
     return deficit;
+}
+
+double oieSaddleForceConfirmationDeficit(int saddle_candidate_idx,
+                                         const NEBPath& path, double conv_tol)
+{
+    if (saddle_candidate_idx <= 0 ||
+        saddle_candidate_idx >= path.numImages() - 1 ||
+        !(conv_tol > 0.0) || !std::isfinite(conv_tol)) {
+        return 0.0;
+    }
+    const double force = path.nebForce(saddle_candidate_idx).norm();
+    if (!(force >= 0.0) || !std::isfinite(force)) return 0.0;
+    return force / conv_tol;
 }
 
 double oieSaddleNeighborhoodCertificateDeficit(
@@ -1288,13 +1293,6 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
     if (!std::isfinite(convergence_force)) return false;
     if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
         convergence_force < config.conv_tol) {
-        if (config.climbing_image_converged_only && ci_active) {
-            const int ci_idx = path.highestEnergyImageIndex();
-            return hasTruePesSaddleEnergyCertificate(path, ci_idx,
-                                                     config.conv_tol) &&
-                   ciAdjacentPerpendicularForceConverged(path, ci_idx,
-                                                         config.conv_tol);
-        }
         return true;
     }
 
@@ -5273,10 +5271,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return config.outer_iter_hook != nullptr;
             }();
-            const double ci_certificate_deficit =
+            double ci_certificate_deficit =
                 detail::oieSaddleCertificateDeficit(
                     ci_candidate_idx, path, per_image_var, config.conv_tol,
                     uncertainty_threshold);
+            if (ci_active) {
+                ci_certificate_deficit = std::max(
+                    ci_certificate_deficit,
+                    detail::oieSaddleForceConfirmationDeficit(
+                        ci_candidate_idx, path, config.conv_tol));
+            }
             const double current_chain_certificate_deficit = [&]() -> double {
                 if (saddle_handoff_needs_ci_oracle) {
                     return detail::oieSaddleNeighborhoodCertificateDeficit(

@@ -1549,6 +1549,37 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitIgnoresForceOnlyResidual)
               -1);
 }
 
+TEST(GPNEBTest, OieSaddleForceConfirmationDeficitBindsHighForceCandidate)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+
+    const int candidate_idx = 2;
+    path.image(candidate_idx).energy = 5.0;
+    path.image(candidate_idx).gradient << 0.0, -10.0;
+    path.computeNEBForces();
+
+    const double force_deficit =
+        gpr::neb::detail::oieSaddleForceConfirmationDeficit(
+            candidate_idx, path, /*conv_tol=*/0.05);
+
+    EXPECT_NEAR(force_deficit, 200.0, 1e-12);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/candidate_idx,
+                  /*ci_activation_needs_oracle=*/false, candidate_idx,
+                  force_deficit,
+                  /*chain_deficit=*/0.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false),
+              candidate_idx);
+}
+
 TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
 {
     Eigen::VectorXd init(2), final_state(2);
