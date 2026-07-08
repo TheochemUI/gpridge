@@ -652,6 +652,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldSkipOieInnerAfterRejectedHookConvergence(
     bool hook_converged, bool hook_certified);
 
+[[nodiscard]] bool shouldSkipOieInnerAfterRejectedHookAttempt(
+    bool hook_ran, bool hook_added_training, bool hook_converged,
+    bool hook_certified, bool hook_moved_chain);
+
 [[nodiscard]] bool shouldRetainOieBestClimbSnapshot(
     bool ci_active, double candidate_force, double best_climb_force,
     bool true_saddle_energy_certificate);
