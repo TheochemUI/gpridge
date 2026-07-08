@@ -116,13 +116,10 @@ def run_guide_argv(
         "false",
         "--ls-prior",
         "true",
-        # Priority-cascade acquisition (Terra Baker 17/09 class OK). Explicit
-        # Optuna TPE on the same universal argv correlated with wrong high
-        # ridges on 17 (~2.7–3.0 vs PET-MAD 1.30) despite TPE being the CLI
-        # default in main_neb — keep FW on the cascade that matches the
-        # classical-ridge 24-cell reference trajectory.
+        # The Baker campaign pins the acquisition instead of relying on the
+        # driver default so FireWorks records carry the selected policy.
         "--acquisition",
-        "priorityCascade",
+        "tpe",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
