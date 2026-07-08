@@ -182,9 +182,11 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
 
+/// Pure-lock re-lease is global (not CI-scoped): residual under the adaptive
+/// bar or strictly below the recorded pure-reject force reopens the gate.
 [[nodiscard]] bool shouldLeaseAfterPureRejectProgress(
-    bool pure_reject_lock, bool reject_gate_applies_to_ci,
-    bool improved_under_backoff, bool improved_since_pure_reject = false);
+    bool pure_reject_lock, bool improved_under_backoff,
+    bool improved_since_pure_reject = false);
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
@@ -535,9 +537,11 @@ private:
     /// Helped success. Unknown markers conservatively block all CIs.
     bool soft_quiet_blocked_after_reject_ = false;
 
-    /// Pure restore-reject suppresses re-leases on the rejected CI marker
+    /// Pure restore-reject suppresses re-leases globally (all CI markers)
     /// until Helped, residual drops below pure_reject_force_, the adaptive
     /// threshold accepts the residual, or band noise-floor exhausts.
+    /// CI-scoped pure-lock re-armed on every climbing-image hop and burned
+    /// multi-dozen non-Helped dimer oracles on Baker 01.
     bool pure_reject_lock_ = false;
     /// Residual force at the last pure rejected burst on the handoff scale.
     /// Reopen pure_lock when the residual drops strictly below this after OIE.
