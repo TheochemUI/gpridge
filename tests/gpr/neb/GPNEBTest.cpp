@@ -4620,10 +4620,17 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         /*adaptive_threshold_seeded=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
         gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false,
-        /*adaptive_threshold_seeded=*/true));
+        /*adaptive_threshold_seeded=*/true,
+        /*handoff_above_threshold=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
         gpr::neb::MMFStatus::PositiveCurvature, /*force_improved=*/false,
-        /*adaptive_threshold_seeded=*/true));
+        /*adaptive_threshold_seeded=*/true,
+        /*handoff_above_threshold=*/true));
+    // Near-saddle pure reject (handoff already under thr): soft_block only.
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true,
+        /*handoff_above_threshold=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
         gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false,
         /*adaptive_threshold_seeded=*/false));

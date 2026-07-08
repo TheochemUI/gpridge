@@ -332,11 +332,17 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
 }
 
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
-                                  bool adaptive_threshold_seeded)
+                                  bool adaptive_threshold_seeded,
+                                  bool handoff_above_threshold)
 {
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
-    return !force_improved;
+    if (force_improved) return false;
+    // Near-saddle pure rejects (handoff already under thr) keep soft_block
+    // only. Pure-lock is for wall-scale F→F thrash (Baker 01/04 HIGH: pure
+    // lock under thr after residual reopen burned 2-3 short pure rejects
+    // before Helped, e~100).
+    return handoff_above_threshold;
 }
 
 bool isMmfAdaptiveThresholdSeeded(double current_threshold)
@@ -825,10 +831,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
+    // Match rejectedMmfBackoffThreshold: re-lease only after residual drops
+    // to half the pure-reject handoff force (same 0.5 factor as thr backoff).
     const bool improved_since_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
-        convForce < pure_reject_force_;
+        convForce <= 0.5 * pure_reject_force_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
@@ -1676,6 +1684,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status != MMFStatus::PositiveCurvature;
     const bool adaptive_threshold_seeded =
         detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
+    // Handoff was above thr when the burst leased (wall-scale F→F candidate).
+    const bool handoff_above_threshold =
+        adaptive_threshold_seeded && std::isfinite(threshold_pre_force) &&
+        threshold_pre_force > current_threshold_;
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
@@ -1691,7 +1703,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = true;
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded);
+            result.status, force_improved, adaptive_threshold_seeded,
+            handoff_above_threshold);
         if (!pure_reject_lock_) {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
@@ -1705,9 +1718,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded);
+            result.status, force_improved, adaptive_threshold_seeded,
+            handoff_above_threshold);
         if (pure_reject_lock_) {
             pure_reject_force_ = threshold_pre_force;
+        } else {
+            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
     }
 
