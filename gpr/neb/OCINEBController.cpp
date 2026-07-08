@@ -606,6 +606,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.trap_surface_updated = trap_surface_updated_;
     state.has_cached_mode = has_cached_mode_;
     state.mmf_attempted = mmf_attempted_;
+    state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
     state.cached_mode = cached_mode_;
 }
 
@@ -617,6 +618,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         baseline_force_ = -1.0;
         trap_backoff_active_ = false;
         trap_surface_updated_ = false;
+        uncertified_hook_reject_active_ = false;
         has_cached_mode_ = false;
         mmf_attempted_ = false;
         cached_mode_.resize(0);
@@ -626,6 +628,8 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     baseline_force_ = it->second.baseline_force;
     trap_backoff_active_ = it->second.trap_backoff_active;
     trap_surface_updated_ = it->second.trap_surface_updated;
+    uncertified_hook_reject_active_ =
+        it->second.uncertified_hook_reject_active;
     has_cached_mode_ = it->second.has_cached_mode;
     mmf_attempted_ = it->second.mmf_attempted;
     cached_mode_ = it->second.cached_mode;
@@ -684,6 +688,9 @@ void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
     mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
         mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
     if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
+    if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
+        uncertified_hook_reject_active_ = false;
+    }
 }
 
 void OCINEBController::recordUncertifiedMmfHookReject(
@@ -697,6 +704,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     }
     noteMmfRejectTrainingSnapshot(ntrain);
     noteMmfRejectCiPosition(ci_position);
+    uncertified_hook_reject_active_ = true;
 }
 
 bool OCINEBController::wantsCurrentCiOracle(
@@ -744,6 +752,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
+    uncertified_hook_reject_active_ = false;
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     ntrain_at_last_mmf_reject_ = 0;
 }
@@ -756,6 +765,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
         convForce, cfg_.force_tolerance, max_threshold);
     trap_backoff_active_ = true;
     trap_surface_updated_ = false;
+    uncertified_hook_reject_active_ = false;
     // Training snapshot is set by the caller (run / outer hook) via
     // noteMmfRejectTrainingSnapshot — gate transitions there.
 }
