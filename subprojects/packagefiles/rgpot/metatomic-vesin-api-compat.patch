@@ -1,14 +1,11 @@
-diff --git i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc w/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
-index af8020d..e143f8b 100644
---- i/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
-+++ w/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
-@@ -413,12 +413,13 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
-   auto cutoff = request->engine_cutoff(m_config.length_unit);
--  // vesin 0.5+: VesinOptions gained `sorted` and `algorithm` (default zero =
--  // VesinAutoAlgorithm). Zero-init then set only the fields we care about so
--  // newer fields stay at safe defaults.
-+  // Support vesin headers with and without an explicit algorithm selector.
-+  // Zero-init then set only the fields present across supported headers.
+diff --git a/CppCore/rgpot/MetatomicPot/MetatomicPot.cc b/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
+index af8020d..2c80518 100644
+--- a/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
++++ b/CppCore/rgpot/MetatomicPot/MetatomicPot.cc
+@@ -190,11 +190,13 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+   // vesin 0.5+: VesinOptions gained `sorted` and `algorithm` (default zero =
+   // VesinAutoAlgorithm). Zero-init then set only the fields we care about so
+   // newer fields stay at safe defaults.
    VesinOptions options{};
    options.cutoff = cutoff;
    options.full = request->full_list();
@@ -19,12 +16,10 @@ index af8020d..e143f8b 100644
    options.return_shifts = true;
    options.return_distances = false;
    options.return_vectors = true;
-@@ -426,7 +427,9 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
-   VesinNeighborList *vesin_nl = new VesinNeighborList();
--  // vesin 0.5+: VesinDevice is struct { VesinDeviceKind type; int device_id; }.
--  // (0.3–0.4 briefly used an enum typedef; we require >=0.5 for the struct
--  // API.)
-+  // Support both struct and enum VesinDevice APIs.
+@@ -204,7 +206,11 @@ metatensor_torch::TensorBlock MetatomicPot::computeNeighbors(
+   // vesin 0.5+: VesinDevice is struct { VesinDeviceKind type; int device_id; }.
+   // (0.3–0.4 briefly used an enum typedef; we require >=0.5 for the struct
+   // API.)
 +#ifdef RGPOT_VESIN_DEVICE_STRUCT
    VesinDevice cpu{VesinCPU, /*device_id=*/0};
 +#else
@@ -32,3 +27,4 @@ index af8020d..e143f8b 100644
 +#endif
    const char *error_message = nullptr;
    int status = vesin_neighbors(
+       reinterpret_cast<const double (*)[3]>(positions),
