@@ -638,6 +638,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                     std::numeric_limits<
                                                         double>::infinity());
 
+[[nodiscard]] bool shouldPreferLatestOieClimbRestart(
+    bool ci_active, bool have_latest_climb_positions,
+    bool latest_climb_from_drift);
+
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
                                               double best_path_force,

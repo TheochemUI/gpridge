@@ -755,6 +755,14 @@ bool shouldUseOieBestClimbRestart(bool ci_active,
     return true;
 }
 
+bool shouldPreferLatestOieClimbRestart(bool ci_active,
+                                       bool have_latest_climb_positions,
+                                       bool latest_climb_from_drift)
+{
+    return ci_active && have_latest_climb_positions &&
+           latest_climb_from_drift;
+}
+
 double oieRestartReferenceForce(bool ci_active, bool have_best_climb_positions,
                                 double best_path_force, double best_climb_force)
 {
@@ -3639,6 +3647,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_equal_positions = false;
         bool have_latest_climb_positions = false;
         bool have_best_climb_positions = false;
+        bool latest_climb_from_drift = false;
         bool hook_reparam_pending = false;
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
@@ -3738,21 +3747,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // regardless, so curvature pairs never carry across the
                 // restart.
                 //
+                const bool use_drift_climb_restart =
+                    detail::shouldPreferLatestOieClimbRestart(
+                        ci_active, have_latest_climb_positions,
+                        latest_climb_from_drift);
                 const bool use_best_climb_restart =
+                    !use_drift_climb_restart &&
                     detail::shouldUseOieBestClimbRestart(
                         ci_active, have_best_climb_positions,
                         best_climb_oracle_force, last_outer_oracle_force);
+                if (use_drift_climb_restart) {
+                    latest_climb_from_drift = false;
+                }
                 // Force-ratio best-path gate is off (see
                 // shouldUseBestPathRestart). When climb restart is inactive,
                 // prefer latest_climb then latest_equal / best_path in the
                 // restore chain below.
                 const bool use_best_restart =
-                    !use_best_climb_restart &&
+                    !use_drift_climb_restart && !use_best_climb_restart &&
                     detail::shouldUseBestPathRestart(best_oracle_force,
                                                      last_outer_oracle_force);
-                const bool use_latest_climb = !use_best_climb_restart &&
-                                              !use_best_restart && ci_active &&
-                                              have_latest_climb_positions;
+                const bool use_latest_climb = use_drift_climb_restart ||
+                                              (!use_best_climb_restart &&
+                                               !use_best_restart && ci_active &&
+                                               have_latest_climb_positions);
                 const bool use_latest_equal = !use_latest_climb && ci_active &&
                                               have_latest_equal_positions;
                 if (use_best_climb_restart) {
@@ -4598,6 +4616,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (ci_active && retain_restart_snapshot) {
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
+                latest_climb_from_drift =
+                    std::strcmp(inner_exit, "drift") == 0;
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
@@ -5742,6 +5762,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                    : oracle_target_force,
                     config.conv_tol, config.inner_conv_tol, inner_exit)) {
                 have_latest_climb_positions = false;
+                latest_climb_from_drift = false;
             }
             // eOn climbing_image_converged_only parity. eOn's
             // convergenceForce() (NudgedElasticBand.cpp): when
@@ -6011,6 +6032,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         band_max_step)) {
                     latest_climb_positions = snapshotPathPositions();
                     have_latest_climb_positions = true;
+                    latest_climb_from_drift = false;
                     hook_reparam_pending = true;
                     hook_reparam_anchor_idx = conv_ci_idx;
                     frozen_sweep = false;
@@ -6166,6 +6188,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             config.conv_tol, band_max_step)) {
                         latest_climb_positions = snapshotPathPositions();
                         have_latest_climb_positions = true;
+                        latest_climb_from_drift = false;
                         hook_reparam_pending = true;
                         hook_reparam_anchor_idx = hook_ci_idx;
                         frozen_sweep = false;
@@ -6197,6 +6220,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
+                latest_climb_from_drift = false;
                 const double hook_ci_force =
                     (hook_ci_idx > 0 && hook_ci_idx < n_imgs - 1)
                         ? path.nebForce(hook_ci_idx).norm()
