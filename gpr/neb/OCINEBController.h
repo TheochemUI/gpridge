@@ -173,8 +173,7 @@ enum class MmfInformationGate : std::uint8_t {
     double final_mode_curvature);
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
-/// the max chain variance is at the likelihood noise floor or below the
-/// active OIE posterior certificate scale.
+/// the max chain variance is at the likelihood noise floor.
 [[nodiscard]] bool isBandInformationExhaustedForMmf(
     double max_chain_energy_variance, double likelihood_noise_variance,
     double posterior_variance_threshold, double inner_unc_relative);
