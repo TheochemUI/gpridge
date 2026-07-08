@@ -370,12 +370,22 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    // Absolute-force energy-maximum handoff is disabled; keep the parameter
-    // for API compatibility. When information is exhausted the posterior
-    // confidence certificate is also vacuous (nothing left to sample) —
-    // residual force above tol is enough to hand off to true-PES MMF.
-    (void)ci_is_energy_maximum;
+    // When information is exhausted the posterior confidence certificate is
+    // also vacuous (nothing left to sample) — residual force above tol is
+    // enough to hand off to true-PES MMF.
+    //
+    // Absolute true-energy maximum hands off when the residual is already
+    // in the near-saddle force window (tol < F <= 8 eV/A enforced by the
+    // outer hook gate / adaptive threshold): Baker 12 never fired MMF
+    // without this because posterior confidence stayed false while the
+    // true-energy CI carried F~0.5-6 eV/A for dozens of outers. Wall-scale
+    // energy maxima still need posterior confidence (Baker 15/19 class).
     if (band_information_exhausted) return true;
+    constexpr double near_saddle_energy_max_force_cap = 8.0;
+    if (ci_is_energy_maximum && std::isfinite(convForce) &&
+        convForce <= near_saddle_energy_max_force_cap) {
+        return true;
+    }
     return ci_posterior_confident;
 }
 
