@@ -990,17 +990,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(path.image(ci_image_idx).energy);
     const double savedCiEnergy = path.image(ci_image_idx).energy;
 
-    // Burst-displacement run-away bound. This is a FIXED physical EMD
-    // displacement (cfg_.max_burst_displacement), independent of the number of
-    // band images. An earlier version capped at the mean chain spacing (mean
-    // EMD between adjacent images); that is image-count-dependent -- on a
-    // coarse band the true saddle sits several chain spacings from the CI, so
-    // the chain- spacing cap vetoed legitimate burst convergence -- and is
-    // forbidden: nothing in the algorithm may depend on the band image count.
-    // The fixed physical bound still stops a burst from wandering arbitrarily
-    // far into a neighbouring basin; a burst that force-converges onto a
-    // angle-certified saddle commits past it, and the basin/energy guard
-    // rejects downhill run-aways independently.
+    // Optional operator-specified burst-displacement guard. The default is
+    // certificate-driven: saddle energy, force, curvature, and adjacent-path
+    // checks decide whether an MMF handback is admissible.
     const double burst_disp_cap = cfg_.max_burst_displacement;
 
     path.computeNEBForces();
