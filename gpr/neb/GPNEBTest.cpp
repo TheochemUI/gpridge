@@ -4674,6 +4674,30 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
 }
 
+TEST(OCINEBControllerTest, RejectedSeedPositionUsesBurstDisplacementMetric)
+{
+    const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.max_burst_displacement = 0.5;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd anchor = atoms_config.positions.row(0).transpose();
+    Eigen::VectorXd local = anchor;
+    local(0) += 0.05;
+    Eigen::VectorXd runaway = anchor;
+    runaway(0) += 2.0;
+
+    controller.recordUncertifiedMmfHookReject(/*convForce=*/8.31776, anchor,
+                                              /*ntrain=*/44);
+
+    EXPECT_TRUE(
+        controller.rejectedMmfSeedPositionMatches(local, &atoms_config));
+    EXPECT_FALSE(
+        controller.rejectedMmfSeedPositionMatches(runaway, &atoms_config));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
