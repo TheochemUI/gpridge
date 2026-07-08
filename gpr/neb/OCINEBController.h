@@ -396,6 +396,12 @@ public:
         mmf_reject_ci_position_ = ci_position;
     }
 
+    /// Treat a force-converged MMF burst that failed GP-NEB's on-path
+    /// certificate as a rejected lease for adaptive-trigger purposes.
+    void recordUncertifiedMmfHookReject(double convForce,
+                                        const Eigen::VectorXd& ci_position,
+                                        std::size_t ntrain);
+
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
     bool wantsCurrentCiOracle(double convForce, bool ci_active,
