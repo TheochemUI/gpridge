@@ -357,9 +357,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
-    // surface was updated, else allow first trap attempt. Still require the
-    // near-saddle adaptive bar when it is set (Baker 01: re-arm then trap
-    // leased at F~200 under thr~2.57 after pure-reject re-arm).
+    // surface was updated, else allow first trap attempt. A finite adaptive
+    // threshold bounds trap re-leases to the controller's current force scale.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
             convForce > current_threshold) {
@@ -755,15 +754,13 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         // F_current > threshold and the trigger chases the residual downward.
         return;
     }
-    // Always seed baseline on the first non-near-tol handoff, including
-    // OIE-quiet residuals. Without a baseline, soft quiet can lease at high
-    // residuals with no adaptive bound. Soft quiet still requires force under
-    // threshold once baseline is set.
-    const double min_seed =
-        (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
-            ? 5.0 * cfg_.force_tolerance
-            : 0.25;
-    if (handoff_force < min_seed) {
+    // Seed only when the resulting adaptive threshold remains above the
+    // convergence force. A smaller bar cannot lease MMF before NEB convergence.
+    if (!std::isfinite(cfg_.trigger_factor) || cfg_.trigger_factor <= 0.0) {
+        return;
+    }
+    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
+        handoff_force * cfg_.trigger_factor <= cfg_.force_tolerance) {
         return;
     }
     initBaseline(handoff_force);
