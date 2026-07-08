@@ -300,6 +300,12 @@ bool mmfBurstConvergedAfterAcceptance(bool force_certified,
     return force_certified && negative_mode_curvature;
 }
 
+bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved)
+{
+    if (status == MMFStatus::Helped) return false;
+    return !force_improved;
+}
+
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
                                       double posterior_variance_threshold,
@@ -1594,13 +1600,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
         // Keep the pre-burst near-saddle bar. Partial recovery without Helped
-        // still sets the session pure_reject_lock so Baker 01 cannot thrash
-        // force-improving non-Helped re-leases (F 31→4 then re-lease forever).
+        // remains guarded by training growth, rejected-seed replay, and the
+        // adaptive backoff bar; it does not become a pure restore-reject lock
+        // because the chain state advanced.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         soft_quiet_blocked_after_reject_ = true;
-        pure_reject_lock_ = true;
+        pure_reject_lock_ =
+            detail::shouldPureLockAfterMmfReject(result.status, force_improved);
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
@@ -1610,7 +1618,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
-        pure_reject_lock_ = true;
+        pure_reject_lock_ =
+            detail::shouldPureLockAfterMmfReject(result.status, force_improved);
     }
 
     // ---- Final convergence + reset-optimizer decision ----
