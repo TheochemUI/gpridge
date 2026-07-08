@@ -5513,6 +5513,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int worst_idx = oracle_consensus.image_index;
             const bool oracle_uses_rejected_proposal =
                 oracle_consensus.from_rejected;
+            if (oracle_uses_rejected_proposal) {
+                rejected_proposal_acquisition.clear();
+            }
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
