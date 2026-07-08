@@ -661,6 +661,16 @@ void OCINEBController::initBaseline(double baseline_force)
 void OCINEBController::recordMmfHandoffForce(double handoff_force)
 {
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
+    if (baselineSet()) {
+        // eOn adaptive: baseline is the force at the FIRST MMF-eligible
+        // handoff and stays fixed until a burst updates the threshold via
+        // success/backoff. Re-baselining to every lower residual before the
+        // first attempt sets threshold = trigger_factor * F_current so
+        // F_current > threshold and the trigger chases the residual downward.
+        return;
+    }
+    // Ignore near-chemistry seeds for the initial baseline: a first handoff
+    // of F~tol would set threshold = 0.31*F < F permanently until a burst.
     const double min_seed =
         (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
             ? 5.0 * cfg_.force_tolerance
@@ -668,18 +678,7 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
     if (handoff_force < min_seed) {
         return;
     }
-    if (!baselineSet()) {
-        initBaseline(handoff_force);
-        return;
-    }
-    // Track the lowest handover force seen before the first MMF attempt on
-    // the current climbing image, so the relative trigger threshold
-    // reflects how far the band has relaxed. Ignore near-tol handoffs so
-    // they cannot collapse the threshold under the residual.
-    if (!mmf_attempted_ && handoff_force < baseline_force_ &&
-        handoff_force >= min_seed) {
-        initBaseline(handoff_force);
-    }
+    initBaseline(handoff_force);
 }
 
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,

@@ -4637,7 +4637,7 @@ TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
     EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
 }
 
-TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
+TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4648,13 +4648,28 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
     controller.recordMmfHandoffForce(65.17);
     EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
 
+    // Later lower residuals must not re-baseline before the first burst;
+    // threshold stays at 0.31 * first handoff so force can fall under it.
     controller.recordMmfHandoffForce(7.8412);
-    EXPECT_NEAR(controller.threshold(), 2.430772, 1e-12);
+    EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
+    // Without confidence / OIE-quiet / exhaustion, still no lease.
     EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/7.8412,
                                           /*ci_active=*/true,
                                           /*climbingImage=*/7,
                                           /*numImages=*/18,
                                           /*ci_posterior_confident=*/false));
+    // Force under fixed threshold + confidence leases.
+    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/7.8412,
+                                         /*ci_active=*/true,
+                                         /*climbingImage=*/7,
+                                         /*numImages=*/18,
+                                         /*ci_posterior_confident=*/true));
+    // Force still above fixed threshold: blocked.
+    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/25.0,
+                                          /*ci_active=*/true,
+                                          /*climbingImage=*/7,
+                                          /*numImages=*/18,
+                                          /*ci_posterior_confident=*/true));
 }
 
 TEST(OCINEBControllerTest, NearTolHandoffDoesNotStaleMmfThreshold)
