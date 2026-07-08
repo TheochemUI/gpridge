@@ -6161,6 +6161,110 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            // Proactive collapse restore: a force-quiet CI on a barrier that
+            // dropped well below a retained certified climb is a shoulder, not
+            // a new pass. Restore the best climb even when the collapsed path
+            // fails the local-max energy certificate (Baker 01 outer~28: bar
+            // 1.4 with F_ci~0 while best is ~2.16). Without this, the accept
+            // path never runs and OIE thrashs the shoulder.
+            if (ci_active && config.climbing_image_converged_only &&
+                have_best_climb_positions && std::isfinite(ci_force_now) &&
+                ci_force_now < model_noise_tol &&
+                std::isfinite(best_climb_barrier) &&
+                best_climb_barrier > 0.05 && best_climb_barrier < 10.0 &&
+                std::isfinite(best_climb_oracle_force) &&
+                best_climb_oracle_force > 0.0 &&
+                best_climb_oracle_force < 2.0) {
+                const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
+                if (std::isfinite(cur_bar_now) &&
+                    best_climb_barrier > cur_bar_now + 0.2 &&
+                    detail::restoreOiePathPositions(
+                        path, best_climb_positions,
+                        /*preserve_climbing_marker=*/true)) {
+                    recordLatestClimbRestartSnapshot(best_climb_ci_idx,
+                                                     /*from_drift=*/false);
+                    band_optimizer.reset();
+                    frozen_sweep = false;
+                    if (best_climb_oracle_force < model_noise_tol &&
+                        best_climb_ci_idx > 0 &&
+                        best_climb_ci_idx < path.numImages() - 1) {
+                        std::vector<char> rest_eval(
+                            static_cast<std::size_t>(path.numImages()), 0);
+                        std::vector<char> rest_obs(
+                            static_cast<std::size_t>(path.numImages()), 0);
+                        const auto rest_targets =
+                            detail::selectOciHandoffStencilOracleTargets(
+                                best_climb_ci_idx, path.numImages(), rest_eval,
+                                rest_obs);
+                        if (!rest_targets.empty()) {
+                            std::vector<Eigen::VectorXd> rest_pos;
+                            rest_pos.reserve(rest_targets.size());
+                            std::vector<NEBOracleEvaluationContext> rest_ctx;
+                            rest_ctx.reserve(rest_targets.size());
+                            for (const int ti: rest_targets) {
+                                rest_pos.push_back(path.image(ti).positions);
+                                NEBOracleEvaluationContext ctx;
+                                ctx.image_index = ti;
+                                ctx.force_quality = true;
+                                ctx.current_chain_certificate = true;
+                                ctx.force_stencil = true;
+                                rest_ctx.push_back(ctx);
+                            }
+                            const auto rest_res = parallelEvaluate(
+                                rest_pos, oracle, &rest_ctx,
+                                config.oracle_evaluation_context);
+                            result.oracle_calls +=
+                                static_cast<int>(rest_targets.size());
+                            result.oracle_calls_outer +=
+                                static_cast<int>(rest_targets.size());
+                            for (std::size_t k = 0; k < rest_targets.size();
+                                 ++k) {
+                                const int ti = rest_targets[k];
+                                path.image(ti).energy = rest_res[k].energy;
+                                path.image(ti).gradient =
+                                    rest_res[k].gradient;
+                                path.image(ti).evaluated = true;
+                                if (session) {
+                                    session->appendObservation(
+                                        ti, path.image(ti).positions,
+                                        rest_res[k].energy,
+                                        rest_res[k].gradient,
+                                        /*certificate_row=*/true);
+                                }
+                            }
+                            if (session) session->refreshCovarianceCache();
+                        }
+                        path.computeNEBForces();
+                        const auto f_rest = path.nebForce(best_climb_ci_idx);
+                        const double rest_ci_f =
+                            f_rest.size() > 0
+                                ? f_rest.cwiseAbs().maxCoeff()
+                                : std::numeric_limits<double>::infinity();
+                        if (detail::hasTruePesSaddleEnergyCertificate(
+                                path, best_climb_ci_idx, config.conv_tol) &&
+                            detail::ciAdjacentPerpendicularForceConverged(
+                                path, best_climb_ci_idx, model_noise_tol) &&
+                            std::isfinite(rest_ci_f) &&
+                            rest_ci_f < model_noise_tol) {
+                            result.converged = true;
+                            result.convergence_status =
+                                detail::convergenceStatusForCurrentTolerance(
+                                    config);
+                            converged_worst_idx = best_climb_ci_idx;
+                            if (config.record_composition_trace) {
+                                composition_rec.certificates
+                                    .certified_ci_only_branch = true;
+                                composition_rec.certificates
+                                    .true_saddle_energy = true;
+                                composition_rec.certificates.ci_adjacent_perp =
+                                    true;
+                            }
+                            push_composition_trace();
+                            break;
+                        }
+                    }
+                }
+            }
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
                 ci_force_now < model_noise_tol) {
@@ -6277,11 +6381,102 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::restoreOiePathPositions(
                             path, best_climb_positions,
                             /*preserve_climbing_marker=*/true)) {
-                        path.computeNEBForces();
+                        // Restored geometry has evaluated=false. Re-oracle the
+                        // CI (+adj) so certificates see true-PES data; if the
+                        // stored best was already force-quiet under the model-
+                        // noise floor, accept immediately (Baker 01: collapse
+                        // to bar~1.4 after a quiet CI wasted 40+ outer oracles
+                        // thrashing the shoulder instead of certifying the
+                        // retained ~2.16 eV climb).
                         recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                          /*from_drift=*/false);
                         band_optimizer.reset();
                         frozen_sweep = false;
+                        if (best_climb_oracle_force < model_noise_tol &&
+                            best_climb_ci_idx > 0 &&
+                            best_climb_ci_idx < path.numImages() - 1) {
+                            std::vector<char> rest_eval(
+                                static_cast<std::size_t>(path.numImages()), 0);
+                            std::vector<char> rest_obs(
+                                static_cast<std::size_t>(path.numImages()), 0);
+                            const auto rest_targets =
+                                detail::selectOciHandoffStencilOracleTargets(
+                                    best_climb_ci_idx, path.numImages(),
+                                    rest_eval, rest_obs);
+                            if (!rest_targets.empty()) {
+                                std::vector<Eigen::VectorXd> rest_pos;
+                                rest_pos.reserve(rest_targets.size());
+                                std::vector<NEBOracleEvaluationContext>
+                                    rest_ctx;
+                                rest_ctx.reserve(rest_targets.size());
+                                for (const int ti: rest_targets) {
+                                    rest_pos.push_back(
+                                        path.image(ti).positions);
+                                    NEBOracleEvaluationContext ctx;
+                                    ctx.image_index = ti;
+                                    ctx.force_quality = true;
+                                    ctx.current_chain_certificate = true;
+                                    ctx.force_stencil = true;
+                                    rest_ctx.push_back(ctx);
+                                }
+                                const auto rest_res = parallelEvaluate(
+                                    rest_pos, oracle, &rest_ctx,
+                                    config.oracle_evaluation_context);
+                                result.oracle_calls += static_cast<int>(
+                                    rest_targets.size());
+                                result.oracle_calls_outer += static_cast<int>(
+                                    rest_targets.size());
+                                for (std::size_t k = 0; k < rest_targets.size();
+                                     ++k) {
+                                    const int ti = rest_targets[k];
+                                    path.image(ti).energy =
+                                        rest_res[k].energy;
+                                    path.image(ti).gradient =
+                                        rest_res[k].gradient;
+                                    path.image(ti).evaluated = true;
+                                    if (session) {
+                                        session->appendObservation(
+                                            ti, path.image(ti).positions,
+                                            rest_res[k].energy,
+                                            rest_res[k].gradient,
+                                            /*certificate_row=*/true);
+                                    }
+                                }
+                                if (session) session->refreshCovarianceCache();
+                            }
+                            path.computeNEBForces();
+                            const auto f_rest =
+                                path.nebForce(best_climb_ci_idx);
+                            const double rest_ci_f =
+                                f_rest.size() > 0
+                                    ? f_rest.cwiseAbs().maxCoeff()
+                                    : std::numeric_limits<double>::infinity();
+                            const bool rest_energy_ok =
+                                detail::hasTruePesSaddleEnergyCertificate(
+                                    path, best_climb_ci_idx, config.conv_tol);
+                            const bool rest_adj_ok =
+                                detail::ciAdjacentPerpendicularForceConverged(
+                                    path, best_climb_ci_idx, model_noise_tol);
+                            if (rest_energy_ok && rest_adj_ok &&
+                                std::isfinite(rest_ci_f) &&
+                                rest_ci_f < model_noise_tol) {
+                                result.converged = true;
+                                result.convergence_status =
+                                    detail::convergenceStatusForCurrentTolerance(
+                                        config);
+                                converged_worst_idx = best_climb_ci_idx;
+                                if (config.record_composition_trace) {
+                                    composition_rec.certificates
+                                        .certified_ci_only_branch = true;
+                                    composition_rec.certificates
+                                        .true_saddle_energy = true;
+                                    composition_rec.certificates
+                                        .ci_adjacent_perp = true;
+                                }
+                                push_composition_trace();
+                                break;
+                            }
+                        }
                     }
                 } else if (adj_perp_ok) {
                     result.converged = true;
