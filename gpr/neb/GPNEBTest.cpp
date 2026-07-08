@@ -4434,6 +4434,26 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
                                           /*ci_posterior_confident=*/false));
 }
 
+TEST(OCINEBControllerTest, NearTolHandoffDoesNotStaleMmfThreshold)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    controller.recordMmfHandoffForce(0.191457);
+    EXPECT_LT(controller.threshold(), 0.0);
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/1.17809, /*ci_active=*/true, /*climbingImage=*/13,
+        /*numImages=*/18, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/68,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
