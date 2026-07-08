@@ -923,6 +923,9 @@ enum class OieOracleSelectionArm {
     PSBAX,
 };
 
+[[nodiscard]] const char* oieOracleSelectionArmName(
+    OieOracleSelectionArm arm) noexcept;
+
 struct OieOracleTargetDecision {
     int image_index = -1;
     OieOracleSelectionArm arm = OieOracleSelectionArm::None;
