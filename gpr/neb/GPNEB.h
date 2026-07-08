@@ -696,6 +696,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     const NEBPath& path, int saddle_index, double energy_force_tol,
     double mep_force_tol);
 
+[[nodiscard]] bool shouldAcceptOieHookConvergence(
+    bool hook_converged, const NEBPath& path, int saddle_index,
+    double energy_force_tol, double mep_force_tol);
+
 class GlobalLBFGSOptimizer;
 
 struct OieClimbingImageMarkerRefreshState {
