@@ -834,9 +834,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool confident_quiet_stalled_first_handoff =
         !mmf_attempted_ && ci_posterior_confident && ci_is_energy_maximum &&
         soft_quiet_stalled;
+    const double trigger_threshold =
+        (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
-        ci_posterior_confident, current_threshold_, trap_detected,
+        ci_posterior_confident, trigger_threshold, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
         ci_is_energy_maximum, band_information_exhausted, soft_quiet,
         soft_quiet_stalled, force_improving_recovery_active_,
