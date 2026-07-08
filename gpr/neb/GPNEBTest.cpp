@@ -4098,11 +4098,19 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         cfg, F_near, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    // Soft quiet must not lease wall-scale force (Baker 15 thrash).
+    // Soft quiet is bounded by the adaptive threshold, not by an absolute
+    // force cutoff.
     EXPECT_FALSE(shouldTriggerMmf(
-        cfg, F_wall, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        cfg, F_wall, true, 1, 16, /*confident=*/false,
+        /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F_wall, true, 1, 16, /*confident=*/false,
+        /*current_threshold=*/0.5, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true, false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true));
     // Soft quiet keeps adaptive threshold (unlike noise-floor exhaustion).
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/false,
@@ -4504,6 +4512,16 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*convForce=*/0.5, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/24,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
+                                     /*oie_acquisition_quiet=*/true);
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/18, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/43,
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
