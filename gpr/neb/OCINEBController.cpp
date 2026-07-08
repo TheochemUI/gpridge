@@ -686,6 +686,19 @@ void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
     if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
 }
 
+void OCINEBController::recordUncertifiedMmfHookReject(
+    double convForce, const Eigen::VectorXd& ci_position, std::size_t ntrain)
+{
+    if (baselineSet()) {
+        updateThresholdBackoff(convForce);
+    } else {
+        trap_backoff_active_ = true;
+        trap_surface_updated_ = false;
+    }
+    noteMmfRejectTrainingSnapshot(ntrain);
+    noteMmfRejectCiPosition(ci_position);
+}
+
 bool OCINEBController::wantsCurrentCiOracle(
     double convForce, bool ci_active, long climbingImage, long numImages,
     int outerIter, bool ci_posterior_confident, bool trap_detected,
@@ -1514,6 +1527,22 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2), outer_iter,
                 detail::ciPosteriorConfident(path, ci_image_idx, kappa),
                 /*trap_detected=*/false, /*ntrain_now=*/0, ci_is_energy_max);
+        };
+    auto caller_hook_reject = neb_config.outer_iter_hook_reject;
+    neb_cfg_with_hook.outer_iter_hook_reject =
+        [controller, caller_hook_reject](const NEBPath& path,
+                                         int ci_image_idx, int outer_iter,
+                                         ActiveLearningSession& sess) {
+            if (caller_hook_reject) {
+                caller_hook_reject(path, ci_image_idx, outer_iter, sess);
+            }
+            if (!(ci_image_idx > 0 && ci_image_idx < path.numImages() - 1)) {
+                return;
+            }
+            const double ci_force = path.nebForce(ci_image_idx).norm();
+            controller->recordUncertifiedMmfHookReject(
+                ci_force, path.image(ci_image_idx).positions,
+                static_cast<std::size_t>(sess.training_obs.R.rows()));
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
     // chain re-alignment): it runs first, then the MMF controller sees
