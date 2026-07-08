@@ -399,12 +399,12 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (confident_quiet_stalled_handoff) return true;
-    // Ordinary confidence lease needs a seeded near-saddle thr (quiet-seeded
-    // baseline). Unset thr + confidence used to lease at wall-scale F0.
-    if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
+    // Negative threshold is unseeded; zero is an explicit no-bar state used by
+    // callers that already supply a posterior-confidence certificate.
+    if (!std::isfinite(current_threshold) || current_threshold < 0.0) {
         return false;
     }
-    if (convForce > current_threshold) {
+    if (current_threshold > 0.0 && convForce > current_threshold) {
         return false;
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
@@ -898,9 +898,7 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
-    // Unseeded thr: do not force CI oracles until quiet residual seeds the
-    // near-saddle bar (otherwise every outer before quiet burns CI oracles).
-    if (!baselineSet()) return false;
+    if (!baselineSet()) return true;
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
