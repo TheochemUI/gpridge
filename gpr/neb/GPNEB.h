@@ -521,6 +521,14 @@ struct GPNEBConfig {
         ActiveLearningSession& session, bool& converged, bool trap_detected)>;
     OuterIterHook outer_iter_hook;
 
+    /// Optional feedback fired when an outer hook reports convergence but the
+    /// GP-NEB on-path certificate rejects it. OCINEB uses this to back off
+    /// deterministic MMF replays until OIE adds information to the surrogate.
+    using OuterIterHookReject = std::function<void(
+        const NEBPath& path, int ci_image_idx, int outer_iter,
+        ActiveLearningSession& session)>;
+    OuterIterHookReject outer_iter_hook_reject;
+
     /// Optional pre-oracle request for hooks that require a true climbing-image
     /// force before they can run. The callback sees the current GP-relaxed
     /// climbing-image force and returns true only when the hook is eligible to

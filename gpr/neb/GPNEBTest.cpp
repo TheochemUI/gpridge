@@ -3726,6 +3726,57 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
                          MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
+TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+
+    controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/0);
+    controller.initBaseline(12.0);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/4.0, ci_position, /*ntrain=*/52);
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*outerIter=*/1, /*ci_posterior_confident=*/true));
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
+}
+
+TEST(OCINEBControllerTest,
+     NoiseFloorDoesNotReplayUncertifiedHookAtSameSeed)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+
+    controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/0);
+    controller.initBaseline(12.0);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/4.0, ci_position, /*ntrain=*/52);
+    controller.openInformationGateAtNoiseFloor(ci_position);
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*outerIter=*/1, /*ci_posterior_confident=*/true));
+
+    Eigen::VectorXd moved_position(2);
+    moved_position << 1.0, 2.25;
+    controller.openInformationGateAtNoiseFloor(moved_position);
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
+}
+
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
 {
     gpr::neb::OCINEBConfig cfg;

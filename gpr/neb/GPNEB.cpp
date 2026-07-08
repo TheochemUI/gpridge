@@ -6050,6 +6050,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.computeNEBForces();
                         hook_moved_chain = false;
                     }
+                    if (config.outer_iter_hook_reject) {
+                        config.outer_iter_hook_reject(path, hook_ci_idx, outer,
+                                                      *session);
+                    }
                 }
                 hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
                 if (hook_moved_chain) {
