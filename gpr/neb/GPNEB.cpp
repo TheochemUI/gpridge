@@ -1991,6 +1991,33 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
     return std::isfinite(max_true_force_eval) && max_true_force_eval < conv_tol;
 }
 
+const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
+{
+    switch (arm) {
+        case OieOracleSelectionArm::None:
+            return "none";
+        case OieOracleSelectionArm::ActivationPriority:
+            return "activation";
+        case OieOracleSelectionArm::RejectedProposal:
+            return "rejected";
+        case OieOracleSelectionArm::CurrentChainPriority:
+            return "current_chain";
+        case OieOracleSelectionArm::FrozenSweep:
+            return "frozen_sweep";
+        case OieOracleSelectionArm::CurrentClimbingImage:
+            return "current_ci";
+        case OieOracleSelectionArm::Variance:
+            return "variance";
+        case OieOracleSelectionArm::FirstUnobserved:
+            return "first_unobserved";
+        case OieOracleSelectionArm::TPE:
+            return "tpe";
+        case OieOracleSelectionArm::PSBAX:
+            return "psbax";
+    }
+    return "unknown";
+}
+
 namespace {
 
 bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
@@ -5162,6 +5189,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " sweep=" << (frozen_sweep ? 1 : 0)
                               << " ci_active=" << ci_active
                               << " worst=" << worst_idx
+                              << " arm="
+                              << detail::oieOracleSelectionArmName(
+                                     local_oracle_decision.arm)
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " maxVar=" << max_chain_var
@@ -6204,6 +6234,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " max_oracle_F=" << max_oracle_force
                           << " max_var=" << max_chain_var
                           << " worst=" << worst_idx
+                          << " arm="
+                          << detail::oieOracleSelectionArmName(
+                                 local_oracle_decision.arm)
                           << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
                           << " ntrain=" << training_obs.R.rows()
