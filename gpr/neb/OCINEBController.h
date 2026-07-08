@@ -374,7 +374,8 @@ public:
                        bool trap_detected = false, std::size_t ntrain_now = 0,
                        bool ci_is_energy_maximum = false,
                        bool band_information_exhausted = false,
-                       bool oie_acquisition_quiet = false) const;
+                       bool oie_acquisition_quiet = false,
+                       bool rejected_seed_replay = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
@@ -398,13 +399,19 @@ public:
     void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position)
     {
         if (uncertified_hook_reject_active_) return;
-        if (mmf_reject_ci_position_.size() > 0 &&
-            mmf_reject_ci_position_.size() == ci_position.size() &&
-            (mmf_reject_ci_position_.array() == ci_position.array()).all()) {
+        if (rejectedMmfSeedPositionMatches(ci_position)) {
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
+    }
+
+    [[nodiscard]] bool rejectedMmfSeedPositionMatches(
+        const Eigen::VectorXd& ci_position) const
+    {
+        return mmf_reject_ci_position_.size() > 0 &&
+               mmf_reject_ci_position_.size() == ci_position.size() &&
+               (mmf_reject_ci_position_.array() == ci_position.array()).all();
     }
 
     /// Record the seed geometry of a rejected burst (see

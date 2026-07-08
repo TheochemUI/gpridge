@@ -722,9 +722,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool trap_detected, std::size_t ntrain_now,
                                      bool ci_is_energy_maximum,
                                      bool band_information_exhausted,
-                                     bool oie_acquisition_quiet) const
+                                     bool oie_acquisition_quiet,
+                                     bool rejected_seed_replay) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    if (rejected_seed_replay && !trap_detected) {
+        return false;
+    }
     bool soft_quiet = oie_acquisition_quiet;
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
@@ -1699,6 +1703,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                               oie_acquisition_quiet);
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
+            const bool rejected_seed_replay =
+                controller->rejectedMmfSeedPositionMatches(
+                    path.image(ci_image_idx).positions);
 
             if (!controller->shouldTrigger(
                     conv_force, /*ci_active=*/true,
@@ -1707,7 +1714,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::ciPosteriorConfident(path, ci_image_idx,
                                                  neb_config.ucb_kappa),
                     trap_detected, ntrain_now, ci_is_energy_max,
-                    band_information_exhausted, oie_acquisition_quiet)) {
+                    band_information_exhausted, oie_acquisition_quiet,
+                    rejected_seed_replay)) {
                 return;
             }
 
