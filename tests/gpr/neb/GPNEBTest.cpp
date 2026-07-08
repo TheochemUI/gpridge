@@ -1277,16 +1277,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.6,
                   /*chain_deficit=*/25.0),
               -1);
-    // A non-CI force explosion blocks convergence harder than the CI
-    // certificate even when the variance deficit is slightly smaller.
+    // A chain uncertainty certificate blocks harder than the CI certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
                   /*chain_deficit=*/1000.0),
               -1);
-    // CI-only convergence ignores non-CI force deficits, but the posterior
-    // variance certificate still binds the acquisition policy.
+    // CI-only progress still serves the CI uncertainty certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
@@ -1320,14 +1318,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               -1);
-    // Both certificates met: confirmation round at the predicted saddle
-    // candidate.
+    // Both certificates met: posterior acquisition can choose the next
+    // informative row.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
                   /*chain_deficit=*/0.5),
-              4);
+              -1);
     // Climbing inactive, no activation need: no chain priority.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
@@ -1431,7 +1429,7 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
             candidate_idx, path, variances, /*conv_tol=*/0.05,
             /*variance_threshold=*/0.01);
 
-    EXPECT_NEAR(candidate_deficit, 0.4, 1e-12);
+    EXPECT_NEAR(candidate_deficit, 0.1, 1e-12);
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, stale_marker_idx,
                   /*ci_activation_needs_oracle=*/false, candidate_idx,
@@ -1470,7 +1468,7 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
             ci_idx, path, variances, /*conv_tol=*/0.05,
             /*variance_threshold=*/0.01);
 
-    EXPECT_NEAR(local_deficit, 0.4, 1e-12);
+    EXPECT_NEAR(local_deficit, 0.1, 1e-12);
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, ci_idx,
                   /*ci_activation_needs_oracle=*/false,
@@ -1513,6 +1511,41 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
                   /*ci_candidate_idx=*/ci_idx,
                   /*ci_deficit=*/3.0, local_deficit,
                   /*saddle_handoff_needs_ci_oracle=*/true),
+              -1);
+}
+
+TEST(GPNEBTest, OieSaddleCertificateDeficitIgnoresForceOnlyResidual)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+
+    const int candidate_idx = 2;
+    path.image(candidate_idx).energy = 5.0;
+    path.image(candidate_idx).gradient << 0.0, -10.0;
+    path.computeNEBForces();
+
+    std::vector<double> variances(path.numImages(), 0.0);
+    variances[candidate_idx] = 0.001;
+
+    const double candidate_deficit =
+        gpr::neb::detail::oieSaddleCertificateDeficit(
+            candidate_idx, path, variances, /*conv_tol=*/0.05,
+            /*variance_threshold=*/0.01);
+
+    EXPECT_NEAR(candidate_deficit, 0.1, 1e-12);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/candidate_idx,
+                  /*ci_activation_needs_oracle=*/false, candidate_idx,
+                  candidate_deficit,
+                  /*chain_deficit=*/0.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false),
               -1);
 }
 
@@ -3170,6 +3203,34 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
     EXPECT_EQ(decision.image_index, 2);
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+}
+
+TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceCurrentCiConfirmation)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 0.3, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1);
+    ASSERT_EQ(fallback.image_index, 2);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
+
+    const auto decision = planner.selectPosteriorAcquisitionTarget(
+        fallback, /*image_index=*/3,
+        gpr::neb::detail::OieOracleSelectionArm::TPE,
+        /*ci_activation_needs_oracle=*/false);
+
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
 }
 
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
