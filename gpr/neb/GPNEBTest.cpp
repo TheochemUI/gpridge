@@ -4109,8 +4109,9 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    // Soft quiet blocked during post-reject backoff (Baker 01 thrash).
-    EXPECT_FALSE(shouldTriggerMmf(
+    // Free-function soft quiet is not gated by trap_backoff_active; the
+    // controller applies session-level re-open after force drop.
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/false, 0.0,
         /*trap_detected=*/false, /*trap_backoff_active=*/true, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
