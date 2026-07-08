@@ -4408,8 +4408,8 @@ TEST(OCINEBControllerTest, OieAcquisitionQuietUsesPosteriorScale)
 
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
 // Confident CI with surplus force leases; trap leases regardless of threshold.
-// Near-tol residual (within one force_tolerance of tol) does not lease — MMF
-// is not a convergence certifier on noise-scale residuals (eOn handover).
+// Residuals above the configured convergence tolerance stay lease-eligible;
+// noise/model uncertainty convergence is handled by the GP-NEB tolerance policy.
 TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
 {
     using gpr::neb::detail::shouldTriggerMmf;
@@ -4450,10 +4450,10 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                  /*current_threshold=*/0.36, true, false,
                                  false));
 
-    // Within one tol of convergence: no lease (not a certifier).
-    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/0.05149, true, 1, 8, true,
-                                  /*current_threshold=*/0.297106, false, false,
-                                  false));
+    // No fixed tolerance multiple creates an extra handoff dead band.
+    EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.05149, true, 1, 8, true,
+                                 /*current_threshold=*/0.297106, false, false,
+                                 false));
 
     // Band information exhausted (chain var at noise floor): adaptive
     // near-saddle threshold must not block (Baker 04 freeze, F_ci~0.5
@@ -4959,7 +4959,7 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
     // Force under the backoff bar (OIE progress) reopens soft quiet.
     const double progressed_force = 0.5 * controller.threshold();
     ASSERT_GT(controller.threshold(), progressed_force);
-    ASSERT_GT(progressed_force, 2.0 * cfg.force_tolerance);
+    ASSERT_GT(progressed_force, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
         progressed_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
