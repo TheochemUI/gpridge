@@ -318,7 +318,7 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
     int max_force_idx, double ci_force, double max_band_force, double conv_tol,
-    double max_chain_energy_variance, double fitted_signal_variance,
+    double max_chain_energy_variance, double posterior_variance_threshold,
     double inner_unc_relative)
 {
     if (!ci_active) return false;
@@ -341,7 +341,7 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     const bool acquisition_exhausted =
         detail::isBandInformationExhaustedForMmf(
             max_chain_energy_variance, /*likelihood_noise_variance=*/0.0,
-            fitted_signal_variance, inner_unc_relative);
+            posterior_variance_threshold, inner_unc_relative);
     if (acquisition_exhausted && std::isfinite(max_band_force) &&
         std::isfinite(conv_tol) && conv_tol > 0.0 &&
         max_band_force > conv_tol) {
@@ -5976,7 +5976,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     oracle_updates_current_path, path.numImages(),
                     hook_ci_evaluated, max_oracle_force_idx, ci_force_now,
                     max_oracle_force, config.conv_tol, hook_max_chain_var,
-                    fitted_magn_sigma2, config.inner_unc_relative)) {
+                    uncertainty_threshold, config.inner_unc_relative)) {
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
