@@ -815,8 +815,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
-    // Under the adaptive thr bar, residual is at near-saddle scale after OIE;
-    // allow re-lease (Baker 04: seed match froze F~0.4 under thr~0.8).
+    // Residuals inside the adaptive near-saddle bar can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff) {
         return false;
     }
