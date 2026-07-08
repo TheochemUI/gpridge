@@ -538,14 +538,16 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     if (std::getenv("GPR_TRACE_OBJ") != nullptr) {
                         static int obj_dbg = 0;
                         if (obj_dbg++ < 14) {
-                            int rk = 0, np = 0;
-                            MPI_Initialized(&np);
-                            if (np) {
+                            int rk = 0;
+                            int np = 1;
+#ifdef GPR_LINALG_SCALAPACK
+                            int mpi_initialized = 0;
+                            MPI_Initialized(&mpi_initialized);
+                            if (mpi_initialized) {
                                 MPI_Comm_rank(MPI_COMM_WORLD, &rk);
                                 MPI_Comm_size(MPI_COMM_WORLD, &np);
-                            } else {
-                                np = 1;
                             }
+#endif
                             if (rk == 0)
                                 std::fprintf(
                                     stderr,
