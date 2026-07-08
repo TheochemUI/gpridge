@@ -322,9 +322,6 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     double inner_unc_relative)
 {
     (void)oracle_updates_current_path;
-    (void)max_chain_energy_variance;
-    (void)fitted_signal_variance;
-    (void)inner_unc_relative;
     if (!ci_active) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
     // Acquisition-idle freeze: the picker returned no target while true force
@@ -334,6 +331,15 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     // while acquisition is still active.
     const bool acquisition_idle = (oracle_idx < 0);
     if (acquisition_idle && std::isfinite(max_band_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 &&
+        max_band_force > conv_tol) {
+        return true;
+    }
+    const bool acquisition_exhausted =
+        detail::isBandInformationExhaustedForMmf(
+            max_chain_energy_variance, /*likelihood_noise_variance=*/0.0,
+            fitted_signal_variance, inner_unc_relative);
+    if (acquisition_exhausted && std::isfinite(max_band_force) &&
         std::isfinite(conv_tol) && conv_tol > 0.0 &&
         max_band_force > conv_tol) {
         return true;
@@ -1003,6 +1009,21 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
         if (!(f_perp.lpNorm<Eigen::Infinity>() < conv_tol)) return false;
     }
     return true;
+}
+
+bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
+                                      double energy_force_tol,
+                                      double mep_force_tol)
+{
+    if (!hasTruePesSaddleEnergyCertificate(path, saddle_index,
+                                           energy_force_tol)) {
+        return false;
+    }
+    const double force_tol =
+        (std::isfinite(mep_force_tol) && mep_force_tol > 0.0)
+            ? mep_force_tol
+            : energy_force_tol;
+    return ciAdjacentPerpendicularForceConverged(path, saddle_index, force_tol);
 }
 
 bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
@@ -5992,27 +6013,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
                 bool hook_certified = false;
-                // The dimer's own certificate is the finalizer (classical
-                // OCI-NEB): a Helped burst with second-order evidence has
-                // converged the TRUE-force dimer onto a first-order saddle
-                // (force below tolerance, negative curvature along the
-                // certified min mode). The band's remaining role is
-                // bracketing and tangent seeding; band-side gates on this
-                // path (band-maximum energy, stencil fills, CI-adjacent
-                // perpendicular force) only veto true-force-certified
-                // saddles through wall-stuck discretization artifacts and
-                // unresolved far images.
-                // Mountain-pass necessity, not a band gate: any continuous
-                // reactant->product path has its maximum at or above the
-                // higher endpoint, so a certified saddle BELOW an endpoint
-                // is provably not the pass between these endpoints (a side
-                // saddle in another basin; Baker 08 accepted one at a
-                // negative forward barrier). Band-interior images are not
-                // consulted.
+                // A dimer/MMF burst is a local second-order saddle
+                // certificate. Final OCI-NEB convergence also requires the
+                // band to run through that saddle: the CI-adjacent true-PES
+                // perpendicular force certificate excludes off-path saddles
+                // while leaving spring-parallel force out of the MEP test.
                 const bool hook_pass_candidate =
-                    detail::isTruePesSaddleEnergyCandidate(
-                        path.image(hook_ci_idx).energy, path.image(0).energy,
-                        path.image(path.numImages() - 1).energy);
+                    detail::hasOieHookConvergenceCertificate(
+                        path, hook_ci_idx, config.conv_tol,
+                        detail::effectiveModelNoiseTolerance(config));
                 if (hook_converged && hook_pass_candidate) {
                     hook_certified = true;
                     result.converged = true;
@@ -6178,6 +6187,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ci_active &&
                         detail::hasTruePesSaddleEnergyCertificate(
                             path, fp_ci, config.conv_tol) &&
+                        detail::ciAdjacentPerpendicularForceConverged(
+                            path, fp_ci, fp_noise_tol) &&
                         std::isfinite(fp_ci_force) &&
                         fp_ci_force < fp_noise_tol;
                     if (fp_ci_ok) {
