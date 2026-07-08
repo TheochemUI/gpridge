@@ -418,6 +418,13 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
+        /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
+        /*max_chain_energy_variance=*/1.0, /*fitted_signal_variance=*/4.0,
+        /*inner_unc_relative=*/0.5));
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
         /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
@@ -1554,6 +1561,37 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
+TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, 0.20;
+    path.image(3).gradient << 0.0, 0.01;
+
+    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+
+    path.image(1).gradient << 0.0, 0.01;
+    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+
+    path.image(1).evaluated = false;
+    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+}
+
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
 {
     Eigen::VectorXd init(1), final_state(1);
@@ -1980,11 +2018,17 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
 TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/false));
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/true));
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/false, /*hook_certified=*/false));
+        /*hook_converged=*/true, /*hook_certified=*/true,
+        /*true_pes_saddle_energy_ok=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*true_pes_saddle_energy_ok=*/false));
 }
 
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)

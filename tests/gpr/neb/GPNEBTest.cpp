@@ -417,6 +417,14 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
         /*max_chain_energy_variance=*/10.0, /*fitted_signal_variance=*/4.0,
         /*inner_unc_relative=*/0.5));
+    // Low remaining acquisition variance: MMF becomes the information source.
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
+        /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
+        /*max_chain_energy_variance=*/1.0, /*fitted_signal_variance=*/4.0,
+        /*inner_unc_relative=*/0.5));
     // CI-quiet / band-loud: MMF must refine the CI.
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
@@ -1588,6 +1596,37 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
     path.image(1).evaluated = true;
     EXPECT_TRUE(
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
+}
+
+TEST(GPNEBTest, OieHookConvergenceRequiresAdjacentMepForces)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, 0.20;
+    path.image(3).gradient << 0.0, 0.01;
+
+    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+
+    path.image(1).gradient << 0.0, 0.01;
+    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+
+    path.image(1).evaluated = false;
+    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
 }
 
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
@@ -3838,12 +3877,14 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
     EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8,
                                   /*confident=*/false,
                                   /*current_threshold=*/0.2, false, false,
-                                  false, MmfInformationGate::Open, false,
-                                  /*band_information_exhausted=*/false));
+                                  false,
+                                  gpr::neb::detail::MmfInformationGate::Open,
+                                  false, /*band_information_exhausted=*/false));
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8,
                                  /*confident=*/false,
                                  /*current_threshold=*/0.2, false, false, false,
-                                 MmfInformationGate::Open, false,
+                                 gpr::neb::detail::MmfInformationGate::Open,
+                                 false,
                                  /*band_information_exhausted=*/true));
 }
 
