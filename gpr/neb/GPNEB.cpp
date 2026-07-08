@@ -612,11 +612,9 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
         (!chain_unmet || ci_certificate_deficit >= chain_certificate_deficit)) {
         return ci_candidate_idx;
     }
-    // Confirmation: when both uncertainty certificates are already met,
-    // still prefer the climbing-image candidate so the true-PES saddle is
-    // oracled before a free variance arm. Dropping this (always -1) made
-    // Baker 01 leave the mat26 path at outer 12 (worst=15 confirmation vs
-    // worst=13 arm=variance) and burn 200+ evals.
+    // Confirmation: when both uncertainty certificates are met, still oracle
+    // the climbing-image candidate so the true-PES saddle is bound before
+    // posterior exploration may move the acquisition elsewhere.
     if (!ci_unmet && !chain_unmet) return ci_candidate_idx;
     return -1;
 }
@@ -633,9 +631,8 @@ double oieSaddleCertificateDeficit(
 
     double deficit = 0.0;
     // Force residual binds the saddle certificate so a high-force climbing
-    // candidate is oracled before free variance arms (Baker 01 mat26 path
-    // at outer-12 confirmation of image 15). Variance alone left the
-    // high-force CI unsampled while arm=variance wandered.
+    // candidate is oracled before free variance arms. Variance alone is not a
+    // saddle certificate when the local force is still above tolerance.
     if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
         const double force = path.nebForce(saddle_candidate_idx).norm();
         if (force >= 0.0 && std::isfinite(force)) {
@@ -6203,10 +6200,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         /*current_has_second_order_certificate=*/false);
                 if (adj_perp_ok && block_collapsed_barrier &&
                     have_best_climb_positions) {
-                    // Restore only a near-saddle certified best. Restoring a
-                    // wall-scale high-energy snapshot (Baker 01 bar~37 eV)
-                    // after blocking a 0.53 eV shoulder detonates mag2 and
-                    // burns 100+ oracle calls. Refuse accept either way.
+                    // Restore only a near-saddle certified best. Wall-scale
+                    // high-energy snapshots are not useful recovery anchors
+                    // for a collapsed shoulder and can expand the GP signal
+                    // scale enough to stall acquisition. Refuse accept either
+                    // way.
                     const bool best_is_near_saddle =
                         std::isfinite(best_climb_barrier) &&
                         best_climb_barrier > 0.05 &&
