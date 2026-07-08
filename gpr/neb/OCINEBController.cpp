@@ -759,9 +759,12 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
     if (!std::isfinite(cfg_.trigger_factor) || cfg_.trigger_factor <= 0.0) {
         return;
     }
-    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
-        handoff_force * cfg_.trigger_factor <= cfg_.force_tolerance) {
-        return;
+    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0) {
+        const double minimum_seed_force =
+            cfg_.force_tolerance / cfg_.trigger_factor;
+        if (handoff_force <= minimum_seed_force) {
+            return;
+        }
     }
     initBaseline(handoff_force);
 }
