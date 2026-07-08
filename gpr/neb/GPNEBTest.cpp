@@ -2162,11 +2162,11 @@ TEST(GPNEBTest, BlocksCollapsedBarrierAcceptWithoutSecondOrder)
     using gpr::neb::detail::shouldBlockLowerBarrierAcceptForCertifiedBest;
     EXPECT_TRUE(shouldBlockLowerBarrierAcceptForCertifiedBest(
         /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.4, /*current_barrier=*/0.53, /*tol=*/0.051,
+        /*best_force=*/0.9, /*current_barrier=*/0.53, /*tol=*/0.051,
         /*second_order=*/false));
     EXPECT_FALSE(shouldBlockLowerBarrierAcceptForCertifiedBest(
         /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.4, /*current_barrier=*/0.53, /*tol=*/0.051,
+        /*best_force=*/0.9, /*current_barrier=*/0.53, /*tol=*/0.051,
         /*second_order=*/true));
     // Wall-scale high-force "best" does not block a lower correct channel.
     EXPECT_FALSE(shouldBlockLowerBarrierAcceptForCertifiedBest(

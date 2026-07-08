@@ -881,12 +881,13 @@ bool shouldBlockLowerBarrierAcceptForCertifiedBest(
     if (!(best_climb_barrier > current_barrier + barrier_collapse_margin_eV)) {
         return false;
     }
-    if (!(std::isfinite(chemistry_force_tol) && chemistry_force_tol > 0.0)) {
-        return false;
-    }
-    // Best was a near-saddle candidate, not a wall-scale high-force lock.
+    (void)chemistry_force_tol;
+    // Best was a near-saddle candidate (force under a few eV/A), not a
+    // wall-scale high-force lock. Baker 01's ~2.17 eV pass had CI force
+    // ~0.9 before collapse; a 10x conv_tol (~0.5) cutoff was too tight.
+    constexpr double near_saddle_force_cap = 2.0;  // eV/A
     return std::isfinite(best_climb_force) && best_climb_force > 0.0 &&
-           best_climb_force < 10.0 * chemistry_force_tol;
+           best_climb_force < near_saddle_force_cap;
 }
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
