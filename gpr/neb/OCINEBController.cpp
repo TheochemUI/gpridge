@@ -663,7 +663,8 @@ void OCINEBController::initBaseline(double baseline_force)
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
 }
 
-void OCINEBController::recordMmfHandoffForce(double handoff_force)
+void OCINEBController::recordMmfHandoffForce(double handoff_force,
+                                             bool oie_acquisition_quiet)
 {
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
     if (baselineSet()) {
@@ -672,6 +673,10 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
         // success/backoff. Re-baselining to every lower residual before the
         // first attempt sets threshold = trigger_factor * F_current so
         // F_current > threshold and the trigger chases the residual downward.
+        return;
+    }
+    if (oie_acquisition_quiet &&
+        handoff_force <= detail::kNearSaddleMmfForceCapEvA) {
         return;
     }
     // Ignore near-chemistry seeds for the initial baseline: a first handoff
@@ -1611,7 +1616,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             controller->updateStabilityForOuter(static_cast<long>(ci_image_idx),
                                                 outer_iter);
 
-            controller->recordMmfHandoffForce(conv_force);
             const std::size_t ntrain_now =
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             // OIE already ran this outer: advance two-step information gate.
@@ -1640,6 +1644,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.image(ci_image_idx).positions);
                 }
             }
+            controller->recordMmfHandoffForce(conv_force,
+                                              oie_acquisition_quiet);
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
 
