@@ -3074,6 +3074,20 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
+TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
+{
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::TPE),
+                 "tpe");
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::
+                         CurrentChainPriority),
+                 "current_chain");
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::None),
+                 "none");
+}
+
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
