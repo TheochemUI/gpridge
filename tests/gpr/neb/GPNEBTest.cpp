@@ -4207,16 +4207,16 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/13.9597,
         /*keep_force_improving_burst=*/false));
 
-    // With keep_force_improving (production default): thr bar is not a
-    // recovery veto — force improvement + EMD trust is enough.
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // The adaptive bar remains the recovery acceptance boundary even when
+    // force-improving recovery retention is enabled.
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/8.55764, /*recovery_force=*/2.33858,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,

@@ -48,11 +48,10 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // Chemical/algorithmic requirement: NEB force at the CI must strictly
     // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
-    // keep_force_improving_burst: accept any force-improving phase inside
-    // the EMD trust ball. The adaptive near-saddle bar is a lease trigger,
-    // not a recovery veto — voiding this flag forced thr-bar rejections of
-    // real saddle progress (Baker 01: min curv < 0, F not under thr).
-    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
+    (void)keep_force_improving_burst;
+    // Recovery remains tied to the adaptive near-saddle bar; otherwise any
+    // force-improving off-path phase can move the CI into a different basin.
+    if (acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
         !(recovery_force < acceptance_force_threshold)) {
         return false;
