@@ -312,8 +312,14 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
                                       bool helped_angle_certified,
                                       double final_mode_curvature)
 {
+    // Angle-certified Helped is always a saddle.
     if (helped_angle_certified) return true;
-    if (status == MMFStatus::Helped) return false;
+    // Force below tol + negative min-mode curvature is a second-order
+    // saddle certificate for both Helped (Baker 06/12: force~0.03, curv<0,
+    // omega~0.5 → angle_certified=0) and recovery handbacks. Refusing all
+    // non-angle-certified Helped left crit_v121 06/12 Helped thrice then
+    // wall-timeout with no Converged:yes.
+    (void)status;
     const bool negative_mode_curvature =
         std::isfinite(final_mode_curvature) && final_mode_curvature < 0.0;
     return force_certified && negative_mode_curvature;
@@ -804,11 +810,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure F→F reject lock is GLOBAL until Helped or noise-floor exhaust.
-    // CI-scoped lock re-armed on every climbing-image migration and burned
-    // 20 non-Helped bursts on Baker 01 (v120) / 27 bursts + 639 dimer
-    // oracles on Baker 02. Soft-quiet/confidence stays CI-scoped below.
-    if (pure_reject_lock_ && !band_information_exhausted) {
+    // Pure F→F lock on the rejected CI until Helped or noise-floor exhaust.
+    // Global lock (crit_v121) froze multi-Helped systems into wall timeout
+    // when acceptance failed to terminate; CI-scope + exhaust escape keeps
+    // soft/quiet thrash bounded without blocking later Helped leases.
+    if (pure_reject_lock_ && reject_gate_applies_to_ci &&
+        !band_information_exhausted) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
