@@ -4098,19 +4098,19 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
-    // Soft OIE-quiet near-saddle lease (Baker 06 class).
+    // Soft OIE-quiet near-saddle lease.
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
     // Soft quiet is bounded by the adaptive threshold, not by an absolute
-    // force cutoff.
+    // force cutoff. A quiet stall must not void that bar either.
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
@@ -4523,7 +4523,7 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
 
     controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
                                      /*oie_acquisition_quiet=*/true);
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/43,
@@ -4533,7 +4533,7 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
 }
 
 TEST(OCINEBControllerTest,
-     PostRejectSoftQuietStallReleasesAfterTrainingGrowth)
+     PostRejectSoftQuietStallKeepsAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4569,11 +4569,17 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(quiet_stalled_force,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(quiet_stalled_force, controller.threshold());
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         quiet_stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(controller.shouldTrigger(
+        quiet_stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/true,
         /*oie_acquisition_quiet=*/true));
 }
 
@@ -4605,7 +4611,7 @@ TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
     controller.noteMmfTrainingGrowth(/*ntrain_now=*/46);
     controller.recordMmfHandoffForce(second_reject_force,
                                      /*oie_acquisition_quiet=*/true);
-    ASSERT_TRUE(controller.shouldTrigger(
+    ASSERT_FALSE(controller.shouldTrigger(
         second_reject_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
         /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
@@ -4665,8 +4671,18 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
 
     ci_position << 1.0, 2.5;
     EXPECT_FALSE(controller.rejectedMmfSeedPositionMatches(ci_position));
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         rejected_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false));
+    const double progressed_force = 0.5 * controller.threshold();
+    ASSERT_GT(controller.threshold(), progressed_force);
+    ASSERT_GT(progressed_force, 2.0 * cfg.force_tolerance);
+    EXPECT_TRUE(controller.shouldTrigger(
+        progressed_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
         /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
