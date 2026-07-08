@@ -347,13 +347,13 @@ bool isMmfAdaptiveThresholdSeeded(double current_threshold)
 }
 
 bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
-                                        bool reject_gate_applies_to_ci,
                                         bool improved_under_backoff,
                                         bool improved_since_pure_reject)
 {
-    // Reopen pure-lock under the adaptive threshold or when the residual
-    // drops below the pure-reject force recorded for the handoff.
-    return pure_reject_lock && reject_gate_applies_to_ci &&
+    // Pure-lock is global: reopen under the adaptive threshold or when the
+    // residual drops below the pure-reject force recorded for the handoff.
+    // CI-scoped reopen let climbing-image hops re-arm thrash on Baker 01.
+    return pure_reject_lock &&
            (improved_under_backoff || improved_since_pure_reject);
 }
 
@@ -842,17 +842,18 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure restore-reject lock: reopen under thr, residual below pure-reject
-    // force, or noise-floor exhaust.
-    if (pure_reject_lock_ && reject_gate_applies_to_ci &&
-        !improved_under_backoff && !improved_since_pure_reject &&
-        !band_information_exhausted) {
+    // Pure F→F reject lock is GLOBAL until residual under thr / pure-reject
+    // force, or noise-floor exhaust. CI-scoped lock re-armed on every
+    // climbing-image hop and burned 20–36 non-Helped bursts on Baker 01.
+    // Soft-quiet / rejected-seed remain CI-scoped below.
+    if (pure_reject_lock_ && !improved_under_backoff &&
+        !improved_since_pure_reject && !band_information_exhausted) {
         return false;
     }
     const bool pure_reject_progress_release =
         detail::shouldLeaseAfterPureRejectProgress(
-            pure_reject_lock_, reject_gate_applies_to_ci,
-            improved_under_backoff, improved_since_pure_reject);
+            pure_reject_lock_, improved_under_backoff,
+            improved_since_pure_reject);
     if (pure_reject_progress_release) {
         return true;
     }
@@ -1684,10 +1685,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
-        // Keep the pre-burst near-saddle bar. Partial recovery without Helped
-        // remains guarded by training growth, rejected-seed replay, and the
-        // adaptive backoff bar; it does not become a pure restore-reject lock
-        // because the chain state advanced.
+        // Partial recovery without Helped advanced the chain force. Re-seed
+        // the adaptive bar from the improved residual so soft-quiet re-open
+        // requires further force drop. Leaving thr at the pre-burst wall-scale
+        // bar re-leases immediately (post << thr) and burned 19×~32 dimer
+        // oracles on Baker 24 plateauing at F≈5.9 without Helped.
+        if (std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
+            std::isfinite(cfg_.trigger_factor) && cfg_.trigger_factor > 0.0) {
+            initBaseline(threshold_post_force);
+        }
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
