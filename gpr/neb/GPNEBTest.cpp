@@ -2911,6 +2911,29 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentChainPriority)
               1);
 }
 
+TEST(GPNEBTest, OieRejectedProposalRequestsForceQuality)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    rejected.image_index = 1;
+    rejected.positions = Eigen::VectorXd::Ones(2);
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto decision = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/2);
+
+    ASSERT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
+    EXPECT_TRUE(decision.requires_force_quality);
+}
+
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
