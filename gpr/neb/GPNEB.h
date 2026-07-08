@@ -729,7 +729,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 /// bound on the MEP nearby and refutes nothing.
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
                                                      int saddle_index,
-                                                     double force_quiet_tol);
+                                                     double force_quiet_tol,
+                                                     bool force_quiet_adjacent =
+                                                         false);
 
 /// MEP certificate: every interior CI-adjacent image must carry a current
 /// true-PES gradient whose perpendicular component is below ~conv_tol~.
