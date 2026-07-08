@@ -6194,8 +6194,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         /*current_has_second_order_certificate=*/false);
                 if (adj_perp_ok && block_collapsed_barrier &&
                     have_best_climb_positions) {
-                    // Restore the higher certified climb and keep searching.
-                    if (detail::restoreOiePathPositions(
+                    // Restore only a near-saddle certified best. Restoring a
+                    // wall-scale high-energy snapshot (Baker 01 bar~37 eV)
+                    // after blocking a 0.53 eV shoulder detonates mag2 and
+                    // burns 100+ oracle calls. Refuse accept either way.
+                    const bool best_is_near_saddle =
+                        std::isfinite(best_climb_barrier) &&
+                        best_climb_barrier > 0.05 &&
+                        best_climb_barrier < 10.0 &&
+                        std::isfinite(best_climb_oracle_force) &&
+                        best_climb_oracle_force > 0.0 &&
+                        best_climb_oracle_force < 2.0;
+                    if (best_is_near_saddle &&
+                        detail::restoreOiePathPositions(
                             path, best_climb_positions,
                             /*preserve_climbing_marker=*/true)) {
                         path.computeNEBForces();
