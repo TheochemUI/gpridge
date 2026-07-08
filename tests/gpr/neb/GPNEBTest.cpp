@@ -4614,15 +4614,23 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
 TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
-        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/true));
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/true,
+        /*adaptive_threshold_seeded=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
-        gpr::neb::MMFStatus::Skipped, /*force_improved=*/true));
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/true,
+        /*adaptive_threshold_seeded=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
-        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false));
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
-        gpr::neb::MMFStatus::PositiveCurvature, /*force_improved=*/false));
+        gpr::neb::MMFStatus::PositiveCurvature, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
-        gpr::neb::MMFStatus::Helped, /*force_improved=*/false));
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Helped, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
