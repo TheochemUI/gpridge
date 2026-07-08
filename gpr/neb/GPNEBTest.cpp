@@ -2124,6 +2124,20 @@ TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
         /*best_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
+TEST(GPNEBTest, ActiveOieRestartPrefersLowerForceLatestClimb)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/8.03, /*latest_climb_force=*/2.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05, /*latest_climb_force=*/2.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05,
+        /*latest_climb_force=*/std::numeric_limits<double>::infinity()));
+}
+
 TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
