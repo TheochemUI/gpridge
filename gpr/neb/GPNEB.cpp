@@ -836,7 +836,8 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
     if (!(ci_gp_force < 1.0)) return false;
     // Residual-force scale vs sqrt(energy variance): excludes early exploration
-    // where CI is accidentally low while max force is still wall-scale.
+    // where CI is accidentally low while max_F is still O(100) (Baker 17 outer0
+    // F~263, var~331 → 2*sqrt(v)~36). See derive_late_ridge_force_scale.py.
     // Calibrated screen, not a derived tolerance: the 2.0 was fitted
     // against observed force scales with an implied 1 A displacement
     // (derive_late_ridge_force_scale.py), so the length conversion is
@@ -924,19 +925,6 @@ bool shouldBlockLowerBarrierAcceptForCertifiedBest(
     (void)chemistry_force_tol;
     return std::isfinite(best_climb_force) && best_climb_force > 0.0 &&
            best_climb_ci_idx > 0;
-}
-
-bool shouldPreferCertifiedLowerBarrierBest(bool have_best_climb_positions,
-                                           int best_climb_ci_idx,
-                                           double best_climb_barrier,
-                                           double current_barrier)
-{
-    if (!have_best_climb_positions || best_climb_ci_idx <= 0) return false;
-    if (!std::isfinite(best_climb_barrier) ||
-        !std::isfinite(current_barrier)) {
-        return false;
-    }
-    return best_climb_barrier < current_barrier;
 }
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
@@ -1028,7 +1016,7 @@ bool shouldSkipOieInnerAfterRejectedHookAttempt(bool hook_ran,
 bool shouldRetainOieBestClimbSnapshot(
     bool ci_active, double candidate_force, double best_climb_force,
     bool true_saddle_energy_certificate, double candidate_barrier,
-    double best_climb_barrier, bool mmf_handoff_snapshot)
+    double best_climb_barrier)
 {
     if (!(ci_active && true_saddle_energy_certificate &&
           std::isfinite(candidate_force) && candidate_force > 0.0 &&
@@ -1036,12 +1024,10 @@ bool shouldRetainOieBestClimbSnapshot(
         return false;
     }
     // Do not let a lower-force collapsed shoulder replace a higher-energy
-    // certified climb. MMF handoff snapshots carry dimer-guided saddle
-    // provenance, so a lower certified branch can replace a higher retained
-    // branch without a numeric barrier cap.
+    // certified climb.
     if (std::isfinite(best_climb_barrier) &&
         std::isfinite(candidate_barrier) &&
-        best_climb_barrier > candidate_barrier && !mmf_handoff_snapshot) {
+        best_climb_barrier > candidate_barrier) {
         return false;
     }
     return true;
@@ -6775,41 +6761,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::isfinite(hook_ci_force_linf) &&
                     std::isfinite(config.conv_tol) &&
                     hook_ci_force_linf < config.conv_tol;
-                bool hook_certified =
+                const bool hook_certified =
                     hook_chemistry_quiet ||
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
                         detail::effectiveModelNoiseTolerance(config));
-                bool hook_blocked_by_lower_best = false;
-                const double hook_accept_barrier =
-                    climbRestartBarrier(hook_ci_idx);
-                if (hook_certified &&
-                    detail::shouldPreferCertifiedLowerBarrierBest(
-                        have_best_climb_positions, best_climb_ci_idx,
-                        best_climb_barrier, hook_accept_barrier) &&
-                    detail::restoreOiePathPositions(
-                        path, best_climb_positions,
-                        /*preserve_climbing_marker=*/true)) {
-                    path.computeNEBForces();
-                    recordLatestClimbRestartSnapshot(
-                        best_climb_ci_idx, /*from_drift=*/false);
-                    band_optimizer.reset();
-                    frozen_sweep = false;
-                    hook_reparam_pending = true;
-                    hook_reparam_anchor_idx = best_climb_ci_idx;
-                    hook_moved_chain = false;
-                    if (hook_added_training && session &&
-                        session->rollbackTrainingObservations(
-                            pre_hook_training_rows)) {
-                        session->refreshCovarianceCache();
-                    }
-                    if (config.outer_iter_hook_reject && session) {
-                        config.outer_iter_hook_reject(path, hook_ci_idx, outer,
-                                                      *session);
-                    }
-                    hook_certified = false;
-                    hook_blocked_by_lower_best = true;
-                }
                 if (hook_certified) {
                     result.converged = true;
                     result.convergence_status =
@@ -6824,8 +6780,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     push_composition_trace();
                     break;
                 }
-                if (!hook_blocked_by_lower_best &&
-                    detail::shouldRestoreRejectedOieHookConvergence(
+                if (detail::shouldRestoreRejectedOieHookConvergence(
                         hook_converged, hook_certified)) {
                     if (detail::restoreOiePathPositions(
                             path, pre_hook_positions,
@@ -6908,8 +6863,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ci_active, hook_ci_merit_force, best_climb_oracle_force,
                         detail::hasTruePesSaddleEnergyCertificate(
                             path, hook_ci_idx, config.conv_tol),
-                        climbRestartBarrier(hook_ci_idx), best_climb_barrier,
-                        /*mmf_handoff_snapshot=*/true)) {
+                        climbRestartBarrier(hook_ci_idx), best_climb_barrier)) {
                     best_climb_oracle_force = hook_ci_merit_force;
                     recordBestClimbRestartSnapshot(hook_ci_idx);
                 }
