@@ -88,6 +88,19 @@ bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
     return (recovery_force - force_tolerance) <= force_tolerance;
 }
 
+bool shouldRejectUncertifiedHelpedDisplacement(bool dimer_converged,
+                                               bool helped_angle_certified,
+                                               double helped_displacement,
+                                               double max_displacement)
+{
+    if (!dimer_converged || helped_angle_certified) return false;
+    if (!std::isfinite(max_displacement) || max_displacement <= 0.0) {
+        return false;
+    }
+    return !std::isfinite(helped_displacement) ||
+           helped_displacement > max_displacement;
+}
+
 /// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
 /// that improves the worse metric can advance (Baker 15: all-phase reject
 /// when NEB-only baseline was already low while the true residual stayed
@@ -987,8 +1000,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // forbidden: nothing in the algorithm may depend on the band image count.
     // The fixed physical bound still stops a burst from wandering arbitrarily
     // far into a neighbouring basin; a burst that force-converges onto a
-    // negative-curvature saddle commits past it (cert_disp_override below), and
-    // the basin/energy guard rejects downhill run-aways independently.
+    // angle-certified saddle commits past it, and the basin/energy guard
+    // rejects downhill run-aways independently.
     const double burst_disp_cap = cfg_.max_burst_displacement;
 
     path.computeNEBForces();
@@ -1307,15 +1320,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             : std::numeric_limits<double>::infinity();
     const bool dimerAngleCertified =
         found_saddle_mode && dimer.isMinModeAngleCertified();
-    // The EMD displacement cap is an anti-run-away heuristic for downhill
-    // modes that drag the CI off the path. A force-converged burst with a
-    // negative-curvature mode is accepted even when the displacement exceeds
-    // the chain-spacing cap; the basin guard still rejects downhill moves that
-    // descend below the seed CI energy.
-    const bool cert_disp_override = dimer.getConverged() && found_saddle_mode;
+    // The EMD displacement cap is an anti-run-away heuristic for modes that
+    // drag the CI off the path. Angle-certified saddles may exceed the local
+    // displacement guard; force-only Helped remains localized.
     const bool helped_ran_away =
-        burst_disp_cap > 0.0 && !cert_disp_override &&
-        (!std::isfinite(helped_emd_disp) || helped_emd_disp > burst_disp_cap);
+        detail::shouldRejectUncertifiedHelpedDisplacement(
+            dimer.getConverged(), dimerAngleCertified, helped_emd_disp,
+            burst_disp_cap);
 
     const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
