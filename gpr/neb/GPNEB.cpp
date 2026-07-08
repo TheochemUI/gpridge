@@ -6535,7 +6535,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.computeNEBForces();
                     }
                 }
+                // Chemistry-quiet CI after a second-order MMF help: eOn CI-only
+                // acceptance. Neighbor spring/perp residuals after a single-
+                // image burst must not veto (Baker 12: Helped F->0.039 then
+                // hook_reject via adj-perp, mat26 greened the same help).
+                const double hook_ci_force_linf =
+                    (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
+                     path.nebForce(hook_ci_idx).size() > 0)
+                        ? path.nebForce(hook_ci_idx).cwiseAbs().maxCoeff()
+                        : std::numeric_limits<double>::infinity();
+                const bool hook_energy_ok =
+                    detail::hasTruePesSaddleEnergyCertificate(
+                        path, hook_ci_idx, config.conv_tol,
+                        /*force_quiet_adjacent=*/true);
+                const bool hook_chemistry_quiet =
+                    hook_converged && hook_energy_ok &&
+                    std::isfinite(hook_ci_force_linf) &&
+                    std::isfinite(config.conv_tol) &&
+                    hook_ci_force_linf < config.conv_tol;
                 const bool hook_certified =
+                    hook_chemistry_quiet ||
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
                         detail::effectiveModelNoiseTolerance(config));
