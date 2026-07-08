@@ -718,15 +718,6 @@ void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
-    // Cap the adaptive bar so wall-scale activation seeds cannot open
-    // confidence leases at ordinary residuals (Baker 01: F_seed~500 →
-    // thr~172 leased pure-reject dimers at F~1.5). 50*tol ≈ 2.57 for the
-    // Baker production force_tol and still admits Baker 06 Helped at F~1.6.
-    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
-        std::isfinite(current_threshold_) && current_threshold_ > 0.0) {
-        current_threshold_ =
-            std::min(current_threshold_, 50.0 * cfg_.force_tolerance);
-    }
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
@@ -1623,7 +1614,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // because the chain state advanced.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
-        noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+        mmf_reject_ci_position_.resize(0);
+        mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = true;
         pure_reject_lock_ =
