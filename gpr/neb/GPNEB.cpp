@@ -499,6 +499,23 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     return false;
 }
 
+bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+    bool controller_requests_handoff, bool ci_active, int ci_idx, int n_images,
+    double ci_force, double conv_tol, double max_chain_energy_variance,
+    double posterior_variance_threshold)
+{
+    if (controller_requests_handoff) return true;
+    if (!ci_active) return false;
+    if (ci_idx <= 0 || ci_idx >= n_images - 1) return false;
+    if (!(std::isfinite(conv_tol) && conv_tol > 0.0 &&
+          std::isfinite(ci_force) && ci_force > conv_tol &&
+          ci_force <= kNearSaddleMmfForceCapEvA)) {
+        return false;
+    }
+    return isOieAcquisitionQuietForMmf(max_chain_energy_variance,
+                                       posterior_variance_threshold);
+}
+
 double observationEnergyVariance(const gpr::Observation& variance)
 {
     if (variance.E.rows() > 0 && variance.E.cols() > 0) {
@@ -5297,12 +5314,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
                     return false;
                 }
+                const double ci_force = path.nebForce(ci_idx).norm();
+                bool controller_requests_handoff =
+                    config.outer_iter_hook != nullptr;
                 if (config.current_ci_oracle_priority) {
-                    const double ci_force = path.nebForce(ci_idx).norm();
-                    return config.current_ci_oracle_priority(path, ci_idx,
-                                                             outer, ci_force);
+                    controller_requests_handoff =
+                        config.current_ci_oracle_priority(path, ci_idx, outer,
+                                                          ci_force);
                 }
-                return config.outer_iter_hook != nullptr;
+                return detail::shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+                    controller_requests_handoff, ci_active, ci_idx,
+                    path.numImages(), ci_force, config.conv_tol, max_chain_var,
+                    uncertainty_threshold);
             }();
             double ci_certificate_deficit =
                 detail::oieSaddleCertificateDeficit(
