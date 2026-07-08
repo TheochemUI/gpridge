@@ -16,6 +16,8 @@
 #include <functional>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -98,6 +100,29 @@ public:
     }
 
 private:
+    template <typename T>
+    struct dependent_false : std::false_type {};
+
+    template <typename Result>
+    static std::tuple<double, rgpot::types::AtomMatrix, double>
+    normalize_rgpot_result(Result&& result)
+    {
+        using Decayed = std::decay_t<Result>;
+        constexpr std::size_t arity = std::tuple_size<Decayed>::value;
+        if constexpr (arity == 2) {
+            auto [energy, forces] = std::forward<Result>(result);
+            return {energy, std::move(forces), 0.0};
+        } else if constexpr (arity == 3) {
+            auto [energy, forces, pot_variance] =
+                std::forward<Result>(result);
+            return {energy, std::move(forces), pot_variance};
+        } else {
+            static_assert(dependent_false<Decayed>::value,
+                          "rgpot potential must return (energy, forces) or "
+                          "(energy, forces, variance)");
+        }
+    }
+
     template <typename Caller>
     static PotentialWrapper from_rgpot_caller(Caller caller)
     {
@@ -125,9 +150,9 @@ private:
                     }
                 }
 
-                // Call the rgpot potential (energy, forces, variance)
-                auto [energy, forces, pot_variance] =
-                    caller(positions, atmtypes, cell);
+                // Call the rgpot potential and normalize optional variance.
+                auto [energy, forces, pot_variance] = normalize_rgpot_result(
+                    caller(positions, atmtypes, cell));
 
                 // Write back energy
                 if (U) *U = energy;

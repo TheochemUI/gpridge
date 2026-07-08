@@ -6,12 +6,39 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <tuple>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "../EONPotential/Morse.h"
 
 namespace gpr {
 namespace tests {
+
+namespace {
+
+struct PairRgPot {
+    std::pair<double, rgpot::types::AtomMatrix> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        rgpot::types::AtomMatrix forces(positions.rows(), 3);
+        forces.setConstant(2.0);
+        return {3.5, forces};
+    }
+};
+
+struct TupleRgPot {
+    std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        rgpot::types::AtomMatrix forces(positions.rows(), 3);
+        forces.setConstant(-4.0);
+        return {7.25, forces, 0.125};
+    }
+};
+
+}  // namespace
 
 TEST(PotentialWrapperTest, WrapMorsePotential)
 {
@@ -78,6 +105,50 @@ TEST(PotentialWrapperTest, WrapLambdaPotential)
 TEST(PotentialWrapperTest, NullFunctionThrows)
 {
     EXPECT_THROW(pot::PotentialWrapper(nullptr), std::invalid_argument);
+}
+
+TEST(PotentialWrapperTest, RgpotPairReturnDefaultsVariance)
+{
+    PairRgPot pot;
+    auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
+
+    const long N = 2;
+    double R[6] = {1., 2., 3., 4., 5., 6.};
+    int atomicNrs[2] = {1, 1};
+    double F[6] = {};
+    double U = 0.;
+    double variance = -1.;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    wrapped.force(N, R, atomicNrs, F, &U, &variance, box);
+
+    EXPECT_DOUBLE_EQ(U, 3.5);
+    EXPECT_DOUBLE_EQ(variance, 0.0);
+    for (double value : F) {
+        EXPECT_DOUBLE_EQ(value, 2.0);
+    }
+}
+
+TEST(PotentialWrapperTest, RgpotTupleReturnPreservesVariance)
+{
+    TupleRgPot pot;
+    auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
+
+    const long N = 2;
+    double R[6] = {1., 2., 3., 4., 5., 6.};
+    int atomicNrs[2] = {1, 1};
+    double F[6] = {};
+    double U = 0.;
+    double variance = -1.;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    wrapped.force(N, R, atomicNrs, F, &U, &variance, box);
+
+    EXPECT_DOUBLE_EQ(U, 7.25);
+    EXPECT_DOUBLE_EQ(variance, 0.125);
+    for (double value : F) {
+        EXPECT_DOUBLE_EQ(value, -4.0);
+    }
 }
 
 } /* namespace tests */
