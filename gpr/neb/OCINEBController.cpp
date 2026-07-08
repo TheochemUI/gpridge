@@ -700,25 +700,25 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // Soft quiet: at most kMaxSoftQuietRejects rejected soft leases per
-    // session. Further soft attempts after that budget still recovery-reject
-    // on Baker 01 (10+ bursts, 40-70 oracle each). After the budget,
-    // only posterior confidence / noise-floor / trap may re-lease.
-    bool soft_quiet = oie_acquisition_quiet &&
-                      soft_quiet_reject_count_ < kMaxSoftQuietRejects;
+    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, only trap or
+    // noise-floor exhaustion may re-lease (Baker 01 thrash via confidence
+    // after soft quiet was already capped).
+    const bool reject_budget_exhausted =
+        mmf_reject_count_ >= kMaxMmfRejectsBeforeConfidenceBlock;
+    bool soft_quiet = oie_acquisition_quiet && !reject_budget_exhausted;
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
-        // After a reject, also require residual under the half-force
-        // backoff threshold before the next soft attempt.
         const bool improved_under_backoff =
             std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
             std::isfinite(convForce) && convForce <= current_threshold_;
         soft_quiet = improved_under_backoff;
     }
+    const bool confident =
+        ci_posterior_confident && !reject_budget_exhausted;
     return detail::shouldTriggerMmf(
-        cfg_, convForce, ci_active, climbingImage, numImages,
-        ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
-        ci_is_energy_maximum, band_information_exhausted, soft_quiet);
+        cfg_, convForce, ci_active, climbingImage, numImages, confident,
+        current_threshold_, trap_detected, trap_backoff_active_,
+        trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
+        band_information_exhausted, soft_quiet);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -805,6 +805,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
+    soft_quiet_reject_count_ = 0;
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     ntrain_at_last_mmf_reject_ = 0;
 }
@@ -819,6 +820,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
+    ++soft_quiet_reject_count_;
     // Training snapshot is set by the caller (run / outer hook) via
     // noteMmfRejectTrainingSnapshot — gate transitions there.
 }
