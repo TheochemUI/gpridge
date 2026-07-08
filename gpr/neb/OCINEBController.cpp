@@ -758,11 +758,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool same_pure_reject_marker =
         mmf_reject_climbing_image_ < 0 || climbingImage < 0 ||
         climbingImage == mmf_reject_climbing_image_;
-    // Pure restore-reject on this climbing-image marker: no soft-quiet,
-    // confidence, noise-floor, or trap re-lease until Helped (Baker 01
-    // thrash: arm=none and fixed-point trap each re-fired 30+ oracle
-    // restore-rejects). A moved CI marker is a new saddle handoff.
-    if (pure_reject_lock_ && same_pure_reject_marker) {
+    // A pure restore-reject suppresses soft-quiet/confidence leases only for
+    // the same rejected seed marker and only while the residual remains above
+    // the learned backoff bar. A moved marker is a new saddle handoff.
+    if (pure_reject_lock_ && same_pure_reject_marker &&
+        !improved_under_backoff && !trap_detected &&
+        !band_information_exhausted) {
         return false;
     }
     // After a non-Helped burst, soft quiet and posterior-confidence leases
