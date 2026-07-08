@@ -740,15 +740,24 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         // F_current > threshold and the trigger chases the residual downward.
         return;
     }
-    // Always seed baseline on the first non-near-tol handoff, including
-    // OIE-quiet residuals. Without a baseline, soft quiet can lease at high
-    // residuals with no adaptive bound. Soft quiet still requires force under
-    // threshold once baseline is set.
+    // Seed baseline only on near-saddle residuals. Wall-scale activation
+    // forces (Baker 01: F~500–1000) must not set threshold = 0.31*F ≈ 170
+    // so that ordinary residuals F~1.5 lease pure-reject dimers. Bound the
+    // seed by the same chemistry force scale as the 2*tol dead band, times
+    // the eOn trigger factor inverse so threshold lands near ~10*tol.
     const double min_seed =
         (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
             ? 5.0 * cfg_.force_tolerance
             : 0.25;
     if (handoff_force < min_seed) {
+        return;
+    }
+    const double max_seed =
+        (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
+         std::isfinite(cfg_.trigger_factor) && cfg_.trigger_factor > 0.0)
+            ? (20.0 * cfg_.force_tolerance) / cfg_.trigger_factor
+            : 5.0;
+    if (handoff_force > max_seed) {
         return;
     }
     initBaseline(handoff_force);
