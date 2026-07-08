@@ -612,7 +612,12 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
         (!chain_unmet || ci_certificate_deficit >= chain_certificate_deficit)) {
         return ci_candidate_idx;
     }
-    if (!ci_unmet && !chain_unmet) return -1;
+    // Confirmation: when both uncertainty certificates are already met,
+    // still prefer the climbing-image candidate so the true-PES saddle is
+    // oracled before a free variance arm. Dropping this (always -1) made
+    // Baker 01 leave the mat26 path at outer 12 (worst=15 confirmation vs
+    // worst=13 arm=variance) and burn 200+ evals.
+    if (!ci_unmet && !chain_unmet) return ci_candidate_idx;
     return -1;
 }
 

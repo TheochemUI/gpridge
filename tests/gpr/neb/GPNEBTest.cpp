@@ -1318,14 +1318,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               -1);
-    // Both certificates met: posterior acquisition can choose the next
-    // informative row.
+    // Both certificates met: still confirm the climbing-image candidate on
+    // the true PES before free posterior acquisition (Baker 01 mat26 path).
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
                   /*chain_deficit=*/0.5),
-              -1);
+              4);
     // Climbing inactive, no activation need: no chain priority.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
