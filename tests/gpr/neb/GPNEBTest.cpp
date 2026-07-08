@@ -4504,13 +4504,17 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
         /*ci_is_energy_maximum=*/false,
         /*band_information_exhausted=*/true));
 
-    // Trap path bypasses the threshold bound.
+    // Trap path bypasses the adaptive thr bar within residual-scale
+    // (100*force_tol). Wall-scale residuals must not trap-lease.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, false,
                                  /*current_threshold=*/0.297106, true, false,
                                  false));
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/2.5, true, 1, 8, false,
                                  /*current_threshold=*/0.36, true, false,
                                  false));
+    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/13.0, true, 1, 8, false,
+                                  /*current_threshold=*/0.36, true, false,
+                                  false));
 
     // No fixed tolerance multiple creates an extra handoff dead band.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.05149, true, 1, 8, true,
