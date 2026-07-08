@@ -449,7 +449,9 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
         /*hook_ci_evaluated=*/false, /*max_force_idx=*/8,
         /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
-    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+    // Near-saddle residual opens even when acquisition is active off-CI
+    // (Baker 06 rejected-arm stall). Controller still arbitrates the lease.
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/8,
         /*oracle_updates_current_path=*/true, /*n_images=*/18,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
@@ -4060,8 +4062,7 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Energy maxima still require posterior confidence or exhausted band
-// information; energy ordering alone is not an MMF lease.
+// Energy maxima alone are not an MMF lease; OIE-quiet near-saddle residual is.
 TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
 {
     using gpr::neb::detail::shouldTriggerMmf;
@@ -4084,6 +4085,34 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
+    // Soft OIE-quiet near-saddle lease (Baker 06 class).
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F_near, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true, false,
+        /*oie_acquisition_quiet=*/true));
+    // Soft quiet must not lease wall-scale force (Baker 15 thrash).
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, F_wall, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true, false,
+        /*oie_acquisition_quiet=*/true));
+    // Soft quiet keeps adaptive threshold (unlike noise-floor exhaustion).
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, F_near, true, 1, 16, /*confident=*/false,
+        /*current_threshold=*/0.5, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true, false,
+        /*oie_acquisition_quiet=*/true));
+}
+
+TEST(OCINEBControllerTest, OieAcquisitionQuietUsesPosteriorScale)
+{
+    using gpr::neb::detail::isOieAcquisitionQuietForMmf;
+
+    EXPECT_TRUE(isOieAcquisitionQuietForMmf(/*chain_var=*/0.09,
+                                            /*posterior_threshold=*/0.1));
+    EXPECT_TRUE(isOieAcquisitionQuietForMmf(0.00392422, 0.768565));
+    EXPECT_FALSE(isOieAcquisitionQuietForMmf(0.2, 0.1));
+    EXPECT_FALSE(isOieAcquisitionQuietForMmf(0.09, 0.0));
+    EXPECT_FALSE(isOieAcquisitionQuietForMmf(-1.0, 0.1));
 }
 
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
