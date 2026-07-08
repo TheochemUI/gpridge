@@ -321,9 +321,12 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     double max_chain_energy_variance, double fitted_signal_variance,
     double inner_unc_relative)
 {
-    (void)oracle_updates_current_path;
     if (!ci_active) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    const bool oracle_in_ci_stencil =
+        oracle_idx >= hook_ci_idx - 1 && oracle_idx <= hook_ci_idx + 1;
+    const bool current_true_ci_stencil =
+        oracle_updates_current_path && oracle_in_ci_stencil;
     // Acquisition-idle freeze: the picker returned no target while true force
     // remains above problem tolerance. Check this before the evaluated-flag
     // gate because freeze loops can clear image.evaluated while still carrying
@@ -344,11 +347,14 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
         max_band_force > conv_tol) {
         return true;
     }
-    if (!hook_ci_evaluated) return false;
     // Classical OCI: burst when the force residual lives on the CI stencil.
     const bool max_force_in_ci_stencil =
         max_force_idx >= hook_ci_idx - 1 && max_force_idx <= hook_ci_idx + 1;
-    if (max_force_in_ci_stencil) return true;
+    if (max_force_in_ci_stencil &&
+        (hook_ci_evaluated || current_true_ci_stencil)) {
+        return true;
+    }
+    if (!hook_ci_evaluated) return false;
     // CI-quiet / band-loud (Henkelman CI-NEB + eOn OCINEB): a true saddle has
     // vanishing projected force on the climbing image; residual force on other
     // images is a spring/band defect. Refining the CI with the dimer targets
