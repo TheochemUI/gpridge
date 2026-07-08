@@ -4704,7 +4704,7 @@ TEST(OCINEBControllerTest, NearTolHandoffDoesNotStaleMmfThreshold)
         /*oie_acquisition_quiet=*/true));
 }
 
-TEST(OCINEBControllerTest, SoftQuietNearSaddleDoesNotSeedBlockingBaseline)
+TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4715,9 +4715,18 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleDoesNotSeedBlockingBaseline)
     controller.recordMmfHandoffForce(/*handoff_force=*/2.04017,
                                      /*oie_acquisition_quiet=*/true);
 
-    EXPECT_LT(controller.threshold(), 0.0);
-    EXPECT_TRUE(controller.shouldTrigger(
+    // Soft quiet still seeds the eOn adaptive baseline so wall-scale
+    // residuals cannot lease until force drops under 0.31 * F0.
+    EXPECT_NEAR(controller.threshold(), 0.31 * 2.04017, 1e-12);
+    EXPECT_FALSE(controller.shouldTrigger(
         /*convForce=*/2.04017, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/18, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/24,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/0.5, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/24,
         /*ci_is_energy_maximum=*/true,
