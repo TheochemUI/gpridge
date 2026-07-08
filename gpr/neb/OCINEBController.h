@@ -184,7 +184,7 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
 
 [[nodiscard]] bool shouldLeaseAfterPureRejectProgress(
     bool pure_reject_lock, bool reject_gate_applies_to_ci,
-    bool improved_under_backoff);
+    bool improved_under_backoff, bool improved_since_pure_reject = false);
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
@@ -536,8 +536,12 @@ private:
     bool soft_quiet_blocked_after_reject_ = false;
 
     /// Pure restore-reject suppresses re-leases on the rejected CI marker
-    /// until Helped or band noise-floor exhaust.
+    /// until Helped, residual drops below pure_reject_force_, thr bar, or
+    /// band noise-floor exhaust.
     bool pure_reject_lock_ = false;
+    /// Residual force at the last pure F→F reject (handoff scale). Reopen
+    /// pure_lock when the residual drops strictly below this after OIE.
+    double pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
     // the GP posterior confidence is the handover gate).
