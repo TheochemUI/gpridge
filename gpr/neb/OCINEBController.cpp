@@ -162,10 +162,8 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
         return baseline_threshold;
 
     // After reject, require a substantial residual drop before re-lease.
-    // Pure geometric mean sqrt(F*tol) falls near chemistry tol and re-fires
-    // on the next near-tol residual (Baker 01: reject at F=2.2 then again at
-    // F=0.34 burning another 50+ oracle calls). Use half the failed force,
-    // floored at the geometric mean so eOn-style progress is still required.
+    // Use half the failed force, floored at the geometric mean, so eOn-style
+    // progress is still required.
     const double geo = std::sqrt(current_force * force_tolerance);
     double threshold = std::max(geo, 0.5 * current_force);
     if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
@@ -366,12 +364,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. Soft OIE-quiet below still keeps
-    // the threshold so wall-scale forces cannot lease (Baker 15: 68-call
-    // rejected burst after soft exhaustion voided the threshold).
-    const bool soft_quiet_stalled =
-        oie_acquisition_quiet && oie_acquisition_stalled;
-    if (!band_information_exhausted && !soft_quiet_stalled) {
+    // useful target left at any residual. Soft OIE-quiet, including a stalled
+    // quiet handoff sequence, keeps the threshold so wall-scale forces cannot
+    // lease. Only true noise-floor exhaustion may open MMF above the adaptive
+    // bar.
+    (void)oie_acquisition_stalled;  // session policy uses this; free fn keeps
+                                    // threshold for quiet and stalled quiet.
+    if (!band_information_exhausted) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -395,8 +394,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet: chain variance already meets the OIE acquisition floor,
     // so another band oracle will not inform the residual. Adaptive threshold
-    // guards normal quiet handoffs; a quiet non-improvement sequence is the
-    // data-derived certificate that the threshold is stale.
+    // already applied above (unless noise-floor exhausted).
     // Session-level post-reject soft-quiet policy lives in
     // OCINEBController::shouldTrigger (not trap_backoff_active here).
     (void)ci_is_energy_maximum;
@@ -619,6 +617,27 @@ bool shouldCommitMmfObservation(const Eigen::VectorXd& positions,
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
+bool OCINEBController::rejectedMmfSeedPositionMatches(
+    const Eigen::VectorXd& ci_position,
+    const gpr::AtomsConfiguration* atoms_config) const
+{
+    if (mmf_reject_ci_position_.size() == 0 ||
+        mmf_reject_ci_position_.size() != ci_position.size()) {
+        return false;
+    }
+    if ((mmf_reject_ci_position_.array() == ci_position.array()).all()) {
+        return true;
+    }
+    if (atoms_config == nullptr || !(cfg_.max_burst_displacement > 0.0)) {
+        return false;
+    }
+    // Still inside the burst trust ball of the rejected seed: EMD metric
+    // (same scale as observation commit / recovery trust).
+    return detail::shouldRetainMmfObservation(
+        ci_position, mmf_reject_ci_position_, *atoms_config,
+        cfg_.max_burst_displacement);
+}
+
 void OCINEBController::saveAdaptiveState(long climbingImage)
 {
     if (climbingImage < 0) return;
@@ -701,11 +720,9 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         return;
     }
     // Always seed baseline on the first non-near-tol handoff, including
-    // OIE-quiet residuals. Skipping baseline for soft-quiet (prior
-    // experiment) left threshold unset so soft quiet leased at wall-scale
-    // F~2 with no adaptive bound (Baker 01: premature rejects, then arm=none
-    // freeze at F=5.5). Soft quiet still requires force under threshold
-    // once baseline is set.
+    // OIE-quiet residuals. Without a baseline, soft quiet can lease at high
+    // residuals with no adaptive bound. Soft quiet still requires force under
+    // threshold once baseline is set.
     const double min_seed =
         (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
             ? 5.0 * cfg_.force_tolerance
@@ -730,14 +747,19 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         return false;
     }
     bool soft_quiet = oie_acquisition_quiet;
-    const bool soft_quiet_stalled =
-        soft_quiet && oie_quiet_handoff_stalled_;
+    // After a pure restore-reject, soft quiet reopens only when the residual
+    // is under the backoff bar derived from the failed lease. A quiet
+    // non-improvement at a high residual is not a noise-floor certificate.
+    // True arm=none freeze still leases via band_information_exhausted, which
+    // bypasses this soft-quiet policy.
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
         const bool improved_under_backoff =
             std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
             std::isfinite(convForce) && convForce <= current_threshold_;
-        soft_quiet = improved_under_backoff || soft_quiet_stalled;
+        soft_quiet = improved_under_backoff;
     }
+    const bool soft_quiet_stalled =
+        soft_quiet && oie_quiet_handoff_stalled_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
@@ -1481,7 +1503,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // Only harvest dimer rows when the burst moved the residual (Helped or
     // force-improving recovery). Pure restore-rejects on ridge geometries
     // can stage final rows that inflate magnSigma2 and leave OIE thrashing.
-    // Rejected-position and training-growth gates stop identical re-leases,
+    // Rejected-position and training-growth gates stop identical replays,
     // so no-information rejects do not need a GP poison row.
     const bool harvest_staged =
         result.status == MMFStatus::Helped ||
@@ -1705,7 +1727,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.highestEnergyImageIndex() == ci_image_idx;
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions);
+                    path.image(ci_image_idx).positions, &sess.atoms_config);
 
             if (!controller->shouldTrigger(
                     conv_force, /*ci_active=*/true,
