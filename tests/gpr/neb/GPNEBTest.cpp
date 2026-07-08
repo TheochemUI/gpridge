@@ -5395,6 +5395,7 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     EXPECT_EQ(cfg.max_steps, 1000);
     EXPECT_EQ(cfg.dimer_max_phases, 30);
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
+    EXPECT_LE(cfg.max_burst_displacement, 0.0);
 }
 
 TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
