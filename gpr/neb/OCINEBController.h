@@ -172,6 +172,13 @@ enum class MmfInformationGate : std::uint8_t {
     bool force_certified, bool helped_angle_certified,
     double final_mode_curvature);
 
+/// True when OIE has no useful band acquisition left for the MMF handoff:
+/// the max chain variance is at the likelihood noise floor or below the
+/// active relative halt scale.
+[[nodiscard]] bool isBandInformationExhaustedForMmf(
+    double max_chain_energy_variance, double likelihood_noise_variance,
+    double fitted_signal_variance, double inner_unc_relative);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
