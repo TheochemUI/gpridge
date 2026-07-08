@@ -636,11 +636,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                       bool hook_ran,
                                                       bool hook_converged);
 
-/// Restore pre-hook geometry only when MMF claimed convergence but the
-/// true-PES saddle *energy* certificate failed. Neighbor perp-force failure
-/// must not discard a second-order-certified climbing-image geometry.
+/// Restore pre-hook geometry when MMF claimed convergence but the hook did
+/// not satisfy the full on-path convergence certificate.
 [[nodiscard]] bool shouldRestoreRejectedOieHookConvergence(
-    bool hook_converged, bool hook_certified, bool true_pes_saddle_energy_ok);
+    bool hook_converged, bool hook_certified);
 
 [[nodiscard]] bool shouldRetainOieBestClimbSnapshot(
     bool ci_active, double candidate_force, double best_climb_force,

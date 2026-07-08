@@ -769,15 +769,9 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
 }
 
 bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
-                                             bool hook_certified,
-                                             bool true_pes_saddle_energy_ok)
+                                             bool hook_certified)
 {
-    // Keep second-order MMF geometry when the energy-axis certificate holds
-    // (true local max on the path). Only roll back when that certificate
-    // fails; otherwise neighbor force work undoes a certified saddle and
-    // the band thrash-loops at the outer cap with a correct barrier but
-    // Converged:no.
-    return hook_converged && !hook_certified && !true_pes_saddle_energy_ok;
+    return hook_converged && !hook_certified;
 }
 
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
@@ -6033,7 +6027,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::hasOieHookConvergenceCertificate(
                         path, hook_ci_idx, config.conv_tol,
                         detail::effectiveModelNoiseTolerance(config));
-                if (hook_converged && hook_pass_candidate) {
+                const bool hook_certified = hook_converged && hook_pass_candidate;
+                if (hook_certified) {
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
@@ -6046,6 +6041,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     push_composition_trace();
                     break;
+                }
+                if (detail::shouldRestoreRejectedOieHookConvergence(
+                        hook_converged, hook_certified)) {
+                    if (detail::restoreOiePathPositions(
+                            path, pre_hook_positions,
+                            /*preserve_climbing_marker=*/ci_active)) {
+                        path.computeNEBForces();
+                        hook_moved_chain = false;
+                    }
                 }
                 hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
                 if (hook_moved_chain) {
