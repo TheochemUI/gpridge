@@ -875,6 +875,11 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     double posterior_variance_threshold = 0.0,
     double inner_unc_relative = 0.0);
 
+[[nodiscard]] bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+    bool controller_requests_handoff, bool ci_active, int ci_idx, int n_images,
+    double ci_force, double conv_tol, double max_chain_energy_variance,
+    double posterior_variance_threshold);
+
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
 
