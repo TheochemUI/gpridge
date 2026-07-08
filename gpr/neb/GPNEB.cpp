@@ -136,9 +136,10 @@ AdaptiveSo3Policy::AdaptiveSo3Policy(bool path_geometry_so3_sensitive)
 bool AdaptiveSo3Policy::shouldUse(
     const NEBOracleEvaluationContext& context) const
 {
-    if (!context.force_quality) return false;
-    if (context.rejected_position) return true;
+    if (context.force_quality && context.rejected_position) return true;
     if (!path_geometry_so3_sensitive_) return false;
+    if (context.posterior_acquisition) return true;
+    if (!context.force_quality) return false;
     return context.current_chain_certificate || context.force_stencil;
 }
 
@@ -2232,6 +2233,26 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "psbax";
     }
     return "unknown";
+}
+
+bool oieSelectionArmUsesPosteriorAcquisition(
+    OieOracleSelectionArm arm) noexcept
+{
+    switch (arm) {
+        case OieOracleSelectionArm::Variance:
+        case OieOracleSelectionArm::FirstUnobserved:
+        case OieOracleSelectionArm::TPE:
+        case OieOracleSelectionArm::PSBAX:
+            return true;
+        case OieOracleSelectionArm::None:
+        case OieOracleSelectionArm::ActivationPriority:
+        case OieOracleSelectionArm::RejectedProposal:
+        case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::FrozenSweep:
+        case OieOracleSelectionArm::CurrentClimbingImage:
+            return false;
+    }
+    return false;
 }
 
 namespace {
@@ -5550,7 +5571,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     worst_idx, oracle_consensus.positions,
                     oracle_uses_rejected_proposal,
                     local_oracle_decision.requires_force_quality,
-                    local_oracle_decision.selectedByPosteriorAcquisition(),
+                    detail::oieSelectionArmUsesPosteriorAcquisition(
+                        local_oracle_decision.arm),
                     local_oracle_decision.arm == detail::OieOracleSelectionArm::
                                                      CurrentChainPriority ||
                         local_oracle_decision.arm ==
