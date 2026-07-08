@@ -4207,19 +4207,29 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/13.9597,
         /*keep_force_improving_burst=*/false));
 
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // With keep_force_improving (production default): thr bar is not a
+    // recovery veto — force improvement + EMD trust is enough.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/8.55764, /*recovery_force=*/2.33858,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/0.541888,
         /*keep_force_improving_burst=*/true));
+
+    // keep=false still requires thr when force only partially improves.
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
+        /*recovery_displacement=*/0.277276,
+        /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/0.436382,
+        /*keep_force_improving_burst=*/false));
 
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/0.25,
@@ -4504,17 +4514,13 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
         /*ci_is_energy_maximum=*/false,
         /*band_information_exhausted=*/true));
 
-    // Trap path bypasses the adaptive thr bar within residual-scale
-    // (100*force_tol). Wall-scale residuals must not trap-lease.
+    // Trap path bypasses the adaptive thr bar (no residual-scale magic).
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, false,
                                  /*current_threshold=*/0.297106, true, false,
                                  false));
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/2.5, true, 1, 8, false,
                                  /*current_threshold=*/0.36, true, false,
                                  false));
-    EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/13.0, true, 1, 8, false,
-                                  /*current_threshold=*/0.36, true, false,
-                                  false));
 
     // No fixed tolerance multiple creates an extra handoff dead band.
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.05149, true, 1, 8, true,
