@@ -2204,13 +2204,9 @@ TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveCiWorsening)
 
 TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
 {
-    // Restore best certified climb whenever held, without a force-ratio gate.
     EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
         /*ci_active=*/true, /*have_best_climb_positions=*/true,
         /*best_climb_force=*/0.05));
-    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
-        /*ci_active=*/true, /*have_best_climb_positions=*/true,
-        /*best_climb_force=*/8.03));
     EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
         /*ci_active=*/false, /*have_best_climb_positions=*/true,
         /*best_climb_force=*/0.05));
@@ -2222,10 +2218,22 @@ TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
         /*best_climb_force=*/std::numeric_limits<double>::infinity()));
 }
 
+TEST(GPNEBTest, ActiveOieRestartPrefersLowerForceLatestClimb)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/8.03, /*latest_climb_force=*/2.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05, /*latest_climb_force=*/2.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05,
+        /*latest_climb_force=*/std::numeric_limits<double>::infinity()));
+}
+
 TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
 {
-    // Force-ratio restarts are permanently off (no free factor, no
-    // strict current>best substitute that rewinds past latest_climb).
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
         /*best_force=*/5.0, /*current_force=*/5.1));
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
