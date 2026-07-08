@@ -1422,8 +1422,9 @@ int main(int argc, char** argv)
                                                std::memory_order_relaxed);
                 return;
             }
-            metatomic_force_quality->store(context.force_quality,
-                                           std::memory_order_relaxed);
+            metatomic_force_quality->store(
+                context.force_quality && context.rejected_position,
+                std::memory_order_relaxed);
         };
     config.max_outer_iter = cli.max_iterations;
     config.spring_constant = cli.spring_constant;
