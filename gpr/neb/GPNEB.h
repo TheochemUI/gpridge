@@ -628,12 +628,15 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force);
 
-/// True when a best certified-climb geometry is available to seed the next
-/// outer. No force-ratio gate: a multiplicative restart factor is not a
-/// Bayesian/chemical scale.
+/// True when a stored certified-climb geometry is the best seed for the next
+/// outer. A finite lower-force latest restart path takes priority because it
+/// is the active trust-bounded climb branch.
 [[nodiscard]] bool shouldUseOieBestClimbRestart(bool ci_active,
                                                 bool have_best_climb_positions,
-                                                double best_climb_force);
+                                                double best_climb_force,
+                                                double latest_restart_force =
+                                                    std::numeric_limits<
+                                                        double>::infinity());
 
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
