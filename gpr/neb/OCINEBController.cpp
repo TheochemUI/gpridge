@@ -1769,14 +1769,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
+            // Adaptive handoff trap: GP residual under the MMF bar while
+            // the true CI force remains above it (same predicate as
+            // GPNEB::detail::shouldFlagMmfHandoffTrap).
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
                 handoff_trap_state->requested_current_ci &&
                 handoff_trap_state->outer_iter == outer_iter &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
-                detail::shouldFlagMmfHandoffTrap(
-                    handoff_trap_state->gp_force, conv_force,
-                    handoff_trap_state->threshold);
+                std::isfinite(handoff_trap_state->gp_force) &&
+                std::isfinite(conv_force) &&
+                std::isfinite(handoff_trap_state->threshold) &&
+                handoff_trap_state->threshold > 0.0 &&
+                handoff_trap_state->gp_force <=
+                    handoff_trap_state->threshold &&
+                conv_force > handoff_trap_state->threshold;
             const bool effective_trap =
                 trap_detected || adaptive_handoff_trap;
 
