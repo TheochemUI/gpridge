@@ -587,6 +587,19 @@ bool isRank0()
     return true;
 }
 
+const char* mmfInformationGateName(detail::MmfInformationGate gate)
+{
+    switch (gate) {
+        case detail::MmfInformationGate::Open:
+            return "open";
+        case detail::MmfInformationGate::AwaitingFirstTrainingGrowth:
+            return "awaiting_first_growth";
+        case detail::MmfInformationGate::AwaitingSecondTrainingGrowth:
+            return "awaiting_second_growth";
+    }
+    return "unknown";
+}
+
 }  // namespace
 
 namespace detail {
@@ -1717,44 +1730,79 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // while keeping the near-saddle force bound.
             bool band_information_exhausted = false;
             bool oie_acquisition_quiet = false;
-            {
-                const double chain_var = sess.last_max_chain_energy_variance;
-                const double noise_floor = sess.gp.getSigma2();
-                const double magn_sigma2 =
-                    sess.gp.getSexpAtCovarianceFunction().getMagnSigma2();
-                const double posterior_threshold =
-                    detail::effectivePosteriorVarianceThreshold(
-                        neb_config, std::optional<double>{magn_sigma2});
-                band_information_exhausted =
-                    detail::isBandInformationExhaustedForMmf(
-                        chain_var, noise_floor, posterior_threshold,
-                        neb_config.inner_unc_relative);
-                oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
-                    chain_var, posterior_threshold);
-                if (band_information_exhausted) {
-                    controller->openInformationGateAtNoiseFloor(
-                        path.image(ci_image_idx).positions,
-                        static_cast<long>(ci_image_idx));
-                }
+            const double chain_var = sess.last_max_chain_energy_variance;
+            const double noise_floor = sess.gp.getSigma2();
+            const double magn_sigma2 =
+                sess.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+            const double posterior_threshold =
+                detail::effectivePosteriorVarianceThreshold(
+                    neb_config, std::optional<double>{magn_sigma2});
+            band_information_exhausted =
+                detail::isBandInformationExhaustedForMmf(
+                    chain_var, noise_floor, posterior_threshold,
+                    neb_config.inner_unc_relative);
+            oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
+                chain_var, posterior_threshold);
+            if (band_information_exhausted) {
+                controller->openInformationGateAtNoiseFloor(
+                    path.image(ci_image_idx).positions,
+                    static_cast<long>(ci_image_idx));
             }
             controller->recordMmfHandoffForce(conv_force,
                                               oie_acquisition_quiet);
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
+            const bool ci_posterior_confident = detail::ciPosteriorConfident(
+                path, ci_image_idx, neb_config.ucb_kappa);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
 
-            if (!controller->shouldTrigger(
-                    conv_force, /*ci_active=*/true,
-                    static_cast<long>(ci_image_idx),
-                    static_cast<long>(path.numImages() - 2),
-                    detail::ciPosteriorConfident(path, ci_image_idx,
-                                                 neb_config.ucb_kappa),
-                    trap_detected, ntrain_now, ci_is_energy_max,
-                    band_information_exhausted, oie_acquisition_quiet,
-                    rejected_seed_replay)) {
+            const bool trigger = controller->shouldTrigger(
+                conv_force, /*ci_active=*/true,
+                static_cast<long>(ci_image_idx),
+                static_cast<long>(path.numImages() - 2),
+                ci_posterior_confident, trap_detected, ntrain_now,
+                ci_is_energy_max, band_information_exhausted,
+                oie_acquisition_quiet, rejected_seed_replay);
+            if (!trigger) {
+                if (neb_config.verbose && isRank0()) {
+                    const auto diagnostics = controller->diagnostics();
+                    std::cout << "[ocineb] gate-skip outer=" << outer_iter
+                              << " ci=" << ci_image_idx
+                              << " force=" << conv_force
+                              << " threshold="
+                              << diagnostics.current_threshold
+                              << " baseline=" << diagnostics.baseline_force
+                              << " pure_lock="
+                              << diagnostics.pure_reject_lock
+                              << " soft_block="
+                              << diagnostics.soft_quiet_blocked_after_reject
+                              << " quiet_stalled="
+                              << diagnostics.oie_quiet_handoff_stalled
+                              << " uncert_hook="
+                              << diagnostics.uncertified_hook_reject_active
+                              << " info_gate="
+                              << mmfInformationGateName(
+                                     diagnostics.info_gate)
+                              << " reject_ci="
+                              << diagnostics.mmf_reject_climbing_image
+                              << " rejected_seed="
+                              << rejected_seed_replay
+                              << " quiet=" << oie_acquisition_quiet
+                              << " exhausted=" << band_information_exhausted
+                              << " confident=" << ci_posterior_confident
+                              << " trap=" << trap_detected
+                              << " energy_max=" << ci_is_energy_max
+                              << " ntrain=" << ntrain_now
+                              << " reject_ntrain="
+                              << diagnostics.ntrain_at_last_mmf_reject
+                              << " chain_var=" << chain_var
+                              << " noise_floor=" << noise_floor
+                              << " posterior_threshold="
+                              << posterior_threshold << std::endl;
+                }
                 return;
             }
 

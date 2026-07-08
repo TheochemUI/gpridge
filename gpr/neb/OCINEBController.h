@@ -341,6 +341,20 @@ struct OCINEBConfig {
     int dimer_imspe_history_size = 16;
 };
 
+struct OCINEBDiagnostics {
+    double current_threshold = -1.0;
+    double baseline_force = -1.0;
+    bool soft_quiet_blocked_after_reject = false;
+    bool pure_reject_lock = false;
+    bool trap_backoff_active = false;
+    bool trap_surface_updated = false;
+    bool uncertified_hook_reject_active = false;
+    bool oie_quiet_handoff_stalled = false;
+    detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
+    std::size_t ntrain_at_last_mmf_reject = 0;
+    long mmf_reject_climbing_image = -1;
+};
+
 /// Stateful controller. Persistent per-climbing-image state
 /// (current_threshold, cached_mode, ...) lives across calls so the
 /// adaptive logic actually adapts.
@@ -467,6 +481,22 @@ public:
     double threshold() const
     {
         return current_threshold_;
+    }
+
+    /// Snapshot of trigger-gate state for verbose run diagnostics.
+    [[nodiscard]] OCINEBDiagnostics diagnostics() const
+    {
+        return {current_threshold_,
+                baseline_force_,
+                soft_quiet_blocked_after_reject_,
+                pure_reject_lock_,
+                trap_backoff_active_,
+                trap_surface_updated_,
+                uncertified_hook_reject_active_,
+                oie_quiet_handoff_stalled_,
+                mmf_info_gate_,
+                ntrain_at_last_mmf_reject_,
+                mmf_reject_climbing_image_};
     }
 
 private:
