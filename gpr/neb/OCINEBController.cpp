@@ -331,8 +331,10 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
     return force_certified && negative_mode_curvature;
 }
 
-bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved)
+bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
+                                  bool adaptive_threshold_seeded)
 {
+    if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
     return !force_improved;
 }
@@ -1638,6 +1640,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(threshold_pre_force) &&
         threshold_post_force < threshold_pre_force &&
         result.status != MMFStatus::PositiveCurvature;
+    const bool adaptive_threshold_seeded =
+        std::isfinite(threshold_pre_force) && threshold_pre_force > 0.0;
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
@@ -1651,8 +1655,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = true;
-        pure_reject_lock_ =
-            detail::shouldPureLockAfterMmfReject(result.status, force_improved);
+        pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
+            result.status, force_improved, adaptive_threshold_seeded);
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
@@ -1662,8 +1666,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
-        pure_reject_lock_ =
-            detail::shouldPureLockAfterMmfReject(result.status, force_improved);
+        pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
+            result.status, force_improved, adaptive_threshold_seeded);
     }
 
     // ---- Final convergence + reset-optimizer decision ----
