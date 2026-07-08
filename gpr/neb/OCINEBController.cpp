@@ -332,17 +332,13 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
 }
 
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
-                                  bool adaptive_threshold_seeded,
-                                  bool handoff_above_threshold)
+                                  bool adaptive_threshold_seeded)
 {
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
-    if (force_improved) return false;
-    // Near-saddle pure rejects (handoff already under threshold) keep a soft
-    // block. Pure-lock is reserved for large-force restore-reject loops where
-    // the handoff starts above the adaptive threshold and the burst provides
-    // no force progress.
-    return handoff_above_threshold;
+    // Any pure F→F pure-locks. Soft-only under thr (v133) regressed Baker 04
+    // to RED and inflated HIGH evals.
+    return !force_improved;
 }
 
 bool isMmfAdaptiveThresholdSeeded(double current_threshold)
@@ -1684,11 +1680,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status != MMFStatus::PositiveCurvature;
     const bool adaptive_threshold_seeded =
         detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
-    // A handoff above the adaptive threshold identifies a large-force
-    // restore-reject loop.
-    const bool handoff_above_threshold =
-        adaptive_threshold_seeded && std::isfinite(threshold_pre_force) &&
-        threshold_pre_force > current_threshold_;
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
@@ -1704,8 +1695,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = true;
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded,
-            handoff_above_threshold);
+            result.status, force_improved, adaptive_threshold_seeded);
         if (!pure_reject_lock_) {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
@@ -1719,8 +1709,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded,
-            handoff_above_threshold);
+            result.status, force_improved, adaptive_threshold_seeded);
         if (pure_reject_lock_) {
             pure_reject_force_ = threshold_pre_force;
         } else {
