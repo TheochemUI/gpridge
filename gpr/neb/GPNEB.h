@@ -82,6 +82,9 @@ struct NEBOracleEvaluationContext {
     bool force_stencil = false;
 };
 
+[[nodiscard]] bool oracleContextRequestsAdaptiveSo3(
+    const NEBOracleEvaluationContext& context);
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,

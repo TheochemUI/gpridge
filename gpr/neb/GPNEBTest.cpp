@@ -3122,6 +3122,30 @@ TEST(GPNEBTest,
               3);
 }
 
+TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
+{
+    gpr::neb::NEBOracleEvaluationContext context;
+
+    context.force_quality = true;
+    context.current_chain_certificate = true;
+    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+
+    context = {};
+    context.force_quality = true;
+    context.force_stencil = true;
+    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+
+    context = {};
+    context.force_quality = true;
+    context.rejected_position = true;
+    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+
+    context = {};
+    context.force_quality = true;
+    context.posterior_acquisition = true;
+    EXPECT_FALSE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+}
+
 TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
 {
     EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
