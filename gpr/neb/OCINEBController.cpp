@@ -374,13 +374,14 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
-        // backed off on reject). Without this bound a noise-floor-opened
-        // gate fires bursts at wall-scale forces, where a local saddle
-        // refinement is meaningless by construction.
-        // Baseline seeding for near-tol handoffs is handled in
-        // recordMmfHandoffForce so threshold stays above the residual.
-        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
-            convForce > current_threshold) {
+        // backed off on reject). Without a positive baseline threshold,
+        // refuse confidence leases (Baker 01: unset bar + confidence leased
+        // pure-reject at F~500). Noise-floor exhaustion still opens below.
+        if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
+            if (!trap_detected) {
+                return false;
+            }
+        } else if (convForce > current_threshold) {
             return false;
         }
     }
