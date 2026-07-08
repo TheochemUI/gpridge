@@ -714,6 +714,15 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
     }
+    // After a pure restore-reject, re-arm MMF only when OIE has brought the
+    // residual under the post-reject backoff bar (data-derived from the
+    // failed force). Wall-scale re-leases stay blocked; a genuine near-saddle
+    // handoff can try again (Baker 04 needs a second try after partial
+    // progress rebounds).
+    if (pure_reject_lock_ && std::isfinite(current_threshold_) &&
+        current_threshold_ > 0.0 && handoff_force <= current_threshold_) {
+        pure_reject_lock_ = false;
+    }
     if (baselineSet()) {
         // eOn adaptive: baseline is the force at the FIRST MMF-eligible
         // handoff and stays fixed until a burst updates the threshold via
