@@ -354,13 +354,16 @@ public:
     explicit OCINEBController(OCINEBConfig cfg);
 
     /// Seed the adaptive threshold from the first MMF-eligible
-    /// conv_force. Must be called once before ~shouldTrigger~.
+    /// conv_force. Soft-quiet near-saddle residuals are already
+    /// handoff candidates and must not create a self-blocking
+    /// lambda * force threshold.
     void initBaseline(double baseline_force);
     bool baselineSet() const
     {
         return baseline_force_ > 0.0;
     }
-    void recordMmfHandoffForce(double handoff_force);
+    void recordMmfHandoffForce(double handoff_force,
+                               bool oie_acquisition_quiet = false);
 
     /// True iff the trigger conditions are met for the current
     /// NEB state.
