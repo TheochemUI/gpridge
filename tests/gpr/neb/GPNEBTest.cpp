@@ -25,6 +25,10 @@
 #include "readcon-core.h"
 #endif
 
+namespace gpr::neb::detail {
+[[nodiscard]] bool isMmfAdaptiveThresholdSeeded(double current_threshold);
+}
+
 namespace {
 
 // Muller-Brown oracle
@@ -4631,6 +4635,19 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
         gpr::neb::MMFStatus::Helped, /*force_improved=*/false,
         /*adaptive_threshold_seeded=*/true));
+}
+
+TEST(OCINEBControllerTest, AdaptiveThresholdSeedRequiresLiveThreshold)
+{
+    using gpr::neb::detail::isMmfAdaptiveThresholdSeeded;
+
+    EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(-1.0));
+    EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(0.0));
+    EXPECT_FALSE(
+        isMmfAdaptiveThresholdSeeded(std::numeric_limits<double>::infinity()));
+    EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(
+        std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_TRUE(isMmfAdaptiveThresholdSeeded(3200.67));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
