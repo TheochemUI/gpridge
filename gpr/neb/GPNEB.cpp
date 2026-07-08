@@ -1268,19 +1268,31 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           double convergence_force)
 {
     if (!std::isfinite(convergence_force)) return false;
-    if (!(std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
-          convergence_force < config.conv_tol)) {
-        // Do not accept under a raised model-noise force floor alone.
-        // Baker 01 locked a false 0.53 eV shoulder that way.
+    if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
+        convergence_force < config.conv_tol) {
+        if (config.climbing_image_converged_only && ci_active) {
+            const int ci_idx = path.highestEnergyImageIndex();
+            return hasTruePesSaddleEnergyCertificate(path, ci_idx,
+                                                     config.conv_tol) &&
+                   ciAdjacentPerpendicularForceConverged(path, ci_idx,
+                                                         config.conv_tol);
+        }
+        return true;
+    }
+
+    const double model_noise_tol = effectiveModelNoiseTolerance(config);
+    if (!(std::isfinite(model_noise_tol) &&
+          convergence_force < model_noise_tol)) {
         return false;
     }
 
-    if (config.climbing_image_converged_only && ci_active) {
+    if (config.climbing_image_converged_only && ci_active &&
+        modelNoiseRaisesConvergenceTolerance(config)) {
         const int ci_idx = path.highestEnergyImageIndex();
         return hasTruePesSaddleEnergyCertificate(path, ci_idx,
                                                  config.conv_tol) &&
                ciAdjacentPerpendicularForceConverged(path, ci_idx,
-                                                     config.conv_tol);
+                                                     model_noise_tol);
     }
     return true;
 }
@@ -6072,13 +6084,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
-                std::isfinite(config.conv_tol) &&
-                ci_force_now < config.conv_tol) {
-                // Chemistry force only for CI-only acceptance. Accepting under
-                // a raised model-noise floor let Baker 01 lock a 0.53 eV
-                // shoulder while max_oracle_F stayed ~1 eV/A (status
-                // "model-noise floor"). Fill adj stencil and require MEP
-                // adj-perp at the chemistry tol (Baker 21 / 03-19 class).
+                ci_force_now < model_noise_tol) {
+                // CI force under effective model-noise tol (mat26 HCN: CI
+                // ~0.21, status model-noise floor, bar 2.165). Fill adj stencil
+                // and require MEP adj-perp. Collapsed lower-barrier shoulders
+                // are blocked via shouldBlockLowerBarrierAcceptForCertifiedBest.
                 std::vector<char> conv_image_evaluated(
                     static_cast<std::size_t>(path.numImages()), 0);
                 std::vector<char> conv_image_observed_current(
@@ -6154,13 +6164,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const bool adj_perp_ok =
                     std::isfinite(ci_force_now) &&
-                    ci_force_now < config.conv_tol &&
+                    ci_force_now < model_noise_tol &&
                     detail::ciAdjacentPerpendicularForceConverged(
-                        path, conv_ci_idx, config.conv_tol);
+                        path, conv_ci_idx, model_noise_tol);
                 if (config.record_composition_trace) {
                     composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
                     composition_rec.certificates.ci_force_ok =
-                        (ci_force_now < config.conv_tol);
+                        (ci_force_now < model_noise_tol);
                 }
                 const double current_accept_barrier =
                     climbRestartBarrier(conv_ci_idx);
@@ -6185,7 +6195,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 } else if (adj_perp_ok) {
                     result.converged = true;
                     result.convergence_status =
-                        GPNEBConvergenceStatus::ForceTolerance;
+                        detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx = conv_ci_idx;
                     if (config.record_composition_trace) {
                         composition_rec.certificates.certified_ci_only_branch =
@@ -6197,18 +6207,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (n_uneval == 0) {
                 // Every intermediate image carries oracle-grade data at its
-                // current geometry. Accept when the band force is below
-                // chemistry conv_tol everywhere and (for CI-NEB) the climbing
-                // image is also below conv_tol on the true PES. Do not use a
-                // raised model-noise force floor here (Baker 01 false lock).
-                const bool mep_ok = max_oracle_force < config.conv_tol;
+                // current geometry. Accept when the band force is below the
+                // effective model-noise tol and (for CI-NEB) the climbing
+                // image is also quiet with a true-PES energy certificate.
+                const bool mep_ok = max_oracle_force < model_noise_tol;
                 const bool ci_ok =
-                    !ci_active || ci_force_now < config.conv_tol;
+                    !ci_active || ci_force_now < model_noise_tol;
                 if (mep_ok && ci_ok &&
                     (!ci_active || ci_true_saddle_energy_ok)) {
                     result.converged = true;
                     result.convergence_status =
-                        GPNEBConvergenceStatus::ForceTolerance;
+                        detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx =
                         (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
                             ? conv_ci_idx
