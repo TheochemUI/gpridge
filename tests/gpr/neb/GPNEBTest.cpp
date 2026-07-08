@@ -423,31 +423,30 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
         /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
-    // Overconfident freeze: acquisition idle (oracle_idx < 0), low chain
-    // variance vs signal, force above tol, and max force off CI stencil.
+    // Acquisition-idle freeze: oracle_idx<0, force above tol, off stencil.
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
-        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
-        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
-        /*inner_unc_relative=*/0.5));
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+    // Idle fires even when evaluated flag is false (freeze class).
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/false, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
     // Same residual but acquisition still active: withhold.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/8,
         /*oracle_updates_current_path=*/true, /*n_images=*/18,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
-        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
-        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
-        /*inner_unc_relative=*/0.5));
-    // High uncertainty: overconfident leg off.
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+    // Idle but force under tol: no MMF.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
-        /*ci_active=*/true, /*hook_ci_idx=*/4, /*oracle_idx=*/-1,
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
-        /*hook_ci_evaluated=*/true, /*max_force_idx=*/10,
-        /*ci_force=*/200.0, /*max_band_force=*/2500.0, /*conv_tol=*/0.051,
-        /*max_chain_energy_variance=*/43.7, /*fitted_signal_variance=*/4.67,
-        /*inner_unc_relative=*/0.5));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.01, /*max_band_force=*/0.02, /*conv_tol=*/0.051));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
