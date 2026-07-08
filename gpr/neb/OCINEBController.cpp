@@ -1499,10 +1499,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         detail::mmfThresholdForce(pre_neb_force, pre_force);
     const double threshold_post_force =
         detail::mmfThresholdForce(post_neb_force, result.newForce);
-    const bool mmfHelped = (threshold_post_force < threshold_pre_force) &&
-                           result.status != MMFStatus::PositiveCurvature;
-    if (mmfHelped) {
+    // Only a true Helped (dimer force-converged and accepted) clears the
+    // session reject budget. Force-improving recovery (status Skipped /
+    // MaxIterations with lower residual) used to call updateThresholdSuccess
+    // and zero mmf_reject_count_, so Baker 01 soft-quiet re-leased forever
+    // (dimer 225 oracle calls, e=312). Partial force progress tightens the
+    // adaptive bar without resetting the reject budget.
+    const bool force_improved =
+        std::isfinite(threshold_post_force) &&
+        std::isfinite(threshold_pre_force) &&
+        threshold_post_force < threshold_pre_force &&
+        result.status != MMFStatus::PositiveCurvature;
+    if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
+    } else if (force_improved) {
+        const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+        current_threshold_ = detail::successThresholdAfterMmf(
+            threshold_pre_force, threshold_post_force, max_threshold);
+        noteMmfRejectTrainingSnapshot(
+            static_cast<std::size_t>(observation_count_before));
+        noteMmfRejectCiPosition(savedPositions);
+        soft_quiet_blocked_after_reject_ = true;
+        ++mmf_reject_count_;
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
