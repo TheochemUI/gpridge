@@ -25,10 +25,6 @@
 #include "readcon-core.h"
 #endif
 
-namespace gpr::neb::detail {
-[[nodiscard]] bool isMmfAdaptiveThresholdSeeded(double current_threshold);
-}
-
 namespace {
 
 // Muller-Brown oracle
@@ -4599,8 +4595,7 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                  false));
 
     // Band information exhausted (chain var at noise floor): adaptive
-    // near-saddle threshold must not block (Baker 04 freeze, F_ci~0.5
-    // above a tightened threshold with ntrain frozen).
+    // near-saddle threshold must not block a frozen training set.
     EXPECT_FALSE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8,
                                   /*confident=*/false,
                                   /*current_threshold=*/0.2, false, false,

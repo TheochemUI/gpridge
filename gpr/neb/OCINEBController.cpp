@@ -339,6 +339,11 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
     return !force_improved;
 }
 
+bool isMmfAdaptiveThresholdSeeded(double current_threshold)
+{
+    return std::isfinite(current_threshold) && current_threshold > 0.0;
+}
+
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
                                       double posterior_variance_threshold,
@@ -408,12 +413,12 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         confident_quiet_stalled_first_handoff && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_acquisition_stalled;
-    // Exhaust / recovery-stall / confident-quiet-stall void the thr bar.
+    // Exhaustion and stalled certified handoff states void the adaptive bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (confident_quiet_stalled_handoff) return true;
-    // Confidence lease requires a seeded near-saddle thr. Unset thr +
-    // confidence leased at wall-scale F0 (Baker 01 thr~172 thrash).
+    // Confidence lease requires a seeded near-saddle threshold, so
+    // wall-scale residuals cannot enter MMF only by posterior confidence.
     if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
         return false;
     }
@@ -423,11 +428,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
     if (ci_posterior_confident) return true;
-    // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
-    // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
-    // without Helped; Baker 06/12 Helped via confident or near-saddle
-    // residual with posterior confidence. Quiet still participates in
-    // session handoff bookkeeping (recordMmfHandoffForce / stall flags).
+    // Soft OIE-quiet alone does not lease. It still participates in session
+    // handoff bookkeeping for force records and stall flags.
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
     (void)oie_acquisition_quiet;
@@ -772,12 +774,12 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
             std::numeric_limits<double>::quiet_NaN();
     }
     if (baselineSet()) {
-        // eOn adaptive: baseline is fixed at first seed until a burst
-        // updates thr via success/backoff. Do not chase every lower residual.
+        // eOn adaptive: baseline is fixed at first seed until a burst updates
+        // the threshold via success/backoff. Do not chase every lower residual.
         return;
     }
-    // Seed only from OIE-quiet residual (data-derived near-saddle scale).
-    // Wall-scale first handoffs (Baker 01 F~556 → thr~172) are not near-saddle.
+    // Seed only from OIE-quiet residuals, which define a data-derived
+    // near-saddle scale instead of a wall-scale first handoff.
     if (!oie_acquisition_quiet) {
         return;
     }
@@ -818,10 +820,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure F->F lock on the rejected CI. Reopen under the adaptive thr bar
-    // (near-saddle residual after OIE progress) or noise-floor exhaust.
-    // Baker 04 freezes at F~0.4 under thr~0.8 with pure_lock forever when
-    // exhaust never fires; near-bar reopen re-leases at saddle scale.
+    // Pure restore-reject lock on the rejected CI opens only when the current
+    // residual is inside the adaptive near-saddle bar or the band information
+    // is exhausted. Independent CI markers keep their posterior lease path.
     if (pure_reject_lock_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !band_information_exhausted) {
         return false;
@@ -1643,7 +1644,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         threshold_post_force < threshold_pre_force &&
         result.status != MMFStatus::PositiveCurvature;
     const bool adaptive_threshold_seeded =
-        std::isfinite(threshold_pre_force) && threshold_pre_force > 0.0;
+        detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
