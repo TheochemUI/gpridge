@@ -370,10 +370,17 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
           convForce > force_tolerance)) {
         return false;
     }
-    // Trap: GP fixed point vs true force — lease fresh local GP when the
-    // surface was updated, else allow first trap attempt.
+    // Trap: residual-scale only (100*tol). GP fixed point vs true force —
+    // lease when surface was updated, else first trap attempt. Wall-scale
+    // residuals must not trap-lease (Baker 01 outer=26 F~13 pure-reject).
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
-        return true;
+        const double trap_residual_cap =
+            (std::isfinite(force_tolerance) && force_tolerance > 0.0)
+                ? 100.0 * force_tolerance
+                : std::numeric_limits<double>::infinity();
+        if (std::isfinite(convForce) && convForce <= trap_residual_cap) {
+            return true;
+        }
     }
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
@@ -740,6 +747,13 @@ void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+    // Cap seed thr at 50*force_tol so wall-scale baselines (HCN F0~556)
+    // do not set an unreachable near-saddle bar that only trap-leases.
+    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0) {
+        current_threshold_ =
+            std::min(current_threshold_, 50.0 * cfg_.force_tolerance);
+    }
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
@@ -807,10 +821,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Reject-marker lock: a pure restore-reject suppresses soft-quiet and
-    // confidence re-leases on the rejected CI while explicit trap/noise-floor
-    // evidence still reaches the lower-level trigger policy.
-    if (pure_reject_lock_) {
+    // Pure F→F reject lock: suppress soft-quiet/confidence re-leases on the
+    // rejected CI only. Reopen under the adaptive thr bar, on trap/exhaust,
+    // or when the climbing image has moved (reject_gate no longer applies).
+    // Absolute lock freezes Baker RED cells (01/03/04) after one Skipped
+    // burst while CI migrates and OIE exhausts.
+    if (pure_reject_lock_ && reject_gate_applies_to_ci &&
+        !improved_under_backoff && !trap_detected &&
+        !band_information_exhausted && !recovery_stalled_handoff) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
