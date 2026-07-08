@@ -349,8 +349,8 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
                                         bool improved_under_backoff,
                                         bool improved_since_pure_reject)
 {
-    // Reopen pure-lock under thr bar OR residual below the pure-reject force
-    // (backoff thr can fall under residual so thr-only reopen never fires).
+    // Reopen pure-lock under the adaptive threshold or when the residual
+    // drops below the pure-reject force recorded for the handoff.
     return pure_reject_lock && reject_gate_applies_to_ci &&
            (improved_under_backoff || improved_since_pure_reject);
 }
