@@ -370,10 +370,15 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
           convForce > force_tolerance)) {
         return false;
     }
-    // Trap: GP fixed point vs true force — lease fresh local GP when the
-    // surface was updated, else allow first trap attempt.
+    // Trap: residual-scale only (100*tol).
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
-        return true;
+        const double trap_residual_cap =
+            (std::isfinite(force_tolerance) && force_tolerance > 0.0)
+                ? 100.0 * force_tolerance
+                : std::numeric_limits<double>::infinity();
+        if (std::isfinite(convForce) && convForce <= trap_residual_cap) {
+            return true;
+        }
     }
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
@@ -740,6 +745,11 @@ void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0) {
+        current_threshold_ =
+            std::min(current_threshold_, 50.0 * cfg_.force_tolerance);
+    }
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
