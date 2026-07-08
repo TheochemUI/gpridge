@@ -1577,6 +1577,15 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
            oracle_mismatch_exceeds_inner_resolution;
 }
 
+bool shouldFlagMmfHandoffTrap(double gp_force, double oracle_force,
+                              double handoff_threshold)
+{
+    return std::isfinite(gp_force) && std::isfinite(oracle_force) &&
+           std::isfinite(handoff_threshold) && handoff_threshold > 0.0 &&
+           gp_force <= handoff_threshold &&
+           oracle_force > handoff_threshold;
+}
+
 bool shouldInvalidateOieClimbRestartSnapshot(
     bool ci_active, bool oracle_updates_current_path, int oracle_idx,
     int ci_idx, double gp_force, double oracle_force, double conv_tol,

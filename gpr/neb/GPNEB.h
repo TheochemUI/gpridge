@@ -890,6 +890,10 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                        double conv_tol, double inner_conv_tol,
                                        const char* inner_exit = nullptr);
 
+[[nodiscard]] bool shouldFlagMmfHandoffTrap(double gp_force,
+                                            double oracle_force,
+                                            double handoff_threshold);
+
 [[nodiscard]] bool shouldInvalidateOieClimbRestartSnapshot(
     bool ci_active, bool oracle_updates_current_path, int oracle_idx,
     int ci_idx, double gp_force, double oracle_force, double conv_tol,
