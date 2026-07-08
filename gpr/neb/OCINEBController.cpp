@@ -810,8 +810,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // Reject-marker lock: a pure restore-reject suppresses soft-quiet and
     // confidence re-leases on the rejected CI while explicit trap/noise-floor
     // evidence still reaches the lower-level trigger policy.
-    if (pure_reject_lock_ && reject_gate_applies_to_ci && !trap_detected &&
-        !band_information_exhausted) {
+    if (pure_reject_lock_) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
