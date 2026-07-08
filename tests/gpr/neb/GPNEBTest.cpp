@@ -417,8 +417,8 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_force=*/1.0, /*max_band_force=*/2.0, /*conv_tol=*/0.05,
         /*max_chain_energy_variance=*/10.0, /*fitted_signal_variance=*/4.0,
         /*inner_unc_relative=*/0.5));
-    // Low remaining acquisition variance: MMF becomes the information source.
-    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+    // Relative variance alone does not prove the band is at the noise floor.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
