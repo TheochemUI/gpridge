@@ -397,27 +397,19 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // maximum whose quiet handoff force stalls has the same no-progress
     // certificate for the CI saddle; ordinary soft OIE-quiet keeps the
     // threshold so wall-scale forces cannot lease.
-    if (!band_information_exhausted && !force_recovery_stalled_handoff &&
-        !confident_quiet_stalled_handoff) {
-        // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
-        // image, so the burst fires when the CI force has dropped to the
-        // adaptive threshold (baseline-calibrated, tightened on success and
-        // backed off on reject). The run hook seeds this bar before trigger
-        // evaluation; callers that pass an unset bar keep the confidence
-        // handoff semantics.
-        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
-            convForce > current_threshold) {
-            return false;
-        }
-    }
-    // Posterior handover certificate: CI minimizes Bayes risk for "band
-    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    // When information is exhausted the posterior confidence certificate is
-    // also vacuous (nothing left to sample) — residual force above tol is
-    // enough to hand off to true-PES MMF.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (confident_quiet_stalled_handoff) return true;
+    // Ordinary confidence lease needs a seeded near-saddle thr (quiet-seeded
+    // baseline). Unset thr + confidence used to lease at wall-scale F0.
+    if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
+        return false;
+    }
+    if (convForce > current_threshold) {
+        return false;
+    }
+    // Posterior handover certificate: CI minimizes Bayes risk for "band
+    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
     // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
@@ -768,11 +760,14 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
             std::numeric_limits<double>::quiet_NaN();
     }
     if (baselineSet()) {
-        // eOn adaptive: baseline is the force at the FIRST MMF-eligible
-        // handoff and stays fixed until a burst updates the threshold via
-        // success/backoff. Re-baselining to every lower residual before the
-        // first attempt sets threshold = trigger_factor * F_current so
-        // F_current > threshold and the trigger chases the residual downward.
+        // eOn adaptive: baseline is fixed at first seed until a burst
+        // updates thr via success/backoff. Do not chase every lower residual.
+        return;
+    }
+    // Seed the near-saddle bar only from an OIE-quiet residual. First
+    // wall-scale handoffs (Baker 01 F~556 → thr~172) are not near-saddle;
+    // thr = trigger_factor * quiet residual is data-derived, no tol-multiple.
+    if (!oie_acquisition_quiet) {
         return;
     }
     // Seed only when the resulting adaptive threshold remains above the
@@ -904,7 +899,9 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
-    if (!baselineSet()) return true;
+    // Unseeded thr: do not force CI oracles until quiet residual seeds the
+    // near-saddle bar (otherwise every outer before quiet burns CI oracles).
+    if (!baselineSet()) return false;
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
