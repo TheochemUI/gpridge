@@ -780,6 +780,12 @@ bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
     return hook_converged && !hook_certified;
 }
 
+bool shouldSkipOieInnerAfterRejectedHookConvergence(bool hook_converged,
+                                                    bool hook_certified)
+{
+    return hook_converged && !hook_certified;
+}
+
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
                                       double best_climb_force,
                                       bool true_saddle_energy_certificate)
@@ -3573,6 +3579,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_climb_positions = false;
         bool have_best_climb_positions = false;
         bool hook_reparam_pending = false;
+        bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
         double best_oracle_force = std::numeric_limits<double>::infinity();
         double best_climb_oracle_force =
@@ -4144,6 +4151,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
             int accepted_inner_steps = 0;
+            const bool skip_inner_after_rejected_hook =
+                skip_next_inner_after_rejected_hook;
+            skip_next_inner_after_rejected_hook = false;
             // Condition-aware inner halt threshold, scale-relative to the GP
             // signal variance (so it self-calibrates per system). Computed once
             // per outer; theta is fixed across the inner loop.
@@ -4216,7 +4226,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // (spring + tangent projection) is non-conservative, so ||F||
             // is not a merit function. Inner budget remains the configured
             // cap; unc_halt / trust / drift bound unproductive motion.
+            if (skip_inner_after_rejected_hook) {
+                inner_exit = "hook_reject";
+            }
             for (; inner < configured_inner_limit; ++inner) {
+                if (skip_inner_after_rejected_hook) break;
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
@@ -6049,6 +6063,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (detail::shouldRestoreRejectedOieHookConvergence(
                         hook_converged, hook_certified)) {
+                    skip_next_inner_after_rejected_hook =
+                        detail::shouldSkipOieInnerAfterRejectedHookConvergence(
+                            hook_converged, hook_certified);
                     if (detail::restoreOiePathPositions(
                             path, pre_hook_positions,
                             /*preserve_climbing_marker=*/ci_active)) {
