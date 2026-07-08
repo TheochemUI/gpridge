@@ -1752,11 +1752,11 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
-TEST(GPNEBTest, TruePesSaddleCertificateIgnoresHighForceNeighborEnergy)
+TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
 {
-    // 5 images; CI at 2 is above endpoints but a high-force neighbor still
-    // carries a stale higher energy (post-MMF single-image move). Non-quiet
-    // neighbors must not veto the local-max claim (Baker 02 class).
+    // 5 images; CI at 2 is above endpoints but an adjacent true energy is
+    // higher (Baker 01 false 0.53 eV shoulder while ridge neighbors remain
+    // elevated). High-force does not excuse the energy inversion.
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
     final_state << 4.0, 0.0;
@@ -1773,12 +1773,11 @@ TEST(GPNEBTest, TruePesSaddleCertificateIgnoresHighForceNeighborEnergy)
     path.image(3).gradient = Eigen::VectorXd::Zero(2);
     path.image(4).energy = 0.1;
 
-    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 
-    // Force-quiet neighbor above the candidate still refutes.
-    path.image(1).gradient = Eigen::VectorXd::Zero(2);
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+    path.image(1).energy = 0.5;
+    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 }
 

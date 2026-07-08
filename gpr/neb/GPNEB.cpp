@@ -901,21 +901,16 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
     // near-endpoint plateau as a "saddle" because ULP-above-endpoints is
     // nearly vacuous there.
     //
-    // Non-stationary neighbors do not refute the local-max claim: after an
-    // MMF/dimer move of only the CI, adjacent images still sit at old
-    // high-force geometries whose energies are upper bounds on a path that
-    // has not co-relaxed (Baker 02: angle-certified force-quiet CI vetoed
-    // by a stale high-force neighbor energy). Match the force-quiet filter
-    // used for the global counterexample loop below.
+    // High-force neighbors still refute with energy: skipping them allowed
+    // Baker 01 to drop from a ~2.17 eV pass to a force-quiet 0.53 eV
+    // shoulder while the ridge neighbors remained high-energy / high-force
+    // and were ignored. After an MMF move that lowers only the CI, the band
+    // must re-relax (or reparam) until neighbors sit below the refined
+    // saddle; that is the correct NEB ordering, not a certificate hole.
     for (const int adj : {saddle_index - 1, saddle_index + 1}) {
         if (adj <= 0 || adj >= path.numImages() - 1) continue;
         const auto& neigh = path.image(adj);
         if (!neigh.evaluated || !std::isfinite(neigh.energy)) continue;
-        if (std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
-            neigh.gradient.size() > 0 &&
-            neigh.gradient.norm() > force_quiet_tol) {
-            continue;
-        }
         if (!(neigh.energy < saddle.energy)) return false;
     }
     // The certificate is a band-maximum claim, not an above-the-endpoints
@@ -6203,6 +6198,83 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // band to run through that saddle: the CI-adjacent true-PES
                 // perpendicular force certificate excludes off-path saddles
                 // while leaving spring-parallel force out of the MEP test.
+                // Re-oracle the CI-adjacent stencil after a converged burst so
+                // the energy local-max and adj-perp certificates see current
+                // true-PES neighbors rather than pre-burst ridge energies.
+                if (hook_converged) {
+                    std::vector<char> hook_image_evaluated(
+                        static_cast<std::size_t>(path.numImages()), 0);
+                    std::vector<char> hook_image_observed_current(
+                        static_cast<std::size_t>(path.numImages()), 0);
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        const auto& img = path.image(i);
+                        if (img.evaluated && img.gradient.size() > 0) {
+                            hook_image_evaluated[static_cast<std::size_t>(i)] =
+                                1;
+                            hook_image_observed_current[static_cast<std::size_t>(
+                                i)] = 1;
+                        }
+                    }
+                    // Force re-evaluation of CI-adjacent interiors: clear the
+                    // observed flags so selectOciHandoffStencilOracleTargets
+                    // returns them even when stale true data exists.
+                    for (int j = hook_ci_idx - 1; j <= hook_ci_idx + 1;
+                         j += 2) {
+                        if (j <= 0 || j >= path.numImages() - 1) continue;
+                        hook_image_observed_current[static_cast<std::size_t>(
+                            j)] = 0;
+                        hook_image_evaluated[static_cast<std::size_t>(j)] = 0;
+                    }
+                    const auto hook_missing_stencil =
+                        detail::selectOciHandoffStencilOracleTargets(
+                            hook_ci_idx, path.numImages(), hook_image_evaluated,
+                            hook_image_observed_current);
+                    if (!hook_missing_stencil.empty()) {
+                        std::vector<Eigen::VectorXd> stencil_positions;
+                        stencil_positions.reserve(hook_missing_stencil.size());
+                        std::vector<NEBOracleEvaluationContext> stencil_contexts;
+                        stencil_contexts.reserve(hook_missing_stencil.size());
+                        for (const int stencil_idx: hook_missing_stencil) {
+                            stencil_positions.push_back(
+                                path.image(stencil_idx).positions);
+                            NEBOracleEvaluationContext ctx;
+                            ctx.image_index = stencil_idx;
+                            ctx.force_quality = true;
+                            ctx.current_chain_certificate = true;
+                            ctx.force_stencil = true;
+                            stencil_contexts.push_back(ctx);
+                        }
+                        const auto stencil_results = parallelEvaluate(
+                            stencil_positions, oracle, &stencil_contexts,
+                            config.oracle_evaluation_context);
+                        result.oracle_calls +=
+                            static_cast<int>(hook_missing_stencil.size());
+                        result.oracle_calls_outer +=
+                            static_cast<int>(hook_missing_stencil.size());
+                        int stencil_appended = 0;
+                        for (std::size_t k = 0;
+                             k < hook_missing_stencil.size(); ++k) {
+                            const int image_idx = hook_missing_stencil[k];
+                            path.image(image_idx).energy =
+                                stencil_results[k].energy;
+                            path.image(image_idx).gradient =
+                                stencil_results[k].gradient;
+                            path.image(image_idx).evaluated = true;
+                            if (session) {
+                                session->appendObservation(
+                                    image_idx, path.image(image_idx).positions,
+                                    stencil_results[k].energy,
+                                    stencil_results[k].gradient,
+                                    /*certificate_row=*/true);
+                                ++stencil_appended;
+                            }
+                        }
+                        if (session && stencil_appended > 0) {
+                            session->refreshCovarianceCache();
+                        }
+                        path.computeNEBForces();
+                    }
+                }
                 const bool hook_certified =
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
