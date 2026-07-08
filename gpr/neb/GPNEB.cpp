@@ -1157,10 +1157,11 @@ int selectOieClimbingImageIndex(
     // activates, the GP posterior mean maximum is the candidate. Once
     // active, the marker follows the highest-energy interior image that
     // carries an oracle energy, so an un-evaluated GP posterior spike
-    // cannot capture it; it falls back to the GP energy maximum only
-    // while no interior image is evaluated yet. OIE acquisition still
-    // ranks oracle calls by utility (the variance arguments serve that
-    // path) but no longer steers which image climbs.
+    // cannot capture it. If no interior image carries current oracle
+    // evidence, an existing active marker remains the CI target; without an
+    // active marker the GP energy maximum is the activation candidate. OIE
+    // acquisition still ranks oracle calls by utility (the variance arguments
+    // serve that path) but no longer steers which image climbs.
     (void)posterior_energy_variance;
     (void)confidence_width;
     (void)variance_ceiling;
@@ -1176,12 +1177,15 @@ int selectOieClimbingImageIndex(
     // GP posterior maximum is the candidate the acquisition confirms on
     // the true PES (selectCurrentChainPriorityForOieOracle), so once that
     // predicted saddle is evaluated it enters this set and the marker
-    // climbs it. Before any interior image is evaluated the GP energy
-    // maximum is the only available candidate.
+    // climbs it. Without current true interior data, the active marker is the
+    // CI target; if there is no active marker the GP energy maximum is the only
+    // available activation candidate.
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
     const int evaluated = highestEvaluatedInteriorImageIndex(path);
-    return evaluated > 0 ? evaluated : fallback;
+    if (evaluated > 0) return evaluated;
+    const int active_marker = activeClimbingMarkerIndex(path);
+    return active_marker > 0 ? active_marker : fallback;
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
@@ -2048,8 +2052,7 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
-           arm == OieOracleSelectionArm::FirstUnobserved ||
-           arm == OieOracleSelectionArm::CurrentClimbingImage;
+           arm == OieOracleSelectionArm::FirstUnobserved;
 }
 
 }  // namespace
@@ -5047,13 +5050,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, current_chain_priority_idx);
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
-            // posterior-acquisition fallbacks (variance, first-unobserved, or
-            // current-CI fallback). Rejected-trust, activation, current-chain,
-            // and frozen-sweep arms still preempt it. When none of those
-            // higher-priority arms made the selection, the TPE pick over the
-            // standardized information-gain utility supplies the spatial choice
-            // and the GP-UCB beta_t schedule supplies the explore/exploit
-            // balance (no kappa, no magic thresholds).
+            // the variance-acquisition tier ONLY; the rejected-trust latch and
+            // the CI-activation / frozen-sweep arms preempt it exactly as the
+            // priority cascade does (design doc Target Selection item 1). When
+            // none of those higher-priority arms made the selection, the TPE
+            // pick over the standardized information-gain utility supplies the
+            // spatial choice and the GP-UCB beta_t schedule supplies the
+            // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
                 !local_oracle_decision.selectedByRejectedProposal() &&
                 !ci_activation_needs_oracle) {
