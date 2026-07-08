@@ -790,9 +790,8 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
-/// OCI-MMF burst gate. Stencil / CI-quiet / overconfident-residual legs.
-/// Overconfident leg uses the same Bayesian scale as CatLearn unc_halt
-/// (inner_unc_relative * fitted signal); no free force-ratio.
+/// OCI-MMF burst gate. Stencil, CI-quiet/band-loud, and acquisition-idle
+/// residual legs. Idle handoff is force-certified rather than variance-tuned.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,

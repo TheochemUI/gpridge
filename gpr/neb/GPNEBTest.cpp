@@ -424,9 +424,22 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
-        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
-        /*max_chain_energy_variance=*/0.00014, /*fitted_signal_variance=*/44.0,
-        /*inner_unc_relative=*/0.5));
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/false, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/8,
+        /*oracle_updates_current_path=*/true, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
+        /*oracle_updates_current_path=*/false, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
+        /*ci_force=*/0.01, /*max_band_force=*/0.02, /*conv_tol=*/0.051));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)

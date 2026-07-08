@@ -321,11 +321,24 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     double max_chain_energy_variance, double fitted_signal_variance,
     double inner_unc_relative)
 {
-    (void)oracle_idx;
     (void)oracle_updates_current_path;
+    (void)max_chain_energy_variance;
+    (void)fitted_signal_variance;
+    (void)inner_unc_relative;
     if (!ci_active) return false;
-    if (!hook_ci_evaluated) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    // Acquisition-idle freeze: the picker returned no target while true force
+    // remains above problem tolerance. Check this before the evaluated-flag
+    // gate because freeze loops can clear image.evaluated while still carrying
+    // a residual force; the dimer re-oracles the CI geometry. Do not fire
+    // while acquisition is still active.
+    const bool acquisition_idle = (oracle_idx < 0);
+    if (acquisition_idle && std::isfinite(max_band_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 &&
+        max_band_force > conv_tol) {
+        return true;
+    }
+    if (!hook_ci_evaluated) return false;
     // Classical OCI: burst when the force residual lives on the CI stencil.
     const bool max_force_in_ci_stencil =
         max_force_idx >= hook_ci_idx - 1 && max_force_idx <= hook_ci_idx + 1;
@@ -337,23 +350,6 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     if (std::isfinite(ci_force) && std::isfinite(max_band_force) &&
         std::isfinite(conv_tol) && conv_tol > 0.0 && ci_force < conv_tol &&
         max_band_force > conv_tol) {
-        return true;
-    }
-    // Overconfident freeze: acquisition returned no target (oracle_idx < 0)
-    // and chain posterior energy variance is below the Bayesian relative halt
-    // scale while true force remains above problem tolerance. The GP is
-    // confident and has nothing left to sample; only true-PES MMF can move the
-    // CI. Do not fire this leg while acquisition is still active, and do not
-    // fire during high-uncertainty exploration.
-    const bool acquisition_idle = (oracle_idx < 0);
-    if (acquisition_idle && inner_unc_relative > 0.0 &&
-        std::isfinite(fitted_signal_variance) && fitted_signal_variance > 0.0 &&
-        std::isfinite(max_chain_energy_variance) &&
-        max_chain_energy_variance >= 0.0 &&
-        max_chain_energy_variance <
-            inner_unc_relative * fitted_signal_variance &&
-        std::isfinite(max_band_force) && std::isfinite(conv_tol) &&
-        conv_tol > 0.0 && max_band_force > conv_tol) {
         return true;
     }
     return false;
