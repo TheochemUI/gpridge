@@ -490,7 +490,8 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     // acquisitions can keep the max force off-CI even when the CI carries
     // saddle-scale residual force.
     constexpr double near_saddle_mmf_force_cap = 8.0;  // eV/A
-    if (std::isfinite(ci_force) && std::isfinite(conv_tol) && conv_tol > 0.0 &&
+    if (current_true_ci_stencil && std::isfinite(ci_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 &&
         ci_force > conv_tol && ci_force <= near_saddle_mmf_force_cap) {
         return true;
     }

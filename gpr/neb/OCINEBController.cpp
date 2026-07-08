@@ -305,18 +305,23 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double posterior_variance_threshold,
                                       double inner_unc_relative)
 {
-    (void)posterior_variance_threshold;
     (void)inner_unc_relative;
     if (!std::isfinite(max_chain_energy_variance) ||
         max_chain_energy_variance < 0.0) {
         return false;
     }
     // The likelihood floor is the no-information certificate for MMF handoff.
-    // The posterior acquisition scale controls OIE sampling; it is not proof
-    // that the band has no learnable GP structure left.
-    return std::isfinite(likelihood_noise_variance) &&
-           likelihood_noise_variance > 0.0 &&
-           max_chain_energy_variance <= likelihood_noise_variance;
+    if (std::isfinite(likelihood_noise_variance) &&
+        likelihood_noise_variance > 0.0 &&
+        max_chain_energy_variance <= likelihood_noise_variance) {
+        return true;
+    }
+    // The posterior certificate scale is the active OIE acquisition floor for
+    // the chain. Once the whole-chain variance is below it, another band
+    // oracle is not expected to add useful information for MMF handoff.
+    return std::isfinite(posterior_variance_threshold) &&
+           posterior_variance_threshold > 0.0 &&
+           max_chain_energy_variance <= posterior_variance_threshold;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
@@ -329,12 +334,15 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
+    const double force_tolerance = cfg.force_tolerance;
     // Problem not converged on the CI: residual strictly above the force
-    // tolerance. eOn hands off when the problem is not yet at tol;
-    // noise-scale certification is handled by the posterior/information
-    // gates below, not by inflating the force floor.
-    if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
-          convForce > cfg.force_tolerance)) {
+    // tolerance. Noise-scale residuals are not MMF leases because the dimer is
+    // a saddle refiner, not a convergence certifier.
+    if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+          convForce > force_tolerance)) {
+        return false;
+    }
+    if (convForce <= 2.0 * force_tolerance) {
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
@@ -347,14 +355,10 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    // Band information exhausted (chain energy variance at/below the GP
-    // likelihood noise floor, ntrain frozen): the adaptive near-saddle
-    // force threshold must not block. Baker 04 freeze class: CI force
-    // plateaus at ~0.5 eV/A above a tightened threshold forever while
-    // acquisition returns worst=-1; only true-PES MMF can move the CI.
-    // Early high-force exploration is NOT information-exhausted (chain
-    // var >> noise), so the threshold still protects against wall-scale
-    // bursts (Baker 12 class).
+    // Band information exhausted: the adaptive near-saddle force threshold
+    // must not block because the band acquisition has no useful target left.
+    // High-variance exploration still uses the threshold to avoid wall-scale
+    // local saddle refinements.
     if (!band_information_exhausted) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
