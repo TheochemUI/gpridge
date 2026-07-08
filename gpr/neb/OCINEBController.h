@@ -98,6 +98,10 @@ struct MmfRecoveryCandidate {
     double recovery_force, double recovery_displacement,
     double max_displacement, double force_tolerance);
 
+[[nodiscard]] bool shouldRejectUncertifiedHelpedDisplacement(
+    bool dimer_converged, bool helped_angle_certified,
+    double helped_displacement, double max_displacement);
+
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
                                               double pre_raw_force);
