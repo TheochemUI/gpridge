@@ -755,21 +755,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    const bool same_pure_reject_marker =
-        mmf_reject_climbing_image_ < 0 || climbingImage < 0 ||
-        climbingImage == mmf_reject_climbing_image_;
-    // A pure restore-reject suppresses soft-quiet/confidence leases only for
-    // the same rejected seed marker and only while the residual remains above
-    // the learned backoff bar. A moved marker is a new saddle handoff.
-    if (pure_reject_lock_ && same_pure_reject_marker &&
-        !improved_under_backoff && !trap_detected &&
-        !band_information_exhausted) {
+    // Session pure restore-reject lock: block ALL MMF re-leases (soft quiet,
+    // confidence, noise floor, trap) until Helped. Per-CI markers still hop
+    // on Baker 01 and would re-arm thrash; only Helped clears this.
+    if (pure_reject_lock_) {
         return false;
     }
-    // After a non-Helped burst, soft quiet and posterior-confidence leases
-    // reopen only under the backoff bar derived from the failed lease. Trap
-    // and true noise-floor exhaustion still lease independently of this
-    // policy.
+    // After a non-Helped force-improving burst, soft quiet and confidence
+    // reopen only under the backoff bar. Trap and noise-floor still lease
+    // independently until a pure reject sets pure_reject_lock_.
     if (soft_quiet_blocked_after_reject_ && !improved_under_backoff &&
         !trap_detected && !band_information_exhausted) {
         return false;
