@@ -1643,6 +1643,36 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1, 0.05));
 }
 
+TEST(GPNEBTest, TruePesSaddleCertificateIgnoresHighForceNeighborEnergy)
+{
+    // 5 images; CI at 2 is above endpoints but a high-force neighbor still
+    // carries a stale higher energy (post-MMF single-image move). Non-quiet
+    // neighbors must not veto the local-max claim (Baker 02 class).
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 1.5;
+    path.image(1).evaluated = true;
+    path.image(1).gradient = Eigen::VectorXd::Constant(2, 5.0);  // high force
+    path.image(2).energy = 1.0;
+    path.image(2).evaluated = true;
+    path.image(2).gradient = Eigen::VectorXd::Zero(2);
+    path.image(3).energy = 0.4;
+    path.image(3).evaluated = true;
+    path.image(3).gradient = Eigen::VectorXd::Zero(2);
+    path.image(4).energy = 0.1;
+
+    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+
+    // Force-quiet neighbor above the candidate still refutes.
+    path.image(1).gradient = Eigen::VectorXd::Zero(2);
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -2073,6 +2103,30 @@ TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
     EXPECT_FALSE(
         gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
             /*hook_converged=*/false, /*hook_certified=*/false));
+}
+
+TEST(GPNEBTest, RejectedOieHookAttemptSkipsNextInnerRelaxation)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookAttempt(
+        /*hook_ran=*/true, /*hook_added_training=*/true,
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*hook_moved_chain=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookAttempt(
+        /*hook_ran=*/true, /*hook_added_training=*/true,
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*hook_moved_chain=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookAttempt(
+        /*hook_ran=*/true, /*hook_added_training=*/false,
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*hook_moved_chain=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookAttempt(
+        /*hook_ran=*/true, /*hook_added_training=*/true,
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*hook_moved_chain=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookAttempt(
+        /*hook_ran=*/true, /*hook_added_training=*/true,
+        /*hook_converged=*/true, /*hook_certified=*/true,
+        /*hook_moved_chain=*/false));
 }
 
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)

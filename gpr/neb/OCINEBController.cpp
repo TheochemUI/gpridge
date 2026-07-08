@@ -305,19 +305,18 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double posterior_variance_threshold,
                                       double inner_unc_relative)
 {
+    (void)posterior_variance_threshold;
     (void)inner_unc_relative;
     if (!std::isfinite(max_chain_energy_variance) ||
         max_chain_energy_variance < 0.0) {
         return false;
     }
-    if (std::isfinite(likelihood_noise_variance) &&
-        likelihood_noise_variance > 0.0 &&
-        max_chain_energy_variance <= likelihood_noise_variance) {
-        return true;
-    }
-    return std::isfinite(posterior_variance_threshold) &&
-           posterior_variance_threshold > 0.0 &&
-           max_chain_energy_variance <= posterior_variance_threshold;
+    // The likelihood floor is the no-information certificate for MMF handoff.
+    // The posterior acquisition scale controls OIE sampling; it is not proof
+    // that the band has no learnable GP structure left.
+    return std::isfinite(likelihood_noise_variance) &&
+           likelihood_noise_variance > 0.0 &&
+           max_chain_energy_variance <= likelihood_noise_variance;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
