@@ -2364,8 +2364,9 @@ TEST(GPNEBTest, BlocksCollapsedBarrierAcceptWithoutSecondOrder)
         /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
         /*best_force=*/0.9, /*current_barrier=*/0.53, /*tol=*/0.051,
         /*second_order=*/true));
-    // Wall-scale high-force "best" does not block a lower correct channel.
-    EXPECT_FALSE(shouldBlockLowerBarrierAcceptForCertifiedBest(
+    // Certificate dominance is not capped by a fixed force window; a lower
+    // branch needs its own second-order certificate to accept.
+    EXPECT_TRUE(shouldBlockLowerBarrierAcceptForCertifiedBest(
         /*have_best=*/true, /*best_ci=*/10, /*best_barrier=*/5.28,
         /*best_force=*/8.0, /*current_barrier=*/0.33, /*tol=*/0.051,
         /*second_order=*/false));
@@ -2589,6 +2590,10 @@ TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
         /*ci_active=*/true, /*candidate_force=*/0.05,
         /*best_climb_force=*/0.9, /*true_saddle_energy_certificate=*/true,
         /*candidate_barrier=*/0.53, /*best_climb_barrier=*/2.17));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/0.05,
+        /*best_climb_force=*/0.9, /*true_saddle_energy_certificate=*/true,
+        /*candidate_barrier=*/2.10, /*best_climb_barrier=*/2.17));
 }
 
 TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
