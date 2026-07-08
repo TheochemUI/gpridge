@@ -3987,6 +3987,7 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
     const double current_force = 0.105088;
     const double force_tolerance = 0.0514221;
     const double baseline_threshold = 0.688422;
+    // Near-tol reject: geometric mean exceeds half-force floor.
     EXPECT_DOUBLE_EQ(gpr::neb::detail::rejectedMmfBackoffThreshold(
                          current_force, force_tolerance, baseline_threshold),
                      std::sqrt(current_force * force_tolerance));
@@ -3995,6 +3996,12 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
                          /*current_force=*/4.0, /*force_tolerance=*/0.05,
                          /*baseline_threshold=*/0.2),
                      0.2);
+
+    // Wall-scale reject: half-force floor, then capped by baseline threshold.
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::rejectedMmfBackoffThreshold(
+                         /*current_force=*/2.19376, /*force_tolerance=*/0.0514221,
+                         /*baseline_threshold=*/3.01103),
+                     0.5 * 2.19376);
 }
 
 TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
@@ -4005,12 +4012,13 @@ TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::mmfThresholdForce(neb_force, raw_force),
                      neb_force);
 
+    // half * 1.72278 = 0.861 > baseline_threshold 0.688 → cap at baseline.
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::rejectedMmfBackoffThreshold(
             gpr::neb::detail::mmfThresholdForce(neb_force, raw_force),
             /*force_tolerance=*/0.0514221,
             /*baseline_threshold=*/0.688422),
-        std::sqrt(neb_force * 0.0514221));
+        0.688422);
 }
 
 TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
@@ -4498,7 +4506,7 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     gpr::neb::OCINEBConfig cfg;
 
     EXPECT_EQ(cfg.max_steps, 1000);
-    EXPECT_EQ(cfg.dimer_max_phases, 1000);
+    EXPECT_EQ(cfg.dimer_max_phases, 30);
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
