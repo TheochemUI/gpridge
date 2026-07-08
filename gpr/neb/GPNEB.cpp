@@ -39,6 +39,15 @@
 namespace gpr {
 namespace neb {
 
+bool oracleContextRequestsAdaptiveSo3(
+    const NEBOracleEvaluationContext& context)
+{
+    return context.force_quality &&
+           (context.rejected_position ||
+            context.current_chain_certificate ||
+            context.force_stencil);
+}
+
 namespace detail {
 
 bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
