@@ -4842,7 +4842,7 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
                                           /*ci_posterior_confident=*/true));
 }
 
-TEST(OCINEBControllerTest, NearTolHandoffDoesNotStaleMmfThreshold)
+TEST(OCINEBControllerTest, HandoffBaselineRequiresUsefulAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4850,8 +4850,16 @@ TEST(OCINEBControllerTest, NearTolHandoffDoesNotStaleMmfThreshold)
     cfg.trigger_factor = 0.31;
     gpr::neb::OCINEBController controller(cfg);
 
-    controller.recordMmfHandoffForce(0.191457);
+    const double threshold_at_convergence =
+        cfg.force_tolerance / cfg.trigger_factor;
+    controller.recordMmfHandoffForce(threshold_at_convergence);
     EXPECT_LT(controller.threshold(), 0.0);
+
+    const double useful_handoff = 0.191457;
+    ASSERT_GT(useful_handoff * cfg.trigger_factor, cfg.force_tolerance);
+    controller.recordMmfHandoffForce(useful_handoff);
+    EXPECT_NEAR(controller.threshold(), useful_handoff * cfg.trigger_factor,
+                1e-12);
 
     EXPECT_FALSE(controller.shouldTrigger(
         /*convForce=*/1.17809, /*ci_active=*/true, /*climbingImage=*/13,
