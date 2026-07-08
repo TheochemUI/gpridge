@@ -396,19 +396,21 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // maximum whose quiet handoff force stalls has the same no-progress
     // certificate for the CI saddle; ordinary soft OIE-quiet keeps the
     // threshold so wall-scale forces cannot lease.
-    if (band_information_exhausted) return true;
-    if (force_recovery_stalled_handoff) return true;
-    if (confident_quiet_stalled_handoff) return true;
-    // Negative threshold is unseeded; zero is an explicit no-bar state used by
-    // callers that already supply a posterior-confidence certificate.
-    if (!std::isfinite(current_threshold) || current_threshold < 0.0) {
-        return false;
-    }
-    if (current_threshold > 0.0 && convForce > current_threshold) {
-        return false;
+    if (!band_information_exhausted && !force_recovery_stalled_handoff &&
+        !confident_quiet_stalled_handoff) {
+        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
+            convForce > current_threshold) {
+            return false;
+        }
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
+    // When information is exhausted the posterior confidence certificate is
+    // also vacuous (nothing left to sample); residual force above tolerance is
+    // enough to hand off to true-PES MMF.
+    if (band_information_exhausted) return true;
+    if (force_recovery_stalled_handoff) return true;
+    if (confident_quiet_stalled_handoff) return true;
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
     // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
@@ -761,12 +763,6 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
     if (baselineSet()) {
         // eOn adaptive: baseline is fixed at first seed until a burst
         // updates thr via success/backoff. Do not chase every lower residual.
-        return;
-    }
-    // Seed the near-saddle bar only from an OIE-quiet residual. First
-    // wall-scale handoffs (Baker 01 F~556 → thr~172) are not near-saddle;
-    // thr = trigger_factor * quiet residual is data-derived, no tol-multiple.
-    if (!oie_acquisition_quiet) {
         return;
     }
     // Seed only when the resulting adaptive threshold remains above the
