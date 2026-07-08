@@ -658,6 +658,12 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     double best_climb_barrier, double best_climb_force, double current_barrier,
     double chemistry_force_tol, bool current_has_second_order_certificate);
 
+/// True when a retained certified lower-barrier climb should block accepting
+/// a later higher-barrier hook saddle.
+[[nodiscard]] bool shouldPreferCertifiedLowerBarrierBest(
+    bool have_best_climb_positions, int best_climb_ci_idx,
+    double best_climb_barrier, double current_barrier);
+
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest
@@ -707,7 +713,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     bool ci_active, double candidate_force, double best_climb_force,
     bool true_saddle_energy_certificate,
     double candidate_barrier = std::numeric_limits<double>::infinity(),
-    double best_climb_barrier = std::numeric_limits<double>::infinity());
+    double best_climb_barrier = std::numeric_limits<double>::infinity(),
+    bool mmf_handoff_snapshot = false);
 
 [[nodiscard]] bool isOieCurrentCiForceAnchor(bool ci_active,
                                              bool oracle_updates_current_path,
