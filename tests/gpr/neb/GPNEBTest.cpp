@@ -4217,16 +4217,22 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/1.82, /*recovery_force=*/1.0,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
-        /*acceptance_force_threshold=*/-1.0,
+        /*acceptance_force_threshold=*/1.1,
         /*keep_force_improving_burst=*/true));
 }
 
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/-1.0,
+        /*keep_force_improving_burst=*/true));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.8, /*recovery_force=*/0.4,
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
+        /*acceptance_force_threshold=*/0.5,
         /*keep_force_improving_burst=*/true));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
@@ -4275,8 +4281,7 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/0.25,
-        /*recovery_displacement=*/0.277276,
-        /*max_displacement=*/0.5,
+        /*recovery_displacement=*/0.277276, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 }
