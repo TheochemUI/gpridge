@@ -919,17 +919,12 @@ bool shouldBlockLowerBarrierAcceptForCertifiedBest(
     if (!std::isfinite(best_climb_barrier) || !std::isfinite(current_barrier)) {
         return false;
     }
-    constexpr double barrier_collapse_margin_eV = 0.2;
-    if (!(best_climb_barrier > current_barrier + barrier_collapse_margin_eV)) {
+    if (!(best_climb_barrier > current_barrier)) {
         return false;
     }
     (void)chemistry_force_tol;
-    // Best was a near-saddle candidate (force under a few eV/A), not a
-    // wall-scale high-force lock. Baker 01's ~2.17 eV pass had CI force
-    // ~0.9 before collapse; a 10x conv_tol (~0.5) cutoff was too tight.
-    constexpr double near_saddle_force_cap = 2.0;  // eV/A
     return std::isfinite(best_climb_force) && best_climb_force > 0.0 &&
-           best_climb_force < near_saddle_force_cap;
+           best_climb_ci_idx > 0;
 }
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
@@ -1029,12 +1024,10 @@ bool shouldRetainOieBestClimbSnapshot(
         return false;
     }
     // Do not let a lower-force collapsed shoulder replace a higher-energy
-    // certified climb (Baker 01: 2.17 eV best overwritten by 0.53 eV).
-    constexpr double barrier_collapse_margin_eV = 0.2;
+    // certified climb.
     if (std::isfinite(best_climb_barrier) &&
         std::isfinite(candidate_barrier) &&
-        best_climb_barrier >
-            candidate_barrier + barrier_collapse_margin_eV) {
+        best_climb_barrier > candidate_barrier) {
         return false;
     }
     return true;
@@ -6166,15 +6159,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // path never runs and OIE thrashs the shoulder.
             if (ci_active && config.climbing_image_converged_only &&
                 have_best_climb_positions && std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol &&
-                std::isfinite(best_climb_barrier) &&
-                best_climb_barrier > 0.05 && best_climb_barrier < 10.0 &&
-                std::isfinite(best_climb_oracle_force) &&
-                best_climb_oracle_force > 0.0 &&
-                best_climb_oracle_force < 2.0) {
+                ci_force_now < model_noise_tol) {
                 const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
-                if (std::isfinite(cur_bar_now) &&
-                    best_climb_barrier > cur_bar_now + 0.2 &&
+                if (detail::shouldBlockLowerBarrierAcceptForCertifiedBest(
+                        have_best_climb_positions, best_climb_ci_idx,
+                        best_climb_barrier, best_climb_oracle_force,
+                        cur_bar_now, config.conv_tol,
+                        /*current_has_second_order_certificate=*/false) &&
                     detail::restoreOiePathPositions(
                         path, best_climb_positions,
                         /*preserve_climbing_marker=*/true)) {
@@ -6362,19 +6353,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         /*current_has_second_order_certificate=*/false);
                 if (adj_perp_ok && block_collapsed_barrier &&
                     have_best_climb_positions) {
-                    // Restore only a near-saddle certified best. Wall-scale
-                    // high-energy snapshots are not useful recovery anchors
-                    // for a collapsed shoulder and can expand the GP signal
-                    // scale enough to stall acquisition. Refuse accept either
-                    // way.
-                    const bool best_is_near_saddle =
-                        std::isfinite(best_climb_barrier) &&
-                        best_climb_barrier > 0.05 &&
-                        best_climb_barrier < 10.0 &&
-                        std::isfinite(best_climb_oracle_force) &&
-                        best_climb_oracle_force > 0.0 &&
-                        best_climb_oracle_force < 2.0;
-                    if (best_is_near_saddle &&
+                    if (best_climb_ci_idx > 0 &&
                         detail::restoreOiePathPositions(
                             path, best_climb_positions,
                             /*preserve_climbing_marker=*/true)) {
