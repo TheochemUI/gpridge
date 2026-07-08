@@ -5195,6 +5195,51 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     ClimbingImageChangeReleasesRejectedQuietHandoffForNewMaximum)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd rejected_seed(2);
+    rejected_seed << 1.0, 2.0;
+    constexpr long rejected_ci = 11;
+    constexpr long moved_ci = 9;
+    constexpr long n_images = 18;
+    constexpr int outer_iter = 17;
+    constexpr std::size_t rejected_ntrain = 44;
+    const double rejected_force = 5.14745;
+    const double moved_force = 14.959;
+
+    controller.updateStabilityForOuter(rejected_ci, outer_iter);
+    controller.recordMmfHandoffForce(rejected_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(
+        rejected_force, rejected_seed, rejected_ntrain, rejected_ci);
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+    ASSERT_GT(controller.diagnostics().current_threshold, 0.0);
+
+    controller.updateStabilityForOuter(moved_ci, outer_iter);
+    EXPECT_LT(controller.diagnostics().current_threshold, 0.0);
+
+    controller.recordMmfHandoffForce(moved_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordMmfHandoffForce(moved_force,
+                                     /*oie_acquisition_quiet=*/true);
+    ASSERT_GT(moved_force, controller.threshold());
+    EXPECT_TRUE(controller.shouldTrigger(
+        moved_force, /*ci_active=*/true, moved_ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false));
+}
+
 TEST(OCINEBControllerTest, RejectedSeedPositionUsesBurstDisplacementMetric)
 {
     const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();
