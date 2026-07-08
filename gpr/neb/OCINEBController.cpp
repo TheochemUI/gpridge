@@ -887,6 +887,11 @@ void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
     if (was_waiting && grew_past_reject &&
         mmf_info_gate_ == detail::MmfInformationGate::Open) {
         trap_surface_updated_ = true;
+        for (auto& [_, state] : ci_adaptive_state_) {
+            if (state.trap_backoff_active) {
+                state.trap_surface_updated = true;
+            }
+        }
     }
 }
 
