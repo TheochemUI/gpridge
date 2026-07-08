@@ -3188,26 +3188,53 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
 
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 {
+    const gpr::neb::AdaptiveSo3Policy raw_endpoint_policy(false);
+    const gpr::neb::AdaptiveSo3Policy linear_endpoint_policy(true);
     gpr::neb::NEBOracleEvaluationContext context;
 
     context.force_quality = true;
     context.current_chain_certificate = true;
-    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+    EXPECT_FALSE(raw_endpoint_policy.shouldUse(context));
+    EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 
     context = {};
     context.force_quality = true;
     context.force_stencil = true;
-    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+    EXPECT_FALSE(raw_endpoint_policy.shouldUse(context));
+    EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 
     context = {};
     context.force_quality = true;
     context.rejected_position = true;
-    EXPECT_TRUE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+    EXPECT_TRUE(raw_endpoint_policy.shouldUse(context));
 
     context = {};
     context.force_quality = true;
     context.posterior_acquisition = true;
-    EXPECT_FALSE(gpr::neb::oracleContextRequestsAdaptiveSo3(context));
+    EXPECT_FALSE(linear_endpoint_policy.shouldUse(context));
+}
+
+TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
+{
+    auto positions = [](std::initializer_list<double> values) {
+        Eigen::VectorXd out(static_cast<Eigen::Index>(values.size()));
+        Eigen::Index i = 0;
+        for (double value : values) out(i++) = value;
+        return out;
+    };
+
+    const std::vector<int> atomic_numbers = {7, 6, 1};
+    const Eigen::VectorXd bent =
+        positions({0.0, 0.0, 0.0, 1.20, 0.0, 0.0, 1.80, 1.00, 0.0});
+    const Eigen::VectorXd linear =
+        positions({0.0, 0.0, 0.0, 1.20, 0.0, 0.0, 2.25, 0.01, 0.0});
+
+    EXPECT_FALSE(
+        gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
+            bent, bent, atomic_numbers));
+    EXPECT_TRUE(
+        gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
+            bent, linear, atomic_numbers));
 }
 
 TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
