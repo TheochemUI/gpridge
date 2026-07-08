@@ -349,10 +349,6 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
           convForce > force_tolerance)) {
         return false;
     }
-    // Near-tolerance residuals are not MMF leases (chemistry force scale).
-    if (convForce <= 2.0 * force_tolerance) {
-        return false;
-    }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
     // surface was updated, else allow first trap attempt.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
@@ -491,6 +487,14 @@ struct StagedDimerObservation {
     Eigen::VectorXd positions;
     double energy = 0.0;
     Eigen::VectorXd gradient;
+};
+
+struct OciMmfHandoffTrapState {
+    int outer_iter = -1;
+    int ci_image_idx = -1;
+    double gp_force = std::numeric_limits<double>::infinity();
+    double threshold = std::numeric_limits<double>::quiet_NaN();
+    bool requested_current_ci = false;
 };
 
 /// Earth-mover distance between two flat configurations. The dimer
@@ -1580,14 +1584,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
-        // Keep the pre-burst near-saddle bar. A partial recovery can advance
-        // the CI geometry without certifying the local mode, and the next
-        // lease should still be governed by the pre-burst backoff bar rather
-        // than by a temporary recovery residual.
+        // Keep the pre-burst near-saddle bar. Partial recovery without Helped
+        // still sets the session pure_reject_lock so Baker 01 cannot thrash
+        // force-improving non-Helped re-leases (F 31→4 then re-lease forever).
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         soft_quiet_blocked_after_reject_ = true;
+        pure_reject_lock_ = true;
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
@@ -1667,21 +1671,28 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     oci_config.force_tolerance = neb_config.conv_tol;
 
     auto controller = std::make_shared<OCINEBController>(oci_config);
+    auto handoff_trap_state = std::make_shared<OciMmfHandoffTrapState>();
     int total_oracle_calls = 0;
     int bursts_fired = 0;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
     neb_cfg_with_hook.current_ci_oracle_priority =
-        [controller, kappa = neb_config.ucb_kappa](
+        [controller, handoff_trap_state, kappa = neb_config.ucb_kappa](
             const NEBPath& path, int ci_image_idx, int outer_iter,
             double ci_force) {
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
-            return controller->wantsCurrentCiOracle(
+            const bool wants_current_ci = controller->wantsCurrentCiOracle(
                 ci_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2), outer_iter,
                 detail::ciPosteriorConfident(path, ci_image_idx, kappa),
                 /*trap_detected=*/false, /*ntrain_now=*/0, ci_is_energy_max);
+            handoff_trap_state->outer_iter = outer_iter;
+            handoff_trap_state->ci_image_idx = ci_image_idx;
+            handoff_trap_state->gp_force = ci_force;
+            handoff_trap_state->threshold = controller->threshold();
+            handoff_trap_state->requested_current_ci = wants_current_ci;
+            return wants_current_ci;
         };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
@@ -1706,9 +1717,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     auto caller_hook = neb_config.outer_iter_hook;
     neb_cfg_with_hook.outer_iter_hook =
         [controller, &oracle, &neb_config, &total_oracle_calls, &bursts_fired,
-         caller_hook](NEBPath& path, int ci_image_idx, int outer_iter,
-                      ActiveLearningSession& sess, bool& converged,
-                      bool trap_detected) {
+         handoff_trap_state, caller_hook](NEBPath& path, int ci_image_idx,
+                                          int outer_iter,
+                                          ActiveLearningSession& sess,
+                                          bool& converged,
+                                          bool trap_detected) {
             if (caller_hook)
                 caller_hook(path, ci_image_idx, outer_iter, sess, converged,
                             trap_detected);
@@ -1756,12 +1769,22 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
+            const bool adaptive_handoff_trap =
+                handoff_trap_state &&
+                handoff_trap_state->requested_current_ci &&
+                handoff_trap_state->outer_iter == outer_iter &&
+                handoff_trap_state->ci_image_idx == ci_image_idx &&
+                detail::shouldFlagMmfHandoffTrap(
+                    handoff_trap_state->gp_force, conv_force,
+                    handoff_trap_state->threshold);
+            const bool effective_trap =
+                trap_detected || adaptive_handoff_trap;
 
             const bool trigger = controller->shouldTrigger(
                 conv_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
-                ci_posterior_confident, trap_detected, ntrain_now,
+                ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
                 oie_acquisition_quiet, rejected_seed_replay);
             if (!trigger) {
@@ -1791,7 +1814,16 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " quiet=" << oie_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident
-                              << " trap=" << trap_detected
+                              << " trap=" << effective_trap
+                              << " adaptive_trap=" << adaptive_handoff_trap
+                              << " gp_handoff_force="
+                              << (handoff_trap_state
+                                      ? handoff_trap_state->gp_force
+                                      : std::numeric_limits<double>::infinity())
+                              << " gp_handoff_threshold="
+                              << (handoff_trap_state
+                                      ? handoff_trap_state->threshold
+                                      : std::numeric_limits<double>::quiet_NaN())
                               << " energy_max=" << ci_is_energy_max
                               << " ntrain=" << ntrain_now
                               << " reject_ntrain="
@@ -1807,7 +1839,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::OracleNoiseUpdatePause noise_pause(
                 neb_config.oracle_noise_updates_enabled);
             auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
-                                         sess, trap_detected);
+                                         sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
             if (burst.convergedAfterMMF) converged = true;
