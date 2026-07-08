@@ -4281,6 +4281,28 @@ TEST(OCINEBControllerTest, RecoveryRejectsOutOfTrustConvergenceScaleHandback)
         /*force_tolerance=*/0.05));
 }
 
+TEST(OCINEBControllerTest, UncertifiedHelpedUsesBurstDisplacementGuard)
+{
+    using gpr::neb::detail::shouldRejectUncertifiedHelpedDisplacement;
+
+    EXPECT_TRUE(shouldRejectUncertifiedHelpedDisplacement(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*helped_displacement=*/0.996613, /*max_displacement=*/0.5));
+
+    EXPECT_FALSE(shouldRejectUncertifiedHelpedDisplacement(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/true,
+        /*helped_displacement=*/0.996613, /*max_displacement=*/0.5));
+    EXPECT_FALSE(shouldRejectUncertifiedHelpedDisplacement(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*helped_displacement=*/0.2, /*max_displacement=*/0.5));
+    EXPECT_FALSE(shouldRejectUncertifiedHelpedDisplacement(
+        /*dimer_converged=*/false, /*helped_angle_certified=*/false,
+        /*helped_displacement=*/0.996613, /*max_displacement=*/0.5));
+    EXPECT_FALSE(shouldRejectUncertifiedHelpedDisplacement(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*helped_displacement=*/0.996613, /*max_displacement=*/0.0));
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
