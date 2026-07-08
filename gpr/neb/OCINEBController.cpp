@@ -725,18 +725,6 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, block soft quiet
-    // and confidence re-leases (Baker 01 thrash). Still allow:
-    // - trap (GP fixed-point vs true force)
-    // - true noise-floor exhaustion with residual force (arm=none freeze:
-    //   Baker 10/15 ntrain frozen, F still >> tol — soft quiet is capped
-    //   at 1.85 eV/A so only exhaustion can open MMF there)
-    const bool reject_budget_exhausted =
-        mmf_reject_count_ >= kMaxMmfRejectsBeforeConfidenceBlock;
-    if (reject_budget_exhausted && !trap_detected &&
-        !band_information_exhausted) {
-        return false;
-    }
     bool soft_quiet = oie_acquisition_quiet;
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
@@ -838,7 +826,6 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
-    mmf_reject_count_ = 0;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -856,7 +843,6 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
-    ++mmf_reject_count_;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -1490,10 +1476,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
     // Only harvest dimer rows when the burst moved the residual (Helped or
     // force-improving recovery). Pure restore-rejects on ridge geometries
-    // (Baker 01: force F->F, min curv -1e11) previously staged final rows
-    // that inflated magnSigma2 by 10^4 and left OIE thrashing for hundreds
-    // of outer oracles. Session reject budget already stops identical
-    // re-leases, so no-information rejects no longer need a GP poison row.
+    // can stage final rows that inflate magnSigma2 and leave OIE thrashing.
+    // Rejected-position and training-growth gates stop identical re-leases,
+    // so no-information rejects do not need a GP poison row.
     const bool harvest_staged =
         result.status == MMFStatus::Helped ||
         (std::isfinite(result.newForce) && std::isfinite(pre_force) &&
@@ -1536,11 +1521,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double threshold_post_force =
         detail::mmfThresholdForce(post_neb_force, result.newForce);
     // Only a true Helped (dimer force-converged and accepted) clears the
-    // session reject budget. Force-improving recovery (status Skipped /
-    // MaxIterations with lower residual) used to call updateThresholdSuccess
-    // and zero mmf_reject_count_, so Baker 01 soft-quiet re-leased forever
-    // (dimer 225 oracle calls, e=312). Partial force progress tightens the
-    // adaptive bar without resetting the reject budget.
+    // soft-quiet reject block. Partial force progress tightens the adaptive
+    // bar while keeping the rejected-position and training-growth guards.
     const bool force_improved =
         std::isfinite(threshold_post_force) &&
         std::isfinite(threshold_pre_force) &&
@@ -1556,7 +1538,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions);
         soft_quiet_blocked_after_reject_ = true;
-        ++mmf_reject_count_;
     } else {
         updateThresholdBackoff(threshold_pre_force);
         // Snapshot PRE-burst training size: rejected bursts may still stage
