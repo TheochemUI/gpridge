@@ -201,7 +201,8 @@ enum class MmfInformationGate : std::uint8_t {
     bool ci_is_energy_maximum = false,
     bool band_information_exhausted = false, bool oie_acquisition_quiet = false,
     bool oie_acquisition_stalled = false,
-    bool force_improving_recovery_active = false);
+    bool force_improving_recovery_active = false,
+    bool confident_quiet_stalled_first_handoff = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
