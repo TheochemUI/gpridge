@@ -48,22 +48,31 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // Chemical/algorithmic requirement: NEB force at the CI must strictly
     // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
-    // keep_force_improving_burst (production default true): thr is a lease
-    // bar, not a recovery veto. Force improvement + EMD trust is enough.
-    // EMD trust ball still rejects off-path far walks.
-    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
-        std::isfinite(acceptance_force_threshold) &&
-        !(recovery_force < acceptance_force_threshold)) {
-        return false;
-    }
     // Recovery handbacks move the chain geometry, so they obey the same EMD
     // trust ball used for committing dimer observations.
-    if (std::isfinite(max_displacement) && max_displacement > 0.0 &&
-        (!std::isfinite(recovery_displacement) ||
-         recovery_displacement > max_displacement)) {
+    const bool has_displacement_trust =
+        std::isfinite(max_displacement) && max_displacement > 0.0;
+    if (has_displacement_trust) {
+        if (!std::isfinite(recovery_displacement) ||
+            recovery_displacement > max_displacement) {
+            return false;
+        }
+        if (!keep_force_improving_burst &&
+            acceptance_force_threshold > 0.0 &&
+            std::isfinite(acceptance_force_threshold) &&
+            !(recovery_force < acceptance_force_threshold)) {
+            return false;
+        }
+        return true;
+    }
+    // Without an explicit displacement trust ball, an uncertified recovery
+    // handback must beat the adaptive near-saddle force bar. Helped remains
+    // governed by its own second-order saddle certificate.
+    if (!(acceptance_force_threshold > 0.0 &&
+          std::isfinite(acceptance_force_threshold))) {
         return false;
     }
-    return true;
+    return recovery_force < acceptance_force_threshold;
 }
 
 bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
