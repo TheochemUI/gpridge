@@ -4918,6 +4918,36 @@ TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
         /*oie_acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest, DiagnosticsExposeRejectGateState)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+    constexpr long ci = 13;
+    constexpr std::size_t rejected_ntrain = 44;
+    const double rejected_force = 5.65067;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(rejected_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
+                                              rejected_ntrain, ci);
+
+    const auto diagnostics = controller.diagnostics();
+    EXPECT_GT(diagnostics.current_threshold, 0.0);
+    EXPECT_TRUE(diagnostics.soft_quiet_blocked_after_reject);
+    EXPECT_TRUE(diagnostics.uncertified_hook_reject_active);
+    EXPECT_EQ(diagnostics.info_gate,
+              gpr::neb::detail::MmfInformationGate::
+                  AwaitingFirstTrainingGrowth);
+    EXPECT_EQ(diagnostics.mmf_reject_climbing_image, ci);
+}
+
 TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
 {
     gpr::neb::OCINEBConfig cfg;
