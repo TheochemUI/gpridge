@@ -4365,13 +4365,15 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
     // Soft quiet is bounded by the adaptive threshold, not by an absolute
-    // force cutoff. A quiet stall must not void that bar either.
+    // force cutoff. Quiet non-improvement means OIE is no longer moving the
+    // handoff, so the free function permits a lease. The controller applies
+    // post-reject backoff before setting the stalled flag.
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(shouldTriggerMmf(
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
@@ -4789,10 +4791,11 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    // Quiet stall at a higher residual must still respect the seeded bar.
+    // A stalled quiet handoff leases before any reject-specific backoff is
+    // active.
     controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
                                      /*oie_acquisition_quiet=*/true);
-    EXPECT_FALSE(controller.shouldTrigger(
+    EXPECT_TRUE(controller.shouldTrigger(
         /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/43,

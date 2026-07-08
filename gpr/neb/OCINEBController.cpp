@@ -364,20 +364,20 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. Soft OIE-quiet, including a stalled
-    // quiet handoff sequence, keeps the threshold so wall-scale forces cannot
-    // lease. Only true noise-floor exhaustion may open MMF above the adaptive
-    // bar.
-    (void)oie_acquisition_stalled;  // session policy uses this; free fn keeps
-                                    // threshold for quiet and stalled quiet.
-    if (!band_information_exhausted) {
+    // useful target left at any residual. Soft OIE-quiet normally keeps the
+    // threshold; a quiet non-improvement sequence is the data-derived
+    // certificate that OIE is no longer changing the CI handoff. The
+    // controller applies the post-reject backoff policy before setting this
+    // stalled flag.
+    const bool soft_quiet_stalled =
+        oie_acquisition_quiet && oie_acquisition_stalled;
+    if (!band_information_exhausted && !soft_quiet_stalled) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
         // backed off on reject). Without this bound a noise-floor-opened
-        // gate fires bursts at wall-scale forces (Baker 12: rejected bursts
-        // at 24.7 and 80.1 eV/A burning 40+ oracle calls each), where a
-        // local saddle refinement is meaningless by construction.
+        // gate fires bursts at wall-scale forces, where a local saddle
+        // refinement is meaningless by construction.
         // Baseline seeding for near-tol handoffs is handled in
         // recordMmfHandoffForce so threshold stays above the residual.
         if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
@@ -749,12 +749,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // After a non-Helped burst, soft quiet AND posterior-confidence leases
-    // reopen only under the backoff bar (data-derived from the failed
-    // lease). Confidence used to bypass the soft-quiet block and re-lease
-    // while F was still under a stale high threshold (Baker 01: mag2 poison
-    // from repeated partial-recovery harvests). Trap and true noise-floor
-    // exhaustion still lease independently of this policy.
+    // After a non-Helped burst, soft quiet and posterior-confidence leases
+    // reopen only under the backoff bar derived from the failed lease. Trap
+    // and true noise-floor exhaustion still lease independently of this
+    // policy.
     if (soft_quiet_blocked_after_reject_ && !improved_under_backoff &&
         !trap_detected && !band_information_exhausted) {
         return false;
@@ -1506,10 +1504,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
     // Only harvest dimer rows on true Helped. Force-improving recoveries
-    // still advance CI geometry, but staged ridge/shoulder rows inflate
-    // magnSigma2 by 10^4–10^5 and leave OIE thrashing (Baker 01: partial
-    // F 31→3 harvest then outer 200+ with mag2~1e5). Pure restore-rejects
-    // never harvest.
+    // still advance CI geometry, but uncertified ridge/shoulder rows can
+    // inflate the surrogate noise scale and leave OIE thrashing. Pure
+    // restore-rejects never harvest.
     const bool harvest_staged = result.status == MMFStatus::Helped;
     if (harvest_staged) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
