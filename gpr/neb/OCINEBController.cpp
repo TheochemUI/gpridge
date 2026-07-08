@@ -394,7 +394,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // kNearSaddleMmfForceCapEvA when no baseline threshold is set so wall-
     // scale forces cannot lease (Baker 06: F~0.2-2.6, max_var << uncTol, zero
     // MMF without this leg; Baker 15 wall-scale rejects need the cap).
+    //
+    // Do not soft-lease during post-reject backoff: reject sets threshold to
+    // sqrt(F*tol) and the next near-tol residual re-fires (Baker 01: 10
+    // rejected bursts, 40-60 oracle each, mag2 blow-up). After reject, only
+    // posterior confidence, noise-floor exhaustion, or a trap may re-lease.
     (void)ci_is_energy_maximum;
+    if (trap_backoff_active) return false;
     return oie_acquisition_quiet && convForce <= kNearSaddleMmfForceCapEvA;
 }
 
