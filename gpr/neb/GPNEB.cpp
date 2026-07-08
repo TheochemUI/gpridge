@@ -836,8 +836,8 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
     if (!(ci_gp_force < 1.0)) return false;
     // Residual-force scale vs sqrt(energy variance): excludes early exploration
-    // where CI is accidentally low while max_F is still O(100) (Baker 17 outer0
-    // F~263, var~331 → 2*sqrt(v)~36). See derive_late_ridge_force_scale.py.
+    // where CI is accidentally low while the band still carries a large
+    // residual force. See derive_late_ridge_force_scale.py.
     // Calibrated screen, not a derived tolerance: the 2.0 was fitted
     // against observed force scales with an implied 1 A displacement
     // (derive_late_ridge_force_scale.py), so the length conversion is
