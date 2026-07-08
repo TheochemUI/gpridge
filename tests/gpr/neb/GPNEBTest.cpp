@@ -4140,26 +4140,37 @@ TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
 
 TEST(OCINEBControllerTest, MmfBurstAcceptanceRequiresSecondOrderEvidence)
 {
+    using gpr::neb::MMFStatus;
     using gpr::neb::detail::mmfBurstConvergedAfterAcceptance;
     // Force alone at a stationary point (shoulder/minimum) must not accept.
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
-        /*force_certified=*/true, /*helped_angle_certified=*/false,
+        MMFStatus::Skipped, /*force_certified=*/true,
+        /*helped_angle_certified=*/false,
         /*final_mode_curvature=*/0.5));
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
-        true, false, /*final_mode_curvature=*/0.0));
+        MMFStatus::Skipped, true, false, /*final_mode_curvature=*/0.0));
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
-        true, false, std::numeric_limits<double>::quiet_NaN()));
+        MMFStatus::Skipped, true, false,
+        std::numeric_limits<double>::quiet_NaN()));
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
-        true, false, std::numeric_limits<double>::infinity()));
-    // Force + strictly negative finite min-mode curvature accepts.
-    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(true, false, -1e-6));
-    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(true, false, -0.5));
+        MMFStatus::Skipped, true, false,
+        std::numeric_limits<double>::infinity()));
+    // Recovery force + strictly negative finite min-mode curvature accepts.
+    EXPECT_TRUE(
+        mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true, false,
+                                         -1e-6));
+    EXPECT_TRUE(
+        mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true, false,
+                                         -0.5));
     // Angle-certified Helped accepts without a separate force gate.
-    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(false, true, -0.1));
     EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
-        false, true, std::numeric_limits<double>::quiet_NaN()));
+        MMFStatus::Helped, false, true, -0.1));
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Helped, false, true,
+        std::numeric_limits<double>::quiet_NaN()));
     // Neither force nor angle: reject.
-    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(false, false, -1.0));
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Skipped, false, false, -1.0));
 }
 
 TEST(OCINEBControllerTest,
@@ -4231,16 +4242,15 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/13.9597,
         /*keep_force_improving_burst=*/false));
 
-    // The adaptive bar remains the recovery acceptance boundary even when
-    // force-improving recovery retention is enabled.
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // keep=true (production): thr is not a recovery veto.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/8.55764, /*recovery_force=*/2.33858,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
@@ -4263,7 +4273,7 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*keep_force_improving_burst=*/true));
 }
 
-TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
+TEST(OCINEBControllerTest, RecoveryPhaseSelectorUsesSaddleModeBeforeForce)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/0, /*curvature=*/-0.8, /*recovery_force=*/6.0,
@@ -4278,12 +4288,12 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
          /*displacement=*/0.1},
     };
 
-    // Best force among in-trust negative-curvature improvers.
+    // Strongest negative curvature among in-trust force improvers.
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/7.0, /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
-              4);
+              0);
 
     // pre_force=4: phases 0/1/4 do not improve; 2 has positive curvature;
     // phase 3 improves but is outside the trust ball.
@@ -4918,27 +4928,27 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
     cfg.trigger_factor = 0.31;
     gpr::neb::OCINEBController controller(cfg);
 
-    controller.recordMmfHandoffForce(65.17);
-    EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
+    // Non-quiet wall handoff must not seed thr.
+    controller.recordMmfHandoffForce(65.17, /*oie_acquisition_quiet=*/false);
+    EXPECT_LT(controller.threshold(), 0.0);
 
-    // Later lower residuals must not re-baseline before the first burst;
-    // threshold stays at trigger_factor * first handoff so force can fall
-    // under it.
-    controller.recordMmfHandoffForce(7.8412);
-    EXPECT_NEAR(controller.threshold(), 20.2027, 1e-12);
-    // Without confidence / OIE-quiet / exhaustion, still no lease.
-    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/7.8412,
+    // First quiet residual seeds thr = trigger_factor * F_quiet.
+    controller.recordMmfHandoffForce(7.8412, /*oie_acquisition_quiet=*/true);
+    EXPECT_NEAR(controller.threshold(), 7.8412 * 0.31, 1e-12);
+
+    // Later quieter residuals must not re-baseline before the first burst.
+    controller.recordMmfHandoffForce(2.0, /*oie_acquisition_quiet=*/true);
+    EXPECT_NEAR(controller.threshold(), 7.8412 * 0.31, 1e-12);
+    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/2.0,
                                           /*ci_active=*/true,
                                           /*climbingImage=*/7,
                                           /*numImages=*/18,
                                           /*ci_posterior_confident=*/false));
-    // Force under fixed threshold + confidence leases.
-    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/7.8412,
+    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/2.0,
                                          /*ci_active=*/true,
                                          /*climbingImage=*/7,
                                          /*numImages=*/18,
                                          /*ci_posterior_confident=*/true));
-    // Force still above fixed threshold: blocked.
     EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/25.0,
                                           /*ci_active=*/true,
                                           /*climbingImage=*/7,

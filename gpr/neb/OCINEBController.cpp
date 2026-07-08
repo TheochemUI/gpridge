@@ -48,10 +48,10 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // Chemical/algorithmic requirement: NEB force at the CI must strictly
     // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
-    (void)keep_force_improving_burst;
-    // Recovery remains tied to the adaptive near-saddle bar; otherwise any
-    // force-improving off-path phase can move the CI into a different basin.
-    if (acceptance_force_threshold > 0.0 &&
+    // keep_force_improving_burst (production default true): thr is a lease
+    // bar, not a recovery veto. Force improvement + EMD trust is enough.
+    // EMD trust ball still rejects off-path far walks.
+    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
         !(recovery_force < acceptance_force_threshold)) {
         return false;
@@ -141,9 +141,12 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                                      keep_force_improving_burst)) {
             continue;
         }
-        if (candidate.recovery_force < best_force ||
-            (candidate.recovery_force == best_force &&
-             candidate.curvature < best_curvature)) {
+        // The force/adaptive gates decide whether a phase is usable. Rank the
+        // usable handbacks by saddle-mode evidence so a low-force shoulder
+        // does not beat a stronger negative-curvature phase.
+        if (candidate.curvature < best_curvature ||
+            (candidate.curvature == best_curvature &&
+             candidate.recovery_force < best_force)) {
             best_phase = candidate.phase;
             best_force = candidate.recovery_force;
             best_curvature = candidate.curvature;
@@ -305,11 +308,12 @@ bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
     return std::isfinite(achieved_force) && achieved_force < force_tolerance;
 }
 
-bool mmfBurstConvergedAfterAcceptance(bool force_certified,
+bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
                                       bool helped_angle_certified,
                                       double final_mode_curvature)
 {
     if (helped_angle_certified) return true;
+    if (status == MMFStatus::Helped) return false;
     const bool negative_mode_curvature =
         std::isfinite(final_mode_curvature) && final_mode_curvature < 0.0;
     return force_certified && negative_mode_curvature;
@@ -390,27 +394,20 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         confident_quiet_stalled_first_handoff && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_acquisition_stalled;
-    // Band information exhausted (noise floor only): the adaptive near-saddle
-    // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. A posterior-confident true energy
-    // maximum whose quiet handoff force stalls has the same no-progress
-    // certificate for the CI saddle; ordinary soft OIE-quiet keeps the
-    // threshold so wall-scale forces cannot lease.
-    if (!band_information_exhausted && !force_recovery_stalled_handoff &&
-        !confident_quiet_stalled_handoff) {
-        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
-            convForce > current_threshold) {
-            return false;
-        }
-    }
-    // Posterior handover certificate: CI minimizes Bayes risk for "band
-    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    // When information is exhausted the posterior confidence certificate is
-    // also vacuous (nothing left to sample); residual force above tolerance is
-    // enough to hand off to true-PES MMF.
+    // Exhaust / recovery-stall / confident-quiet-stall void the thr bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (confident_quiet_stalled_handoff) return true;
+    // Confidence lease requires a seeded near-saddle thr. Unset thr +
+    // confidence leased at wall-scale F0 (Baker 01 thr~172 thrash).
+    if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
+        return false;
+    }
+    if (convForce > current_threshold) {
+        return false;
+    }
+    // Posterior handover certificate: CI minimizes Bayes risk for "band
+    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
     // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
@@ -765,6 +762,11 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         // updates thr via success/backoff. Do not chase every lower residual.
         return;
     }
+    // Seed only from OIE-quiet residual (data-derived near-saddle scale).
+    // Wall-scale first handoffs (Baker 01 F~556 → thr~172) are not near-saddle.
+    if (!oie_acquisition_quiet) {
+        return;
+    }
     // Seed only when the resulting adaptive threshold remains above the
     // convergence force. A smaller bar cannot lease MMF before NEB convergence.
     if (!std::isfinite(cfg_.trigger_factor) || cfg_.trigger_factor <= 0.0) {
@@ -894,7 +896,8 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
-    if (!baselineSet()) return true;
+    // Unseeded: wait for quiet residual to seed thr before forcing CI oracles.
+    if (!baselineSet()) return false;
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
@@ -1664,12 +1667,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
     // point (shoulders, minima), so force alone must not accept the burst.
-    // Accept only when (a) min-mode angle is certified (implies negative
-    // curvature + rotation alignment), or (b) force is below tolerance AND
-    // the burst's min-mode curvature at the accepted point is negative.
-    // Recovery phases already filter to curvature < 0 and publish that value
-    // on final_mode_curvature; the GPNEB saddle-energy certificate remains
-    // the non-maximum gate on the energy axis.
+    // Helped convergence requires the dimer angle certificate. Recovery
+    // handbacks do not have that certificate, so their convergence path stays
+    // force + negative curvature after the recovery selector has accepted the
+    // phase.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
@@ -1683,7 +1684,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // (the pass-candidate check in the hook guards the one genuine
     // failure ever observed, a below-endpoint side saddle on 08).
     result.convergedAfterMMF = detail::mmfBurstConvergedAfterAcceptance(
-        force_certified, helped_angle_certified, result.final_mode_curvature);
+        result.status, force_certified, helped_angle_certified,
+        result.final_mode_curvature);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
