@@ -1423,7 +1423,7 @@ int main(int argc, char** argv)
                 return;
             }
             metatomic_force_quality->store(
-                context.force_quality && context.rejected_position,
+                gpr::neb::oracleContextRequestsAdaptiveSo3(context),
                 std::memory_order_relaxed);
         };
     config.max_outer_iter = cli.max_iterations;
