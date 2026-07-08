@@ -735,18 +735,20 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         return false;
     }
     bool soft_quiet = oie_acquisition_quiet;
+    const bool soft_quiet_stalled =
+        soft_quiet && oie_quiet_handoff_stalled_;
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
         const bool improved_under_backoff =
             std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
             std::isfinite(convForce) && convForce <= current_threshold_;
-        soft_quiet = improved_under_backoff;
+        soft_quiet = improved_under_backoff || soft_quiet_stalled;
     }
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
         ci_is_energy_maximum, band_information_exhausted, soft_quiet,
-        soft_quiet && oie_quiet_handoff_stalled_);
+        soft_quiet_stalled);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
