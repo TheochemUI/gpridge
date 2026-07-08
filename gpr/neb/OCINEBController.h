@@ -176,8 +176,8 @@ enum class MmfInformationGate : std::uint8_t {
     MMFStatus status, bool force_certified, bool helped_angle_certified,
     double final_mode_curvature);
 
-[[nodiscard]] bool shouldPureLockAfterMmfReject(MMFStatus status,
-                                                bool force_improved);
+[[nodiscard]] bool shouldPureLockAfterMmfReject(
+    MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
