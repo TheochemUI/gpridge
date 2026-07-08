@@ -364,14 +364,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. Soft OIE-quiet normally keeps the
-    // threshold; a quiet non-improvement sequence is the data-derived
-    // certificate that OIE is no longer changing the CI handoff. The
-    // controller applies the post-reject backoff policy before setting this
-    // stalled flag.
-    const bool soft_quiet_stalled =
-        oie_acquisition_quiet && oie_acquisition_stalled;
-    if (!band_information_exhausted && !soft_quiet_stalled) {
+    // useful target left at any residual. Soft OIE-quiet (including a stalled
+    // quiet handoff) keeps the threshold so wall-scale forces cannot lease.
+    // Only true noise-floor exhaustion may open MMF above the adaptive bar.
+    // Session pure_reject_lock_ / soft_quiet_blocked policy live in
+    // OCINEBController::shouldTrigger.
+    (void)oie_acquisition_stalled;
+    if (!band_information_exhausted) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -746,6 +745,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (rejected_seed_replay && !trap_detected) {
         return false;
     }
+    // Pure restore-reject lock: no soft-quiet/confidence re-lease until
+    // Helped, trap, or noise-floor exhaustion (Baker 01 thrash of many pure
+    // rejects at F under a high adaptive bar). Force-improving recoveries
+    // clear this lock without Helped.
+    if (pure_reject_lock_ && !trap_detected && !band_information_exhausted) {
+        return false;
+    }
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
@@ -855,6 +861,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
+    pure_reject_lock_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -1556,9 +1563,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
-        const double max_threshold = baseline_force_ * cfg_.trigger_factor;
-        current_threshold_ = detail::successThresholdAfterMmf(
-            threshold_pre_force, threshold_post_force, max_threshold);
+        // Keep the pre-burst near-saddle bar (do not collapse threshold to
+        // the temporary recovery residual). Path rebound after a partial
+        // advance would otherwise leave F above a too-tight bar with no
+        // re-lease (Baker 04: F 0.93→0.08 then rebound to ~2.4 under
+        // threshold 0.08, outer timeout). Soft-quiet still blocked until
+        // residual is again under the pre bar. Do not clear pure_reject_lock_
+        // here: a prior pure restore-reject must stay locked until Helped /
+        // trap / noise-floor (Baker 01 thrash of pure→improve→pure).
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions);
@@ -1572,6 +1584,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions);
+        pure_reject_lock_ = true;
     }
 
     // ---- Final convergence + reset-optimizer decision ----

@@ -4373,7 +4373,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_wall, true, 1, 16, /*confident=*/false,
         /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
@@ -4791,11 +4791,10 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    // A stalled quiet handoff leases before any reject-specific backoff is
-    // active.
+    // Stalled quiet at higher residual still respects the seeded adaptive bar.
     controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
                                      /*oie_acquisition_quiet=*/true);
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/43,

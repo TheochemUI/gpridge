@@ -402,6 +402,9 @@ public:
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
+        // Arm=none freeze: pure-reject lock must not starve the only remaining
+        // true-PES handoff once the band posterior is exhausted.
+        pure_reject_lock_ = false;
     }
 
     [[nodiscard]] bool rejectedMmfSeedPositionMatches(
@@ -485,6 +488,12 @@ private:
     /// trap_backoff resets when the climbing image hops, so soft quiet needs
     /// a session-level block.
     bool soft_quiet_blocked_after_reject_ = false;
+
+    /// Session-level: after a pure restore-reject (F→F, no accepted force
+    /// progress), suppress soft-quiet and confidence re-leases until Helped,
+    /// trap, or true noise-floor exhaustion. Force-improving recoveries do
+    /// not set this; they keep the backoff-bar reopen path.
+    bool pure_reject_lock_ = false;
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
     // the GP posterior confidence is the handover gate).
