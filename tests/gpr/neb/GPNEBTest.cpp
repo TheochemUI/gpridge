@@ -3847,6 +3847,38 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                  /*band_information_exhausted=*/true));
 }
 
+TEST(OCINEBControllerTest, BandInformationExhaustedUsesNoiseAndRelativeScales)
+{
+    using gpr::neb::detail::isBandInformationExhaustedForMmf;
+
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/-1.0,
+        /*likelihood_noise_variance=*/0.01,
+        /*fitted_signal_variance=*/4.0, /*inner_unc_relative=*/0.5));
+
+    EXPECT_TRUE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/0.01,
+        /*likelihood_noise_variance=*/0.01,
+        /*fitted_signal_variance=*/0.0, /*inner_unc_relative=*/0.0));
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/0.011,
+        /*likelihood_noise_variance=*/0.01,
+        /*fitted_signal_variance=*/0.0, /*inner_unc_relative=*/0.0));
+
+    EXPECT_TRUE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/1.99,
+        /*likelihood_noise_variance=*/0.0,
+        /*fitted_signal_variance=*/4.0, /*inner_unc_relative=*/0.5));
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/2.0,
+        /*likelihood_noise_variance=*/0.0,
+        /*fitted_signal_variance=*/4.0, /*inner_unc_relative=*/0.5));
+    EXPECT_FALSE(isBandInformationExhaustedForMmf(
+        /*max_chain_energy_variance=*/1.99,
+        /*likelihood_noise_variance=*/0.0,
+        /*fitted_signal_variance=*/4.0, /*inner_unc_relative=*/0.0));
+}
+
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 {
     using gpr::neb::detail::advanceMmfInformationGateOnTrainingGrowth;

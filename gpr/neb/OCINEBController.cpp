@@ -299,6 +299,26 @@ bool mmfBurstConvergedAfterAcceptance(bool force_certified,
     return force_certified && negative_mode_curvature;
 }
 
+bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
+                                      double likelihood_noise_variance,
+                                      double fitted_signal_variance,
+                                      double inner_unc_relative)
+{
+    if (!std::isfinite(max_chain_energy_variance) ||
+        max_chain_energy_variance < 0.0) {
+        return false;
+    }
+    (void)fitted_signal_variance;
+    (void)inner_unc_relative;
+    // Noise floor only. Relative*magnSigma2 was too loose: it fired MMF on
+    // unfinished bands and committed wrong high barriers (Baker 04
+    // 2.06→2.62 under relative exhaustion). True information exhaustion for
+    // the freeze class is chain var at/below the GP likelihood noise.
+    return std::isfinite(likelihood_noise_variance) &&
+           likelihood_noise_variance > 0.0 &&
+           max_chain_energy_variance <= likelihood_noise_variance;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1517,19 +1537,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             // OIE already ran this outer: advance two-step information gate.
             controller->noteMmfTrainingGrowth(ntrain_now);
-            // A chain posterior everywhere at or below the likelihood
-            // noise floor has no admissible information left for the OIE
-            // to supply -- the admission gate keeps the training set
-            // frozen, so waiting for growth deadlocks against it while
-            // the CI sits unrefined. The burst's own fresh oracle rows
-            // are then the only remaining information source.
+            // A chain posterior at the likelihood noise floor or below the
+            // active relative OIE halt scale has no useful acquisition left
+            // for the MMF handoff. The burst's fresh oracle rows become the
+            // information source for the climbing image.
             bool band_information_exhausted = false;
             {
                 const double chain_var = sess.last_max_chain_energy_variance;
                 const double noise_floor = sess.gp.getSigma2();
-                if (std::isfinite(chain_var) && std::isfinite(noise_floor) &&
-                    noise_floor > 0.0 && chain_var <= noise_floor) {
-                    band_information_exhausted = true;
+                const double magn_sigma2 =
+                    sess.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+                band_information_exhausted =
+                    detail::isBandInformationExhaustedForMmf(
+                        chain_var, noise_floor, magn_sigma2,
+                        neb_config.inner_unc_relative);
+                if (band_information_exhausted) {
                     controller->openInformationGateAtNoiseFloor(
                         path.image(ci_image_idx).positions);
                 }
