@@ -313,12 +313,19 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
         max_chain_energy_variance <= likelihood_noise_variance) {
         return true;
     }
-    if (!(std::isfinite(fitted_signal_variance) &&
-          fitted_signal_variance > 0.0 && inner_unc_relative > 0.0)) {
+    if (!(inner_unc_relative > 0.0 &&
+          std::isfinite(fitted_signal_variance) &&
+          fitted_signal_variance > 0.0 &&
+          std::isfinite(likelihood_noise_variance) &&
+          likelihood_noise_variance > 0.0)) {
         return false;
     }
-    return max_chain_energy_variance <
-           inner_unc_relative * fitted_signal_variance;
+    if (!(max_chain_energy_variance <
+          inner_unc_relative * fitted_signal_variance)) {
+        return false;
+    }
+    return max_chain_energy_variance <=
+           10.0 * likelihood_noise_variance;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
