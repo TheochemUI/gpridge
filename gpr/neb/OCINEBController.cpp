@@ -666,6 +666,7 @@ void OCINEBController::initBaseline(double baseline_force)
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
                                              bool oie_acquisition_quiet)
 {
+    (void)oie_acquisition_quiet;
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
     if (baselineSet()) {
         // eOn adaptive: baseline is the force at the FIRST MMF-eligible
@@ -675,12 +676,12 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         // F_current > threshold and the trigger chases the residual downward.
         return;
     }
-    if (oie_acquisition_quiet &&
-        handoff_force <= detail::kNearSaddleMmfForceCapEvA) {
-        return;
-    }
-    // Ignore near-chemistry seeds for the initial baseline: a first handoff
-    // of F~tol would set threshold = 0.31*F < F permanently until a burst.
+    // Always seed baseline on the first non-near-tol handoff, including
+    // OIE-quiet residuals. Skipping baseline for soft-quiet (prior
+    // experiment) left threshold unset so soft quiet leased at wall-scale
+    // F~2 with no adaptive bound (Baker 01: premature rejects, then arm=none
+    // freeze at F=5.5). Soft quiet still requires force under threshold
+    // once baseline is set.
     const double min_seed =
         (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0)
             ? 5.0 * cfg_.force_tolerance
