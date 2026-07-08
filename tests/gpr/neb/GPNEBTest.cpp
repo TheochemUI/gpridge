@@ -4325,10 +4325,8 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*current_threshold=*/0.0, /*trap_detected=*/false,
         /*trap_backoff_active=*/false));
 
-    // Posterior confidence should not turn MMF into a convergence certifier
-    // when the residual force above tolerance is inside the force scale that
-    // defines convergence for the NEB/MMF handover.
-    EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
+    // There is no fixed tolerance-multiple dead band above convergence.
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.05149, /*ci_active=*/true,
         /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
         /*current_threshold=*/0.0, /*trap_detected=*/false,
@@ -5001,7 +4999,7 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
     // does not lease).
     const double progressed_force = 0.5 * controller.threshold();
     ASSERT_GT(controller.threshold(), progressed_force);
-    ASSERT_GT(progressed_force, 2.0 * cfg.force_tolerance);
+    ASSERT_GT(progressed_force, cfg.force_tolerance);
     EXPECT_FALSE(controller.shouldTrigger(
         progressed_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,

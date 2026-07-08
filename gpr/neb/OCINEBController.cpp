@@ -349,12 +349,6 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
           convForce > force_tolerance)) {
         return false;
     }
-    // Near-tolerance residuals are not MMF leases: the dimer is a saddle
-    // refiner, not a convergence certifier (restore dead band removed as
-    // "fixed magic" that still encodes the chemistry force scale).
-    if (convForce <= 2.0 * force_tolerance) {
-        return false;
-    }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
     // surface was updated, else allow first trap attempt.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
