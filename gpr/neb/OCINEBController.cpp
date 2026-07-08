@@ -790,10 +790,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Session pure restore-reject lock: block ALL MMF re-leases (soft quiet,
-    // confidence, noise floor, trap) until Helped. Per-CI markers still hop
-    // on Baker 01 and would re-arm thrash; only Helped clears this.
-    if (pure_reject_lock_) {
+    // Session pure restore-reject lock: block soft-quiet and confidence
+    // re-leases until Helped, while allowing explicit trap/noise-floor
+    // evidence through the lower-level trigger policy.
+    if (pure_reject_lock_ && !trap_detected && !band_information_exhausted) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
@@ -831,12 +831,21 @@ void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
 
 void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
 {
+    const bool grew_past_reject =
+        ntrain_at_last_mmf_reject_ > 0 &&
+        ntrain_now > ntrain_at_last_mmf_reject_;
+    const bool was_waiting =
+        mmf_info_gate_ != detail::MmfInformationGate::Open;
     bool refresh = false;
     mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
         mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
     if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
     if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
         uncertified_hook_reject_active_ = false;
+    }
+    if (was_waiting && grew_past_reject &&
+        mmf_info_gate_ == detail::MmfInformationGate::Open) {
+        trap_surface_updated_ = true;
     }
 }
 
@@ -1802,7 +1811,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // GPNEB::detail::shouldFlagMmfHandoffTrap).
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
-                handoff_trap_state->requested_current_ci &&
                 handoff_trap_state->outer_iter == outer_iter &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
                 std::isfinite(handoff_trap_state->gp_force) &&
