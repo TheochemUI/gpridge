@@ -196,6 +196,12 @@ TEST(GPNEBConfigTest, DefaultsUseHssvdStableObjective)
     EXPECT_TRUE(cfg.use_hssvd_objective_contractions);
 }
 
+TEST(GPNEBConfigTest, DefaultsUseTpeAcquisition)
+{
+    const gpr::neb::GPNEBConfig cfg;
+    EXPECT_EQ(cfg.acquisition, gpr::neb::AcquisitionType::TPE);
+}
+
 TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
 {
     gpr::InputParameters params;
