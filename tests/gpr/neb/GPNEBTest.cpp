@@ -2388,6 +2388,24 @@ TEST(GPNEBTest, BlocksCollapsedBarrierAcceptWithoutSecondOrder)
         /*second_order=*/false));
 }
 
+TEST(GPNEBTest, CertifiedLowerBestBlocksHigherHookAccept)
+{
+    using gpr::neb::detail::shouldPreferCertifiedLowerBarrierBest;
+
+    EXPECT_TRUE(shouldPreferCertifiedLowerBarrierBest(
+        /*have_best=*/true, /*best_ci=*/6, /*best_barrier=*/0.53,
+        /*current_barrier=*/3.48));
+    EXPECT_FALSE(shouldPreferCertifiedLowerBarrierBest(
+        /*have_best=*/false, /*best_ci=*/6, /*best_barrier=*/0.53,
+        /*current_barrier=*/3.48));
+    EXPECT_FALSE(shouldPreferCertifiedLowerBarrierBest(
+        /*have_best=*/true, /*best_ci=*/-1, /*best_barrier=*/0.53,
+        /*current_barrier=*/3.48));
+    EXPECT_FALSE(shouldPreferCertifiedLowerBarrierBest(
+        /*have_best=*/true, /*best_ci=*/6, /*best_barrier=*/3.48,
+        /*current_barrier=*/0.53));
+}
+
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldPreferLatestOieClimbRestart(
@@ -2610,6 +2628,11 @@ TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
         /*ci_active=*/true, /*candidate_force=*/0.05,
         /*best_climb_force=*/0.9, /*true_saddle_energy_certificate=*/true,
         /*candidate_barrier=*/2.10, /*best_climb_barrier=*/2.17));
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/0.05,
+        /*best_climb_force=*/0.9, /*true_saddle_energy_certificate=*/true,
+        /*candidate_barrier=*/0.53, /*best_climb_barrier=*/2.17,
+        /*mmf_handoff_snapshot=*/true));
 }
 
 TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
