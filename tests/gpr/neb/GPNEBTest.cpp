@@ -4496,6 +4496,52 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         gpr::neb::MMFStatus::Helped, /*force_improved=*/false));
 }
 
+TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
+{
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, /*convForce=*/2.87093, /*ci_active=*/true,
+        /*climbingImage=*/14, /*numImages=*/18,
+        /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.889988, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false, /*trap_surface_updated=*/false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true,
+        /*force_improving_recovery_active=*/true));
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, /*convForce=*/2.87093, /*ci_active=*/true,
+        /*climbingImage=*/14, /*numImages=*/18,
+        /*ci_posterior_confident=*/false,
+        /*current_threshold=*/0.889988, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false, /*trap_surface_updated=*/false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true,
+        /*force_improving_recovery_active=*/true));
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, /*convForce=*/2.87093, /*ci_active=*/true,
+        /*climbingImage=*/14, /*numImages=*/18,
+        /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.889988, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false, /*trap_surface_updated=*/false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true,
+        /*force_improving_recovery_active=*/false));
+}
+
 TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 {
     using gpr::neb::detail::isBandInformationExhaustedForMmf;
