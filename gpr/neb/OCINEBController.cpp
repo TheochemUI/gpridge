@@ -342,14 +342,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
     const double force_tolerance = cfg.force_tolerance;
-    // Problem not converged on the CI: residual strictly above the force
-    // tolerance. Noise-scale residuals are not MMF leases because the dimer is
-    // a saddle refiner, not a convergence certifier.
+    // Problem not converged on the CI: residual strictly above the configured
+    // force tolerance. Model-noise convergence is resolved by GP-NEB's
+    // effective tolerance before the controller is asked to lease MMF.
     if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
           convForce > force_tolerance)) {
-        return false;
-    }
-    if (convForce <= 2.0 * force_tolerance) {
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
