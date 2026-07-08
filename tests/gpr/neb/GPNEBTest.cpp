@@ -5245,7 +5245,7 @@ TEST(OCINEBControllerTest,
     controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
     ASSERT_GT(controller.diagnostics().current_threshold, 0.0);
 
-    controller.updateStabilityForOuter(moved_ci, outer_iter);
+    controller.updateStabilityForOuter(moved_ci, outer_iter + 1);
     EXPECT_LT(controller.diagnostics().current_threshold, 0.0);
 
     controller.recordMmfHandoffForce(moved_force,
