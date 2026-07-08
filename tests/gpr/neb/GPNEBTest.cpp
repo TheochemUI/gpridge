@@ -2164,6 +2164,18 @@ TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
         /*hook_converged=*/false, /*hook_certified=*/true));
 }
 
+TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
+        /*hook_converged=*/true, /*hook_certified=*/false));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
+            /*hook_converged=*/true, /*hook_certified=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
+            /*hook_converged=*/false, /*hook_certified=*/false));
+}
+
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
 {
     EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
