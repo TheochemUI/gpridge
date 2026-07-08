@@ -785,28 +785,33 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (rejected_seed_replay && !trap_detected) {
         return false;
     }
+    const bool reject_gate_applies_to_ci =
+        mmf_reject_climbing_image_ < 0 ||
+        climbingImage == mmf_reject_climbing_image_;
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Session pure restore-reject lock: block soft-quiet and confidence
-    // re-leases until Helped, while allowing explicit trap/noise-floor
-    // evidence through the lower-level trigger policy.
-    if (pure_reject_lock_ && !trap_detected && !band_information_exhausted) {
+    // Reject-marker lock: a pure restore-reject suppresses soft-quiet and
+    // confidence re-leases on the rejected CI while explicit trap/noise-floor
+    // evidence still reaches the lower-level trigger policy.
+    if (pure_reject_lock_ && reject_gate_applies_to_ci && !trap_detected &&
+        !band_information_exhausted) {
         return false;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
     // reopen only under the backoff bar. Trap and noise-floor still lease
     // independently until a pure reject sets pure_reject_lock_.
-    if (soft_quiet_blocked_after_reject_ && !improved_under_backoff &&
-        !trap_detected && !band_information_exhausted &&
-        !recovery_stalled_handoff) {
+    if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
+        !improved_under_backoff && !trap_detected &&
+        !band_information_exhausted && !recovery_stalled_handoff) {
         return false;
     }
     bool soft_quiet = oie_acquisition_quiet;
-    if (soft_quiet && soft_quiet_blocked_after_reject_) {
+    if (soft_quiet && soft_quiet_blocked_after_reject_ &&
+        reject_gate_applies_to_ci) {
         soft_quiet = improved_under_backoff || recovery_stalled_handoff;
     }
     const bool soft_quiet_stalled =
@@ -904,7 +909,10 @@ void OCINEBController::updateStability(long climbingImage)
 void OCINEBController::updateStabilityForOuter(long climbingImage,
                                                int outerIter)
 {
-    if (outerIter == lastStabilityOuter_) return;
+    if (outerIter == lastStabilityOuter_ &&
+        climbingImage == previousClimbingImage_) {
+        return;
+    }
     updateStability(climbingImage);
     lastStabilityOuter_ = outerIter;
 }
