@@ -308,15 +308,17 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
         max_chain_energy_variance < 0.0) {
         return false;
     }
-    (void)fitted_signal_variance;
-    (void)inner_unc_relative;
-    // Noise floor only. Relative*magnSigma2 was too loose: it fired MMF on
-    // unfinished bands and committed wrong high barriers (Baker 04
-    // 2.06→2.62 under relative exhaustion). True information exhaustion for
-    // the freeze class is chain var at/below the GP likelihood noise.
-    return std::isfinite(likelihood_noise_variance) &&
-           likelihood_noise_variance > 0.0 &&
-           max_chain_energy_variance <= likelihood_noise_variance;
+    if (std::isfinite(likelihood_noise_variance) &&
+        likelihood_noise_variance > 0.0 &&
+        max_chain_energy_variance <= likelihood_noise_variance) {
+        return true;
+    }
+    if (!(std::isfinite(fitted_signal_variance) &&
+          fitted_signal_variance > 0.0 && inner_unc_relative > 0.0)) {
+        return false;
+    }
+    return max_chain_energy_variance <
+           inner_unc_relative * fitted_signal_variance;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
