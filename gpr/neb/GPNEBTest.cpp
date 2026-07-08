@@ -4577,6 +4577,57 @@ TEST(OCINEBControllerTest,
         /*oie_acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+    constexpr long ci = 13;
+    constexpr long n_images = 18;
+    const double first_reject_force = 5.65067;
+    const double second_reject_force = 8.31776;
+    const double progressed_force = 1.59512;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(first_reject_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(first_reject_force, ci_position,
+                                              /*ntrain=*/44);
+
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/45);
+    controller.recordMmfHandoffForce(second_reject_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/46);
+    controller.recordMmfHandoffForce(second_reject_force,
+                                     /*oie_acquisition_quiet=*/true);
+    ASSERT_TRUE(controller.shouldTrigger(
+        second_reject_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    ci_position << 1.0, 2.5;
+    controller.recordUncertifiedMmfHookReject(second_reject_force, ci_position,
+                                              /*ntrain=*/46);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/47);
+    controller.recordMmfHandoffForce(progressed_force,
+                                     /*oie_acquisition_quiet=*/true);
+
+    ASSERT_GT(controller.threshold(), progressed_force);
+    EXPECT_TRUE(controller.shouldTrigger(
+        progressed_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        /*ntrain_now=*/47, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
