@@ -343,7 +343,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool ci_is_energy_maximum, bool band_information_exhausted,
                       bool oie_acquisition_quiet,
                       bool oie_acquisition_stalled,
-                      bool force_improving_recovery_active)
+                      bool force_improving_recovery_active,
+                      bool confident_quiet_stalled_first_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -369,11 +370,18 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     const bool force_recovery_stalled_handoff =
         force_improving_recovery_active && ci_posterior_confident &&
         oie_acquisition_quiet && oie_acquisition_stalled;
+    const bool confident_quiet_stalled_handoff =
+        confident_quiet_stalled_first_handoff && ci_posterior_confident &&
+        ci_is_energy_maximum && oie_acquisition_quiet &&
+        oie_acquisition_stalled;
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. Soft OIE-quiet (including stall)
-    // keeps the threshold so wall-scale forces cannot lease.
-    if (!band_information_exhausted && !force_recovery_stalled_handoff) {
+    // useful target left at any residual. A posterior-confident true energy
+    // maximum whose quiet handoff force stalls has the same no-progress
+    // certificate for the CI saddle; ordinary soft OIE-quiet keeps the
+    // threshold so wall-scale forces cannot lease.
+    if (!band_information_exhausted && !force_recovery_stalled_handoff &&
+        !confident_quiet_stalled_handoff) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -392,6 +400,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // enough to hand off to true-PES MMF.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
+    if (confident_quiet_stalled_handoff) return true;
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
     // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
@@ -802,12 +811,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
+    const bool confident_quiet_stalled_first_handoff =
+        !mmf_attempted_ && ci_posterior_confident && ci_is_energy_maximum &&
+        soft_quiet_stalled;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
         ci_is_energy_maximum, band_information_exhausted, soft_quiet,
-        soft_quiet_stalled, force_improving_recovery_active_);
+        soft_quiet_stalled, force_improving_recovery_active_,
+        confident_quiet_stalled_first_handoff);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
