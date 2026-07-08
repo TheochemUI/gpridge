@@ -173,7 +173,7 @@ struct CliArgs {
     long mmf_max_steps = 1000;          // --mmf-max-steps
     long mmf_ci_stability = 5;          // --mmf-ci-stability-count
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol
-    int mmf_max_phases = 1000;          // --mmf-max-phases (dimer outer)
+    int mmf_max_phases = 30;            // --mmf-max-phases (dimer outer)
     int mmf_max_inner_iter = 25;        // --mmf-max-inner-iter (dimer inner)
     int mmf_max_rot_iter = 10;          // --mmf-max-rot-iter
     bool mmf_eval_image1 = true;        // --mmf-eval-image1
