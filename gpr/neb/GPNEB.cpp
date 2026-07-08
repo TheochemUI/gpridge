@@ -329,11 +329,17 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     // gate because freeze loops can clear image.evaluated while still carrying
     // a residual force; the dimer re-oracles the CI geometry. Do not fire
     // while acquisition is still active.
-    (void)max_chain_energy_variance;
-    (void)fitted_signal_variance;
-    (void)inner_unc_relative;
     const bool acquisition_idle = (oracle_idx < 0);
     if (acquisition_idle && std::isfinite(max_band_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 &&
+        max_band_force > conv_tol) {
+        return true;
+    }
+    const bool acquisition_exhausted =
+        detail::isBandInformationExhaustedForMmf(
+            max_chain_energy_variance, /*likelihood_noise_variance=*/0.0,
+            fitted_signal_variance, inner_unc_relative);
+    if (acquisition_exhausted && std::isfinite(max_band_force) &&
         std::isfinite(conv_tol) && conv_tol > 0.0 &&
         max_band_force > conv_tol) {
         return true;
