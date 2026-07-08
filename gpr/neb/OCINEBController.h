@@ -476,6 +476,12 @@ private:
     double current_threshold_ = -1.0;
     double baseline_force_ = -1.0;
 
+    /// Session-level (not per-CI): after any rejected MMF burst, soft
+    /// OIE-quiet leases are blocked until a Helped success. Per-CI
+    /// trap_backoff resets when the climbing image hops, which re-opened
+    /// soft quiet on Baker 01 and burned 40-60 oracle calls per hop.
+    bool soft_quiet_blocked_after_reject_ = false;
+
     // Per-climbing-image adaptive-state tracking (no stability counter:
     // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
