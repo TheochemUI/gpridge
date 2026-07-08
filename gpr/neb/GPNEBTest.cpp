@@ -1652,7 +1652,6 @@ TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
         /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
     path.image(1).evaluated = false;
     path.image(1).gradient = Eigen::VectorXd();
-    path.computeNEBForces();
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptOieHookConvergence(
         /*hook_converged=*/true, path, /*saddle_index=*/2,
         /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
