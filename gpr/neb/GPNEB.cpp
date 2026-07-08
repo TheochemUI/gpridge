@@ -6106,6 +6106,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.computeNEBForces();
                         hook_moved_chain = false;
                     }
+                    if (hook_added_training &&
+                        session->rollbackTrainingObservations(
+                            pre_hook_training_rows)) {
+                        session->refreshCovarianceCache();
+                    }
                     if (config.outer_iter_hook_reject) {
                         config.outer_iter_hook_reject(path, hook_ci_idx, outer,
                                                       *session);

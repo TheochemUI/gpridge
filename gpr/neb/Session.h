@@ -241,6 +241,31 @@ struct ActiveLearningSession {
         /// afterwards regardless of membership, so it is invalidated.
         void compactAfterRowRemoval(int removed_row)
         {
+            if (observations_.R.rows() > 0 &&
+                selected_indices_.size() ==
+                    static_cast<std::size_t>(observations_.R.rows())) {
+                const Eigen::Index D = observations_.R.cols();
+                Eigen::Index kept = 0;
+                for (int idx: selected_indices_) {
+                    if (idx != removed_row) ++kept;
+                }
+                gpr::Observation next;
+                next.R.resize(kept, D);
+                next.E.resize(kept, observations_.E.cols());
+                next.G.resize(kept, observations_.G.cols());
+                Eigen::Index w = 0;
+                for (Eigen::Index r = 0; r < observations_.R.rows(); ++r) {
+                    if (selected_indices_[static_cast<std::size_t>(r)] ==
+                        removed_row) {
+                        continue;
+                    }
+                    next.R.row(w) = observations_.R.row(r);
+                    next.E.row(w) = observations_.E.row(r);
+                    next.G.row(w) = observations_.G.row(r);
+                    ++w;
+                }
+                observations_ = std::move(next);
+            }
             auto compact = [removed_row](std::vector<int>& indices) {
                 std::size_t w = 0;
                 for (std::size_t r = 0; r < indices.size(); ++r) {
@@ -796,6 +821,24 @@ struct ActiveLearningSession {
         for (auto& model: image_models) {
             model.compactAfterRowRemoval(removed_row);
         }
+    }
+
+    /// Remove speculative suffix rows from the global training buffer
+    /// and compact every per-image view that references those rows.
+    bool rollbackTrainingObservations(Eigen::Index row_count)
+    {
+        if (row_count < 0) return false;
+        const Eigen::Index current = training_obs.R.rows();
+        if (row_count >= current) return false;
+        for (Eigen::Index r = current; r > row_count; --r) {
+            compactAfterRowRemoval(static_cast<int>(r - 1));
+        }
+        training_obs.R.conservativeResize(row_count, training_obs.R.cols());
+        training_obs.E.conservativeResize(row_count, training_obs.E.cols());
+        training_obs.G.conservativeResize(row_count, training_obs.G.cols());
+        gp_model_ready_ = false;
+        markActiveModel(-1);
+        return true;
     }
 
     /// Convenience: refit hyperparameters then optimize.
