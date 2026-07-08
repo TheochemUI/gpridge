@@ -702,7 +702,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 
 [[nodiscard]] bool shouldRetainOieBestClimbSnapshot(
     bool ci_active, double candidate_force, double best_climb_force,
-    bool true_saddle_energy_certificate);
+    bool true_saddle_energy_certificate,
+    double candidate_barrier = std::numeric_limits<double>::infinity(),
+    double best_climb_barrier = std::numeric_limits<double>::infinity());
 
 [[nodiscard]] bool isOieCurrentCiForceAnchor(bool ci_active,
                                              bool oracle_updates_current_path,

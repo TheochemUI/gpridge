@@ -976,13 +976,26 @@ bool shouldSkipOieInnerAfterRejectedHookAttempt(bool hook_ran,
     return hook_converged ? !hook_certified : true;
 }
 
-bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
-                                      double best_climb_force,
-                                      bool true_saddle_energy_certificate)
+bool shouldRetainOieBestClimbSnapshot(
+    bool ci_active, double candidate_force, double best_climb_force,
+    bool true_saddle_energy_certificate, double candidate_barrier,
+    double best_climb_barrier)
 {
-    return ci_active && true_saddle_energy_certificate &&
-           std::isfinite(candidate_force) && candidate_force > 0.0 &&
-           candidate_force < best_climb_force;
+    if (!(ci_active && true_saddle_energy_certificate &&
+          std::isfinite(candidate_force) && candidate_force > 0.0 &&
+          candidate_force < best_climb_force)) {
+        return false;
+    }
+    // Do not let a lower-force collapsed shoulder replace a higher-energy
+    // certified climb (Baker 01: 2.17 eV best overwritten by 0.53 eV).
+    constexpr double barrier_collapse_margin_eV = 0.2;
+    if (std::isfinite(best_climb_barrier) &&
+        std::isfinite(candidate_barrier) &&
+        best_climb_barrier >
+            candidate_barrier + barrier_collapse_margin_eV) {
+        return false;
+    }
+    return true;
 }
 
 bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
@@ -5859,7 +5872,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (detail::shouldRetainOieBestClimbSnapshot(
                     ci_active, current_ci_merit_force, best_climb_oracle_force,
                     detail::hasTruePesSaddleEnergyCertificate(
-                        path, ci_idx, config.conv_tol))) {
+                        path, ci_idx, config.conv_tol),
+                    climbRestartBarrier(ci_idx), best_climb_barrier)) {
                 best_climb_oracle_force = current_ci_merit_force;
                 recordBestClimbRestartSnapshot(ci_idx);
             }
@@ -6546,7 +6560,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force, best_climb_oracle_force,
                         detail::hasTruePesSaddleEnergyCertificate(
-                            path, hook_ci_idx, config.conv_tol))) {
+                            path, hook_ci_idx, config.conv_tol),
+                        climbRestartBarrier(hook_ci_idx), best_climb_barrier)) {
                     best_climb_oracle_force = hook_ci_merit_force;
                     recordBestClimbRestartSnapshot(hook_ci_idx);
                 }
