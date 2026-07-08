@@ -173,10 +173,26 @@ enum class MmfInformationGate : std::uint8_t {
     double final_mode_curvature);
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
-/// the max chain variance is at the likelihood noise floor.
+/// the max chain variance is at the likelihood noise floor. Noise-floor
+/// exhaustion voids the adaptive force threshold (nothing left to sample at
+/// any residual). Soft OIE-quiet handoff is separate
+/// (~isOieAcquisitionQuietForMmf~) and keeps the threshold.
 [[nodiscard]] bool isBandInformationExhaustedForMmf(
     double max_chain_energy_variance, double likelihood_noise_variance,
     double posterior_variance_threshold, double inner_unc_relative);
+
+/// Soft MMF handoff: whole-chain energy variance is already at/below the
+/// active OIE posterior certificate scale, so another band oracle is not
+/// expected to inform the climbing-image residual. Unlike noise-floor
+/// exhaustion this does not void the adaptive near-saddle force threshold
+/// (Baker 15: soft exhaustion without a threshold fired wall-scale rejects).
+[[nodiscard]] bool isOieAcquisitionQuietForMmf(
+    double max_chain_energy_variance, double posterior_variance_threshold);
+
+/// Near-saddle force cap (eV/A) for soft OIE-quiet / energy-max MMF leases
+/// when the adaptive baseline is not yet set. Matches
+/// ~shouldRunOciMmfHookOnCurrentTrueCi~ near-saddle open.
+inline constexpr double kNearSaddleMmfForceCapEvA = 8.0;
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
@@ -185,7 +201,8 @@ enum class MmfInformationGate : std::uint8_t {
     bool trap_surface_updated = false,
     MmfInformationGate info_gate = MmfInformationGate::Open,
     bool ci_is_energy_maximum = false,
-    bool band_information_exhausted = false);
+    bool band_information_exhausted = false,
+    bool oie_acquisition_quiet = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -356,7 +373,8 @@ public:
                        long numImages, bool ci_posterior_confident,
                        bool trap_detected = false, std::size_t ntrain_now = 0,
                        bool ci_is_energy_maximum = false,
-                       bool band_information_exhausted = false) const;
+                       bool band_information_exhausted = false,
+                       bool oie_acquisition_quiet = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.

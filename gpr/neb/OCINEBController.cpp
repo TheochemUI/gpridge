@@ -317,12 +317,25 @@ bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
            max_chain_energy_variance <= likelihood_noise_variance;
 }
 
+bool isOieAcquisitionQuietForMmf(double max_chain_energy_variance,
+                                 double posterior_variance_threshold)
+{
+    if (!std::isfinite(max_chain_energy_variance) ||
+        max_chain_energy_variance < 0.0) {
+        return false;
+    }
+    return std::isfinite(posterior_variance_threshold) &&
+           posterior_variance_threshold > 0.0 &&
+           max_chain_energy_variance <= posterior_variance_threshold;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
                       bool trap_surface_updated, MmfInformationGate info_gate,
-                      bool ci_is_energy_maximum, bool band_information_exhausted)
+                      bool ci_is_energy_maximum, bool band_information_exhausted,
+                      bool oie_acquisition_quiet)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -348,10 +361,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    // Band information exhausted: the adaptive near-saddle force threshold
-    // must not block because the band acquisition has no useful target left.
-    // High-variance exploration still uses the threshold to avoid wall-scale
-    // local saddle refinements.
+    // Band information exhausted (noise floor only): the adaptive near-saddle
+    // force threshold must not block because the band acquisition has no
+    // useful target left at any residual. Soft OIE-quiet below still keeps
+    // the threshold so wall-scale forces cannot lease (Baker 15: 68-call
+    // rejected burst after soft exhaustion voided the threshold).
     if (!band_information_exhausted) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
@@ -372,13 +386,16 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // When information is exhausted the posterior confidence certificate is
     // also vacuous (nothing left to sample) — residual force above tol is
     // enough to hand off to true-PES MMF.
-    //
-    // A true-energy maximum is an energy ordering fact, not a posterior
-    // handoff certificate. Without posterior confidence or exhausted band
-    // information, MMF can lock onto a side saddle on a high-energy ridge.
     if (band_information_exhausted) return true;
+    if (ci_posterior_confident) return true;
+    // Soft OIE-quiet: chain variance already meets the OIE acquisition floor,
+    // so another band oracle will not inform the residual. Adaptive threshold
+    // already applied above (unless noise-floor exhausted). Cap residual at
+    // kNearSaddleMmfForceCapEvA when no baseline threshold is set so wall-
+    // scale forces cannot lease (Baker 06: F~0.2-2.6, max_var << uncTol, zero
+    // MMF without this leg; Baker 15 wall-scale rejects need the cap).
     (void)ci_is_energy_maximum;
-    return ci_posterior_confident;
+    return oie_acquisition_quiet && convForce <= kNearSaddleMmfForceCapEvA;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
@@ -684,14 +701,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool ci_posterior_confident,
                                      bool trap_detected, std::size_t ntrain_now,
                                      bool ci_is_energy_maximum,
-                                     bool band_information_exhausted) const
+                                     bool band_information_exhausted,
+                                     bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
-        ci_is_energy_maximum, band_information_exhausted);
+        ci_is_energy_maximum, band_information_exhausted, oie_acquisition_quiet);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -1601,10 +1619,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             // OIE already ran this outer: advance two-step information gate.
             controller->noteMmfTrainingGrowth(ntrain_now);
-            // A chain posterior at the likelihood noise floor has no useful
-            // acquisition left for the MMF handoff. The active OIE threshold
-            // remains an acquisition scale, not a dimer handoff certificate.
+            // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
+            // (chain var under the active OIE posterior scale) leases MMF
+            // while keeping the near-saddle force bound.
             bool band_information_exhausted = false;
+            bool oie_acquisition_quiet = false;
             {
                 const double chain_var = sess.last_max_chain_energy_variance;
                 const double noise_floor = sess.gp.getSigma2();
@@ -1617,6 +1636,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::isBandInformationExhaustedForMmf(
                         chain_var, noise_floor, posterior_threshold,
                         neb_config.inner_unc_relative);
+                oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
+                    chain_var, posterior_threshold);
                 if (band_information_exhausted) {
                     controller->openInformationGateAtNoiseFloor(
                         path.image(ci_image_idx).positions);
@@ -1632,7 +1653,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::ciPosteriorConfident(path, ci_image_idx,
                                                  neb_config.ucb_kappa),
                     trap_detected, ntrain_now, ci_is_energy_max,
-                    band_information_exhausted)) {
+                    band_information_exhausted, oie_acquisition_quiet)) {
                 return;
             }
 
