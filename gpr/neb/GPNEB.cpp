@@ -2028,6 +2028,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
 {
     switch (arm) {
         case OieOracleSelectionArm::ActivationPriority:
+        case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::CurrentChainPriority:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -2035,7 +2036,6 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::PSBAX:
             return true;
         case OieOracleSelectionArm::None:
-        case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::Variance:
         case OieOracleSelectionArm::FirstUnobserved:
             return false;
