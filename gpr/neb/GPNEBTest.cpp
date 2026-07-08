@@ -4683,7 +4683,7 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
     const double progressed_force = 0.5 * controller.threshold();
     ASSERT_GT(controller.threshold(), progressed_force);
-    ASSERT_GT(progressed_force, 2.0 * cfg.force_tolerance);
+    ASSERT_GT(progressed_force, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
         progressed_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,

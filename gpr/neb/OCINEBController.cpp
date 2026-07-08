@@ -357,15 +357,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
-    // surface was updated, else allow first trap attempt. A finite adaptive
-    // threshold bounds trap re-leases to the controller's current force scale.
+    // surface was updated, else allow first trap attempt.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
-        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
-            convForce > current_threshold) {
-            // fall through to threshold / confidence policy
-        } else {
-            return true;
-        }
+        return true;
     }
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
