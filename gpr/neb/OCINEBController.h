@@ -168,12 +168,11 @@ enum class MmfInformationGate : std::uint8_t {
                                                    double force_tolerance);
 
 /// Second-order MMF/OCI burst acceptance. Force below tolerance alone is not
-/// enough (any stationary point has low force). Accept when the min-mode is
-/// angle-certified (implies negative curvature via the dimer's certificate),
-/// or when force is certified and the burst's min-mode curvature at the
-/// accepted point is finite and strictly negative. No extra thresholds.
+/// enough (any stationary point has low force). Helped convergence requires
+/// the dimer angle certificate; recovery handbacks use force plus negative
+/// curvature because they do not carry a rotation-angle certificate.
 [[nodiscard]] bool mmfBurstConvergedAfterAcceptance(
-    bool force_certified, bool helped_angle_certified,
+    MMFStatus status, bool force_certified, bool helped_angle_certified,
     double final_mode_curvature);
 
 [[nodiscard]] bool shouldPureLockAfterMmfReject(MMFStatus status,
