@@ -534,9 +534,8 @@ private:
     /// Helped success. Unknown markers conservatively block all CIs.
     bool soft_quiet_blocked_after_reject_ = false;
 
-    /// Global after pure restore-reject (F->F, no force progress): suppress
-    /// all MMF re-leases until Helped (updateThresholdSuccess) or band
-    /// noise-floor exhaust. Not CI-scoped — image migration must not re-arm.
+    /// After pure restore-reject (F->F): suppress re-leases on the rejected
+    /// CI marker until Helped or band noise-floor exhaust.
     bool pure_reject_lock_ = false;
 
     // Per-climbing-image adaptive-state tracking (no stability counter:
