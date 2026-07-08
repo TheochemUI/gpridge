@@ -39,13 +39,124 @@
 namespace gpr {
 namespace neb {
 
+namespace {
+
+double adaptiveSo3CovalentRadius(int atomic_number)
+{
+    switch (atomic_number) {
+        case 1:
+            return 0.31;
+        case 5:
+            return 0.84;
+        case 6:
+            return 0.76;
+        case 7:
+            return 0.71;
+        case 8:
+            return 0.66;
+        case 9:
+            return 0.57;
+        case 14:
+            return 1.11;
+        case 15:
+            return 1.07;
+        case 16:
+            return 1.05;
+        case 17:
+            return 1.02;
+        default:
+            return 0.75;
+    }
+}
+
+Eigen::Vector3d adaptiveSo3PositionAt(const Eigen::VectorXd& positions,
+                                      int atom_index)
+{
+    return positions.segment<3>(3 * atom_index);
+}
+
+bool adaptiveSo3Bonded(const Eigen::VectorXd& positions,
+                       const std::vector<int>& atomic_numbers, int i, int j)
+{
+    const double cutoff =
+        1.28 * (adaptiveSo3CovalentRadius(atomic_numbers[static_cast<size_t>(i)]) +
+                adaptiveSo3CovalentRadius(atomic_numbers[static_cast<size_t>(j)]));
+    return (adaptiveSo3PositionAt(positions, i) -
+            adaptiveSo3PositionAt(positions, j))
+               .norm() <= cutoff;
+}
+
+bool frameHasNearLinearBondedTriplet(
+    const Eigen::VectorXd& positions,
+    const std::vector<int>& atomic_numbers, double min_angle_degrees)
+{
+    const int n_atoms = static_cast<int>(atomic_numbers.size());
+    if (n_atoms < 3) return false;
+    if (positions.size() != static_cast<Eigen::Index>(3 * n_atoms))
+        return false;
+    if (!positions.allFinite()) return false;
+    if (!(min_angle_degrees > 0.0) || !std::isfinite(min_angle_degrees))
+        return false;
+
+    const double radians_to_degrees = 180.0 / std::acos(-1.0);
+    for (int j = 0; j < n_atoms; ++j) {
+        for (int i = 0; i < n_atoms; ++i) {
+            if (i == j || !adaptiveSo3Bonded(positions, atomic_numbers, i, j))
+                continue;
+            for (int k = i + 1; k < n_atoms; ++k) {
+                if (k == j ||
+                    !adaptiveSo3Bonded(positions, atomic_numbers, k, j))
+                    continue;
+                const Eigen::Vector3d u =
+                    adaptiveSo3PositionAt(positions, i) -
+                    adaptiveSo3PositionAt(positions, j);
+                const Eigen::Vector3d v =
+                    adaptiveSo3PositionAt(positions, k) -
+                    adaptiveSo3PositionAt(positions, j);
+                const double denom = u.norm() * v.norm();
+                if (!(denom > 0.0) || !std::isfinite(denom)) continue;
+                const double cos_angle =
+                    std::clamp(u.dot(v) / denom, -1.0, 1.0);
+                const double angle_degrees =
+                    std::acos(cos_angle) * radians_to_degrees;
+                if (angle_degrees >= min_angle_degrees) return true;
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+AdaptiveSo3Policy::AdaptiveSo3Policy(bool path_geometry_so3_sensitive)
+    : path_geometry_so3_sensitive_(path_geometry_so3_sensitive)
+{
+}
+
+bool AdaptiveSo3Policy::shouldUse(
+    const NEBOracleEvaluationContext& context) const
+{
+    if (!context.force_quality) return false;
+    if (context.rejected_position) return true;
+    if (!path_geometry_so3_sensitive_) return false;
+    return context.current_chain_certificate || context.force_stencil;
+}
+
+bool AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& atomic_numbers, double min_angle_degrees)
+{
+    return frameHasNearLinearBondedTriplet(
+               reactant_positions, atomic_numbers, min_angle_degrees) ||
+           frameHasNearLinearBondedTriplet(product_positions, atomic_numbers,
+                                           min_angle_degrees);
+}
+
 bool oracleContextRequestsAdaptiveSo3(
     const NEBOracleEvaluationContext& context)
 {
-    return context.force_quality &&
-           (context.rejected_position ||
-            context.current_chain_certificate ||
-            context.force_stencil);
+    return AdaptiveSo3Policy(true).shouldUse(context);
 }
 
 namespace detail {

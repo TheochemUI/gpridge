@@ -1322,6 +1322,11 @@ int main(int argc, char** argv)
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     auto metatomic_force_quality = std::make_shared<std::atomic<bool>>(false);
+    const bool metatomic_so3_geometry_sensitive =
+        gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
+            reactant.positions, product.positions, reactant.atomic_numbers);
+    const gpr::neb::AdaptiveSo3Policy metatomic_adaptive_so3_policy(
+        metatomic_so3_geometry_sensitive);
     auto potential_factory = [potential_name, model_path, device,
                               metatomic_rotations, metatomic_so3_policy,
                               metatomic_so3_probe,
@@ -1414,7 +1419,8 @@ int main(int argc, char** argv)
     config.oracle_noise_rms = &oracle_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
     config.oracle_evaluation_context =
-        [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations](
+        [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations,
+         metatomic_adaptive_so3_policy](
             const gpr::neb::NEBOracleEvaluationContext& context) {
             if (metatomic_rotations <= 0 ||
                 metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
@@ -1423,7 +1429,7 @@ int main(int argc, char** argv)
                 return;
             }
             metatomic_force_quality->store(
-                gpr::neb::oracleContextRequestsAdaptiveSo3(context),
+                metatomic_adaptive_so3_policy.shouldUse(context),
                 std::memory_order_relaxed);
         };
     config.max_outer_iter = cli.max_iterations;
