@@ -337,7 +337,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool trap_detected, bool trap_backoff_active,
                       bool trap_surface_updated, MmfInformationGate info_gate,
                       bool ci_is_energy_maximum, bool band_information_exhausted,
-                      bool oie_acquisition_quiet)
+                      bool oie_acquisition_quiet,
+                      bool oie_acquisition_stalled)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -368,7 +369,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // useful target left at any residual. Soft OIE-quiet below still keeps
     // the threshold so wall-scale forces cannot lease (Baker 15: 68-call
     // rejected burst after soft exhaustion voided the threshold).
-    if (!band_information_exhausted) {
+    const bool soft_quiet_stalled =
+        oie_acquisition_quiet && oie_acquisition_stalled;
+    if (!band_information_exhausted && !soft_quiet_stalled) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -392,15 +395,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet: chain variance already meets the OIE acquisition floor,
     // so another band oracle will not inform the residual. Adaptive threshold
-    // already applied above (unless noise-floor exhausted). Soft quiet uses
-    // kSoftQuietMmfForceCapEvA (tighter than the hook-open cap): Baker 06
-    // Helped at F~1.59; Baker 01 soft rejects at F~2.1 burned 90 dimer
-    // oracles with zero Helped.
+    // guards normal quiet handoffs; a quiet non-improvement sequence is the
+    // data-derived certificate that the threshold is stale.
     // Session-level post-reject soft-quiet policy lives in
     // OCINEBController::shouldTrigger (not trap_backoff_active here).
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
-    return oie_acquisition_quiet && convForce <= kSoftQuietMmfForceCapEvA;
+    return oie_acquisition_quiet;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
@@ -629,6 +630,8 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.has_cached_mode = has_cached_mode_;
     state.mmf_attempted = mmf_attempted_;
     state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
+    state.oie_quiet_handoff_stalled = oie_quiet_handoff_stalled_;
+    state.best_oie_quiet_handoff_force = best_oie_quiet_handoff_force_;
     state.cached_mode = cached_mode_;
 }
 
@@ -641,6 +644,9 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         trap_backoff_active_ = false;
         trap_surface_updated_ = false;
         uncertified_hook_reject_active_ = false;
+        oie_quiet_handoff_stalled_ = false;
+        best_oie_quiet_handoff_force_ =
+            std::numeric_limits<double>::quiet_NaN();
         has_cached_mode_ = false;
         mmf_attempted_ = false;
         cached_mode_.resize(0);
@@ -652,6 +658,9 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     trap_surface_updated_ = it->second.trap_surface_updated;
     uncertified_hook_reject_active_ =
         it->second.uncertified_hook_reject_active;
+    oie_quiet_handoff_stalled_ = it->second.oie_quiet_handoff_stalled;
+    best_oie_quiet_handoff_force_ =
+        it->second.best_oie_quiet_handoff_force;
     has_cached_mode_ = it->second.has_cached_mode;
     mmf_attempted_ = it->second.mmf_attempted;
     cached_mode_ = it->second.cached_mode;
@@ -666,8 +675,23 @@ void OCINEBController::initBaseline(double baseline_force)
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
                                              bool oie_acquisition_quiet)
 {
-    (void)oie_acquisition_quiet;
-    if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
+    if (!std::isfinite(handoff_force) || handoff_force <= 0.0) {
+        oie_quiet_handoff_stalled_ = false;
+        return;
+    }
+    if (oie_acquisition_quiet) {
+        oie_quiet_handoff_stalled_ =
+            std::isfinite(best_oie_quiet_handoff_force_) &&
+            handoff_force >= best_oie_quiet_handoff_force_;
+        if (!std::isfinite(best_oie_quiet_handoff_force_) ||
+            handoff_force < best_oie_quiet_handoff_force_) {
+            best_oie_quiet_handoff_force_ = handoff_force;
+        }
+    } else {
+        oie_quiet_handoff_stalled_ = false;
+        best_oie_quiet_handoff_force_ =
+            std::numeric_limits<double>::quiet_NaN();
+    }
     if (baselineSet()) {
         // eOn adaptive: baseline is the force at the FIRST MMF-eligible
         // handoff and stays fixed until a burst updates the threshold via
@@ -721,7 +745,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
-        ci_is_energy_maximum, band_information_exhausted, soft_quiet);
+        ci_is_energy_maximum, band_information_exhausted, soft_quiet,
+        soft_quiet && oie_quiet_handoff_stalled_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -809,6 +834,9 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
     mmf_reject_count_ = 0;
+    oie_quiet_handoff_stalled_ = false;
+    best_oie_quiet_handoff_force_ =
+        std::numeric_limits<double>::quiet_NaN();
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     ntrain_at_last_mmf_reject_ = 0;
 }
@@ -824,6 +852,9 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
     ++mmf_reject_count_;
+    oie_quiet_handoff_stalled_ = false;
+    best_oie_quiet_handoff_force_ =
+        std::numeric_limits<double>::quiet_NaN();
     // Training snapshot is set by the caller (run / outer hook) via
     // noteMmfRejectTrainingSnapshot — gate transitions there.
 }

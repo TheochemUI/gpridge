@@ -189,15 +189,6 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool isOieAcquisitionQuietForMmf(
     double max_chain_energy_variance, double posterior_variance_threshold);
 
-/// Near-saddle force cap (eV/A) for opening the outer MMF hook.
-/// Matches ~shouldRunOciMmfHookOnCurrentTrueCi~ near-saddle open.
-inline constexpr double kNearSaddleMmfForceCapEvA = 8.0;
-
-/// Soft OIE-quiet lease force cap (eV/A). Tighter than the hook open cap:
-/// Baker 06 Helped at F~1.59; Baker 01 soft-quiet rejects at F~2.05–2.19
-/// burned 90 dimer oracles with no Helped. Soft quiet only below this.
-inline constexpr double kSoftQuietMmfForceCapEvA = 1.85;
-
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
@@ -205,8 +196,8 @@ inline constexpr double kSoftQuietMmfForceCapEvA = 1.85;
     bool trap_surface_updated = false,
     MmfInformationGate info_gate = MmfInformationGate::Open,
     bool ci_is_energy_maximum = false,
-    bool band_information_exhausted = false,
-    bool oie_acquisition_quiet = false);
+    bool band_information_exhausted = false, bool oie_acquisition_quiet = false,
+    bool oie_acquisition_stalled = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -476,6 +467,9 @@ private:
         bool has_cached_mode = false;
         bool mmf_attempted = false;
         bool uncertified_hook_reject_active = false;
+        bool oie_quiet_handoff_stalled = false;
+        double best_oie_quiet_handoff_force =
+            std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd cached_mode;
     };
 
@@ -508,6 +502,9 @@ private:
     bool trap_backoff_active_ = false;
     bool trap_surface_updated_ = false;
     bool uncertified_hook_reject_active_ = false;
+    bool oie_quiet_handoff_stalled_ = false;
+    double best_oie_quiet_handoff_force_ =
+        std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject_ = 0;
