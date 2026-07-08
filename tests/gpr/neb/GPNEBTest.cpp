@@ -4802,6 +4802,37 @@ TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
         /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
 }
 
+TEST(OCINEBControllerTest, TrainingGrowthReopensSavedRejectedCiTrap)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+
+    constexpr long rejected_ci = 1;
+    constexpr long other_ci = 10;
+    constexpr long n_images = 18;
+
+    controller.updateStabilityForOuter(rejected_ci, /*outerIter=*/0);
+    controller.initBaseline(12.0);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/4.0, ci_position, /*ntrain=*/52, rejected_ci);
+
+    controller.updateStabilityForOuter(other_ci, /*outerIter=*/1);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    controller.updateStabilityForOuter(rejected_ci, /*outerIter=*/2);
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/4.0, /*ci_active=*/true, rejected_ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/true,
+        /*ntrain_now=*/53, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/false,
+        /*rejected_seed_replay=*/false));
+}
+
 TEST(OCINEBControllerTest,
      NoiseFloorDoesNotReplayUncertifiedHookBeforeGrowth)
 {
