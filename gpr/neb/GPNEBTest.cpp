@@ -4060,9 +4060,9 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Saddle-scale true-energy maximum hands off without posterior confidence.
-// Wall-scale energy maxima still require confidence.
-TEST(OCINEBControllerTest, NearSaddleEnergyMaximumLeasesWithoutConfidence)
+// Energy maxima still require posterior confidence or exhausted band
+// information; energy ordering alone is not an MMF lease.
+TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -4072,10 +4072,11 @@ TEST(OCINEBControllerTest, NearSaddleEnergyMaximumLeasesWithoutConfidence)
     const double F_near = 1.82052;
     const double F_wall = 24.7;
 
-    EXPECT_TRUE(shouldTriggerMmf(cfg, F_near, true, 1, 16, /*confident=*/false,
-                                 0.0, false, false, false,
-                                 gpr::neb::detail::MmfInformationGate::Open,
-                                 /*ci_is_energy_maximum=*/true));
+    EXPECT_FALSE(shouldTriggerMmf(cfg, F_near, true, 1, 16,
+                                  /*confident=*/false, 0.0, false, false,
+                                  false,
+                                  gpr::neb::detail::MmfInformationGate::Open,
+                                  /*ci_is_energy_maximum=*/true));
     EXPECT_FALSE(shouldTriggerMmf(cfg, F_wall, true, 1, 16, /*confident=*/false,
                                   0.0, false, false, false,
                                   gpr::neb::detail::MmfInformationGate::Open,
