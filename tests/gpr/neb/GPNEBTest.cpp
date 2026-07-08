@@ -2447,13 +2447,13 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
     EXPECT_FALSE(path.image(2).is_climbing);
     EXPECT_TRUE(path.image(3).is_climbing);
 
-    // No interior image evaluated yet: fall back to the GP maximum so the
-    // marker has a candidate to climb at activation.
+    // No interior image evaluated at the current geometry: keep the active
+    // marker instead of moving the climb to an unconfirmed GP maximum.
     path.image(1).evaluated = false;
     path.image(3).evaluated = false;
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
-              2);
+              3);
 }
 
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
