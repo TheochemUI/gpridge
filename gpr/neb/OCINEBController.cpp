@@ -342,7 +342,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool trap_surface_updated, MmfInformationGate info_gate,
                       bool ci_is_energy_maximum, bool band_information_exhausted,
                       bool oie_acquisition_quiet,
-                      bool oie_acquisition_stalled)
+                      bool oie_acquisition_stalled,
+                      bool force_improving_recovery_active)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -365,12 +366,14 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
+    const bool force_recovery_stalled_handoff =
+        force_improving_recovery_active && ci_posterior_confident &&
+        oie_acquisition_quiet && oie_acquisition_stalled;
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
     // useful target left at any residual. Soft OIE-quiet (including stall)
     // keeps the threshold so wall-scale forces cannot lease.
-    (void)oie_acquisition_stalled;
-    if (!band_information_exhausted) {
+    if (!band_information_exhausted && !force_recovery_stalled_handoff) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -391,6 +394,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // also vacuous (nothing left to sample) — residual force above tol is
     // enough to hand off to true-PES MMF.
     if (band_information_exhausted) return true;
+    if (force_recovery_stalled_handoff) return true;
     if (ci_posterior_confident) return true;
     // Soft OIE-quiet alone does not lease. Baker 01 soft-quiet at F~0.96
     // under a high adaptive bar pure-reject-locks and burns 32 dimer oracles
@@ -717,6 +721,15 @@ void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+    // Cap the adaptive bar so wall-scale activation seeds cannot open
+    // confidence leases at ordinary residuals (Baker 01: F_seed~500 →
+    // thr~172 leased pure-reject dimers at F~1.5). 50*tol ≈ 2.57 for the
+    // Baker production force_tol and still admits Baker 06 Helped at F~1.6.
+    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0 &&
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0) {
+        current_threshold_ =
+            std::min(current_threshold_, 50.0 * cfg_.force_tolerance);
+    }
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
@@ -777,6 +790,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
+    const bool recovery_stalled_handoff =
+        force_improving_recovery_active_ && ci_posterior_confident &&
+        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
     // Session pure restore-reject lock: block ALL MMF re-leases (soft quiet,
     // confidence, noise floor, trap) until Helped. Per-CI markers still hop
     // on Baker 01 and would re-arm thrash; only Helped clears this.
@@ -787,12 +803,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // reopen only under the backoff bar. Trap and noise-floor still lease
     // independently until a pure reject sets pure_reject_lock_.
     if (soft_quiet_blocked_after_reject_ && !improved_under_backoff &&
-        !trap_detected && !band_information_exhausted) {
+        !trap_detected && !band_information_exhausted &&
+        !recovery_stalled_handoff) {
         return false;
     }
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_) {
-        soft_quiet = improved_under_backoff;
+        soft_quiet = improved_under_backoff || recovery_stalled_handoff;
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
@@ -801,7 +818,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
         ci_is_energy_maximum, band_information_exhausted, soft_quiet,
-        soft_quiet_stalled);
+        soft_quiet_stalled, force_improving_recovery_active_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -837,6 +854,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
         trap_surface_updated_ = false;
         soft_quiet_blocked_after_reject_ = true;
     }
+    force_improving_recovery_active_ = false;
     noteMmfRejectTrainingSnapshot(ntrain);
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
@@ -890,6 +908,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = false;
     pure_reject_lock_ = false;
+    force_improving_recovery_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -907,6 +926,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
+    force_improving_recovery_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -1599,6 +1619,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             static_cast<std::size_t>(observation_count_before));
         noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         soft_quiet_blocked_after_reject_ = true;
+        force_improving_recovery_active_ = true;
         pure_reject_lock_ =
             detail::shouldPureLockAfterMmfReject(result.status, force_improved);
     } else {
@@ -1819,6 +1840,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.soft_quiet_blocked_after_reject
                               << " quiet_stalled="
                               << diagnostics.oie_quiet_handoff_stalled
+                              << " force_recovery="
+                              << diagnostics.force_improving_recovery_active
                               << " uncert_hook="
                               << diagnostics.uncertified_hook_reject_active
                               << " info_gate="
