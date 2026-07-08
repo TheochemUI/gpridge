@@ -1781,6 +1781,32 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 }
 
+TEST(GPNEBTest, OieHookCertificateAllowsHighForceParallelNeighbor)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).positions = Eigen::VectorXd::Zero(2);
+        path.image(i).positions[0] = static_cast<double>(i);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).energy = 1.5;
+    path.image(1).gradient << -5.0, 0.0;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 0.4;
+    path.computeNEBForces();
+
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+        path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+        /*mep_force_tol=*/0.05));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
