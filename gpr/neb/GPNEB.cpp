@@ -486,12 +486,13 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
         return true;
     }
     // Near-saddle CI residual while whole-band max force is off-CI: open the
-    // controller so its adaptive threshold can arbitrate MMF handoff. Rejected
-    // acquisitions can keep the max force off-CI even when the CI carries
-    // saddle-scale residual force.
+    // controller so its adaptive threshold / OIE-quiet lease can arbitrate
+    // MMF handoff. Do not require the current outer oracle to sit on the CI
+    // stencil: rejected acquisitions park worst_idx off-CI even when the CI
+    // carries saddle-scale residual (Baker 06: arm=rejected, F_ci~0.06-2,
+    // max force off-CI, zero MMF without this open).
     constexpr double near_saddle_mmf_force_cap = 8.0;  // eV/A
-    if (current_true_ci_stencil && std::isfinite(ci_force) &&
-        std::isfinite(conv_tol) && conv_tol > 0.0 &&
+    if (std::isfinite(ci_force) && std::isfinite(conv_tol) && conv_tol > 0.0 &&
         ci_force > conv_tol && ci_force <= near_saddle_mmf_force_cap) {
         return true;
     }
