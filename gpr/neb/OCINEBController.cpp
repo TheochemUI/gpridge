@@ -725,13 +725,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
-    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, only a trap may
-    // re-lease. Soft quiet, confidence, and noise-floor exhaustion all
-    // re-fired on Baker 01 arm=none freeze (false exhaustion from
-    // selectable_max=0) and burned 16+ identical rejects.
+    // After kMaxMmfRejectsBeforeConfidenceBlock rejects, block soft quiet
+    // and confidence re-leases (Baker 01 thrash). Still allow:
+    // - trap (GP fixed-point vs true force)
+    // - true noise-floor exhaustion with residual force (arm=none freeze:
+    //   Baker 10/15 ntrain frozen, F still >> tol — soft quiet is capped
+    //   at 1.85 eV/A so only exhaustion can open MMF there)
     const bool reject_budget_exhausted =
         mmf_reject_count_ >= kMaxMmfRejectsBeforeConfidenceBlock;
-    if (reject_budget_exhausted && !trap_detected) {
+    if (reject_budget_exhausted && !trap_detected &&
+        !band_information_exhausted) {
         return false;
     }
     bool soft_quiet = oie_acquisition_quiet;
