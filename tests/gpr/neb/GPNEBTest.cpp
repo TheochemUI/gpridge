@@ -4281,9 +4281,8 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Energy-max without posterior does not lease (absolute-floor trial moved
-// Near-saddle true-energy maximum hands off without posterior confidence
-// (Baker 12 path). Wall-scale energy maxima still require confidence.
+// Saddle-scale true-energy maximum hands off without posterior confidence.
+// Wall-scale energy maxima still require confidence.
 TEST(OCINEBControllerTest, NearSaddleEnergyMaximumLeasesWithoutConfidence)
 {
     using gpr::neb::detail::shouldTriggerMmf;
