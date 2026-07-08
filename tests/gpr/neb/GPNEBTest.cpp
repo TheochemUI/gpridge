@@ -429,13 +429,23 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*max_chain_energy_variance=*/10.0,
         /*posterior_variance_threshold=*/4.0,
         /*inner_unc_relative=*/0.5));
-    // Wall-scale CI force still withholds when max force is off-CI.
+    // Acquisition-loud CI residual still withholds when max force is off-CI.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
         /*ci_force=*/20.0, /*max_band_force=*/25.0, /*conv_tol=*/0.05,
         /*max_chain_energy_variance=*/1.0,
+        /*posterior_variance_threshold=*/0.9,
+        /*inner_unc_relative=*/0.5));
+    // Acquisition-quiet residual opens the controller without an absolute
+    // force cutoff; the controller's adaptive threshold/backoff owns leasing.
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/3,
+        /*ci_force=*/20.0, /*max_band_force=*/25.0, /*conv_tol=*/0.05,
+        /*max_chain_energy_variance=*/0.8,
         /*posterior_variance_threshold=*/0.9,
         /*inner_unc_relative=*/0.5));
     // CI-quiet / band-loud: MMF must refine the CI.
@@ -482,7 +492,7 @@ TEST(GPNEBTest, OieQuietMmfHandoffPrioritizesCurrentCiOracle)
         /*max_chain_energy_variance=*/0.00145974,
         /*posterior_variance_threshold=*/6.54755));
 
-    EXPECT_FALSE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+    EXPECT_TRUE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
         /*controller_requests_handoff=*/false, /*ci_active=*/true,
         /*ci_idx=*/15, /*n_images=*/18, /*ci_force=*/24.7,
         /*conv_tol=*/0.0514221,
@@ -4349,11 +4359,19 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
         cfg, F_near, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
-    // Soft quiet must not lease wall-scale force (Baker 15 thrash).
+    // Soft quiet is bounded by the adaptive threshold, not by an absolute
+    // force cutoff.
     EXPECT_FALSE(shouldTriggerMmf(
-        cfg, F_wall, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        cfg, F_wall, true, 1, 16, /*confident=*/false,
+        /*current_threshold=*/0.5, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true, false,
         /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F_wall, true, 1, 16, /*confident=*/false,
+        /*current_threshold=*/0.5, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true, false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true));
     // Soft quiet keeps adaptive threshold (unlike noise-floor exhaustion).
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/false,
@@ -4762,6 +4780,16 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*convForce=*/0.5, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/18, /*ci_posterior_confident=*/false,
         /*trap_detected=*/false, /*ntrain_now=*/24,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    controller.recordMmfHandoffForce(/*handoff_force=*/3.65674,
+                                     /*oie_acquisition_quiet=*/true);
+    EXPECT_TRUE(controller.shouldTrigger(
+        /*convForce=*/3.65674, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/18, /*ci_posterior_confident=*/false,
+        /*trap_detected=*/false, /*ntrain_now=*/43,
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
