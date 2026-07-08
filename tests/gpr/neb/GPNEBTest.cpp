@@ -3266,6 +3266,32 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
+TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
+{
+    using Arm = gpr::neb::detail::OieOracleSelectionArm;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+            Arm::Variance));
+    EXPECT_TRUE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+            Arm::FirstUnobserved));
+    EXPECT_TRUE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(Arm::TPE));
+    EXPECT_TRUE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(Arm::PSBAX));
+
+    EXPECT_FALSE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+            Arm::ActivationPriority));
+    EXPECT_FALSE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+            Arm::RejectedProposal));
+    EXPECT_FALSE(
+        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+            Arm::CurrentChainPriority));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 {
     const gpr::neb::AdaptiveSo3Policy raw_endpoint_policy(false);
@@ -3289,9 +3315,9 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
     EXPECT_TRUE(raw_endpoint_policy.shouldUse(context));
 
     context = {};
-    context.force_quality = true;
     context.posterior_acquisition = true;
-    EXPECT_FALSE(linear_endpoint_policy.shouldUse(context));
+    EXPECT_FALSE(raw_endpoint_policy.shouldUse(context));
+    EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 }
 
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)

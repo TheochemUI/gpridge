@@ -977,6 +977,9 @@ enum class OieOracleSelectionArm {
 [[nodiscard]] const char* oieOracleSelectionArmName(
     OieOracleSelectionArm arm) noexcept;
 
+[[nodiscard]] bool oieSelectionArmUsesPosteriorAcquisition(
+    OieOracleSelectionArm arm) noexcept;
+
 struct OieOracleTargetDecision {
     int image_index = -1;
     OieOracleSelectionArm arm = OieOracleSelectionArm::None;
