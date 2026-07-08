@@ -85,6 +85,23 @@ struct NEBOracleEvaluationContext {
 [[nodiscard]] bool oracleContextRequestsAdaptiveSo3(
     const NEBOracleEvaluationContext& context);
 
+class AdaptiveSo3Policy {
+public:
+    explicit AdaptiveSo3Policy(bool path_geometry_so3_sensitive);
+
+    [[nodiscard]] bool shouldUse(
+        const NEBOracleEvaluationContext& context) const;
+
+    [[nodiscard]] static bool endpointPathHasNearLinearBondedTriplet(
+        const Eigen::VectorXd& reactant_positions,
+        const Eigen::VectorXd& product_positions,
+        const std::vector<int>& atomic_numbers,
+        double min_angle_degrees = 165.0);
+
+private:
+    bool path_geometry_so3_sensitive_ = false;
+};
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,
