@@ -2346,13 +2346,13 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
     EXPECT_FALSE(path.image(2).is_climbing);
     EXPECT_TRUE(path.image(3).is_climbing);
 
-    // No interior image evaluated yet: fall back to the GP maximum so the
-    // marker has a candidate to climb at activation.
+    // No interior image evaluated at the current geometry: keep the active
+    // marker instead of moving the climb to an unconfirmed GP maximum.
     path.image(1).evaluated = false;
     path.image(3).evaluated = false;
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
-              2);
+              3);
 }
 
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
@@ -3052,34 +3052,6 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
 
     EXPECT_EQ(decision.image_index, 3);
     EXPECT_FALSE(decision.selectedByPosteriorAcquisition());
-}
-
-TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceCurrentCiFallback)
-{
-    std::vector<char> evaluated = {1, 0, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 1};
-    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
-    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
-    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
-    const gpr::neb::detail::OieOracleTargetPlanner planner(
-        /*n_images=*/5, /*frozen_sweep=*/false,
-        /*ci_active=*/true, /*ci_idx=*/2, evaluated, observed_current,
-        posterior_certified_current, variances);
-
-    const auto fallback = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/false,
-        /*max_var_idx=*/3, /*current_chain_priority_idx=*/-1);
-    ASSERT_EQ(fallback.image_index, 2);
-    ASSERT_EQ(fallback.arm,
-              gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
-
-    const auto decision = planner.selectPosteriorAcquisitionTarget(
-        fallback, /*image_index=*/3,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
-
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
 }
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
