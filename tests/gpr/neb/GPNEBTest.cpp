@@ -4649,23 +4649,36 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
 {
     using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
 
+    // Pure-lock is global: residual under thr or pure-reject force reopens
+    // regardless of climbing-image marker (CI-scoped reopen re-armed thrash).
     EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
-        /*improved_under_backoff=*/true));
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/true));
     EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/false, /*reject_gate_applies_to_ci=*/true,
-        /*improved_under_backoff=*/true));
+        /*pure_reject_lock=*/false, /*improved_under_backoff=*/true));
     EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/false,
-        /*improved_under_backoff=*/true));
-    EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
-        /*improved_under_backoff=*/false));
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false));
     // Residual below pure-reject force reopens even when thr is tighter.
     EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
-        /*improved_under_backoff=*/false,
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
         /*improved_since_pure_reject=*/true));
+}
+
+TEST(OCINEBControllerTest, ForceImprovingRecoveryReseedsAdaptiveBar)
+{
+    // After a force-improving non-Helped recovery, thr must drop to
+    // trigger_factor * post so the next lease needs further residual drop
+    // (Baker 24: wall-scale thr left post << thr and re-leased 19×).
+    gpr::neb::OCINEBConfig cfg;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+    controller.initBaseline(/*baseline_force=*/73.5008);
+    EXPECT_DOUBLE_EQ(controller.threshold(), 73.5008 * 0.31);
+
+    // Simulate the force-improving recovery reseed used in run().
+    const double post_force = 5.92958;
+    controller.initBaseline(post_force);
+    EXPECT_DOUBLE_EQ(controller.threshold(), post_force * 0.31);
+    EXPECT_GT(post_force, controller.threshold());
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
