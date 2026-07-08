@@ -485,11 +485,10 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
         max_band_force > conv_tol) {
         return true;
     }
-    // Near-saddle CI residual while whole-band max force is off-CI: still
-    // open the controller so its adaptive threshold can fire (Baker 12
-    // mat26: dimer helped at F~2.87 after CI-focused relaxation). Without
-    // this gate, arm=rejected acquisitions keep max force off-CI forever
-    // and MMF never runs.
+    // Near-saddle CI residual while whole-band max force is off-CI: open the
+    // controller so its adaptive threshold can arbitrate MMF handoff. Rejected
+    // acquisitions can keep the max force off-CI even when the CI carries
+    // saddle-scale residual force.
     constexpr double near_saddle_mmf_force_cap = 8.0;  // eV/A
     if (std::isfinite(ci_force) && std::isfinite(conv_tol) && conv_tol > 0.0 &&
         ci_force > conv_tol && ci_force <= near_saddle_mmf_force_cap) {
