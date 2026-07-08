@@ -329,17 +329,11 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     // gate because freeze loops can clear image.evaluated while still carrying
     // a residual force; the dimer re-oracles the CI geometry. Do not fire
     // while acquisition is still active.
+    (void)max_chain_energy_variance;
+    (void)fitted_signal_variance;
+    (void)inner_unc_relative;
     const bool acquisition_idle = (oracle_idx < 0);
     if (acquisition_idle && std::isfinite(max_band_force) &&
-        std::isfinite(conv_tol) && conv_tol > 0.0 &&
-        max_band_force > conv_tol) {
-        return true;
-    }
-    const bool acquisition_exhausted =
-        detail::isBandInformationExhaustedForMmf(
-            max_chain_energy_variance, /*likelihood_noise_variance=*/0.0,
-            fitted_signal_variance, inner_unc_relative);
-    if (acquisition_exhausted && std::isfinite(max_band_force) &&
         std::isfinite(conv_tol) && conv_tol > 0.0 &&
         max_band_force > conv_tol) {
         return true;
@@ -849,6 +843,18 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             saddle.energy, path.image(0).energy,
             path.image(path.numImages() - 1).energy)) {
         return false;
+    }
+    // Strict local maximum on the band: both adjacent images, when they
+    // carry true energies, must sit strictly below the candidate. A flat
+    // product-adjacent basin (Baker 03 H2CO dual-channel bar~0.02 with
+    // model-noise floor accept; Baker 19 similar) otherwise certifies a
+    // near-endpoint plateau as a "saddle" because ULP-above-endpoints is
+    // nearly vacuous there.
+    for (const int adj : {saddle_index - 1, saddle_index + 1}) {
+        if (adj <= 0 || adj >= path.numImages() - 1) continue;
+        const auto& neigh = path.image(adj);
+        if (!neigh.evaluated || !std::isfinite(neigh.energy)) continue;
+        if (!(neigh.energy < saddle.energy)) return false;
     }
     // The certificate is a band-maximum claim, not an above-the-endpoints
     // claim. A counterexample must itself be force-quiet: a
@@ -6012,7 +6018,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
-                bool hook_certified = false;
                 // A dimer/MMF burst is a local second-order saddle
                 // certificate. Final OCI-NEB convergence also requires the
                 // band to run through that saddle: the CI-adjacent true-PES
@@ -6023,7 +6028,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path, hook_ci_idx, config.conv_tol,
                         detail::effectiveModelNoiseTolerance(config));
                 if (hook_converged && hook_pass_candidate) {
-                    hook_certified = true;
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
