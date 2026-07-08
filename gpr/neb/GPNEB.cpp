@@ -463,11 +463,10 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool saddle_handoff_needs_ci_oracle)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
-    // Serve the binding oracle certificate. The caller supplies uncertainty
-    // deficits for this decision: whole-band for ordinary OIE progress,
-    // CI-neighborhood for saddle handoff. Force residuals belong to
-    // relaxation and convergence gates; a current-geometry oracle row cannot
-    // reduce them unless uncertainty also marks the point as informative.
+    // Serve the binding oracle certificate. Ordinary OIE progress uses the
+    // predicted saddle's uncertainty deficit; saddle handoff uses the local
+    // CI-neighborhood certificate because the dimer consumes the local true
+    // force stencil.
     if (!ci_active) return -1;
     const bool ci_unmet =
         std::isfinite(ci_certificate_deficit) && ci_certificate_deficit > 1.0;
@@ -528,12 +527,17 @@ double oieSaddleNeighborhoodCertificateDeficit(
     if (saddle_center_idx <= 0 || saddle_center_idx >= path.numImages() - 1) {
         return 0.0;
     }
-    (void)conv_tol;
 
     double deficit = 0.0;
     const int lo = std::max(1, saddle_center_idx - 1);
     const int hi = std::min(path.numImages() - 2, saddle_center_idx + 1);
     for (int i = lo; i <= hi; ++i) {
+        if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
+            const double force = path.nebForce(i).norm();
+            if (force >= 0.0 && std::isfinite(force)) {
+                deficit = std::max(deficit, force / conv_tol);
+            }
+        }
         if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
             i < static_cast<int>(posterior_energy_variance.size())) {
             const double variance = posterior_energy_variance[i];
@@ -2042,7 +2046,6 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
-           arm == OieOracleSelectionArm::CurrentClimbingImage ||
            arm == OieOracleSelectionArm::FirstUnobserved;
 }
 

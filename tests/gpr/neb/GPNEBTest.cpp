@@ -1468,7 +1468,7 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
             ci_idx, path, variances, /*conv_tol=*/0.05,
             /*variance_threshold=*/0.01);
 
-    EXPECT_NEAR(local_deficit, 0.1, 1e-12);
+    EXPECT_NEAR(local_deficit, 0.4, 1e-12);
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, ci_idx,
                   /*ci_activation_needs_oracle=*/false,
@@ -3205,7 +3205,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
-TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceCurrentCiConfirmation)
+TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -3229,8 +3229,9 @@ TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceCurrentCiConfirmation)
         gpr::neb::detail::OieOracleSelectionArm::TPE,
         /*ci_activation_needs_oracle=*/false);
 
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_EQ(decision.image_index, 2);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
 }
 
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
