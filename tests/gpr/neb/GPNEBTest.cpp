@@ -4162,6 +4162,30 @@ TEST(OCINEBControllerTest, MmfBurstAcceptanceRequiresSecondOrderEvidence)
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(false, false, -1.0));
 }
 
+TEST(OCINEBControllerTest,
+     MmfBurstAcceptanceSeparatesHelpedAndRecoveryCertificates)
+{
+    using gpr::neb::MMFStatus;
+    using gpr::neb::detail::mmfBurstConvergedAfterAcceptance;
+
+    // A force-converged Helped endpoint needs the dimer's angle certificate:
+    // negative curvature alone is not enough to identify the intended saddle.
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Helped, /*force_certified=*/true,
+        /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
+
+    // Recovery handbacks have no angle certificate; force plus negative
+    // curvature remains the progress certificate for non-Helped bursts.
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Skipped, /*force_certified=*/true,
+        /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
+
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Helped, /*force_certified=*/false,
+        /*helped_angle_certified=*/true,
+        std::numeric_limits<double>::quiet_NaN()));
+}
+
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.
@@ -4268,6 +4292,23 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
               -1);
+}
+
+TEST(OCINEBControllerTest,
+     RecoveryPhaseSelectorPrefersMostNegativeAcceptedCurvature)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-0.4, /*recovery_force=*/0.2,
+         /*displacement=*/0.1},
+        {/*phase=*/1, /*curvature=*/-2.0, /*recovery_force=*/0.5,
+         /*displacement=*/0.1},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/-1.0,
+                  /*keep_force_improving_burst=*/true),
+              1);
 }
 
 TEST(OCINEBControllerTest, RecoveryRejectsOutOfTrustConvergenceScaleHandback)
