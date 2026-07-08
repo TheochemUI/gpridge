@@ -4052,7 +4052,7 @@ TEST(GPNEBTest, PrecisionPoolingRejectsNegativeVarianceArtifact)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
 
-TEST(OCINEBControllerTest, HandoffRequiresGpPosteriorConfidence)
+TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -4060,12 +4060,15 @@ TEST(OCINEBControllerTest, HandoffRequiresGpPosteriorConfidence)
 
     gpr::neb::OCINEBController controller(cfg);
     controller.updateStability(4);
-    // The GP posterior decides the handover: until the GP is confident the
-    // climbing image is the band maximum, the dimer does not fire even with
-    // the band force well above the tolerance.
+    // Confidence alone does not lease without a seeded near-saddle threshold.
     EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16,
                                           /*ci_posterior_confident=*/false));
-    EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16,
+    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16,
+                                         /*ci_posterior_confident=*/true));
+    controller.initBaseline(4.0);
+    EXPECT_FALSE(controller.shouldTrigger(1.0, true, 4, 16,
+                                          /*ci_posterior_confident=*/false));
+    EXPECT_TRUE(controller.shouldTrigger(1.0, true, 4, 16,
                                          /*ci_posterior_confident=*/true));
     // An already-converged climbing image (force below tolerance) never
     // hands over, confident or not.
@@ -4447,18 +4450,18 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_surface_updated=*/true));
 
     // No trap, but the GP is confident the climbing image is the band
-    // maximum: the dimer hands over.
+    // maximum and the residual is under the seeded threshold: handover.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
         /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
-        /*current_threshold=*/0.0, /*trap_detected=*/false,
+        /*current_threshold=*/0.2, /*trap_detected=*/false,
         /*trap_backoff_active=*/false));
 
     // There is no fixed tolerance-multiple dead band above convergence.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.05149, /*ci_active=*/true,
         /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
-        /*current_threshold=*/0.0, /*trap_detected=*/false,
+        /*current_threshold=*/0.2, /*trap_detected=*/false,
         /*trap_backoff_active=*/false));
 }
 
@@ -4482,8 +4485,11 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
                                   0.0, false, false, false,
                                   gpr::neb::detail::MmfInformationGate::Open,
                                   /*ci_is_energy_maximum=*/true));
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F_near, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true));
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F_near, true, 1, 16, /*confident=*/true, 2.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
     // Soft OIE-quiet alone does not lease (Baker 01 pure-reject thrash).
     EXPECT_FALSE(shouldTriggerMmf(
@@ -4736,7 +4742,7 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
     EXPECT_FALSE(
         shouldTriggerMmf(cfg, F, true, 1, 16, true, 0.0, false, true, false,
                          MmfInformationGate::AwaitingFirstTrainingGrowth));
-    EXPECT_TRUE(shouldTriggerMmf(cfg, F, true, 1, 16, true, 0.0, false, true,
+    EXPECT_TRUE(shouldTriggerMmf(cfg, F, true, 1, 16, true, 0.2, false, true,
                                  false, MmfInformationGate::Open));
     EXPECT_TRUE(
         shouldTriggerMmf(cfg, F, true, 1, 16, false, 0.0, true, true, true,
@@ -4806,9 +4812,9 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
     cfg.force_tolerance = 0.05;
     gpr::neb::OCINEBController controller(cfg);
 
-    // Before the handover baseline is established the controller always
-    // spends the oracle on the climbing image.
-    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+    // Before the handover baseline is established, confidence and quiet
+    // bookkeeping seed the adaptive threshold without forcing CI oracles.
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/10, /*outerIter=*/0, /*ci_posterior_confident=*/false));
 
@@ -4822,9 +4828,9 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
         /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/10, /*outerIter=*/2, /*ci_posterior_confident=*/true));
 
-    // A fresh climbing image resets the per-image adaptive state, so the
-    // controller again wants the oracle before its baseline is set.
-    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+    // A fresh climbing image resets the per-image adaptive state, so it waits
+    // for a seeded threshold before forcing CI oracles.
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/4.0, /*ci_active=*/true, /*climbingImage=*/4,
         /*numImages=*/10, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
