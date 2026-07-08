@@ -182,6 +182,10 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
 
+[[nodiscard]] bool shouldLeaseAfterPureRejectProgress(
+    bool pure_reject_lock, bool reject_gate_applies_to_ci,
+    bool improved_under_backoff);
+
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
 /// exhaustion voids the adaptive force threshold (nothing left to sample at

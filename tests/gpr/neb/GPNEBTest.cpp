@@ -25,12 +25,6 @@
 #include "readcon-core.h"
 #endif
 
-namespace gpr::neb::detail {
-[[nodiscard]] bool shouldLeaseAfterPureRejectProgress(
-    bool pure_reject_lock, bool reject_gate_applies_to_ci,
-    bool improved_under_backoff);
-}
-
 namespace {
 
 // Muller-Brown oracle

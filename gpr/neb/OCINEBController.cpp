@@ -860,12 +860,6 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool confident_quiet_stalled_first_handoff =
         !mmf_attempted_ && ci_posterior_confident && ci_is_energy_maximum &&
         soft_quiet_stalled;
-    // After pure F→F, residual under thr is the near-saddle re-attempt
-    // certificate (Baker 04: pure_lock open under thr but soft quiet alone
-    // still does not lease). First-time soft quiet without pure_lock remains
-    // non-leasing (Baker 01 thrash).
-    const bool pure_reject_nearbar_escape =
-        pure_reject_lock_ && improved_under_backoff;
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     return detail::shouldTriggerMmf(
