@@ -364,13 +364,14 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     }
     // Band information exhausted (noise floor only): the adaptive near-saddle
     // force threshold must not block because the band acquisition has no
-    // useful target left at any residual. Soft OIE-quiet (including a stalled
-    // quiet handoff) keeps the threshold so wall-scale forces cannot lease.
-    // Only true noise-floor exhaustion may open MMF above the adaptive bar.
-    // Session pure_reject_lock_ / soft_quiet_blocked policy live in
-    // OCINEBController::shouldTrigger.
-    (void)oie_acquisition_stalled;
-    if (!band_information_exhausted) {
+    // useful target left at any residual. Soft OIE-quiet normally keeps the
+    // threshold; a quiet non-improvement sequence is the data-derived
+    // certificate that OIE is no longer changing the CI handoff. The
+    // controller applies the post-reject backoff policy before setting this
+    // stalled flag.
+    const bool soft_quiet_stalled =
+        oie_acquisition_quiet && oie_acquisition_stalled;
+    if (!band_information_exhausted && !soft_quiet_stalled) {
         // eOn adaptive trigger: the dimer refines a NEAR-SADDLE climbing
         // image, so the burst fires when the CI force has dropped to the
         // adaptive threshold (baseline-calibrated, tightened on success and
@@ -618,7 +619,7 @@ OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
 bool OCINEBController::rejectedMmfSeedPositionMatches(
     const Eigen::VectorXd& ci_position,
-    const gpr::AtomsConfiguration* atoms_config) const
+    const gpr::AtomsConfiguration* atoms_config, long climbingImage) const
 {
     if (mmf_reject_ci_position_.size() == 0 ||
         mmf_reject_ci_position_.size() != ci_position.size()) {
@@ -627,11 +628,17 @@ bool OCINEBController::rejectedMmfSeedPositionMatches(
     if ((mmf_reject_ci_position_.array() == ci_position.array()).all()) {
         return true;
     }
+    const bool same_reject_marker =
+        climbingImage < 0 || mmf_reject_climbing_image_ < 0 ||
+        climbingImage == mmf_reject_climbing_image_;
+    if (!same_reject_marker) {
+        return false;
+    }
     if (atoms_config == nullptr || !(cfg_.max_burst_displacement > 0.0)) {
         return false;
     }
-    // Still inside the burst trust ball of the rejected seed: EMD metric
-    // (same scale as observation commit / recovery trust).
+    // Still inside the burst trust ball of the same rejected seed marker:
+    // EMD metric, same scale as observation commit / recovery trust.
     return detail::shouldRetainMmfObservation(
         ci_position, mmf_reject_ci_position_, *atoms_config,
         cfg_.max_burst_displacement);
@@ -745,18 +752,20 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (rejected_seed_replay && !trap_detected) {
         return false;
     }
-    // Pure restore-reject lock: no soft-quiet / confidence / noise-floor
-    // re-lease until Helped or trap. Noise-floor must not clear thrash at
-    // the same rejected seed (Baker 01: arm=none repeatedly re-leased after
-    // pure rejects). openInformationGateAtNoiseFloor still opens the info
-    // gate when the CI has moved; the seed-replay check below covers the
-    // identical-geometry case.
-    if (pure_reject_lock_ && !trap_detected) {
-        return false;
-    }
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
+    const bool same_pure_reject_marker =
+        mmf_reject_climbing_image_ < 0 || climbingImage < 0 ||
+        climbingImage == mmf_reject_climbing_image_;
+    // A pure restore-reject suppresses soft-quiet/confidence leases only for
+    // the same rejected seed marker and only while the residual remains above
+    // the learned backoff bar. A moved marker is a new saddle handoff.
+    if (pure_reject_lock_ && same_pure_reject_marker &&
+        !improved_under_backoff && !trap_detected &&
+        !band_information_exhausted) {
+        return false;
+    }
     // After a non-Helped burst, soft quiet and posterior-confidence leases
     // reopen only under the backoff bar derived from the failed lease. Trap
     // and true noise-floor exhaustion still lease independently of this
@@ -802,7 +811,8 @@ void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
 }
 
 void OCINEBController::recordUncertifiedMmfHookReject(
-    double convForce, const Eigen::VectorXd& ci_position, std::size_t ntrain)
+    double convForce, const Eigen::VectorXd& ci_position, std::size_t ntrain,
+    long climbingImage)
 {
     if (baselineSet()) {
         updateThresholdBackoff(convForce);
@@ -812,7 +822,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
         soft_quiet_blocked_after_reject_ = true;
     }
     noteMmfRejectTrainingSnapshot(ntrain);
-    noteMmfRejectCiPosition(ci_position);
+    noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
 }
 
@@ -1565,17 +1575,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else if (force_improved) {
-        // Keep the pre-burst near-saddle bar (do not collapse threshold to
-        // the temporary recovery residual). Path rebound after a partial
-        // advance would otherwise leave F above a too-tight bar with no
-        // re-lease (Baker 04: F 0.93→0.08 then rebound to ~2.4 under
-        // threshold 0.08, outer timeout). Soft-quiet still blocked until
-        // residual is again under the pre bar. Do not clear pure_reject_lock_
-        // here: a prior pure restore-reject must stay locked until Helped /
-        // trap / noise-floor (Baker 01 thrash of pure→improve→pure).
+        // Keep the pre-burst near-saddle bar. A partial recovery can advance
+        // the CI geometry without certifying the local mode, and the next
+        // lease should still be governed by the pre-burst backoff bar rather
+        // than by a temporary recovery residual.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
-        noteMmfRejectCiPosition(savedPositions);
+        noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         soft_quiet_blocked_after_reject_ = true;
     } else {
         updateThresholdBackoff(threshold_pre_force);
@@ -1585,7 +1591,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // the failed lease's own staged rows.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
-        noteMmfRejectCiPosition(savedPositions);
+        noteMmfRejectCiPosition(savedPositions, ci_image_idx);
         pure_reject_lock_ = true;
     }
 
@@ -1686,7 +1692,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double ci_force = path.nebForce(ci_image_idx).norm();
             controller->recordUncertifiedMmfHookReject(
                 ci_force, path.image(ci_image_idx).positions,
-                static_cast<std::size_t>(sess.training_obs.R.rows()));
+                static_cast<std::size_t>(sess.training_obs.R.rows()),
+                static_cast<long>(ci_image_idx));
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
     // chain re-alignment): it runs first, then the MMF controller sees
@@ -1732,7 +1739,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     chain_var, posterior_threshold);
                 if (band_information_exhausted) {
                     controller->openInformationGateAtNoiseFloor(
-                        path.image(ci_image_idx).positions);
+                        path.image(ci_image_idx).positions,
+                        static_cast<long>(ci_image_idx));
                 }
             }
             controller->recordMmfHandoffForce(conv_force,
@@ -1741,7 +1749,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.highestEnergyImageIndex() == ci_image_idx;
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions, &sess.atoms_config);
+                    path.image(ci_image_idx).positions, &sess.atoms_config,
+                    static_cast<long>(ci_image_idx));
 
             if (!controller->shouldTrigger(
                     conv_force, /*ci_active=*/true,
