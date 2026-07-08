@@ -367,7 +367,16 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         // gate fires bursts at wall-scale forces (Baker 12: rejected bursts
         // at 24.7 and 80.1 eV/A burning 40+ oracle calls each), where a
         // local saddle refinement is meaningless by construction.
-        if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
+        //
+        // Do not apply the relative threshold when residual is already near
+        // chemistry tol (within 5x): recordMmfHandoffForce can init baseline
+        // from a near-tol force and then threshold = 0.31*F < F forever,
+        // blocking MMF on Baker 06 class (CI F~0.06-2, no bursts, timeout).
+        const bool residual_near_chemistry_tol =
+            std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
+            convForce <= 5.0 * cfg.force_tolerance;
+        if (!residual_near_chemistry_tol &&
+            std::isfinite(current_threshold) && current_threshold > 0.0 &&
             convForce > current_threshold) {
             return false;
         }
