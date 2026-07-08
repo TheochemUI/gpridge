@@ -174,10 +174,10 @@ enum class MmfInformationGate : std::uint8_t {
 
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor or below the
-/// active relative halt scale.
+/// active OIE posterior certificate scale.
 [[nodiscard]] bool isBandInformationExhaustedForMmf(
     double max_chain_energy_variance, double likelihood_noise_variance,
-    double fitted_signal_variance, double inner_unc_relative);
+    double posterior_variance_threshold, double inner_unc_relative);
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,

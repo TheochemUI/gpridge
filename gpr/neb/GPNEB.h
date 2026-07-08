@@ -810,7 +810,8 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     double ci_force = std::numeric_limits<double>::infinity(),
     double max_band_force = 0.0, double conv_tol = 0.0,
     double max_chain_energy_variance = std::numeric_limits<double>::infinity(),
-    double fitted_signal_variance = 0.0, double inner_unc_relative = 0.0);
+    double posterior_variance_threshold = 0.0,
+    double inner_unc_relative = 0.0);
 
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
