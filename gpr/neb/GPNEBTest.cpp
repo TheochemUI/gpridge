@@ -2018,17 +2018,13 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
 TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/false,
-        /*true_pes_saddle_energy_ok=*/false));
+        /*hook_converged=*/true, /*hook_certified=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/false,
-        /*true_pes_saddle_energy_ok=*/true));
+        /*hook_converged=*/true, /*hook_certified=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/true,
-        /*true_pes_saddle_energy_ok=*/true));
+        /*hook_converged=*/false, /*hook_certified=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
-        /*hook_converged=*/false, /*hook_certified=*/false,
-        /*true_pes_saddle_energy_ok=*/false));
+        /*hook_converged=*/false, /*hook_certified=*/true));
 }
 
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
