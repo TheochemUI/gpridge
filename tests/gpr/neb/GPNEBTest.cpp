@@ -4482,6 +4482,20 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
                                  /*band_information_exhausted=*/true));
 }
 
+TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::PositiveCurvature, /*force_improved=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Helped, /*force_improved=*/false));
+}
+
 TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 {
     using gpr::neb::detail::isBandInformationExhaustedForMmf;
