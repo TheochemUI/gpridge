@@ -922,10 +922,7 @@ void OCINEBController::updateStability(long climbingImage)
 void OCINEBController::updateStabilityForOuter(long climbingImage,
                                                int outerIter)
 {
-    if (outerIter == lastStabilityOuter_ &&
-        climbingImage == previousClimbingImage_) {
-        return;
-    }
+    if (outerIter == lastStabilityOuter_) return;
     updateStability(climbingImage);
     lastStabilityOuter_ = outerIter;
 }
