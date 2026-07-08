@@ -1477,7 +1477,7 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
               -1);
 }
 
-TEST(GPNEBTest, OieSaddleCertificateDeficitIgnoresForceOnlyResidual)
+TEST(GPNEBTest, OieSaddleCertificateDeficitKeepsForceOutOfVarianceDeficit)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
@@ -1509,10 +1509,10 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitIgnoresForceOnlyResidual)
                   candidate_deficit,
                   /*chain_deficit=*/0.0,
                   /*saddle_handoff_needs_ci_oracle=*/false),
-              -1);
+              candidate_idx);
 }
 
-TEST(GPNEBTest, OieSaddleForceConfirmationDeficitBindsHighForceCandidate)
+TEST(GPNEBTest, OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandidate)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
