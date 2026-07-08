@@ -827,12 +827,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // Match rejectedMmfBackoffThreshold: re-lease only after residual drops
-    // to half the pure-reject handoff force (same 0.5 factor as thr backoff).
+    // Residual strictly below the pure-reject handoff force (v132: 04 HIGH).
+    // Half-force reopen (v135) left residual above thr and froze 04 RED again.
     const bool improved_since_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
-        convForce <= 0.5 * pure_reject_force_;
+        convForce < pure_reject_force_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
