@@ -25,6 +25,12 @@
 #include "readcon-core.h"
 #endif
 
+namespace gpr::neb::detail {
+[[nodiscard]] bool shouldLeaseAfterPureRejectProgress(
+    bool pure_reject_lock, bool reject_gate_applies_to_ci,
+    bool improved_under_backoff);
+}
+
 namespace {
 
 // Muller-Brown oracle
@@ -4643,6 +4649,24 @@ TEST(OCINEBControllerTest, AdaptiveThresholdSeedRequiresLiveThreshold)
     EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(
         std::numeric_limits<double>::quiet_NaN()));
     EXPECT_TRUE(isMmfAdaptiveThresholdSeeded(3200.67));
+}
+
+TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
+{
+    using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
+
+    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
+        /*improved_under_backoff=*/true));
+    EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/false, /*reject_gate_applies_to_ci=*/true,
+        /*improved_under_backoff=*/true));
+    EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/false,
+        /*improved_under_backoff=*/true));
+    EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
+        /*improved_under_backoff=*/false));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
