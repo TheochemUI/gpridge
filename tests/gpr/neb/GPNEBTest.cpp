@@ -795,6 +795,8 @@ TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
     EXPECT_EQ(session.training_obs.E(snapshot - 1, 0), 1.0);
     ASSERT_EQ(session.image_models[1].directIndices().size(), 1U);
     ASSERT_EQ(session.image_models[2].directIndices().size(), 1U);
+    EXPECT_EQ(session.image_models[1].observations().R.rows(), 1);
+    EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
     EXPECT_EQ(session.image_models[1].directIndices()[0], 0);
     EXPECT_EQ(session.image_models[2].directIndices()[0], 1);
     EXPECT_EQ(session.image_models[1].directObservationCount(), 1);
