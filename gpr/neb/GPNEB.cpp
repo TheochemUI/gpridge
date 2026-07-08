@@ -1157,10 +1157,11 @@ int selectOieClimbingImageIndex(
     // activates, the GP posterior mean maximum is the candidate. Once
     // active, the marker follows the highest-energy interior image that
     // carries an oracle energy, so an un-evaluated GP posterior spike
-    // cannot capture it; it falls back to the GP energy maximum only
-    // while no interior image is evaluated yet. OIE acquisition still
-    // ranks oracle calls by utility (the variance arguments serve that
-    // path) but no longer steers which image climbs.
+    // cannot capture it. If no interior image carries current oracle
+    // evidence, an existing active marker remains the CI target; without an
+    // active marker the GP energy maximum is the activation candidate. OIE
+    // acquisition still ranks oracle calls by utility (the variance arguments
+    // serve that path) but no longer steers which image climbs.
     (void)posterior_energy_variance;
     (void)confidence_width;
     (void)variance_ceiling;
@@ -1176,12 +1177,15 @@ int selectOieClimbingImageIndex(
     // GP posterior maximum is the candidate the acquisition confirms on
     // the true PES (selectCurrentChainPriorityForOieOracle), so once that
     // predicted saddle is evaluated it enters this set and the marker
-    // climbs it. Before any interior image is evaluated the GP energy
-    // maximum is the only available candidate.
+    // climbs it. Without current true interior data, the active marker is the
+    // CI target; if there is no active marker the GP energy maximum is the only
+    // available activation candidate.
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
     const int evaluated = highestEvaluatedInteriorImageIndex(path);
-    return evaluated > 0 ? evaluated : fallback;
+    if (evaluated > 0) return evaluated;
+    const int active_marker = activeClimbingMarkerIndex(path);
+    return active_marker > 0 ? active_marker : fallback;
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
