@@ -2125,6 +2125,22 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
+TEST(GPNEBTest, MmfHandoffTrapUsesAdaptiveThreshold)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
+        /*gp_force=*/1.59512, /*oracle_force=*/3.29275,
+        /*handoff_threshold=*/2.57851));
+    EXPECT_FALSE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
+        /*gp_force=*/3.29275, /*oracle_force=*/3.29275,
+        /*handoff_threshold=*/2.57851));
+    EXPECT_FALSE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
+        /*gp_force=*/1.59512, /*oracle_force=*/2.0,
+        /*handoff_threshold=*/2.57851));
+    EXPECT_FALSE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
+        /*gp_force=*/1.59512, /*oracle_force=*/3.29275,
+        /*handoff_threshold=*/0.0));
+}
+
 TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
 {
     // Baker 15 plateau shape: var ~1e4, ci 0.32, max 1.82.
