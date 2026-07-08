@@ -4661,6 +4661,11 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
     EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
         /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
         /*improved_under_backoff=*/false));
+    // Residual below pure-reject force reopens even when thr is tighter.
+    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*reject_gate_applies_to_ci=*/true,
+        /*improved_under_backoff=*/false,
+        /*improved_since_pure_reject=*/true));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
