@@ -5009,6 +5009,31 @@ TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
         /*current_threshold=*/-1.0, /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
+{
+    using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
+
+    EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+    EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::MaxIterations,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/false, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Helped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/true, /*trusted_recovery_advanced=*/false));
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/true));
+}
+
 TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
 {
     // FI recovery pure-locks at post residual of the advanced image. When the
