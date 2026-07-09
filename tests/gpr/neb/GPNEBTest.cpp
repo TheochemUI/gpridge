@@ -5437,6 +5437,51 @@ TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
         /*oie_acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest, StaleRejectedSeedCanReenterOnConfidentQuietStall)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd rejected_seed(2);
+    rejected_seed << 1.0, 2.0;
+    constexpr long ci = 9;
+    constexpr long n_images = 18;
+    constexpr std::size_t rejected_ntrain = 44;
+    const double rejected_force = 1.03471;
+    const double stalled_force = 1.60097;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(rejected_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(
+        rejected_force, rejected_seed, rejected_ntrain, ci);
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
+    controller.recordMmfHandoffForce(stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+    controller.recordMmfHandoffForce(stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+
+    ASSERT_GT(stalled_force, controller.threshold());
+    EXPECT_FALSE(controller.shouldTrigger(
+        stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/true));
+    EXPECT_TRUE(controller.shouldTrigger(
+        stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false));
+}
+
 TEST(OCINEBControllerTest, DiagnosticsExposeRejectGateState)
 {
     gpr::neb::OCINEBConfig cfg;
