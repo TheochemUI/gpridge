@@ -832,6 +832,11 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+int configuredGpInnerLimit(int max_inner_iter_gp)
+{
+    return std::max(0, max_inner_iter_gp);
+}
+
 /// Late classical-ridge plateau (Baker 15/19): chain energy variance has
 /// blown up while the CI NEB force is already much smaller than the band
 /// max (residual lives on non-CI beads). Only then may we skip the first
@@ -4481,16 +4486,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return min_alpha;
             };
             // Surrogate-relaxation step budget per outer iteration
-            // (CatLearn ml_steps analog). The force tolerance and the
-            // geometric trust region are the primary stops; this caps
-            // the band L-BFGS at a sane budget so a cold or rough GP
-            // (flat mean, tiny trust-region steps) cannot spin toward
-            // the 10000 safety ceiling and stall the outer loop. If the
-            // band has not relaxed within the budget the picker oracles
-            // and retrains, which is the correct response to a GP that
-            // cannot yet be relaxed further.
+            // (CatLearn ml_steps analog). The public config owns this
+            // budget; force tolerance, uncertainty, drift, and trust
+            // certificates provide the condition-based stops.
             const int configured_inner_limit =
-                std::min(std::max(0, config.max_inner_iter_gp), 300);
+                detail::configuredGpInnerLimit(config.max_inner_iter_gp);
             // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
             // wiring). Builds the rank-k Nystrom approximation of the
             // chain Hessian via k Hessian-vector products on the
@@ -4641,7 +4641,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (skip_inner_after_rejected_hook) break;
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
-                    inner = config.max_inner_iter_gp;
+                    inner = configured_inner_limit;
                     inner_exit = "refresh_fail";
                     break;
                 }
@@ -4652,11 +4652,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
                 if (!band_optimizer.step(band_objective, band_max_step)) {
-                    inner = config.max_inner_iter_gp;
+                    inner = configured_inner_limit;
                     break;
                 }
                 if (!band_objective.refresh(false)) {
-                    inner = config.max_inner_iter_gp;
+                    inner = configured_inner_limit;
                     break;
                 }
                 // No force-norm step rejection: the NEB force (spring +

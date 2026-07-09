@@ -46,6 +46,8 @@ class TrustRadius;
 
 namespace neb {
 
+inline constexpr int kDefaultGpOieInnerIterations = 300;
+
 /**
  * @brief NEB evaluation mode.
  */
@@ -314,13 +316,12 @@ struct GPNEBConfig {
         gpr::HyperparameterObjectiveMode::NLML;
     int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
                                      // 0 disables the capped step.
-    int max_inner_iter_gp = 10000;   // GP-OIE inner relaxation steps:
-                                     // safety maximum for global L-BFGS band
-                                     // relaxation. The loop stops on the
-                                     // adaptive GP-force tolerance in ordinary
-                                     // runs; the large cap keeps the optimizer
-                                     // semantics as run-to-convergence rather
-                                     // than as a fixed short burst.
+    int max_inner_iter_gp =
+        kDefaultGpOieInnerIterations;  // GP-OIE inner relaxation steps:
+                                       // explicit global L-BFGS band
+                                       // relaxation budget. The loop also
+                                       // stops on GP-force, uncertainty,
+                                       // drift, and trust certificates.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
                                      // nebmmf reference config:
@@ -624,6 +625,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
+
+[[nodiscard]] int configuredGpInnerLimit(int max_inner_iter_gp);
 
 /// True when entry chain energy variance is pathologically high and the CI
 /// GP NEB force is already much smaller than the band max (Baker 15
