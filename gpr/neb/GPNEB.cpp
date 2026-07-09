@@ -311,8 +311,14 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 {
     double tol = config.conv_tol;
     if (!(std::isfinite(tol) && tol >= 0.0)) return tol;
-    if (config.oracle_noise_rms && std::isfinite(*config.oracle_noise_rms) &&
-        *config.oracle_noise_rms > 0.0) {
+    if (config.oracle_force_noise_rms &&
+        std::isfinite(*config.oracle_force_noise_rms) &&
+        *config.oracle_force_noise_rms > tol) {
+        tol = *config.oracle_force_noise_rms;
+    }
+    const double* energy_noise_rms = oracleEnergyNoiseRmsPtr(config);
+    if (energy_noise_rms && std::isfinite(*energy_noise_rms) &&
+        *energy_noise_rms > 0.0) {
         // conv_tol is a force (eV/A); the oracle noise is an energy RMS
         // (eV). The force resolvable from energies known to sigma_E over
         // displacements of the band's step scale is sigma_E / L, with L
@@ -322,7 +328,7 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
                                config.lbfgs_max_move > 0.0)
                                   ? config.lbfgs_max_move
                                   : 1.0;
-        const double force_floor = *config.oracle_noise_rms / l_char;
+        const double force_floor = *energy_noise_rms / l_char;
         if (force_floor > tol) tol = force_floor;
     }
     return tol;
@@ -333,6 +339,13 @@ bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
     const double tol = effectiveModelNoiseTolerance(config);
     return std::isfinite(config.conv_tol) && std::isfinite(tol) &&
            tol > config.conv_tol;
+}
+
+const double* oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept
+{
+    return config.oracle_energy_noise_rms != nullptr
+               ? config.oracle_energy_noise_rms
+               : config.oracle_noise_rms;
 }
 
 GPNEBConvergenceStatus convergenceStatusForCurrentTolerance(
@@ -3522,7 +3535,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // config's gp_setup so a freshly-constructed session can
             // still bootstrap.
             if (!session->gp_setup) session->gp_setup = config.gp_setup;
-            session->setLikelihoodNoiseFloorRms(config.oracle_noise_rms);
+            session->setLikelihoodNoiseFloorRms(
+                detail::oracleEnergyNoiseRmsPtr(config));
             session->initialise();
             applyConfigToGP(config, gp);
             session->min_per_image_n_train = config.per_image_min_train;
