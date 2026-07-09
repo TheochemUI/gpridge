@@ -827,12 +827,17 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // Residual strictly below the pure-reject handoff force (v132: 04 HIGH).
-    // Half-force reopen (v135) left residual above thr and froze 04 RED again.
-    const bool improved_since_pure_reject =
+    // Residual strictly below the pure-reject handoff force, AND OIE quiet
+    // handoff stalled. Bare residual reopen (v132–v138) re-leased every slight
+    // force dip and burned 30–38 pure-reject dimer bursts on Baker 01; quiet
+    // stall is the certificate that OIE stopped making progress at the improved
+    // residual, so a new MMF lease is the remaining action.
+    const bool residual_below_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
         convForce < pure_reject_force_;
+    const bool improved_since_pure_reject =
+        residual_below_pure_reject && oie_quiet_handoff_stalled_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
