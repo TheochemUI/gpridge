@@ -104,8 +104,8 @@ struct MmfRecoveryCandidate {
     double helped_displacement, double max_displacement);
 
 /// Force-only Helped whose energy sits below either path endpoint is a side
-/// saddle / below-endpoint stationary point. Refuse before commit so the
-/// OIE hook does not restore after thr collapse (Baker 08).
+/// saddle or below-endpoint stationary point. Refuse before commit so the
+/// adaptive threshold is not updated from an invalid handback.
 [[nodiscard]] bool shouldRejectForceOnlyHelpedBelowEndpoints(
     bool dimer_converged, bool helped_angle_certified, double dimer_final_energy,
     double reactant_energy, double product_energy);

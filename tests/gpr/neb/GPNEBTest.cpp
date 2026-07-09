@@ -4314,7 +4314,8 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    // Baker 05 production shape: max_disp=0, thr tight, partial force improve.
+    // No displacement trust ball: strict force improvement is enough when
+    // keep_force_improving_burst is enabled.
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/1.30934, /*recovery_force=*/0.96,
         /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
@@ -4459,7 +4460,7 @@ TEST(OCINEBControllerTest, ForceOnlyHelpedRejectsBelowEndpointEnergy)
 {
     using gpr::neb::detail::shouldRejectForceOnlyHelpedBelowEndpoints;
 
-    // Baker 08 side saddle: force-quiet dimer below both endpoints.
+    // Force-quiet dimer below both endpoints.
     EXPECT_TRUE(shouldRejectForceOnlyHelpedBelowEndpoints(
         /*dimer_converged=*/true, /*helped_angle_certified=*/false,
         /*dimer_final_energy=*/0.005, /*reactant_energy=*/0.0,
