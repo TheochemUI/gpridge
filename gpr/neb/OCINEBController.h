@@ -78,6 +78,9 @@ struct MMFRunResult {
     double final_mode_curvature = std::numeric_limits<double>::quiet_NaN();
     /// A non-Helped recovery phase was accepted and written to the chain.
     bool trusted_recovery_advanced = false;
+    /// The dimer force-converged, but path/endpoint/EMD guards rejected the
+    /// handback and restored the band-placed climbing image.
+    bool rejected_helped_handback = false;
 };
 
 struct OCINEBConfig;
@@ -260,7 +263,7 @@ struct PureLockHopState {
 
 [[nodiscard]] bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
-    bool trusted_recovery_advanced);
+    bool trusted_recovery_advanced, bool rejected_helped_handback);
 
 /// A CI oracle selected from a GP-under-threshold handoff is a posterior update,
 /// not an immediate MMF trap. Promote only a prior handoff state whose mismatch
