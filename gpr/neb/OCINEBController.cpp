@@ -67,7 +67,7 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
             candidate_saddle_energy < reference_saddle_energy &&
             isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
                                            reactant_energy, product_energy);
-        if (!force_improves) return lower_valid_saddle_energy;
+        if (!force_improves) return false;
         if (!keep_force_improving_burst &&
             acceptance_force_threshold > 0.0 &&
             std::isfinite(acceptance_force_threshold) &&
@@ -266,8 +266,8 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             prefer_candidate = candidate.curvature < best_curvature;
         }
         // The force/adaptive gates decide whether a phase is usable. Rank
-        // usable handbacks by saddle energy first so a lower valid branch is
-        // preserved; residual and curvature refine same-energy candidates.
+        // force-safe handbacks by saddle energy first so a lower valid branch
+        // is preserved; residual and curvature refine same-energy candidates.
         if (prefer_candidate) {
             best_phase = candidate.phase;
             best_energy = candidate.saddle_energy;
