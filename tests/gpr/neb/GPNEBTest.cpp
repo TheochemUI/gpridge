@@ -4441,6 +4441,36 @@ TEST(OCINEBControllerTest, UncertifiedHelpedUsesBurstDisplacementGuard)
         /*helped_displacement=*/0.996613, /*max_displacement=*/0.0));
 }
 
+TEST(OCINEBControllerTest, ForceOnlyHelpedRejectsBelowEndpointEnergy)
+{
+    using gpr::neb::detail::shouldRejectForceOnlyHelpedBelowEndpoints;
+
+    // Baker 08 side saddle: force-quiet dimer below both endpoints.
+    EXPECT_TRUE(shouldRejectForceOnlyHelpedBelowEndpoints(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*dimer_final_energy=*/0.005, /*reactant_energy=*/0.0,
+        /*product_energy=*/1.0));
+    EXPECT_TRUE(shouldRejectForceOnlyHelpedBelowEndpoints(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*dimer_final_energy=*/-0.1, /*reactant_energy=*/0.0,
+        /*product_energy=*/0.0));
+
+    // Above endpoints: force-only Helped may still commit (ridge / true TS).
+    EXPECT_FALSE(shouldRejectForceOnlyHelpedBelowEndpoints(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/false,
+        /*dimer_final_energy=*/2.0, /*reactant_energy=*/0.0,
+        /*product_energy=*/1.0));
+    // Angle-certified Helped is not gated here (EMD / hook own the rest).
+    EXPECT_FALSE(shouldRejectForceOnlyHelpedBelowEndpoints(
+        /*dimer_converged=*/true, /*helped_angle_certified=*/true,
+        /*dimer_final_energy=*/0.005, /*reactant_energy=*/0.0,
+        /*product_energy=*/1.0));
+    EXPECT_FALSE(shouldRejectForceOnlyHelpedBelowEndpoints(
+        /*dimer_converged=*/false, /*helped_angle_certified=*/false,
+        /*dimer_final_energy=*/0.005, /*reactant_energy=*/0.0,
+        /*product_energy=*/1.0));
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
