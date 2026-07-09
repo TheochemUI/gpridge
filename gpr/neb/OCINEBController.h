@@ -99,6 +99,10 @@ struct MmfRecoveryCandidate {
     double recovery_force, double recovery_displacement,
     double max_displacement, double force_tolerance);
 
+[[nodiscard]] double effectiveMmfRecoveryDisplacementCap(double configured_cap,
+                                                         double left_spacing,
+                                                         double right_spacing);
+
 [[nodiscard]] bool shouldRejectUncertifiedHelpedDisplacement(
     bool dimer_converged, bool helped_angle_certified,
     double helped_displacement, double max_displacement);
