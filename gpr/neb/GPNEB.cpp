@@ -524,15 +524,16 @@ bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     double ci_force, double conv_tol, double max_chain_energy_variance,
     double posterior_variance_threshold)
 {
-    if (controller_requests_handoff) return true;
+    if (!controller_requests_handoff) return false;
     if (!ci_active) return false;
     if (ci_idx <= 0 || ci_idx >= n_images - 1) return false;
     if (!(std::isfinite(conv_tol) && conv_tol > 0.0 &&
           std::isfinite(ci_force) && ci_force > conv_tol)) {
         return false;
     }
-    return isOieAcquisitionQuietForMmf(max_chain_energy_variance,
-                                       posterior_variance_threshold);
+    (void)max_chain_energy_variance;
+    (void)posterior_variance_threshold;
+    return true;
 }
 
 double observationEnergyVariance(const gpr::Observation& variance)
