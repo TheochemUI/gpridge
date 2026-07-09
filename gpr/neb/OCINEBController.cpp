@@ -568,6 +568,17 @@ bool isForceImprovingRecoveryStalledHandoff(
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
+bool isTrustedRecoveryStalledHandoff(bool trusted_recovery_active,
+                                     bool ci_posterior_confident,
+                                     bool current_chain_certificate,
+                                     bool oie_acquisition_quiet,
+                                     bool oie_quiet_handoff_stalled)
+{
+    return trusted_recovery_active &&
+           (ci_posterior_confident || current_chain_certificate) &&
+           oie_acquisition_quiet && oie_quiet_handoff_stalled;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -905,6 +916,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.soft_quiet_blocked_after_reject = soft_quiet_blocked_after_reject_;
     state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
     state.oie_quiet_handoff_stalled = oie_quiet_handoff_stalled_;
+    state.trusted_recovery_active = trusted_recovery_active_;
     state.best_oie_quiet_handoff_force = best_oie_quiet_handoff_force_;
     state.cached_mode = cached_mode_;
 }
@@ -920,6 +932,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         soft_quiet_blocked_after_reject_ = false;
         uncertified_hook_reject_active_ = false;
         oie_quiet_handoff_stalled_ = false;
+        trusted_recovery_active_ = false;
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
         has_cached_mode_ = false;
@@ -936,6 +949,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     uncertified_hook_reject_active_ =
         it->second.uncertified_hook_reject_active;
     oie_quiet_handoff_stalled_ = it->second.oie_quiet_handoff_stalled;
+    trusted_recovery_active_ = it->second.trusted_recovery_active;
     best_oie_quiet_handoff_force_ =
         it->second.best_oie_quiet_handoff_force;
     has_cached_mode_ = it->second.has_cached_mode;
@@ -1033,6 +1047,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::isForceImprovingRecoveryStalledHandoff(
             force_improving_recovery_active_, ci_posterior_confident,
             current_chain_certificate, oie_acquisition_quiet,
+            oie_quiet_handoff_stalled_) ||
+        detail::isTrustedRecoveryStalledHandoff(
+            trusted_recovery_active_, ci_posterior_confident,
+            current_chain_certificate, oie_acquisition_quiet,
             oie_quiet_handoff_stalled_);
     const bool stale_rejected_seed_handoff =
         soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
@@ -1087,7 +1105,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
-        force_improving_recovery_active_,
+        force_improving_recovery_active_ || trusted_recovery_active_,
         certified_handoff);
 }
 
@@ -1139,6 +1157,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
         soft_quiet_blocked_after_reject_ = true;
     }
     force_improving_recovery_active_ = false;
+    trusted_recovery_active_ = false;
     noteMmfRejectTrainingSnapshot(ntrain);
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
@@ -1209,6 +1228,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     soft_quiet_blocked_after_reject_ = false;
     pure_reject_lock_ = false;
     force_improving_recovery_active_ = false;
+    trusted_recovery_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -1989,6 +2009,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = force_improved;
+        trusted_recovery_active_ = result.trusted_recovery_advanced;
         if (force_improved && adaptive_threshold_seeded &&
             std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
             pure_reject_lock_ = true;
@@ -2016,9 +2037,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             mmf_reject_climbing_image_ = -1;
             soft_quiet_blocked_after_reject_ = true;
             force_improving_recovery_active_ = true;
+            trusted_recovery_active_ = false;
             pure_reject_lock_ = true;
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+            trusted_recovery_active_ = false;
             pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
                 result.status, force_improved, adaptive_threshold_seeded);
         }
@@ -2239,6 +2262,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.oie_quiet_handoff_stalled
                               << " force_recovery="
                               << diagnostics.force_improving_recovery_active
+                              << " trusted_recovery="
+                              << diagnostics.trusted_recovery_active
                               << " uncert_hook="
                               << diagnostics.uncertified_hook_reject_active
                               << " info_gate="

@@ -281,6 +281,11 @@ struct PureLockHopState {
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled);
 
+[[nodiscard]] bool isTrustedRecoveryStalledHandoff(
+    bool trusted_recovery_active, bool ci_posterior_confident,
+    bool current_chain_certificate, bool oie_acquisition_quiet,
+    bool oie_quiet_handoff_stalled);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
@@ -438,6 +443,7 @@ struct OCINEBDiagnostics {
     bool uncertified_hook_reject_active = false;
     bool oie_quiet_handoff_stalled = false;
     bool force_improving_recovery_active = false;
+    bool trusted_recovery_active = false;
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject = 0;
     long mmf_reject_climbing_image = -1;
@@ -583,6 +589,7 @@ public:
                 uncertified_hook_reject_active_,
                 oie_quiet_handoff_stalled_,
                 force_improving_recovery_active_,
+                trusted_recovery_active_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
                 mmf_reject_climbing_image_};
@@ -599,6 +606,7 @@ private:
         bool soft_quiet_blocked_after_reject = false;
         bool uncertified_hook_reject_active = false;
         bool oie_quiet_handoff_stalled = false;
+        bool trusted_recovery_active = false;
         double best_oie_quiet_handoff_force =
             std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd cached_mode;
@@ -637,6 +645,7 @@ private:
     bool uncertified_hook_reject_active_ = false;
     bool oie_quiet_handoff_stalled_ = false;
     bool force_improving_recovery_active_ = false;
+    bool trusted_recovery_active_ = false;
     double best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate mmf_info_gate_ =
