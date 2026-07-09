@@ -5268,24 +5268,35 @@ TEST(OCINEBControllerTest,
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/1.73833,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/2.39349,
+        /*conv_force=*/1.73833,
+        /*ci_posterior_confident=*/false,
         /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true));
     EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/2.39349,
+        /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true));
     EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/1.73833,
+        /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/false,
         /*oie_acquisition_quiet=*/true));
     EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/false,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/1.73833,
+        /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true));
 }
