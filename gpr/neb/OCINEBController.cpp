@@ -65,9 +65,15 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
         }
         return true;
     }
-    // Without an explicit displacement trust ball, an uncertified recovery
-    // handback must beat the adaptive near-saddle force bar. Helped remains
-    // governed by its own second-order saddle certificate.
+    // No EMD trust ball (production default max_burst_displacement=0).
+    // keep_force_improving (production true) accepts any strict force
+    // improvement vs handoff — the thr gate only applies when keep is
+    // off. Requiring thr here made keep a no-op in production and rejected
+    // every Baker 05/08 recovery phase that improved F 1.2→0.9 while thr
+    // sat at ~0.40 (nearly Helped residual).
+    if (keep_force_improving_burst) {
+        return true;
+    }
     if (!(acceptance_force_threshold > 0.0 &&
           std::isfinite(acceptance_force_threshold))) {
         return false;
