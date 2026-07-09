@@ -1730,13 +1730,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
-        // Partial recovery without Helped advanced the chain force. Pure-lock
-        // at the post residual. When post is already under the adaptive thr
-        // (near-saddle recovery), also tighten thr to post*trigger_factor so
-        // thr-release cannot immediately re-lease at a re-inflated residual
-        // (Baker 16: F 10→0.079 then thr re-lease at F≈3.5 for a second
-        // Helped, e=88). Full thr reseed from wall-scale post (v137) froze
-        // Baker 24; only tighten when post is already under the live thr.
+        // Partial recovery without Helped advances the chain force but does
+        // not certify the saddle. Pure-lock at the post residual, and tighten
+        // the adaptive threshold only when that residual is already inside the
+        // live threshold. Another lease then requires additional OIE force
+        // progress instead of re-entering from a larger residual.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
@@ -1777,7 +1775,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
             result.status, force_improved, adaptive_threshold_seeded);
         if (pure_reject_lock_) {
-            // Ratchet pure_reject_force to the live residual (v138 best PASS).
+            // Ratchet pure_reject_force to the live residual.
             pure_reject_force_ = threshold_pre_force;
         } else {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
