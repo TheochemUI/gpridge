@@ -882,9 +882,18 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_since_pure_reject) {
         return false;
     }
+    // Force-improving recovery pure-locks at the post residual. Quiet-stall
+    // re-lease is only valid while that post residual still holds; if OIE
+    // rebounds the CI residual above pure_reject_force, re-lease is a second
+    // wall-scale dimer burst (Baker 02: FI 2.62→0.23 then re-lease at ~2.18
+    // cost +24 dimer evals, PASS e=67 → HIGH e=94).
+    const bool residual_holds_fi_progress =
+        !std::isfinite(pure_reject_force_) || pure_reject_force_ <= 0.0 ||
+        (std::isfinite(convForce) && convForce <= pure_reject_force_);
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
-        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
+        oie_acquisition_quiet && oie_quiet_handoff_stalled_ &&
+        residual_holds_fi_progress;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
