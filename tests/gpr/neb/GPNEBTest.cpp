@@ -4410,6 +4410,30 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*keep_force_improving_burst=*/true));
 }
 
+TEST(OCINEBControllerTest, RecoveryUsesLocalPathSpacingAsTrustRadius)
+{
+    using gpr::neb::detail::effectiveMmfRecoveryDisplacementCap;
+
+    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
+                         /*configured_cap=*/0.5,
+                         /*left_spacing=*/0.2, /*right_spacing=*/0.3),
+                     0.5);
+    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
+                         /*configured_cap=*/0.0,
+                         /*left_spacing=*/0.2, /*right_spacing=*/0.3),
+                     0.2);
+    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
+                         /*configured_cap=*/0.0,
+                         /*left_spacing=*/std::numeric_limits<double>::infinity(),
+                         /*right_spacing=*/0.3),
+                     0.3);
+    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
+                         /*configured_cap=*/0.0,
+                         /*left_spacing=*/std::numeric_limits<double>::infinity(),
+                         /*right_spacing=*/std::numeric_limits<double>::quiet_NaN()),
+                     0.0);
+}
+
 TEST(OCINEBControllerTest, RecoveryPhaseSelectorFiltersBeforeResidualRanking)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
