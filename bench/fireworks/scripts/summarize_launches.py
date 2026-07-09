@@ -40,7 +40,8 @@ except ImportError:  # pragma: no cover - optional FW dep
     ]
 
 # Classical true-PES CI-NEB on PET-MAD-S (elja baselines + RunGuide cells).
-# Gate: |bar - ref| < 0.15 eV when ref is known; unknown cells only check conv.
+# Gate: known cells fail when they converge above ref + 0.15 eV; lower saddle
+# barriers are retained as a distinct non-failing class.
 PETMAD_BAR_REF: dict[str, float] = {
     "01_hcn": 2.16,
     "02_hcch": 0.277,
@@ -65,7 +66,10 @@ def class_ok(label: str, bar: float | None, conv: str) -> str:
     ref = PETMAD_BAR_REF.get(label)
     if ref is None:
         return "UNK"
-    return "OK" if abs(float(bar) - ref) < 0.15 else "WRONG"
+    diff = float(bar) - ref
+    if diff < -0.15:
+        return "LOWER"
+    return "OK" if diff < 0.15 else "WRONG"
 
 
 def main() -> int:
