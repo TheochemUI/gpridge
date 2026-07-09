@@ -4310,7 +4310,7 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*keep_force_improving_burst=*/true));
 }
 
-TEST(OCINEBControllerTest, RecoveryPhaseSelectorUsesSaddleModeBeforeForce)
+TEST(OCINEBControllerTest, RecoveryPhaseSelectorFiltersBeforeResidualRanking)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/0, /*curvature=*/-0.8, /*recovery_force=*/6.0,
@@ -4325,12 +4325,12 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorUsesSaddleModeBeforeForce)
          /*displacement=*/0.1},
     };
 
-    // Strongest negative curvature among in-trust force improvers.
+    // Lowest residual among negative-curvature in-trust force improvers.
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/7.0, /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
-              0);
+              4);
 
     // pre_force=4: phases 0/1/4 do not improve; 2 has positive curvature;
     // phase 3 improves but is outside the trust ball.
@@ -4341,13 +4341,12 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorUsesSaddleModeBeforeForce)
               -1);
 }
 
-TEST(OCINEBControllerTest,
-     RecoveryPhaseSelectorPrefersMostNegativeAcceptedCurvature)
+TEST(OCINEBControllerTest, RecoveryPhaseSelectorUsesCurvatureTieBreak)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/0, /*curvature=*/-0.4, /*recovery_force=*/0.2,
          /*displacement=*/0.1},
-        {/*phase=*/1, /*curvature=*/-2.0, /*recovery_force=*/0.5,
+        {/*phase=*/1, /*curvature=*/-2.0, /*recovery_force=*/0.2,
          /*displacement=*/0.1},
     };
 
