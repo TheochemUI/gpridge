@@ -4250,7 +4250,9 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // keep=true + no EMD ball (production max_burst_displacement default 0):
+    // force improve alone accepts; thr is not required.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/-1.0,
@@ -4311,6 +4313,18 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*recovery_displacement=*/0.277276, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
+
+    // Baker 05 production shape: max_disp=0, thr tight, partial force improve.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/1.30934, /*recovery_force=*/0.96,
+        /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
+        /*acceptance_force_threshold=*/0.398152,
+        /*keep_force_improving_burst=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/1.30934, /*recovery_force=*/0.96,
+        /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
+        /*acceptance_force_threshold=*/0.398152,
+        /*keep_force_improving_burst=*/false));
 }
 
 TEST(OCINEBControllerTest, RecoveryPhaseSelectorFiltersBeforeResidualRanking)
