@@ -171,18 +171,24 @@ enum class MmfInformationGate : std::uint8_t {
                                               int ci_stable_outer_count,
                                               bool helped_negative_curvature);
 
+/// Path-local certificate for force-only Helped. Angle-certified Helped is
+/// certified independently; otherwise the tangent-projected mode power
+/// (alignment^2) must meet the configured alignment tolerance.
+[[nodiscard]] bool forceOnlyHelpedPathCertified(
+    bool helped_angle_certified, double alignment, double alignment_cos_tol);
+
 [[nodiscard]] bool mmfForceCertifiedForConvergence(double dimer_force,
                                                    double band_force,
                                                    double force_tolerance);
 
 /// Second-order MMF/OCI burst acceptance. Force below tolerance alone is not
 /// enough (any stationary point has low force). Accept angle-certified Helped;
-/// recovery handbacks also accept when force is certified and min-mode
-/// curvature is finite and strictly negative. Force-only Helped advances the
-/// chain without terminating the run.
+/// force-only Helped also needs a path certificate. Recovery handbacks accept
+/// when force is certified and min-mode curvature is finite and strictly
+/// negative.
 [[nodiscard]] bool mmfBurstConvergedAfterAcceptance(
     MMFStatus status, bool force_certified, bool helped_angle_certified,
-    double final_mode_curvature);
+    double final_mode_curvature, bool helped_path_certified = false);
 
 [[nodiscard]] bool applyDimerSaddleSummary(GPNEBResult& result,
                                            int dimer_saddle_image_idx);
