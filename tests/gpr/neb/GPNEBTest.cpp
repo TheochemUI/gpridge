@@ -419,8 +419,8 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_active=*/true, /*hook_ci_idx=*/15, /*oracle_idx=*/15,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/15));
-    // Near-saddle CI residual (tol < F_ci <= 8 eV/A) opens the controller
-    // even when whole-band max force is off-CI (Baker 12 mat26 path).
+    // Relative near-saddle CI residual opens the controller even when the
+    // whole-band max force is off-CI.
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
@@ -466,13 +466,16 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
         /*hook_ci_evaluated=*/false, /*max_force_idx=*/8,
         /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
-    // Near-saddle residual opens even when acquisition is active off-CI
-    // (Baker 06 rejected-arm stall). Controller still arbitrates the lease.
+    // Relative near-saddle residual opens even when acquisition is active
+    // off-CI. Controller still arbitrates the lease.
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/8,
         /*oracle_updates_current_path=*/true, /*n_images=*/18,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/8,
-        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051));
+        /*ci_force=*/0.5, /*max_band_force=*/1.9, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/10.0,
+        /*posterior_variance_threshold=*/4.0,
+        /*inner_unc_relative=*/0.5));
     // Idle but force under tol: no MMF.
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,

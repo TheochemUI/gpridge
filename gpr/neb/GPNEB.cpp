@@ -498,6 +498,15 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
         max_band_force > conv_tol) {
         return true;
     }
+    const bool relative_ci_residual =
+        std::isfinite(ci_force) && std::isfinite(max_band_force) &&
+        std::isfinite(conv_tol) && conv_tol > 0.0 &&
+        std::isfinite(inner_unc_relative) && inner_unc_relative > 0.0 &&
+        ci_force > conv_tol && max_band_force > conv_tol &&
+        ci_force <= inner_unc_relative * max_band_force;
+    if (relative_ci_residual) {
+        return true;
+    }
     // OIE-quiet CI residual while whole-band max force is off-CI: open the
     // controller so its adaptive threshold, quiet-stall state, and reject
     // backoff can arbitrate MMF handoff.
