@@ -255,6 +255,10 @@ struct PureLockHopState {
 [[nodiscard]] bool isOieAcquisitionQuietForMmf(
     double max_chain_energy_variance, double posterior_variance_threshold);
 
+[[nodiscard]] bool isForceImprovingRecoveryStalledHandoff(
+    bool force_improving_recovery_active, bool ci_posterior_confident,
+    bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
