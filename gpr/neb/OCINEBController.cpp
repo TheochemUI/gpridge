@@ -634,11 +634,13 @@ bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
                                       bool ci_is_energy_maximum,
                                       bool rejected_seed_replay,
                                       bool current_chain_certificate,
+                                      bool oie_quiet_handoff_stalled,
                                       bool oie_acquisition_quiet)
 {
     return trusted_recovery_active && ci_posterior_confident &&
            ci_is_energy_maximum && !rejected_seed_replay &&
-           current_chain_certificate && oie_acquisition_quiet &&
+           current_chain_certificate && oie_quiet_handoff_stalled &&
+           oie_acquisition_quiet &&
            std::isfinite(trusted_retry_reject_force) &&
            trusted_retry_reject_force > 0.0 && std::isfinite(conv_force) &&
            conv_force > 0.0 && conv_force < trusted_retry_reject_force;
@@ -1130,29 +1132,38 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_since_pure_reject) {
         return false;
     }
-    const bool recovery_stalled_handoff =
+    const bool trusted_retry_progress_pending =
+        trusted_recovery_active_ &&
+        std::isfinite(trusted_retry_reject_force_) &&
+        trusted_retry_reject_force_ > 0.0;
+    const bool force_recovery_stalled_handoff =
         detail::isForceImprovingRecoveryStalledHandoff(
             force_improving_recovery_active_, ci_posterior_confident,
             current_chain_certificate, oie_acquisition_quiet,
-            oie_quiet_handoff_stalled_) ||
+            oie_quiet_handoff_stalled_);
+    const bool trusted_recovery_stalled_handoff =
+        !trusted_retry_progress_pending &&
         detail::isTrustedRecoveryStalledHandoff(
             trusted_recovery_active_, ci_posterior_confident,
             current_chain_certificate, oie_acquisition_quiet,
             oie_quiet_handoff_stalled_);
+    const bool recovery_stalled_handoff =
+        force_recovery_stalled_handoff || trusted_recovery_stalled_handoff;
     const bool trusted_recovery_progress_handoff =
         detail::isTrustedRecoveryProgressHandoff(
             trusted_recovery_active_, trusted_retry_reject_force_, convForce,
             ci_posterior_confident, ci_is_energy_maximum,
             rejected_seed_replay, current_chain_certificate,
-            oie_acquisition_quiet);
+            oie_quiet_handoff_stalled_, oie_acquisition_quiet);
     const bool stale_rejected_seed_handoff =
-        soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
-        ci_posterior_confident && ci_is_energy_maximum &&
-        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
+        !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
+        !rejected_seed_replay && ci_posterior_confident &&
+        ci_is_energy_maximum && oie_acquisition_quiet &&
+        oie_quiet_handoff_stalled_;
     const bool current_chain_certified_handoff =
-        current_chain_certificate && !rejected_seed_replay &&
-        ci_posterior_confident && ci_is_energy_maximum &&
-        oie_acquisition_quiet;
+        !trusted_retry_progress_pending && current_chain_certificate &&
+        !rejected_seed_replay && ci_posterior_confident &&
+        ci_is_energy_maximum && oie_acquisition_quiet;
     const bool certified_handoff = stale_rejected_seed_handoff ||
                                    current_chain_certified_handoff ||
                                    recovery_stalled_handoff ||
