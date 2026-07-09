@@ -5777,6 +5777,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         session->appendObservation(image_idx, oracle_positions,
                                                    e_oracle, g_oracle,
                                                    certificate_row);
+                        if (updates_current_path &&
+                            oracle_context_batch[k]
+                                .current_chain_certificate) {
+                            session->recordCurrentChainCertificate(
+                                image_idx, oracle_positions);
+                        }
                     } else {
                         appendObservation(training_obs, oracle_positions,
                                           e_oracle, g_oracle);
