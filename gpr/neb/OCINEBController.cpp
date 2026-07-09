@@ -1730,11 +1730,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
-        // Partial recovery without Helped advances the chain force but does
-        // not certify the saddle. Pure-lock at the post residual, and tighten
-        // the adaptive threshold only when that residual is already inside the
-        // live threshold. Another lease then requires additional OIE force
-        // progress instead of re-entering from a larger residual.
+        // Partial recovery without Helped advanced the chain force. Do not
+        // reseed the adaptive bar (v137 thr=post*trigger froze Baker 24 RED;
+        // near-saddle thr tighten v150 regressed 02/03/04). Pure-lock at the
+        // post residual: re-lease when OIE drops force below post, recovery
+        // stalls, thr release, or noise-floor exhausts.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
@@ -1745,20 +1745,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
             pure_reject_lock_ = true;
             pure_reject_force_ = threshold_post_force;
-            if (std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
-                threshold_post_force < current_threshold_ &&
-                std::isfinite(cfg_.trigger_factor) &&
-                cfg_.trigger_factor > 0.0) {
-                double tightened =
-                    threshold_post_force * cfg_.trigger_factor;
-                if (std::isfinite(cfg_.force_tolerance) &&
-                    cfg_.force_tolerance > 0.0) {
-                    tightened = std::max(tightened, cfg_.force_tolerance);
-                }
-                if (tightened > 0.0 && tightened < current_threshold_) {
-                    current_threshold_ = tightened;
-                }
-            }
         } else {
             pure_reject_lock_ = false;
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
