@@ -234,6 +234,7 @@ struct PureLockHopState {
     bool pure_reject_lock = false;
     double pure_reject_force = std::numeric_limits<double>::quiet_NaN();
     bool force_improving_recovery_active = false;
+    bool trusted_recovery_active = false;
 };
 [[nodiscard]] PureLockHopState pureLockStateAfterCiHop(PureLockHopState state);
 
@@ -606,7 +607,6 @@ private:
         bool soft_quiet_blocked_after_reject = false;
         bool uncertified_hook_reject_active = false;
         bool oie_quiet_handoff_stalled = false;
-        bool trusted_recovery_active = false;
         double best_oie_quiet_handoff_force =
             std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd cached_mode;
