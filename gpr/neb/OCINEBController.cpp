@@ -883,10 +883,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         return false;
     }
     // Force-improving recovery pure-locks at the post residual. Quiet-stall
-    // re-lease is only valid while that post residual still holds; if OIE
-    // rebounds the CI residual above pure_reject_force, re-lease is a second
-    // wall-scale dimer burst (Baker 02: FI 2.62→0.23 then re-lease at ~2.18
-    // cost +24 dimer evals, PASS e=67 → HIGH e=94).
+    // re-entry remains valid only while the live residual stays at or below
+    // that post residual; a rebound is a wall-scale lease and must pass
+    // through the adaptive threshold.
     const bool residual_holds_fi_progress =
         !std::isfinite(pure_reject_force_) || pure_reject_force_ <= 0.0 ||
         (std::isfinite(convForce) && convForce <= pure_reject_force_);
