@@ -534,6 +534,7 @@ private:
         bool trap_surface_updated = false;
         bool has_cached_mode = false;
         bool mmf_attempted = false;
+        bool soft_quiet_blocked_after_reject = false;
         bool uncertified_hook_reject_active = false;
         bool oie_quiet_handoff_stalled = false;
         double best_oie_quiet_handoff_force =
@@ -547,9 +548,9 @@ private:
     double current_threshold_ = -1.0;
     double baseline_force_ = -1.0;
 
-    /// Reject-marker scoped: after any rejected MMF burst, soft OIE-quiet
-    /// leases are blocked for the rejected climbing-image marker until a
-    /// Helped success. Unknown markers conservatively block all CIs.
+    /// Reject-marker scoped: after a rejected MMF burst, soft OIE-quiet
+    /// leases are blocked for that climbing-image marker until a Helped
+    /// success or a certified stale-seed handoff.
     bool soft_quiet_blocked_after_reject_ = false;
 
     /// Pure restore-reject suppresses re-leases globally (all CI markers)

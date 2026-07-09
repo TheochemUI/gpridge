@@ -760,6 +760,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.trap_surface_updated = trap_surface_updated_;
     state.has_cached_mode = has_cached_mode_;
     state.mmf_attempted = mmf_attempted_;
+    state.soft_quiet_blocked_after_reject = soft_quiet_blocked_after_reject_;
     state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
     state.oie_quiet_handoff_stalled = oie_quiet_handoff_stalled_;
     state.best_oie_quiet_handoff_force = best_oie_quiet_handoff_force_;
@@ -774,6 +775,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         baseline_force_ = -1.0;
         trap_backoff_active_ = false;
         trap_surface_updated_ = false;
+        soft_quiet_blocked_after_reject_ = false;
         uncertified_hook_reject_active_ = false;
         oie_quiet_handoff_stalled_ = false;
         best_oie_quiet_handoff_force_ =
@@ -787,6 +789,8 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     baseline_force_ = it->second.baseline_force;
     trap_backoff_active_ = it->second.trap_backoff_active;
     trap_surface_updated_ = it->second.trap_surface_updated;
+    soft_quiet_blocked_after_reject_ =
+        it->second.soft_quiet_blocked_after_reject;
     uncertified_hook_reject_active_ =
         it->second.uncertified_hook_reject_active;
     oie_quiet_handoff_stalled_ = it->second.oie_quiet_handoff_stalled;
@@ -882,11 +886,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_since_pure_reject) {
         return false;
     }
-    // Force-improving recovery pure-locks at the post residual and
-    // recovery-stall voids thr in shouldTriggerMmf. Allow that void only
-    // while residual is still under the adaptive thr (near-saddle). Wall-
-    // scale rebound (Baker 02 FI then F~2.18) must not re-lease; residual
-    // under thr but above post may re-lease (v158 post-only regressed 06/09).
+    // Force-improving recovery re-entry stays on the near-saddle scale:
+    // residuals under the adaptive threshold may lease, while a rebound above
+    // the threshold remains governed by the ordinary threshold gate.
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_ &&
