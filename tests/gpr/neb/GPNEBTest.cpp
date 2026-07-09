@@ -5503,8 +5503,9 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
 
 TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 {
-    // Soft-block reopens only under thr after pure reject. Residual-only
-    // reopen above thr regressed Baker 02/01 dimer thrash (v154).
+    // Soft-block reopens only under the adaptive threshold after pure reject.
+    // Residual-only progress unblocks pure-lock state but does not void the
+    // near-saddle force gate.
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
