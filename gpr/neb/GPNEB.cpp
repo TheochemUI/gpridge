@@ -837,6 +837,20 @@ int configuredGpInnerLimit(int max_inner_iter_gp)
     return std::max(0, max_inner_iter_gp);
 }
 
+bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
+                                    int accepted_inner_steps)
+{
+    if (accepted_inner_steps != 0) return false;
+    if (!state.oie_acquisition_quiet) return false;
+    if (!state.current_chain_certificate) return false;
+    if (state.rejected_seed_replay) return false;
+    if (!state.planned_current_chain_or_ci) return false;
+    return state.soft_quiet_blocked_after_reject ||
+           state.trusted_recovery_active ||
+           state.trusted_retry_progress_pending ||
+           state.oie_quiet_handoff_stalled;
+}
+
 /// Late classical-ridge plateau (Baker 15/19): chain energy variance has
 /// blown up while the CI NEB force is already much smaller than the band
 /// max (residual lives on non-CI beads). Only then may we skip the first
@@ -4562,6 +4576,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
+            bool skip_inner_for_handoff = false;
             // Condition-aware inner halt threshold, scale-relative to the GP
             // signal variance (so it self-calibrates per system). Computed once
             // per outer; theta is fixed across the inner loop.
@@ -4637,7 +4652,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (skip_inner_after_rejected_hook) {
                 inner_exit = "hook_reject";
             }
+            if (!skip_inner_after_rejected_hook && !frozen_sweep &&
+                config.oie_inner_handoff_priority && ci_active) {
+                const int handoff_ci_idx =
+                    detail::selectOieClimbingImageIndex(ci_active, path);
+                if (handoff_ci_idx > 0 &&
+                    handoff_ci_idx < path.numImages() - 1) {
+                    const double handoff_ci_force =
+                        path.nebForce(handoff_ci_idx).norm();
+                    std::vector<double> handoff_per_image_var;
+                    const auto handoff_variance_probe =
+                        probeChainEnergyVariance(&handoff_per_image_var,
+                                                 /*force_global_only=*/true);
+                    const double handoff_threshold =
+                        detail::effectivePosteriorVarianceThreshold(
+                            config,
+                            std::optional<double>{
+                                gp.getSexpAtCovarianceFunction()
+                                    .getMagnSigma2()});
+                    const bool current_chain_certificate =
+                        session && session->hasCurrentChainCertificate(
+                                       handoff_ci_idx,
+                                       path.image(handoff_ci_idx).positions);
+                    const bool planned_current_chain_or_ci =
+                        current_chain_certificate;
+                    skip_inner_for_handoff =
+                        current_chain_certificate &&
+                        config.oie_inner_handoff_priority(
+                            path, handoff_ci_idx, outer, handoff_ci_force,
+                            handoff_variance_probe.first, handoff_threshold,
+                            current_chain_certificate,
+                            planned_current_chain_or_ci, session);
+                    if (skip_inner_for_handoff) inner_exit = "handoff";
+                }
+            }
             for (; inner < configured_inner_limit; ++inner) {
+                if (skip_inner_for_handoff) break;
                 if (skip_inner_after_rejected_hook) break;
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {

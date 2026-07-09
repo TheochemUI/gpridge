@@ -562,6 +562,16 @@ struct GPNEBConfig {
         std::function<bool(const NEBPath& path, int ci_image_idx,
                            int outer_iter, double ci_force)>;
     CurrentCiOraclePriority current_ci_oracle_priority;
+
+    /// Optional pre-inner request for OCI handoff controllers. It may bypass
+    /// the GP-OIE inner relaxation only when GPNEB has already verified a
+    /// current-chain certificate and the caller confirms a quiet handoff state.
+    using OieInnerHandoffPriority = std::function<bool(
+        const NEBPath& path, int ci_image_idx, int outer_iter, double ci_force,
+        double max_chain_energy_variance, double posterior_variance_threshold,
+        bool current_chain_certificate, bool planned_current_chain_or_ci,
+        const ActiveLearningSession* session)>;
+    OieInnerHandoffPriority oie_inner_handoff_priority;
 };
 
 namespace detail {
@@ -627,6 +637,20 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   double relaxed_gp_force);
 
 [[nodiscard]] int configuredGpInnerLimit(int max_inner_iter_gp);
+
+struct OieInnerHandoffPrecheck {
+    bool oie_acquisition_quiet = false;
+    bool current_chain_certificate = false;
+    bool soft_quiet_blocked_after_reject = false;
+    bool trusted_recovery_active = false;
+    bool trusted_retry_progress_pending = false;
+    bool oie_quiet_handoff_stalled = false;
+    bool rejected_seed_replay = false;
+    bool planned_current_chain_or_ci = false;
+};
+
+[[nodiscard]] bool shouldBypassOieInnerForHandoff(
+    const OieInnerHandoffPrecheck& state, int accepted_inner_steps);
 
 /// True when entry chain energy variance is pathologically high and the CI
 /// GP NEB force is already much smaller than the band max (Baker 15

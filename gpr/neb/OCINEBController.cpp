@@ -2362,6 +2362,49 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             handoff_trap_state->requested_current_ci = wants_current_ci;
             return wants_current_ci;
         };
+    neb_cfg_with_hook.oie_inner_handoff_priority =
+        [controller, kappa = neb_config.ucb_kappa](
+            const NEBPath& path, int ci_image_idx, int outer_iter,
+            double ci_force, double max_chain_energy_variance,
+            double posterior_variance_threshold, bool current_chain_certificate,
+            bool planned_current_chain_or_ci,
+            const ActiveLearningSession* sess) {
+            (void)outer_iter;
+            (void)ci_force;
+            if (!(ci_image_idx > 0 &&
+                  ci_image_idx < path.numImages() - 1)) {
+                return false;
+            }
+            const auto diagnostics = controller->diagnostics();
+            const bool rejected_seed_replay =
+                controller->rejectedMmfSeedPositionMatches(
+                    path.image(ci_image_idx).positions,
+                    sess != nullptr ? &sess->atoms_config : nullptr,
+                    static_cast<long>(ci_image_idx));
+            const bool trusted_retry_progress_pending =
+                diagnostics.trusted_recovery_active &&
+                std::isfinite(diagnostics.trusted_retry_reject_force) &&
+                diagnostics.trusted_retry_reject_force > 0.0;
+            detail::OieInnerHandoffPrecheck state;
+            state.oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
+                max_chain_energy_variance, posterior_variance_threshold);
+            state.current_chain_certificate = current_chain_certificate;
+            state.soft_quiet_blocked_after_reject =
+                diagnostics.soft_quiet_blocked_after_reject;
+            state.trusted_recovery_active =
+                diagnostics.trusted_recovery_active;
+            state.trusted_retry_progress_pending =
+                trusted_retry_progress_pending;
+            state.oie_quiet_handoff_stalled =
+                diagnostics.oie_quiet_handoff_stalled;
+            state.rejected_seed_replay = rejected_seed_replay;
+            state.planned_current_chain_or_ci = planned_current_chain_or_ci;
+            if (detail::ciPosteriorConfident(path, ci_image_idx, kappa)) {
+                return detail::shouldBypassOieInnerForHandoff(
+                    state, /*accepted_inner_steps=*/0);
+            }
+            return false;
+        };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
         [controller, caller_hook_reject](const NEBPath& path,
