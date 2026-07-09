@@ -5979,6 +5979,55 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     CurrentChainCertificateOverridesTrustedRetryPending)
+{
+    using gpr::neb::detail::isCurrentChainCertifiedHandoff;
+
+    EXPECT_TRUE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/false,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/false,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/false,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/false));
+}
+
+TEST(OCINEBControllerTest,
      CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
 {
     gpr::neb::OCINEBConfig cfg;
