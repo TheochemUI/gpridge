@@ -437,7 +437,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool oie_acquisition_quiet,
                       bool oie_acquisition_stalled,
                       bool force_improving_recovery_active,
-                      bool certified_stalled_handoff)
+                      bool certified_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -464,10 +464,10 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     const bool force_recovery_stalled_handoff =
         force_improving_recovery_active && ci_posterior_confident &&
         oie_acquisition_quiet && oie_acquisition_stalled;
-    // Exhaustion and stalled certified handoff states void the adaptive bar.
+    // Exhaustion and certified handoff states void the adaptive bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
-    if (certified_stalled_handoff && ci_posterior_confident) return true;
+    if (certified_handoff && ci_posterior_confident) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
     if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
@@ -901,14 +901,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool current_chain_certified_handoff =
         current_chain_certificate && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum &&
-        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    const bool certified_stalled_handoff =
+        oie_acquisition_quiet;
+    const bool certified_handoff =
         stale_rejected_seed_handoff || current_chain_certified_handoff;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
         soft_quiet = improved_under_backoff || recovery_stalled_handoff ||
-                     certified_stalled_handoff;
+                     certified_handoff;
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
@@ -923,7 +923,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (pure_reject_lock_ && !pure_reject_residual_progress &&
         !band_information_exhausted &&
         !recovery_stalled_handoff &&
-        !certified_stalled_handoff &&
+        !certified_handoff &&
         !trap_retry_ready) {
         return false;
     }
@@ -933,7 +933,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
         !band_information_exhausted && !recovery_stalled_handoff &&
-        !certified_stalled_handoff) {
+        !certified_handoff) {
         return false;
     }
     const double trigger_threshold =
@@ -947,7 +947,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_,
-        certified_stalled_handoff);
+        certified_handoff);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
