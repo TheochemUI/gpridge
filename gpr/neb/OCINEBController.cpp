@@ -2109,7 +2109,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     result.neb_result = gpNEB(oracle, initial, final_state, n_images,
                               neb_cfg_with_hook, &session);
-    detail::applyDimerSaddleSummary(result.neb_result, dimer_saddle_image_idx);
+    const bool dimer_summary_applied = detail::applyDimerSaddleSummary(
+        result.neb_result, dimer_saddle_image_idx);
+    (void)dimer_summary_applied;
     result.barrier_energy = result.neb_result.barrier_energy;
     result.dimer_ran = (bursts_fired > 0);
     result.dimer_oracle_calls = total_oracle_calls;
