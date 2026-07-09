@@ -203,6 +203,15 @@ TEST(GPNEBConfigTest, DefaultsUseTpeAcquisition)
     EXPECT_EQ(cfg.acquisition, gpr::neb::AcquisitionType::TPE);
 }
 
+TEST(GPNEBConfigTest, InnerIterationBudgetIsExplicitConfiguration)
+{
+    const gpr::neb::GPNEBConfig cfg;
+    EXPECT_EQ(cfg.max_inner_iter_gp, gpr::neb::kDefaultGpOieInnerIterations);
+    EXPECT_EQ(gpr::neb::detail::configuredGpInnerLimit(450), 450);
+    EXPECT_EQ(gpr::neb::detail::configuredGpInnerLimit(300), 300);
+    EXPECT_EQ(gpr::neb::detail::configuredGpInnerLimit(-7), 0);
+}
+
 TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
 {
     gpr::InputParameters params;
