@@ -5077,23 +5077,33 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
 
     EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
-        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false));
     EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::MaxIterations,
-        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false));
 
     EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/false, gpr::neb::MMFStatus::Skipped,
-        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false));
     EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Helped,
-        /*force_improved=*/false, /*trusted_recovery_advanced=*/false));
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false));
     EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
-        /*force_improved=*/true, /*trusted_recovery_advanced=*/false));
+        /*force_improved=*/true, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false));
     EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
-        /*force_improved=*/false, /*trusted_recovery_advanced=*/true));
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/true,
+        /*rejected_helped_handback=*/false));
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/true));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
