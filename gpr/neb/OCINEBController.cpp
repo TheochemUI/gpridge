@@ -850,8 +850,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
+    const bool active_reject_blocks_ci =
+        soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci;
     const bool confident_quiet_stalled_first_handoff =
-        !reject_gate_applies_to_ci && !mmf_attempted_ &&
+        !active_reject_blocks_ci && !mmf_attempted_ &&
         ci_posterior_confident && ci_is_energy_maximum && soft_quiet_stalled;
     const bool trap_retry_ready = trap_detected &&
                                   (!trap_backoff_active_ ||
