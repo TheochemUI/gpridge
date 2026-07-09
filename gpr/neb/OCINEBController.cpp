@@ -437,7 +437,6 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool oie_acquisition_quiet,
                       bool oie_acquisition_stalled,
                       bool force_improving_recovery_active,
-                      bool quiet_stall_progress_handoff,
                       bool pure_reject_progress_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
@@ -465,14 +464,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     const bool force_recovery_stalled_handoff =
         force_improving_recovery_active && ci_posterior_confident &&
         oie_acquisition_quiet && oie_acquisition_stalled;
-    const bool quiet_stall_progress =
-        quiet_stall_progress_handoff && ci_posterior_confident &&
-        ci_is_energy_maximum && oie_acquisition_quiet &&
-        oie_acquisition_stalled;
     // Exhaustion and stalled certified handoff states void the adaptive bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
-    if (quiet_stall_progress) return true;
     if (pure_reject_progress_handoff && ci_posterior_confident) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
@@ -898,14 +892,6 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
-    const bool active_reject_blocks_ci =
-        soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci;
-    const bool quiet_stall_progress_handoff =
-        !active_reject_blocks_ci && !mmf_attempted_ &&
-        ci_posterior_confident && ci_is_energy_maximum &&
-        soft_quiet_stalled && std::isfinite(convForce) &&
-        std::isfinite(baseline_force_) && baseline_force_ > 0.0 &&
-        convForce < baseline_force_;
     const bool trap_retry_ready = trap_detected &&
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
@@ -939,7 +925,6 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_,
-        quiet_stall_progress_handoff,
         /*pure_reject_progress_handoff=*/false);
 }
 
