@@ -898,7 +898,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
-        soft_quiet = improved_under_backoff || recovery_stalled_handoff;
+        soft_quiet = improved_under_backoff || recovery_stalled_handoff ||
+                     pure_reject_surrogate_progress;
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
