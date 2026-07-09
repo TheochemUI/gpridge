@@ -93,7 +93,15 @@ struct MmfRecoveryCandidate {
                                            double recovery_displacement,
                                            double max_displacement,
                                            double acceptance_force_threshold,
-                                           bool keep_force_improving_burst);
+                                           bool keep_force_improving_burst,
+                                           double reference_saddle_energy =
+                                               std::numeric_limits<double>::quiet_NaN(),
+                                           double candidate_saddle_energy =
+                                               std::numeric_limits<double>::quiet_NaN(),
+                                           double reactant_energy =
+                                               std::numeric_limits<double>::quiet_NaN(),
+                                           double product_energy =
+                                               std::numeric_limits<double>::quiet_NaN());
 
 [[nodiscard]] bool shouldRejectUncertifiedMmfRecoveryHandback(
     double recovery_force, double recovery_displacement,
@@ -121,7 +129,11 @@ struct MmfRecoveryCandidate {
 [[nodiscard]] int chooseMmfRecoveryPhase(
     const std::vector<MmfRecoveryCandidate>& candidates, double pre_force,
     double max_displacement, double acceptance_force_threshold,
-    bool keep_force_improving_burst);
+    bool keep_force_improving_burst,
+    double reference_saddle_energy =
+        std::numeric_limits<double>::quiet_NaN(),
+    double reactant_energy = std::numeric_limits<double>::quiet_NaN(),
+    double product_energy = std::numeric_limits<double>::quiet_NaN());
 
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
