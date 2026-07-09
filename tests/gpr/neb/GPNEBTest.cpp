@@ -5086,6 +5086,30 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     CertifiedForceImprovingRecoveryStallVoidsAdaptiveBar)
+{
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, /*convForce=*/3.4997, /*ci_active=*/true,
+        /*climbingImage=*/12, /*numImages=*/18,
+        /*ci_posterior_confident=*/false,
+        /*current_threshold=*/1.33508, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false, /*trap_surface_updated=*/false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/false,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_acquisition_stalled=*/true,
+        /*force_improving_recovery_active=*/true,
+        /*certified_handoff=*/true));
+}
+
 TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 {
     using gpr::neb::detail::isBandInformationExhaustedForMmf;
