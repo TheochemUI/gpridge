@@ -407,6 +407,19 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
            (improved_under_backoff || improved_since_pure_reject);
 }
 
+PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
+{
+    if (!state.force_improving_recovery_active) {
+        // Pure restore-reject pure-lock remains global across CI hops.
+        return state;
+    }
+    // FI post residual is image-local: drop pure-lock and thr-void stall on hop.
+    state.pure_reject_lock = false;
+    state.pure_reject_force = std::numeric_limits<double>::quiet_NaN();
+    state.force_improving_recovery_active = false;
+    return state;
+}
+
 bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                                  int hook_outer_iter,
                                                  double gp_force,
@@ -1060,6 +1073,13 @@ void OCINEBController::updateStability(long climbingImage)
     saveAdaptiveState(previousClimbingImage_);
     previousClimbingImage_ = climbingImage;
     loadAdaptiveState(climbingImage);
+    // FI pure-lock post residual is image-local; pure-restore stays global.
+    const detail::PureLockHopState hop = detail::pureLockStateAfterCiHop(
+        {pure_reject_lock_, pure_reject_force_,
+         force_improving_recovery_active_});
+    pure_reject_lock_ = hop.pure_reject_lock;
+    pure_reject_force_ = hop.pure_reject_force;
+    force_improving_recovery_active_ = hop.force_improving_recovery_active;
 }
 
 void OCINEBController::updateStabilityForOuter(long climbingImage,
