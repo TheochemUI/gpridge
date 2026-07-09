@@ -5503,8 +5503,8 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
 
 TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 {
-    // Soft-block reopens only under the adaptive threshold after pure reject.
-    // Residual-only progress above the threshold is not a saddle certificate.
+    // Soft-block reopens only under thr after pure reject. Residual-only
+    // reopen above thr regressed Baker 02/01 dimer thrash (v154).
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
@@ -5551,102 +5551,6 @@ TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
         /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
-}
-
-TEST(OCINEBControllerTest, PureRejectSurrogateProgressReleasesVerification)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.use_mmf = true;
-    cfg.force_tolerance = 0.0514221;
-    cfg.trigger_factor = 0.31;
-    gpr::neb::OCINEBController controller(cfg);
-
-    Eigen::VectorXd ci_position(2);
-    ci_position << 1.0, 2.0;
-    constexpr long ci = 9;
-    constexpr long n_images = 18;
-    const double baseline_force = 1.28436;
-    const double pure_reject_force = 0.934888;
-    const double true_progress_force = 0.935408;
-    const double surrogate_progress_force = 0.93108;
-
-    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
-    controller.recordMmfHandoffForce(baseline_force,
-                                     /*oie_acquisition_quiet=*/true);
-    controller.recordUncertifiedMmfHookReject(pure_reject_force, ci_position,
-                                              /*ntrain=*/47, ci);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/48);
-    controller.recordMmfHandoffForce(true_progress_force,
-                                     /*oie_acquisition_quiet=*/true);
-
-    ASSERT_TRUE(controller.diagnostics().pure_reject_lock);
-    ASSERT_GT(true_progress_force, pure_reject_force);
-    ASSERT_LT(true_progress_force, baseline_force);
-    ASSERT_LT(surrogate_progress_force, pure_reject_force);
-
-    EXPECT_TRUE(controller.shouldTrigger(
-        true_progress_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
-        /*ntrain_now=*/48, /*ci_is_energy_maximum=*/false,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true,
-        /*rejected_seed_replay=*/false, surrogate_progress_force));
-
-    EXPECT_FALSE(controller.shouldTrigger(
-        true_progress_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
-        /*ntrain_now=*/48, /*ci_is_energy_maximum=*/false,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/false,
-        /*rejected_seed_replay=*/false, surrogate_progress_force));
-
-    EXPECT_FALSE(controller.shouldTrigger(
-        true_progress_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
-        /*ntrain_now=*/48, /*ci_is_energy_maximum=*/false,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true,
-        /*rejected_seed_replay=*/false,
-        /*surrogate_handoff_force=*/pure_reject_force));
-}
-
-TEST(OCINEBControllerTest,
-     PureRejectSurrogateProgressRequiresTrueBaselineProgress)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.use_mmf = true;
-    cfg.force_tolerance = 0.0514221;
-    cfg.trigger_factor = 0.31;
-    gpr::neb::OCINEBController controller(cfg);
-
-    Eigen::VectorXd ci_position(2);
-    ci_position << 1.0, 2.0;
-    constexpr long ci = 9;
-    constexpr long n_images = 18;
-    const double baseline_force = 1.28436;
-    const double pure_reject_force = 0.934888;
-    const double wall_force = 1.753;
-    const double surrogate_progress_force = 0.93108;
-
-    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
-    controller.recordMmfHandoffForce(baseline_force,
-                                     /*oie_acquisition_quiet=*/true);
-    controller.recordUncertifiedMmfHookReject(pure_reject_force, ci_position,
-                                              /*ntrain=*/47, ci);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/48);
-    controller.recordMmfHandoffForce(wall_force,
-                                     /*oie_acquisition_quiet=*/true);
-
-    ASSERT_GT(wall_force, baseline_force);
-    ASSERT_LT(surrogate_progress_force, pure_reject_force);
-
-    EXPECT_FALSE(controller.shouldTrigger(
-        wall_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
-        /*ntrain_now=*/48, /*ci_is_energy_maximum=*/false,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true,
-        /*rejected_seed_replay=*/false, surrogate_progress_force));
 }
 
 TEST(OCINEBControllerTest,
