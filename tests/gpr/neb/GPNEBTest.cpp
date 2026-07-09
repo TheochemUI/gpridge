@@ -4910,6 +4910,32 @@ TEST(OCINEBControllerTest, ImmediateRereleaseAfterFiUnderThr)
         /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
+{
+    using gpr::neb::detail::shouldPreserveFiRecoveryGateAfterRetry;
+
+    // Baker24 shape: a force-improving recovery lands near the saddle under
+    // the adaptive threshold, but still above the force tolerance. A retry
+    // from that geometry is diagnostic; it must not shrink the threshold as a
+    // pure restore rejection.
+    EXPECT_TRUE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/true, /*pre_force=*/0.0844089,
+        /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221));
+
+    EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/false, /*pre_force=*/0.0844089,
+        /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221));
+    EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/true, /*pre_force=*/0.04,
+        /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221));
+    EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/true, /*pre_force=*/0.7,
+        /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221));
+    EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/true, /*pre_force=*/0.0844089,
+        /*current_threshold=*/-1.0, /*force_tolerance=*/0.0514221));
+}
+
 TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
 {
     // FI recovery pure-locks at post residual of the advanced image. When the
