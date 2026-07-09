@@ -547,10 +547,11 @@ bool shouldPreserveFiRecoveryGateAfterRetry(
 
 bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
-    bool trusted_recovery_advanced)
+    bool trusted_recovery_advanced, bool rejected_helped_handback)
 {
     if (!trusted_recovery_active) return false;
     if (status == MMFStatus::Helped) return false;
+    if (rejected_helped_handback) return false;
     if (force_improved || trusted_recovery_advanced) return false;
     return true;
 }
@@ -1833,6 +1834,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status = MMFStatus::Skipped;
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
+        result.rejected_helped_handback = true;
         if (isRank0()) {
             if (!helpedPathCertified) {
                 std::cout
@@ -1871,6 +1873,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         has_cached_mode_ = false;
         result.status = MMFStatus::Skipped;
         result.newForce = pre_force;
+        result.rejected_helped_handback = true;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
                       << "(EMD displacement " << helped_emd_disp << " > cap "
@@ -2139,7 +2142,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const bool preserve_trusted_recovery_gate =
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
-                result.trusted_recovery_advanced);
+                result.trusted_recovery_advanced,
+                result.rejected_helped_handback);
         if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
             updateThresholdBackoff(threshold_pre_force);
         }
