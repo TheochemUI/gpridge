@@ -5411,6 +5411,46 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd rejected_seed(2);
+    rejected_seed << 1.0, 2.0;
+    constexpr long ci = 9;
+    constexpr long n_images = 18;
+    const double seed_force = 1.03471;
+    const double certified_force = 1.39762;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(seed_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(seed_force, rejected_seed,
+                                              /*ntrain=*/109, ci);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/110);
+    controller.recordMmfHandoffForce(certified_force,
+                                     /*oie_acquisition_quiet=*/true);
+
+    ASSERT_TRUE(controller.diagnostics().pure_reject_lock);
+    ASSERT_TRUE(controller.diagnostics().soft_quiet_blocked_after_reject);
+    ASSERT_FALSE(controller.diagnostics().oie_quiet_handoff_stalled);
+    ASSERT_GT(certified_force, controller.threshold());
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        certified_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/110, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+}
+
 TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
 {
     gpr::neb::OCINEBConfig cfg;
