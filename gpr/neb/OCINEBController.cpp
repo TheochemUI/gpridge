@@ -827,13 +827,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // Residual strictly below the first pure-reject handoff force. pure_reject
-    // force is frozen at first set (see run()) so later pure F→F cannot ratchet
-    // the reopen bar closed (v140 trigger_factor residual + ratchet froze 04).
+    // Substantial residual drop below the first pure-reject force (frozen at
+    // first set in run()) on the thr-seed scale: force < pure_reject *
+    // trigger_factor. Any residual drop under a frozen high pure_reject (v141)
+    // thrashed Baker 01/05; trigger_factor residual with a ratcheting pure_reject
+    // (v140) froze Baker 04. Freeze + thr-scale residual is both.
     const bool improved_since_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
-        convForce < pure_reject_force_;
+        std::isfinite(cfg_.trigger_factor) && cfg_.trigger_factor > 0.0 &&
+        convForce < pure_reject_force_ * cfg_.trigger_factor;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&

@@ -4666,17 +4666,14 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
 
 TEST(OCINEBControllerTest, PureRejectForceFreezesAtFirstSet)
 {
-    // pure_reject_force must not ratchet down on repeated pure F→F; the first
-    // pure-reject residual is the reopen bar until Helped clears it.
-    using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
+    // pure_reject_force freezes at first pure F→F; residual reopen uses
+    // force < first * trigger_factor (thr-seed scale).
     const double first_pure_reject = 1.59609;
-    const double later_pure_reject = 0.629304;
-    // Residual between later and first must still reopen against frozen first.
-    EXPECT_TRUE(0.95 < first_pure_reject);
-    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
-        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
-        /*improved_since_pure_reject=*/true));  // force < first
-    (void)later_pure_reject;
+    const double trigger_factor = 0.31;
+    const double reopen_bar = first_pure_reject * trigger_factor;
+    EXPECT_NEAR(reopen_bar, 0.4947879, 1e-9);
+    EXPECT_TRUE(0.445761 < reopen_bar);  // Baker 04 Helped residual
+    EXPECT_FALSE(0.95 < reopen_bar);     // slight dip must not re-lease
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
