@@ -196,6 +196,13 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool pure_reject_lock, bool improved_under_backoff,
     bool improved_since_pure_reject = false);
 
+/// A CI oracle selected from a GP-under-threshold handoff is a posterior update,
+/// not an immediate MMF trap. Promote only a prior handoff state whose mismatch
+/// survives into a later hook invocation.
+[[nodiscard]] bool shouldPromoteCurrentCiHandoffMismatchToTrap(
+    int handoff_outer_iter, int hook_outer_iter, double gp_force,
+    double oracle_force, double handoff_threshold);
+
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
 /// exhaustion voids the adaptive force threshold (nothing left to sample at
