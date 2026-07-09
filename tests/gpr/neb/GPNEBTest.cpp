@@ -5333,7 +5333,7 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
-     PosteriorConfidentQuietStallLeasesEnergyMaximumMmf)
+     FirstQuietStallKeepsAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -5353,14 +5353,25 @@ TEST(OCINEBControllerTest,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(stalled_force, controller.threshold());
 
+    // A stalled quiet handoff is not a path certificate; the adaptive
+    // force bar still controls the lease.
     EXPECT_FALSE(controller.shouldTrigger(
         stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
         /*ci_is_energy_maximum=*/false,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    const double under_threshold_force = 0.5 * controller.threshold();
+    ASSERT_GT(under_threshold_force, cfg.force_tolerance);
+    EXPECT_TRUE(controller.shouldTrigger(
+        under_threshold_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
