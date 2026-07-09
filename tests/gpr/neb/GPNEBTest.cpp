@@ -5378,6 +5378,39 @@ TEST(OCINEBControllerTest,
         /*oie_acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     CurrentChainCertificateLeasesConfidentQuietStall)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    constexpr long ci = 9;
+    constexpr long n_images = 18;
+    constexpr std::size_t ntrain = 130;
+    const double stalled_force = 1.46742;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(/*handoff_force=*/1.03471,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordMmfHandoffForce(stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordMmfHandoffForce(stalled_force,
+                                     /*oie_acquisition_quiet=*/true);
+    ASSERT_GT(stalled_force, controller.threshold());
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+}
+
 TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
 {
     gpr::neb::OCINEBConfig cfg;
