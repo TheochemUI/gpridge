@@ -300,6 +300,11 @@ struct PureLockHopState {
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled);
 
+[[nodiscard]] bool isTrustedRecoveryProgressHandoff(
+    bool trusted_recovery_active, double trusted_retry_reject_force,
+    double conv_force, bool current_chain_certificate,
+    bool oie_acquisition_quiet);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
@@ -627,6 +632,8 @@ private:
         bool oie_quiet_handoff_stalled = false;
         double best_oie_quiet_handoff_force =
             std::numeric_limits<double>::quiet_NaN();
+        double trusted_retry_reject_force =
+            std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd cached_mode;
     };
 
@@ -665,6 +672,8 @@ private:
     bool oie_quiet_handoff_stalled_ = false;
     bool force_improving_recovery_active_ = false;
     bool trusted_recovery_active_ = false;
+    double trusted_retry_reject_force_ =
+        std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate mmf_info_gate_ =
