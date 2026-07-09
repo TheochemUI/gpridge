@@ -336,8 +336,7 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
 {
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
-    // Any pure F→F pure-locks. Soft-only under thr (v133) regressed Baker 04
-    // to RED and inflated HIGH evals.
+    // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
 }
 
@@ -837,10 +836,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // Residual strictly below pure-reject handoff force. pure_reject_force is
-    // updated on every pure F→F (ratchets with live residual). Freeze-at-first
-    // (v141) thrashed 01/05; thr-scale residual (v140/v142) froze 04 RED.
-    // Ratcheting any-drop residual matches best PASS (v138: 12/24).
+    // Residual strictly below pure-reject handoff force. The tracked force
+    // ratchets with live residuals so geometric progress can reopen the gate
+    // without pinning re-entry to an initial handoff scale.
     const bool improved_since_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
@@ -854,10 +852,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
-    // Pure F→F reject lock is GLOBAL until residual under thr / pure-reject
-    // force, recovery-stall handoff, or noise-floor exhaust. CI-scoped lock
-    // re-armed on every climbing-image hop and burned 20–36 non-Helped
-    // bursts on Baker 01. Soft-quiet / rejected-seed remain CI-scoped below.
+    // Pure restore-reject lock is global until residual progress,
+    // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
+    // rejected-seed state remain CI-scoped below.
     // Recovery-stall still leases: force-improving recovery locks at the post
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !improved_under_backoff &&
