@@ -4673,6 +4673,20 @@ TEST(OCINEBControllerTest, PureRejectResidualAnyDropReleases)
         /*improved_since_pure_reject=*/true));
 }
 
+TEST(OCINEBControllerTest, ForceImprovingRecoveryShortensPhaseBudget)
+{
+    using gpr::neb::detail::resolveDimerPhaseBudget;
+    gpr::neb::OCINEBConfig cfg;
+    cfg.dimer_max_phases = 30;
+    EXPECT_EQ(resolveDimerPhaseBudget(cfg, /*force_improving_recovery_active=*/false),
+              30);
+    EXPECT_EQ(resolveDimerPhaseBudget(cfg, /*force_improving_recovery_active=*/true),
+              15);
+    cfg.dimer_max_phases = 10;
+    EXPECT_EQ(resolveDimerPhaseBudget(cfg, /*force_improving_recovery_active=*/true),
+              8);
+}
+
 TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
 {
     // After force-improving non-Helped recovery the adaptive bar stays at

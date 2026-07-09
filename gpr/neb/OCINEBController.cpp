@@ -573,12 +573,21 @@ double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
 
 namespace detail {
 
+int resolveDimerPhaseBudget(const OCINEBConfig& oci_config,
+                            bool force_improving_recovery_active)
+{
+    if (!force_improving_recovery_active) return oci_config.dimer_max_phases;
+    // Force-improving re-lease on a plateau: half the full phase budget.
+    return std::max(8, oci_config.dimer_max_phases / 2);
+}
+
 /// Construct InputParameters for one MMF burst on a CI image. The
 /// GP setup owns AtomicDimer defaults; OCINEB supplies only the
 /// burst-level convergence tolerance and iteration budget.
 gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           const OCINEBConfig& oci_config,
-                                          gpr::AtomsConfiguration& tmp)
+                                          gpr::AtomsConfiguration& tmp,
+                                          bool force_improving_recovery_active)
 {
     gpr::InputParameters parameters;
     if (neb_config.gp_setup) {
@@ -611,7 +620,8 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
 
     parameters.T_dimer.value = oci_config.force_tolerance;
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
-    parameters.num_bigiter.value = oci_config.dimer_max_phases;
+    parameters.num_bigiter.value =
+        resolveDimerPhaseBudget(oci_config, force_improving_recovery_active);
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
     if (shouldUseHssvdAnalyticDimerCurvature(neb_config)) {
         parameters.initrot_nogp.value = 1;
@@ -1152,8 +1162,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
         gpr::AtomsConfiguration tmp;
-        gpr::InputParameters parameters =
-            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        gpr::InputParameters parameters = detail::buildDimerParameters(
+            neb_config, cfg_, tmp, force_improving_recovery_active_);
 
         // The lease owns the attached GP handle for the full dimer
         // execution. AtomicDimer may refit theta against its burst
@@ -1241,8 +1251,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         gpr::Observation empty_obs;
         gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
         gpr::AtomsConfiguration tmp;
-        gpr::InputParameters parameters =
-            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        gpr::InputParameters parameters = detail::buildDimerParameters(
+            neb_config, cfg_, tmp, force_improving_recovery_active_);
         // The fresh dimer's own likelihood must carry the same model-noise
         // floor the session GP uses: its rows come from the same oracle,
         // whose reported energy uncertainty (running median) IS the data
