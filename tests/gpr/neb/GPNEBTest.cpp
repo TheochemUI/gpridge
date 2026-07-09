@@ -4664,16 +4664,13 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
         /*improved_since_pure_reject=*/true));
 }
 
-TEST(OCINEBControllerTest, PureRejectForceFreezesAtFirstSet)
+TEST(OCINEBControllerTest, PureRejectResidualAnyDropReleases)
 {
-    // pure_reject_force freezes at first pure F→F; residual reopen uses
-    // force < first * trigger_factor (thr-seed scale).
-    const double first_pure_reject = 1.59609;
-    const double trigger_factor = 0.31;
-    const double reopen_bar = first_pure_reject * trigger_factor;
-    EXPECT_NEAR(reopen_bar, 0.4947879, 1e-9);
-    EXPECT_TRUE(0.445761 < reopen_bar);  // Baker 04 Helped residual
-    EXPECT_FALSE(0.95 < reopen_bar);     // slight dip must not re-lease
+    // Ratcheting pure_reject + any residual drop matches v138 best PASS.
+    using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
+    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
+        /*improved_since_pure_reject=*/true));
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
