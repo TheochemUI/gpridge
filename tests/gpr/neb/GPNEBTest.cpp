@@ -5501,8 +5501,10 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
 }
 
-TEST(OCINEBControllerTest, SoftBlockReleasesOnPureRejectResidualProgress)
+TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 {
+    // Soft-block reopens only under thr after pure reject. Residual-only
+    // reopen above thr regressed Baker 02/01 dimer thrash (v154).
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
@@ -5532,23 +5534,19 @@ TEST(OCINEBControllerTest, SoftBlockReleasesOnPureRejectResidualProgress)
     ASSERT_GT(residual_progress, controller.threshold());
     ASSERT_LT(residual_progress, reject_force);
 
-    // Plateau at/above pure-reject force stays blocked.
-    EXPECT_FALSE(controller.shouldTrigger(
-        reject_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
-        /*ntrain_now=*/20, /*ci_is_energy_maximum=*/true,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true));
-
-    // Residual progress is a handoff state, but confidence is still required.
+    // Residual drop below pure_reject but still above thr stays blocked.
     EXPECT_FALSE(controller.shouldTrigger(
         residual_progress, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
+
+    // Force under thr with confidence re-leases.
+    const double under_thr = 0.5 * controller.threshold();
+    ASSERT_GT(under_thr, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
-        residual_progress, /*ci_active=*/true, ci, n_images,
+        under_thr, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
