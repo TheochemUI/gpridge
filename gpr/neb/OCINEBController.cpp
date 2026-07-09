@@ -827,16 +827,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
-    // Substantial residual drop below pure-reject force, on the same adaptive
-    // scale as thr seed (trigger_factor). Bare residual reopen (v132–v138)
-    // re-leased every slight force dip (Baker 01 thrash); quiet-stall residual
-    // (v139) froze Baker 04 RED. Require force < pure_reject * trigger_factor
-    // so OIE must make thr-scale progress before re-lease.
+    // Residual strictly below the first pure-reject handoff force. pure_reject
+    // force is frozen at first set (see run()) so later pure F→F cannot ratchet
+    // the reopen bar closed (v140 trigger_factor residual + ratchet froze 04).
     const bool improved_since_pure_reject =
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
-        std::isfinite(cfg_.trigger_factor) && cfg_.trigger_factor > 0.0 &&
-        convForce < pure_reject_force_ * cfg_.trigger_factor;
+        convForce < pure_reject_force_;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
@@ -947,12 +944,14 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     uncertified_hook_reject_active_ = true;
     // Hook-rejected Helped restores the CI (side saddle / below-endpoint): a
     // pure restore. Without pure-lock Baker 08 re-fired the same Helped→hook
-    // reject loop. Pure-lock until residual under thr / quiet-stalled residual
-    // drop / exhaust.
+    // reject loop. Pure-lock until residual under thr / first pure-reject
+    // residual drop / exhaust. Freeze pure_reject_force at first set.
     if (detail::isMmfAdaptiveThresholdSeeded(current_threshold_) &&
         std::isfinite(convForce) && convForce > 0.0) {
         pure_reject_lock_ = true;
-        pure_reject_force_ = convForce;
+        if (!std::isfinite(pure_reject_force_) || pure_reject_force_ <= 0.0) {
+            pure_reject_force_ = convForce;
+        }
     }
 }
 
@@ -1733,7 +1732,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
             result.status, force_improved, adaptive_threshold_seeded);
         if (pure_reject_lock_) {
-            pure_reject_force_ = threshold_pre_force;
+            // Freeze pure_reject_force at the first pure-reject residual.
+            // Overwriting on every pure F→F ratcheted the reopen bar down and
+            // froze Baker 04 when OIE force plateaus slightly above the last
+            // pure-reject force (v139–v140).
+            if (!std::isfinite(pure_reject_force_) || pure_reject_force_ <= 0.0) {
+                pure_reject_force_ = threshold_pre_force;
+            }
         } else {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }

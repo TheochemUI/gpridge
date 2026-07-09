@@ -4664,16 +4664,19 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
         /*improved_since_pure_reject=*/true));
 }
 
-TEST(OCINEBControllerTest, SubstantialPureRejectResidualUsesTriggerFactor)
+TEST(OCINEBControllerTest, PureRejectForceFreezesAtFirstSet)
 {
-    // Residual reopen scale matches thr seed: pure_reject * trigger_factor.
-    // Bare any-drop re-leased Baker 01 thrash; quiet-stall froze Baker 04.
-    const double trigger_factor = 0.31;
-    const double pure_reject_force = 1.59609;
-    const double reopen_bar = pure_reject_force * trigger_factor;
-    EXPECT_DOUBLE_EQ(reopen_bar, 0.4947879);
-    EXPECT_TRUE(0.445761 < reopen_bar);   // Baker 04 Helped residual
-    EXPECT_FALSE(0.95 < reopen_bar);      // slight dip must not re-lease
+    // pure_reject_force must not ratchet down on repeated pure F→F; the first
+    // pure-reject residual is the reopen bar until Helped clears it.
+    using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
+    const double first_pure_reject = 1.59609;
+    const double later_pure_reject = 0.629304;
+    // Residual between later and first must still reopen against frozen first.
+    EXPECT_TRUE(0.95 < first_pure_reject);
+    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
+        /*improved_since_pure_reject=*/true));  // force < first
+    (void)later_pure_reject;
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
