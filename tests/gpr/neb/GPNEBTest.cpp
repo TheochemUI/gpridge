@@ -4649,15 +4649,15 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
 {
     using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
 
-    // Pure-lock is global: residual under thr or pure-reject force reopens
-    // regardless of climbing-image marker (CI-scoped reopen re-armed thrash).
+    // Pure-lock is global: residual under thr, or quiet-stalled residual drop
+    // below pure-reject force, reopens regardless of CI marker.
     EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
         /*pure_reject_lock=*/true, /*improved_under_backoff=*/true));
     EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
         /*pure_reject_lock=*/false, /*improved_under_backoff=*/true));
     EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
         /*pure_reject_lock=*/true, /*improved_under_backoff=*/false));
-    // Residual below pure-reject force reopens even when thr is tighter.
+    // Quiet-stalled residual below pure-reject force reopens when thr is tighter.
     EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
         /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
         /*improved_since_pure_reject=*/true));
