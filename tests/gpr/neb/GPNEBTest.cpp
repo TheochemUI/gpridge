@@ -4190,6 +4190,29 @@ TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
         /*band_force=*/0.03, /*force_tolerance=*/0.05));
 }
 
+TEST(OCINEBControllerTest, OciForceToleranceUsesLiveModelNoiseProvider)
+{
+    using gpr::neb::detail::resolveOciForceTolerance;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.force_tolerance = 0.0514221;
+
+    double live_tolerance = 0.0619425;
+    cfg.effective_force_tolerance = [&live_tolerance]() {
+        return live_tolerance;
+    };
+    EXPECT_DOUBLE_EQ(resolveOciForceTolerance(cfg), live_tolerance);
+
+    live_tolerance = 0.04;
+    EXPECT_DOUBLE_EQ(resolveOciForceTolerance(cfg), cfg.force_tolerance);
+
+    live_tolerance = std::numeric_limits<double>::infinity();
+    EXPECT_DOUBLE_EQ(resolveOciForceTolerance(cfg), cfg.force_tolerance);
+
+    cfg.effective_force_tolerance = {};
+    EXPECT_DOUBLE_EQ(resolveOciForceTolerance(cfg), cfg.force_tolerance);
+}
+
 TEST(OCINEBControllerTest, DimerSaddleSummaryIgnoresNonstationaryBandSpike)
 {
     Eigen::VectorXd initial(1), final_state(1);
