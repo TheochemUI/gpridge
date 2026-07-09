@@ -65,12 +65,9 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
         }
         return true;
     }
-    // No EMD trust ball (production default max_burst_displacement=0).
-    // keep_force_improving (production true) accepts any strict force
-    // improvement vs handoff — the thr gate only applies when keep is
-    // off. Requiring thr here made keep a no-op in production and rejected
-    // every Baker 05/08 recovery phase that improved F 1.2→0.9 while thr
-    // sat at ~0.40 (nearly Helped residual).
+    // Without an EMD trust ball, keep_force_improving_burst means any strict
+    // force improvement is admissible. The adaptive threshold remains the
+    // additional gate when that recovery policy is disabled.
     if (keep_force_improving_burst) {
         return true;
     }
@@ -124,11 +121,9 @@ bool shouldRejectForceOnlyHelpedBelowEndpoints(bool dimer_converged,
                                                double reactant_energy,
                                                double product_energy)
 {
-    // Force-only Helped with energy below either endpoint is a side saddle
-    // (Baker 08 formyloxyethyl: F 31→0.039, bar≈0.005, then hook_reject +
-    // pure-lock thrash). Angle-certified Helped may still sit slightly below
-    // a seed energy on multi-saddle ridges; the endpoint floor is the PES
-    // certificate the OIE hook would apply after commit.
+    // Force-only Helped with energy below either endpoint is a side saddle or
+    // below-endpoint stationary point. Angle-certified Helped is governed by
+    // its angle certificate and the downstream path certificate.
     if (!dimer_converged || helped_angle_certified) return false;
     return !isTruePesSaddleEnergyCandidate(dimer_final_energy, reactant_energy,
                                            product_energy);
@@ -1460,11 +1455,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
     // keeps a flat saddle that converges at the seed energy acceptable.
     //
-    // Endpoint floor (force-only only): even force-improving Helped is refused
-    // when the dimer energy sits below either path endpoint. That is the side
-    // saddle Baker 08 commits (bar≈0.005), thr-collapses via Helped success,
-    // then loses to hook_reject + pure-lock. Seed-relative descent may still
-    // force-improve on ridges above both endpoints.
+    // Endpoint floor for force-only Helped: even force-improving handbacks are
+    // refused when the dimer energy sits below either path endpoint.
+    // Seed-relative descent may still force-improve on ridges above both
+    // endpoints.
     const bool helped_descended_below_seed = savedCiEnergyValid &&
                                              std::isfinite(dimerFinalEnergy) &&
                                              dimerFinalEnergy < savedCiEnergy;
@@ -1780,11 +1774,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
-        // Partial recovery without Helped advanced the chain force. Do not
-        // reseed the adaptive bar (v137 thr=post*trigger froze Baker 24 RED;
-        // near-saddle thr tighten v150 regressed 02/03/04). Pure-lock at the
-        // post residual: re-lease when OIE drops force below post, recovery
-        // stalls, thr release, or noise-floor exhausts.
+        // Partial recovery without Helped advances the chain force but does
+        // not certify the saddle. Keep the adaptive bar fixed and pure-lock at
+        // the post residual, so another lease requires residual progress,
+        // recovery-stall handoff, threshold release, or noise-floor exhaustion.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
