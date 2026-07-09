@@ -2115,6 +2115,10 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*max_gp_force=*/0.08, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05, /*inner_exit=*/"drift"));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
+        /*max_gp_force=*/0.355753, /*oracle_force=*/1.30934,
+        /*conv_tol=*/0.0514221, /*inner_conv_tol=*/1.2,
+        /*inner_exit=*/"unc_halt"));
+    EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/0.01, /*oracle_force=*/0.04, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
