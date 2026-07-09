@@ -41,27 +41,36 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
                              double acceptance_force_threshold,
-                             bool keep_force_improving_burst)
+                             bool keep_force_improving_burst,
+                             double reference_saddle_energy,
+                             double candidate_saddle_energy,
+                             double reactant_energy,
+                             double product_energy)
 {
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
-    // Chemical/algorithmic requirement: NEB force at the CI must strictly
-    // improve vs the handoff force (saddle search progress).
-    if (!(recovery_force < pre_force)) return false;
     // Recovery handbacks move the chain geometry, so they obey the same EMD
     // trust ball used for committing dimer observations.
     const bool has_displacement_trust =
         std::isfinite(max_displacement) && max_displacement > 0.0;
+    const bool force_improves = recovery_force < pre_force;
     if (has_displacement_trust) {
         if (!std::isfinite(recovery_displacement) ||
             recovery_displacement > max_displacement) {
             return false;
         }
+        const bool lower_valid_saddle_energy =
+            std::isfinite(reference_saddle_energy) &&
+            std::isfinite(candidate_saddle_energy) &&
+            candidate_saddle_energy < reference_saddle_energy &&
+            isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
+                                           reactant_energy, product_energy);
+        if (!force_improves) return lower_valid_saddle_energy;
         if (!keep_force_improving_burst &&
             acceptance_force_threshold > 0.0 &&
             std::isfinite(acceptance_force_threshold) &&
             !(recovery_force < acceptance_force_threshold)) {
-            return false;
+            return lower_valid_saddle_energy;
         }
         return true;
     }
@@ -69,6 +78,7 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // near-saddle bar so partial force improvements cannot walk the CI
     // off-ridge. keep_force_improving only relaxes the threshold gate inside
     // an explicit EMD ball.
+    if (!force_improves) return false;
     (void)keep_force_improving_burst;
     if (!(acceptance_force_threshold > 0.0 &&
           std::isfinite(acceptance_force_threshold))) {
@@ -168,7 +178,9 @@ double mmfRecoveryForceBaseline(double pre_neb_force, double pre_raw_force)
 int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                            double pre_force, double max_displacement,
                            double acceptance_force_threshold,
-                           bool keep_force_improving_burst)
+                           bool keep_force_improving_burst,
+                           double reference_saddle_energy,
+                           double reactant_energy, double product_energy)
 {
     int best_phase = -1;
     double best_energy = std::numeric_limits<double>::infinity();
@@ -182,7 +194,10 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
         if (!shouldAcceptMmfRecovery(pre_force, candidate.recovery_force,
                                      candidate.displacement, max_displacement,
                                      acceptance_force_threshold,
-                                     keep_force_improving_burst)) {
+                                     keep_force_improving_burst,
+                                     reference_saddle_energy,
+                                     candidate.saddle_energy, reactant_energy,
+                                     product_energy)) {
             continue;
         }
         const bool candidate_has_energy =
@@ -1794,9 +1809,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
+        const double recovery_reference_energy =
+            savedCiEnergyValid ? savedCiEnergy
+                               : std::numeric_limits<double>::quiet_NaN();
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
             recovery_candidates, recovery_baseline, recovery_disp_cap,
-            current_threshold_, cfg_.keep_force_improving_burst);
+            current_threshold_, cfg_.keep_force_improving_burst,
+            recovery_reference_energy, path.image(0).energy,
+            path.image(path.numImages() - 1).energy);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
@@ -1823,6 +1843,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const double recovery_neb_force =
                 selected_candidate != recovery_candidates.end()
                     ? selected_candidate->recovery_force
+                    : std::numeric_limits<double>::infinity();
+            const double recovery_saddle_energy =
+                selected_candidate != recovery_candidates.end()
+                    ? selected_candidate->saddle_energy
                     : std::numeric_limits<double>::infinity();
             const double recovery_displacement =
                 selected_candidate != recovery_candidates.end()
@@ -1873,12 +1897,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     std::cout
                         << "[ocineb] burst @ outer hook: "
                         << (hit_step_budget ? "step-budget" : "alignment")
-                        << " termination, advanced CI to force-improving "
+                        << " termination, advanced CI to trusted "
                         << "negative-curvature phase " << recovery_phase << "/"
                         << history.size() << " (curv = " << best.curvature
-                        << ", NEB force " << pre_neb_force << " -> "
+                        << ", recovery force " << recovery_baseline << " -> "
                         << recovery_neb_force << ", raw force " << pre_force
-                        << " -> " << best_force << ", saddle_certified="
+                        << " -> " << best_force << ", saddle energy "
+                        << recovery_reference_energy << " -> "
+                        << recovery_saddle_energy << ", saddle_certified="
                         << (result.min_mode_angle_certified ? 1 : 0) << ")"
                         << std::endl;
                 }
