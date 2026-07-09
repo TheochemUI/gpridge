@@ -113,6 +113,15 @@ bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
     return (recovery_force - force_tolerance) <= force_tolerance;
 }
 
+bool isConvergenceScaleForce(double force, double force_tolerance)
+{
+    if (!std::isfinite(force) || force <= 0.0) return false;
+    if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0) {
+        return false;
+    }
+    return (force - force_tolerance) <= force_tolerance;
+}
+
 double effectiveMmfRecoveryDisplacementCap(double configured_cap,
                                            double left_spacing,
                                            double right_spacing)
@@ -508,6 +517,19 @@ bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
     }
     // Still above NEB convergence, but inside the adaptive near-saddle bar.
     return post_force > force_tolerance && post_force <= current_threshold;
+}
+
+bool shouldImmediateRereleaseAfterOciRecovery(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    double post_force, double current_threshold, double force_tolerance)
+{
+    if (!shouldImmediateRereleaseAfterFi(force_improving_recovery_active,
+                                         post_force, current_threshold,
+                                         force_tolerance)) {
+        return false;
+    }
+    if (!trusted_recovery_active) return true;
+    return isConvergenceScaleForce(post_force, force_tolerance);
 }
 
 bool shouldPreserveFiRecoveryGateAfterRetry(
@@ -2373,21 +2395,28 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                          sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
-            // FI recovery can land under thr without Helped. Re-lease once on
-            // the same CI before the outer loop hops the marker and rebounds
-            // the residual (Baker 09 pure-lock/thr-reset stall after hop).
+            // FI recovery can land under thr without Helped. Non-trusted FI
+            // re-leases once on the same CI before marker hopping rebounds
+            // the residual. Trusted recovery re-leases only at convergence
+            // scale; a wall-scale trusted handback is directional evidence
+            // for OIE, not a force-only saddle certificate.
             if (!burst.convergedAfterMMF) {
                 const auto d = controller->diagnostics();
-                if (detail::shouldImmediateRereleaseAfterFi(
-                        d.force_improving_recovery_active, burst.newForce,
-                        d.current_threshold,
-                        detail::effectiveModelNoiseTolerance(neb_config))) {
+                const double rerelease_force_tolerance =
+                    detail::effectiveModelNoiseTolerance(neb_config);
+                if (detail::shouldImmediateRereleaseAfterOciRecovery(
+                        d.force_improving_recovery_active,
+                        d.trusted_recovery_active, burst.newForce,
+                        d.current_threshold, rerelease_force_tolerance)) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
                             << "[ocineb] immediate FI re-lease outer="
                             << outer_iter << " ci=" << ci_image_idx
                             << " force=" << burst.newForce
-                            << " thr=" << d.current_threshold << std::endl;
+                            << " thr=" << d.current_threshold
+                            << " tol=" << rerelease_force_tolerance
+                            << " trusted=" << d.trusted_recovery_active
+                            << std::endl;
                     }
                     burst = controller->run(path, ci_image_idx, oracle,
                                             neb_config, sess, effective_trap);

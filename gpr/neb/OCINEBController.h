@@ -250,6 +250,10 @@ struct PureLockHopState {
     bool force_improving_recovery_active, double post_force,
     double current_threshold, double force_tolerance);
 
+[[nodiscard]] bool shouldImmediateRereleaseAfterOciRecovery(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    double post_force, double current_threshold, double force_tolerance);
+
 [[nodiscard]] bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
     double current_threshold, double force_tolerance);
