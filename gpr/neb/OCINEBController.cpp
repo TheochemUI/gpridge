@@ -582,6 +582,12 @@ bool shouldPreserveTrustedRecoveryGateAfterRetry(
     return true;
 }
 
+bool shouldRecordRejectedSeedForRecoveryGate(
+    bool preserve_fi_recovery_gate, bool preserve_trusted_recovery_gate)
+{
+    return preserve_trusted_recovery_gate && !preserve_fi_recovery_gate;
+}
+
 bool shouldKeepTrustedRecoveryGateAfterAdvance(bool trusted_recovery_advanced,
                                                bool force_improved)
 {
@@ -2202,8 +2208,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
-            mmf_reject_ci_position_.resize(0);
-            mmf_reject_climbing_image_ = -1;
+            if (detail::shouldRecordRejectedSeedForRecoveryGate(
+                    preserve_fi_recovery_gate,
+                    preserve_trusted_recovery_gate)) {
+                noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+            } else {
+                mmf_reject_ci_position_.resize(0);
+                mmf_reject_climbing_image_ = -1;
+            }
             soft_quiet_blocked_after_reject_ = true;
             force_improving_recovery_active_ = preserve_fi_recovery_gate;
             trusted_recovery_active_ = preserve_trusted_recovery_gate;
