@@ -5151,6 +5151,16 @@ TEST(OCINEBControllerTest, TrustedRetryRejectRecordsSeedGeometry)
         /*preserve_trusted_recovery_gate=*/false));
 }
 
+TEST(OCINEBControllerTest, TrustedRecoveryHandbackHarvestsAcceptedRow)
+{
+    using gpr::neb::detail::shouldHarvestAcceptedRecoveryObservation;
+
+    EXPECT_TRUE(shouldHarvestAcceptedRecoveryObservation(
+        /*trusted_recovery_advanced=*/true));
+    EXPECT_FALSE(shouldHarvestAcceptedRecoveryObservation(
+        /*trusted_recovery_advanced=*/false));
+}
+
 TEST(OCINEBControllerTest, TrustedRecoveryAdvanceGateRequiresForceProgress)
 {
     using gpr::neb::detail::shouldKeepTrustedRecoveryGateAfterAdvance;
