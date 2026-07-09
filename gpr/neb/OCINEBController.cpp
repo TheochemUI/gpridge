@@ -181,6 +181,32 @@ std::string forceOnlyHelpedBelowEndpointDiagnostic(double dimer_final_energy,
     return os.str();
 }
 
+std::string trustedRecoveryAdvanceDiagnostic(
+    bool step_budget_termination, int recovery_phase, std::size_t phase_count,
+    double curvature, double recovery_baseline, double recovery_force,
+    double raw_pre_force, double raw_force, double reference_energy,
+    double candidate_energy, double reactant_energy, double product_energy,
+    bool saddle_certified)
+{
+    const bool lower_valid_energy =
+        std::isfinite(reference_energy) && std::isfinite(candidate_energy) &&
+        candidate_energy < reference_energy &&
+        isTruePesSaddleEnergyCandidate(candidate_energy, reactant_energy,
+                                       product_energy);
+    std::ostringstream os;
+    os << (step_budget_termination ? "step-budget" : "alignment")
+       << " termination, advanced CI to trusted negative-curvature phase "
+       << recovery_phase << "/" << phase_count << " (curv = " << curvature
+       << ", recovery force " << recovery_baseline << " -> "
+       << recovery_force << ", raw force " << raw_pre_force << " -> "
+       << raw_force << ", "
+       << (saddle_certified ? "saddle energy " : "candidate energy ")
+       << reference_energy << " -> " << candidate_energy
+       << ", lower_valid_energy=" << (lower_valid_energy ? 1 : 0)
+       << ", saddle_certified=" << (saddle_certified ? 1 : 0) << ")";
+    return os.str();
+}
+
 /// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
 /// that improves the worse metric can advance (Baker 15: all-phase reject
 /// when NEB-only baseline was already low while the true residual stayed
@@ -2037,19 +2063,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 result.min_mode_angle_certified = false;
                 result.final_mode_curvature = best.curvature;
                 if (isRank0()) {
-                    std::cout
-                        << "[ocineb] burst @ outer hook: "
-                        << (hit_step_budget ? "step-budget" : "alignment")
-                        << " termination, advanced CI to trusted "
-                        << "negative-curvature phase " << recovery_phase << "/"
-                        << history.size() << " (curv = " << best.curvature
-                        << ", recovery force " << recovery_baseline << " -> "
-                        << recovery_neb_force << ", raw force " << pre_force
-                        << " -> " << best_force << ", saddle energy "
-                        << recovery_reference_energy << " -> "
-                        << recovery_saddle_energy << ", saddle_certified="
-                        << (result.min_mode_angle_certified ? 1 : 0) << ")"
-                        << std::endl;
+                    std::cout << "[ocineb] burst @ outer hook: "
+                              << detail::trustedRecoveryAdvanceDiagnostic(
+                                     hit_step_budget, recovery_phase,
+                                     history.size(), best.curvature,
+                                     recovery_baseline, recovery_neb_force,
+                                     pre_force, best_force,
+                                     recovery_reference_energy,
+                                     recovery_saddle_energy,
+                                     path.image(0).energy,
+                                     path.image(path.numImages() - 1).energy,
+                                     result.min_mode_angle_certified)
+                              << std::endl;
                 }
             }
         }
