@@ -1539,9 +1539,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 path.computeNEBForces();
                 return path.nebForce(ci_image_idx).norm();
             }();
+            const double phase_raw_force =
+                phase_grad.size() > 0
+                    ? phase_grad.norm()
+                    : std::numeric_limits<double>::infinity();
+            // Best residual at the phase (min of NEB and raw). Baseline is
+            // max(pre_neb, pre_raw); a phase that improves either metric can
+            // beat that bar. NEB-only scoring rejected Baker 05 recoveries
+            // when raw improved but NEB did not (or the reverse).
+            double phase_recovery_force =
+                std::numeric_limits<double>::infinity();
+            if (std::isfinite(phase_neb_force) && phase_neb_force > 0.0) {
+                phase_recovery_force = phase_neb_force;
+            }
+            if (std::isfinite(phase_raw_force) && phase_raw_force > 0.0) {
+                phase_recovery_force =
+                    std::isfinite(phase_recovery_force)
+                        ? std::min(phase_recovery_force, phase_raw_force)
+                        : phase_raw_force;
+            }
             recovery_candidates.push_back({/*phase=*/h,
                                            /*curvature=*/phase.curvature,
-                                           /*recovery_force=*/phase_neb_force,
+                                           /*recovery_force=*/phase_recovery_force,
                                            /*displacement=*/phase_disp});
         }
         const double recovery_baseline =
