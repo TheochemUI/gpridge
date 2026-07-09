@@ -4884,6 +4884,18 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         /*adaptive_threshold_seeded=*/true));
 }
 
+TEST(OCINEBControllerTest, TrustedRecoveryHandbackDoesNotPureLock)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/false,
+        /*trusted_recovery_advanced=*/true,
+        /*adaptive_threshold_seeded=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::MaxIterations, /*force_improved=*/false,
+        /*trusted_recovery_advanced=*/true,
+        /*adaptive_threshold_seeded=*/true));
+}
+
 TEST(OCINEBControllerTest, AdaptiveThresholdSeedRequiresLiveThreshold)
 {
     using gpr::neb::detail::isMmfAdaptiveThresholdSeeded;
