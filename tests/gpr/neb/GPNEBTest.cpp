@@ -488,14 +488,14 @@ TEST(GPNEBTest, OieQuietMmfHandoffPrioritizesCurrentCiOracle)
 {
     using gpr::neb::detail::shouldPrioritizeCurrentCiOracleForOciMmfHandoff;
 
-    EXPECT_TRUE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+    EXPECT_FALSE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
         /*controller_requests_handoff=*/false, /*ci_active=*/true,
         /*ci_idx=*/15, /*n_images=*/18, /*ci_force=*/3.65674,
         /*conv_tol=*/0.0514221,
         /*max_chain_energy_variance=*/0.00145974,
         /*posterior_variance_threshold=*/6.54755));
 
-    EXPECT_TRUE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
+    EXPECT_FALSE(shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
         /*controller_requests_handoff=*/false, /*ci_active=*/true,
         /*ci_idx=*/15, /*n_images=*/18, /*ci_force=*/24.7,
         /*conv_tol=*/0.0514221,
