@@ -38,17 +38,31 @@ namespace pot {
  * templates.
  */
 class PotentialWrapper {
+    struct RichForceTag {};
+
 public:
     using ForceFn = std::function<void(
         long N, const double* R, const int* atomicNrs, double* F, double* U,
         double* variance, const double* box)>;
+    using ForceWithUncertaintyFn = std::function<void(
+        long N, const double* R, const int* atomicNrs, double* F, double* U,
+        double* energy_noise_rms, double* force_noise_rms, const double* box)>;
 
-    explicit PotentialWrapper(ForceFn fn) : m_force(std::move(fn))
+    explicit PotentialWrapper(ForceFn fn)
     {
-        if (!m_force) {
+        if (!fn) {
             throw std::invalid_argument(
                 "PotentialWrapper: force function must not be null");
         }
+        m_force_with_uncertainty =
+            [fn = std::move(fn)](long N, const double* R,
+                                 const int* atomicNrs, double* F, double* U,
+                                 double* energy_noise_rms,
+                                 double* force_noise_rms,
+                                 const double* box) mutable {
+                if (force_noise_rms) *force_noise_rms = 0.0;
+                fn(N, R, atomicNrs, F, U, energy_noise_rms, box);
+            };
     }
 
     /**
@@ -57,7 +71,22 @@ public:
     void force(long N, const double* R, const int* atomicNrs, double* F,
                double* U, double* variance, const double* box)
     {
-        m_force(N, R, atomicNrs, F, U, variance, box);
+        forceWithUncertainty(N, R, atomicNrs, F, U, variance, nullptr, box);
+    }
+
+    void forceWithUncertainty(long N, const double* R, const int* atomicNrs,
+                              double* F, double* U,
+                              double* energy_noise_rms,
+                              double* force_noise_rms, const double* box)
+    {
+        m_force_with_uncertainty(N, R, atomicNrs, F, U, energy_noise_rms,
+                                 force_noise_rms, box);
+    }
+
+    static PotentialWrapper from_force_with_uncertainty(
+        ForceWithUncertaintyFn fn)
+    {
+        return PotentialWrapper(std::move(fn), RichForceTag{});
     }
 
     /**
@@ -104,32 +133,40 @@ private:
     struct dependent_false : std::false_type {};
 
     template <typename Result>
-    static std::tuple<double, rgpot::types::AtomMatrix, double>
+    static std::tuple<double, rgpot::types::AtomMatrix, double, double>
     normalize_rgpot_result(Result&& result)
     {
         using Decayed = std::decay_t<Result>;
         constexpr std::size_t arity = std::tuple_size<Decayed>::value;
         if constexpr (arity == 2) {
             auto [energy, forces] = std::forward<Result>(result);
-            return {energy, std::move(forces), 0.0};
+            return {energy, std::move(forces), 0.0, 0.0};
         } else if constexpr (arity == 3) {
-            auto [energy, forces, pot_variance] =
+            auto [energy, forces, energy_noise_rms] =
                 std::forward<Result>(result);
-            return {energy, std::move(forces), pot_variance};
+            return {energy, std::move(forces), energy_noise_rms, 0.0};
+        } else if constexpr (arity == 4) {
+            auto [energy, forces, energy_noise_rms, force_noise_rms] =
+                std::forward<Result>(result);
+            return {energy, std::move(forces), energy_noise_rms,
+                    force_noise_rms};
         } else {
             static_assert(dependent_false<Decayed>::value,
                           "rgpot potential must return (energy, forces) or "
-                          "(energy, forces, variance)");
+                          "(energy, forces, energy_noise_rms) or "
+                          "(energy, forces, energy_noise_rms, "
+                          "force_noise_rms)");
         }
     }
 
     template <typename Caller>
     static PotentialWrapper from_rgpot_caller(Caller caller)
     {
-        return PotentialWrapper(
+        return PotentialWrapper::from_force_with_uncertainty(
             [caller = std::move(caller)](
                 long N, const double* R, const int* atomicNrs, double* F,
-                double* U, double* variance, const double* box) mutable {
+                double* U, double* energy_noise_rms,
+                double* force_noise_rms, const double* box) mutable {
                 // Build AtomMatrix from flat array (row-major, N x 3)
                 rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
@@ -151,8 +188,9 @@ private:
                 }
 
                 // Call the rgpot potential and normalize optional variance.
-                auto [energy, forces, pot_variance] = normalize_rgpot_result(
-                    caller(positions, atmtypes, cell));
+                auto [energy, forces, pot_energy_noise_rms,
+                      pot_force_noise_rms] =
+                    normalize_rgpot_result(caller(positions, atmtypes, cell));
 
                 // Write back energy
                 if (U) *U = energy;
@@ -165,8 +203,10 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
-                // Metatomic rotation / energy_uncertainty variance when present
-                if (variance) *variance = pot_variance;
+                if (energy_noise_rms)
+                    *energy_noise_rms = pot_energy_noise_rms;
+                if (force_noise_rms)
+                    *force_noise_rms = pot_force_noise_rms;
             });
     }
 
@@ -179,7 +219,16 @@ public:
 #endif
 
 private:
-    ForceFn m_force;
+    explicit PotentialWrapper(ForceWithUncertaintyFn fn, RichForceTag)
+        : m_force_with_uncertainty(std::move(fn))
+    {
+        if (!m_force_with_uncertainty) {
+            throw std::invalid_argument(
+                "PotentialWrapper: force function must not be null");
+        }
+    }
+
+    ForceWithUncertaintyFn m_force_with_uncertainty;
 };
 
 } /* End namespace pot */

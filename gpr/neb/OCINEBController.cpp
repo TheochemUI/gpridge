@@ -1247,8 +1247,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // steps makes the local fit near-singular and its min-mode
         // curvature garbage (observed -253 to -1.2e11 on the rejected
         // bursts of 01/03/25), so every recovery phase rejects.
-        if (neb_config.oracle_noise_rms != nullptr) {
-            const double rms = *neb_config.oracle_noise_rms;
+        const double* energy_noise_rms =
+            detail::oracleEnergyNoiseRmsPtr(neb_config);
+        if (energy_noise_rms != nullptr) {
+            const double rms = *energy_noise_rms;
             if (std::isfinite(rms) && rms > 0.0) {
                 parameters.gp_sigma2.value =
                     std::max(parameters.gp_sigma2.value, rms * rms);
@@ -1256,8 +1258,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                          session.atoms_config);
-        if (neb_config.oracle_noise_rms != nullptr) {
-            const double rms = *neb_config.oracle_noise_rms;
+        if (energy_noise_rms != nullptr) {
+            const double rms = *energy_noise_rms;
             if (std::isfinite(rms) && rms > 0.0) {
                 dimer.setLikelihoodNoiseFloorSigma2(rms * rms);
             }

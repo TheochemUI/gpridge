@@ -1363,6 +1363,7 @@ int main(int argc, char** argv)
             so3_cfg.n_symmetry_rotations = metatomic_rotations;
             so3_cfg.random_rotation = metatomic_rotations > 0;
             so3_cfg.so3_probe_scatter = metatomic_so3_probe;
+            so3_cfg.uncertainty_threshold = -1.0;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
                 return std::make_shared<pot::PotentialWrapper>(
@@ -1370,13 +1371,16 @@ int main(int argc, char** argv)
                         std::make_shared<rgpot::MetatomicPot>(cfg)));
             };
 
-            return pot::PotentialWrapper(
+            return pot::PotentialWrapper::from_force_with_uncertainty(
                 [raw_cfg, so3_cfg, make_metatomic, metatomic_rotations,
                  metatomic_so3_policy, metatomic_force_quality,
                  raw_potential = std::shared_ptr<pot::PotentialWrapper>{},
                  so3_potential = std::shared_ptr<pot::PotentialWrapper>{}](
                     long N, const double* R, const int* atomicNrs, double* F,
-                    double* U, double* variance, const double* box) mutable {
+                    double* U, double* energy_noise_rms,
+                    double* force_noise_rms, const double* box) mutable {
+                    if (energy_noise_rms) *energy_noise_rms = 0.0;
+                    if (force_noise_rms) *force_noise_rms = 0.0;
                     const bool rotations_available = metatomic_rotations > 0;
                     const bool use_so3 =
                         rotations_available &&
@@ -1389,14 +1393,19 @@ int main(int argc, char** argv)
                         if (!so3_potential) {
                             so3_potential = make_metatomic(so3_cfg);
                         }
-                        so3_potential->force(N, R, atomicNrs, F, U, variance,
-                                             box);
+                        double force_noise = 0.0;
+                        so3_potential->force(N, R, atomicNrs, F, U,
+                                             &force_noise, box);
+                        if (force_noise_rms) *force_noise_rms = force_noise;
                         return;
                     }
                     if (!raw_potential) {
                         raw_potential = make_metatomic(raw_cfg);
                     }
-                    raw_potential->force(N, R, atomicNrs, F, U, variance, box);
+                    double energy_noise = 0.0;
+                    raw_potential->force(N, R, atomicNrs, F, U, &energy_noise,
+                                         box);
+                    if (energy_noise_rms) *energy_noise_rms = energy_noise;
                 });
         }
 #endif
@@ -1406,17 +1415,20 @@ int main(int argc, char** argv)
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
-    double oracle_noise_rms = 0.0;
+    double oracle_energy_noise_rms = 0.0;
+    double oracle_force_noise_rms = 0.0;
     bool oracle_noise_updates_enabled = true;
     auto oracle = gpr::neb::makeLazyPotentialOracle(
         std::move(potential_factory), reactant.atomic_numbers, reactant.box,
-        oracle_calls, &g_oracle_seconds, &oracle_noise_rms,
-        &oracle_noise_updates_enabled);
+        oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
+        &oracle_noise_updates_enabled, &oracle_force_noise_rms);
 
     gpr::neb::GPNEBConfig config;
     config.mode = parseNebMode(cli.nebmode);
     config.conv_tol = cli.converged_force;
-    config.oracle_noise_rms = &oracle_noise_rms;
+    config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
+    config.oracle_force_noise_rms = &oracle_force_noise_rms;
+    config.oracle_noise_rms = &oracle_energy_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
     config.oracle_evaluation_context =
         [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations,
