@@ -916,7 +916,6 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.soft_quiet_blocked_after_reject = soft_quiet_blocked_after_reject_;
     state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
     state.oie_quiet_handoff_stalled = oie_quiet_handoff_stalled_;
-    state.trusted_recovery_active = trusted_recovery_active_;
     state.best_oie_quiet_handoff_force = best_oie_quiet_handoff_force_;
     state.cached_mode = cached_mode_;
 }
@@ -932,7 +931,6 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         soft_quiet_blocked_after_reject_ = false;
         uncertified_hook_reject_active_ = false;
         oie_quiet_handoff_stalled_ = false;
-        trusted_recovery_active_ = false;
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
         has_cached_mode_ = false;
@@ -949,7 +947,6 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     uncertified_hook_reject_active_ =
         it->second.uncertified_hook_reject_active;
     oie_quiet_handoff_stalled_ = it->second.oie_quiet_handoff_stalled;
-    trusted_recovery_active_ = it->second.trusted_recovery_active;
     best_oie_quiet_handoff_force_ =
         it->second.best_oie_quiet_handoff_force;
     has_cached_mode_ = it->second.has_cached_mode;
@@ -1203,10 +1200,11 @@ void OCINEBController::updateStability(long climbingImage)
     // FI pure-lock post residual is image-local; pure-restore stays global.
     const detail::PureLockHopState hop = detail::pureLockStateAfterCiHop(
         {pure_reject_lock_, pure_reject_force_,
-         force_improving_recovery_active_});
+         force_improving_recovery_active_, trusted_recovery_active_});
     pure_reject_lock_ = hop.pure_reject_lock;
     pure_reject_force_ = hop.pure_reject_force;
     force_improving_recovery_active_ = hop.force_improving_recovery_active;
+    trusted_recovery_active_ = hop.trusted_recovery_active;
 }
 
 void OCINEBController::updateStabilityForOuter(long climbingImage,
