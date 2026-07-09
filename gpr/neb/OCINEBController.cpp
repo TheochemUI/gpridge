@@ -353,9 +353,10 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
 {
     // Angle-certified Helped is a saddle certificate.
     if (helped_angle_certified) return true;
-    // Force certification plus strictly negative min-mode curvature is a
-    // second-order saddle certificate for Helped and recovery handbacks.
-    (void)status;
+    // Force-only Helped can update the chain geometry, but terminal
+    // convergence requires the min-mode angle certificate. Recovery handbacks
+    // use force certification plus strictly negative min-mode curvature.
+    if (status == MMFStatus::Helped) return false;
     const bool negative_mode_curvature =
         std::isfinite(final_mode_curvature) && final_mode_curvature < 0.0;
     return force_certified && negative_mode_curvature;
@@ -1893,8 +1894,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
     // point (shoulders, minima), so force alone must not accept the burst.
-    // Helped with force certified + negative curv, or angle-certified Helped,
-    // is a saddle. Recovery uses force + negative curvature.
+    // Angle-certified Helped is a saddle. Recovery uses force certification
+    // plus negative curvature; force-only Helped advances without terminating.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
