@@ -320,6 +320,11 @@ struct PureLockHopState {
     bool current_chain_certificate, bool oie_quiet_handoff_stalled,
     bool oie_acquisition_quiet);
 
+[[nodiscard]] bool isCurrentChainCertifiedHandoff(
+    bool trusted_retry_progress_pending, bool current_chain_certificate,
+    bool rejected_seed_replay, bool ci_posterior_confident,
+    bool ci_is_energy_maximum, bool oie_acquisition_quiet);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
@@ -483,6 +488,8 @@ struct OCINEBDiagnostics {
     bool oie_quiet_handoff_stalled = false;
     bool force_improving_recovery_active = false;
     bool trusted_recovery_active = false;
+    double trusted_retry_reject_force =
+        std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject = 0;
     long mmf_reject_climbing_image = -1;
@@ -629,6 +636,7 @@ public:
                 oie_quiet_handoff_stalled_,
                 force_improving_recovery_active_,
                 trusted_recovery_active_,
+                trusted_retry_reject_force_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
                 mmf_reject_climbing_image_};

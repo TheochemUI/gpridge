@@ -680,6 +680,19 @@ bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
            conv_force > 0.0 && conv_force < trusted_retry_reject_force;
 }
 
+bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
+                                    bool current_chain_certificate,
+                                    bool rejected_seed_replay,
+                                    bool ci_posterior_confident,
+                                    bool ci_is_energy_maximum,
+                                    bool oie_acquisition_quiet)
+{
+    (void)trusted_retry_progress_pending;
+    return current_chain_certificate && !rejected_seed_replay &&
+           ci_posterior_confident && ci_is_energy_maximum &&
+           oie_acquisition_quiet;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1195,9 +1208,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_quiet_handoff_stalled_;
     const bool current_chain_certified_handoff =
-        !trusted_retry_progress_pending && current_chain_certificate &&
-        !rejected_seed_replay && ci_posterior_confident &&
-        ci_is_energy_maximum && oie_acquisition_quiet;
+        detail::isCurrentChainCertifiedHandoff(
+            trusted_retry_progress_pending, current_chain_certificate,
+            rejected_seed_replay, ci_posterior_confident,
+            ci_is_energy_maximum, oie_acquisition_quiet);
     const bool certified_handoff = stale_rejected_seed_handoff ||
                                    current_chain_certified_handoff ||
                                    recovery_stalled_handoff ||
@@ -2440,6 +2454,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.force_improving_recovery_active
                               << " trusted_recovery="
                               << diagnostics.trusted_recovery_active
+                              << " trusted_retry_force="
+                              << diagnostics.trusted_retry_reject_force
                               << " uncert_hook="
                               << diagnostics.uncertified_hook_reject_active
                               << " info_gate="
