@@ -588,6 +588,11 @@ bool shouldRecordRejectedSeedForRecoveryGate(
     return preserve_trusted_recovery_gate && !preserve_fi_recovery_gate;
 }
 
+bool shouldHarvestAcceptedRecoveryObservation(bool trusted_recovery_advanced)
+{
+    return trusted_recovery_advanced;
+}
+
 bool shouldKeepTrustedRecoveryGateAfterAdvance(bool trusted_recovery_advanced,
                                                bool force_improved)
 {
@@ -2108,12 +2113,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    // Only harvest dimer rows on true Helped. Force-improving recoveries
-    // still advance CI geometry, but uncertified ridge/shoulder rows can
-    // inflate the surrogate noise scale and leave OIE thrashing. Pure
-    // restore-rejects never harvest.
-    const bool harvest_staged = result.status == MMFStatus::Helped;
-    if (harvest_staged) {
+    // Full dimer trajectories are harvested only on true Helped. Accepted
+    // recovery handbacks contribute the single true phase row that becomes the
+    // chain state; restore-rejects do not contribute rows.
+    const bool harvest_helped_trajectory = result.status == MMFStatus::Helped;
+    if (harvest_helped_trajectory) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
             const StagedDimerObservation& staged =
                 staged_dimer_observations[si];
@@ -2128,10 +2132,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                       staged.energy, staged.gradient,
                                       /*certificate_row=*/is_final);
         }
-        if (session.training_obs.R.rows() > observation_count_before) {
-            session.refreshCovarianceCache();
-            recordMmfPosteriorUpdate();
+    } else if (detail::shouldHarvestAcceptedRecoveryObservation(
+                   result.trusted_recovery_advanced)) {
+        const auto& accepted = path.image(ci_image_idx);
+        if (accepted.positions.size() > 0 && accepted.gradient.size() > 0 &&
+            accepted.positions.size() == accepted.gradient.size() &&
+            std::isfinite(accepted.energy)) {
+            session.appendObservation(ci_image_idx, accepted.positions,
+                                      accepted.energy, accepted.gradient,
+                                      /*certificate_row=*/true);
         }
+    }
+    if (session.training_obs.R.rows() > observation_count_before) {
+        session.refreshCovarianceCache();
+        recordMmfPosteriorUpdate();
     }
 
     if (isRank0()) {
