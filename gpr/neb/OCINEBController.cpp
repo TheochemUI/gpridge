@@ -433,8 +433,18 @@ bool applyDimerSaddleSummary(GPNEBResult& result, int dimer_saddle_image_idx)
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
                                   bool adaptive_threshold_seeded)
 {
+    return shouldPureLockAfterMmfReject(
+        status, force_improved, /*trusted_recovery_advanced=*/false,
+        adaptive_threshold_seeded);
+}
+
+bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
+                                  bool trusted_recovery_advanced,
+                                  bool adaptive_threshold_seeded)
+{
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
+    if (trusted_recovery_advanced) return false;
     // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
 }
@@ -1878,6 +1888,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 path.image(ci_image_idx).gradient = best_grad;
                 path.image(ci_image_idx).evaluated = true;
                 result.newForce = best_force;
+                result.trusted_recovery_advanced = true;
                 // Curvature + force saddle certificate for a burst that
                 // exhausted its phase/step budget without the dimer declaring
                 // full convergence (the common 08/20 path: the dimer finds a
@@ -1968,18 +1979,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (result.status == MMFStatus::Helped) {
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
-    } else if (force_improved) {
-        // Partial recovery without Helped advances the chain force but does
-        // not certify the saddle. Keep the adaptive bar fixed and pure-lock at
-        // the post residual, so another lease requires residual progress,
-        // recovery-stall handoff, threshold release, or noise-floor exhaustion.
+    } else if (force_improved || result.trusted_recovery_advanced) {
+        // Accepted recovery without Helped advances the chain but does not
+        // certify the saddle. Keep the adaptive bar fixed and avoid recording
+        // the saved CI as a restore-reject seed.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
-        force_improving_recovery_active_ = true;
-        if (adaptive_threshold_seeded &&
+        force_improving_recovery_active_ = force_improved;
+        if (force_improved && adaptive_threshold_seeded &&
             std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
             pure_reject_lock_ = true;
             pure_reject_force_ = threshold_post_force;

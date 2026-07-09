@@ -74,6 +74,8 @@ struct MMFRunResult {
     /// Latest min-mode curvature at the converged midpoint (NaN if unset).
     /// Force-only Helped requires this strictly negative for convergence.
     double final_mode_curvature = std::numeric_limits<double>::quiet_NaN();
+    /// A non-Helped recovery phase was accepted and written to the chain.
+    bool trusted_recovery_advanced = false;
 };
 
 struct OCINEBConfig;
@@ -211,6 +213,9 @@ enum class MmfInformationGate : std::uint8_t {
 
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
     MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
+[[nodiscard]] bool shouldPureLockAfterMmfReject(
+    MMFStatus status, bool force_improved, bool trusted_recovery_advanced,
+    bool adaptive_threshold_seeded);
 
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
