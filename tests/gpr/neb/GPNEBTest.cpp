@@ -5588,7 +5588,7 @@ TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 }
 
 TEST(OCINEBControllerTest,
-     ClimbingImageChangeReleasesRejectedQuietHandoffForNewMaximum)
+     ClimbingImageChangeResetsThresholdWithoutBypassingBar)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -5623,8 +5623,18 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(moved_force,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(moved_force, controller.threshold());
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         moved_force, /*ci_active=*/true, moved_ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false));
+
+    const double under_threshold_force = 0.5 * controller.threshold();
+    ASSERT_GT(under_threshold_force, cfg.force_tolerance);
+    EXPECT_TRUE(controller.shouldTrigger(
+        under_threshold_force, /*ci_active=*/true, moved_ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
