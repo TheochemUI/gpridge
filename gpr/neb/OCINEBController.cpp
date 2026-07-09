@@ -379,12 +379,24 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
                                         bool improved_under_backoff,
                                         bool improved_since_pure_reject)
 {
-    // Pure-lock is global: reopen under the adaptive threshold or when the
-    // residual drops below the pure-reject force recorded for the handoff.
-    // Pure-lock re-entry is global: climbing-image hops must not re-arm
-    // restore/reject cycles at wall-scale residuals.
+    // Pure-lock re-entry is global: reopen under the adaptive threshold or
+    // when the residual drops below the pure-reject force recorded for the
+    // handoff. Climbing-image hops must not re-arm restore/reject cycles at
+    // wall-scale residuals.
     return pure_reject_lock &&
            (improved_under_backoff || improved_since_pure_reject);
+}
+
+bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
+                                                 int hook_outer_iter,
+                                                 double gp_force,
+                                                 double oracle_force,
+                                                 double handoff_threshold)
+{
+    if (handoff_outer_iter < 0 || hook_outer_iter < 0) return false;
+    if (!(handoff_outer_iter < hook_outer_iter)) return false;
+    return shouldFlagMmfHandoffTrap(gp_force, oracle_force,
+                                    handoff_threshold);
 }
 
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
@@ -1983,13 +1995,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
-                std::isfinite(handoff_trap_state->gp_force) &&
-                std::isfinite(conv_force) &&
-                std::isfinite(handoff_trap_state->threshold) &&
-                handoff_trap_state->threshold > 0.0 &&
-                handoff_trap_state->gp_force <=
-                    handoff_trap_state->threshold &&
-                conv_force > handoff_trap_state->threshold;
+                detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
+                    handoff_trap_state->outer_iter, outer_iter,
+                    handoff_trap_state->gp_force, conv_force,
+                    handoff_trap_state->threshold);
             const bool effective_trap =
                 trap_detected || adaptive_handoff_trap;
 
