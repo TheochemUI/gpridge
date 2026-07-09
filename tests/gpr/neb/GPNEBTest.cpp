@@ -5034,6 +5034,12 @@ TEST(OCINEBControllerTest,
 
     EXPECT_TRUE(shouldImmediateRereleaseAfterOciRecovery(
         /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/true,
+        /*post_force=*/0.0844089, /*current_threshold=*/0.612411,
+        /*force_tolerance=*/0.0514221));
+
+    EXPECT_TRUE(shouldImmediateRereleaseAfterOciRecovery(
+        /*force_improving_recovery_active=*/true,
         /*trusted_recovery_active=*/false,
         /*post_force=*/0.169793, /*current_threshold=*/3.14706,
         /*force_tolerance=*/0.0514221));
