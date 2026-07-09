@@ -4377,6 +4377,24 @@ TEST(OCINEBControllerTest,
               21);
 }
 
+TEST(OCINEBControllerTest, RecoveryPhaseSelectorPrefersLowerSaddleEnergy)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/4, /*curvature=*/-0.8, /*recovery_force=*/0.2,
+         /*displacement=*/0.1, /*saddle_energy=*/8.0},
+        {/*phase=*/7, /*curvature=*/-0.4, /*recovery_force=*/0.6,
+         /*displacement=*/0.1, /*saddle_energy=*/2.0},
+        {/*phase=*/9, /*curvature=*/-3.0, /*recovery_force=*/0.1,
+         /*displacement=*/0.7, /*saddle_energy=*/1.0},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/-1.0,
+                  /*keep_force_improving_burst=*/true),
+              7);
+}
+
 TEST(OCINEBControllerTest, RecoveryRejectsOutOfTrustConvergenceScaleHandback)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedMmfRecoveryHandback(

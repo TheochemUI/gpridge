@@ -85,6 +85,7 @@ struct MmfRecoveryCandidate {
     double curvature = 0.0;
     double recovery_force = std::numeric_limits<double>::infinity();
     double displacement = std::numeric_limits<double>::infinity();
+    double saddle_energy = std::numeric_limits<double>::infinity();
 };
 
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
