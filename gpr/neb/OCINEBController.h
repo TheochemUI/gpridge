@@ -28,6 +28,7 @@
 #include <Eigen/Dense>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <unordered_map>
 #include <vector>
@@ -312,6 +313,8 @@ struct PureLockHopState {
 [[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
     const GPNEBConfig& neb_config);
 
+[[nodiscard]] double resolveOciForceTolerance(const OCINEBConfig& oci_config);
+
 [[nodiscard]] gpr::InputParameters buildDimerParameters(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
     gpr::AtomsConfiguration& tmp);
@@ -359,6 +362,9 @@ struct OCINEBConfig {
     /// to fire MMF" gate inside ~shouldTrigger~. Default mirrors
     /// the NEB's ~conv_tol~.
     double force_tolerance = 0.05;
+    /// Optional live tolerance provider. Values above force_tolerance raise
+    /// the OCI/MMF certificate to the model-noise-supported force scale.
+    std::function<double()> effective_force_tolerance;
 
     /// Per-burst dimer outer-iter cap (passes through to
     /// AtomicDimer's ~num_bigiter~). Alignment is the real terminator; this
@@ -617,6 +623,7 @@ private:
     };
 
     OCINEBConfig cfg_;
+    [[nodiscard]] double forceTolerance() const;
 
     // Adaptive trigger state (matches eOn members).
     double current_threshold_ = -1.0;

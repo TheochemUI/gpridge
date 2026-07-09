@@ -10,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <optional>
+#include <utility>
 
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
@@ -603,7 +604,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    const double force_tolerance = cfg.force_tolerance;
+    const double force_tolerance = resolveOciForceTolerance(cfg);
     // Problem not converged on the CI: residual strictly above the configured
     // force tolerance. Model-noise convergence is resolved by GP-NEB's
     // effective tolerance before the controller is asked to lease MMF.
@@ -679,6 +680,21 @@ bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
     return neb_config.use_hssvd_solver ||
            neb_config.hyperparameter_objective ==
                gpr::HyperparameterObjectiveMode::LOO;
+}
+
+double resolveOciForceTolerance(const OCINEBConfig& oci_config)
+{
+    const bool has_base = std::isfinite(oci_config.force_tolerance) &&
+                          oci_config.force_tolerance > 0.0;
+    double tol = oci_config.force_tolerance;
+    if (oci_config.effective_force_tolerance) {
+        const double live_tol = oci_config.effective_force_tolerance();
+        if (std::isfinite(live_tol) && live_tol > 0.0 &&
+            (!has_base || live_tol > tol)) {
+            tol = live_tol;
+        }
+    }
+    return tol;
 }
 
 class ScopedImageState {
@@ -810,7 +826,7 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
         parameters.check_derivative.value = "false";
     }
 
-    parameters.T_dimer.value = oci_config.force_tolerance;
+    parameters.T_dimer.value = resolveOciForceTolerance(oci_config);
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
@@ -885,6 +901,11 @@ bool shouldCommitMmfObservation(const Eigen::VectorXd& positions,
 }  // namespace detail
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
+
+double OCINEBController::forceTolerance() const
+{
+    return detail::resolveOciForceTolerance(cfg_);
+}
 
 bool OCINEBController::rejectedMmfSeedPositionMatches(
     const Eigen::VectorXd& ci_position,
@@ -1006,9 +1027,10 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
     if (!std::isfinite(cfg_.trigger_factor) || cfg_.trigger_factor <= 0.0) {
         return;
     }
-    if (std::isfinite(cfg_.force_tolerance) && cfg_.force_tolerance > 0.0) {
+    const double force_tolerance = forceTolerance();
+    if (std::isfinite(force_tolerance) && force_tolerance > 0.0) {
         const double minimum_seed_force =
-            cfg_.force_tolerance / cfg_.trigger_factor;
+            force_tolerance / cfg_.trigger_factor;
         if (handoff_force <= minimum_seed_force) {
             return;
         }
@@ -1249,7 +1271,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
     // Geometric-mean bar for recovery phase selection only (eOn adaptive).
     current_threshold_ = detail::rejectedMmfBackoffThreshold(
-        convForce, cfg_.force_tolerance, max_threshold);
+        convForce, forceTolerance(), max_threshold);
     trap_backoff_active_ = true;
     trap_surface_updated_ = false;
     uncertified_hook_reject_active_ = false;
@@ -1897,7 +1919,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const bool reject_uncertified_handback =
                 detail::shouldRejectUncertifiedMmfRecoveryHandback(
                     best_force, recovery_displacement, recovery_disp_cap,
-                    cfg_.force_tolerance);
+                    forceTolerance());
             if (reject_uncertified_handback) {
                 path.image(ci_image_idx).positions = savedPositions;
                 path.image(ci_image_idx).evaluated = true;
@@ -2030,7 +2052,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const bool preserve_fi_recovery_gate =
             detail::shouldPreserveFiRecoveryGateAfterRetry(
                 force_improving_recovery_active_, threshold_pre_force,
-                current_threshold_, cfg_.force_tolerance);
+                current_threshold_, forceTolerance());
         const bool preserve_trusted_recovery_gate =
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
@@ -2072,7 +2094,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // force certification plus negative curvature; unpath-certified Helped is
     // restored before it can terminate.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
-        result.newForce, threshold_post_force, cfg_.force_tolerance);
+        result.newForce, threshold_post_force, forceTolerance());
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
     const bool helped_path_certified =
@@ -2132,6 +2154,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // (Avoids the two-criterion mismatch where the band converges at conv_tol
     // but the dimer chases a different threshold.)
     oci_config.force_tolerance = neb_config.conv_tol;
+    auto caller_force_tolerance_provider =
+        std::move(oci_config.effective_force_tolerance);
+    oci_config.effective_force_tolerance =
+        [&neb_config,
+         caller_force_tolerance_provider =
+             std::move(caller_force_tolerance_provider)]() {
+            double tol = detail::effectiveModelNoiseTolerance(neb_config);
+            if (caller_force_tolerance_provider) {
+                const double caller_tol = caller_force_tolerance_provider();
+                if (std::isfinite(caller_tol) && caller_tol > tol) {
+                    tol = caller_tol;
+                }
+            }
+            return tol;
+        };
 
     auto controller = std::make_shared<OCINEBController>(oci_config);
     auto handoff_trap_state = std::make_shared<OciMmfHandoffTrapState>();
@@ -2325,7 +2362,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto d = controller->diagnostics();
                 if (detail::shouldImmediateRereleaseAfterFi(
                         d.force_improving_recovery_active, burst.newForce,
-                        d.current_threshold, neb_config.conv_tol)) {
+                        d.current_threshold,
+                        detail::effectiveModelNoiseTolerance(neb_config))) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
                             << "[ocineb] immediate FI re-lease outer="
