@@ -843,6 +843,19 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
+    bool soft_quiet = oie_acquisition_quiet;
+    if (soft_quiet && soft_quiet_blocked_after_reject_ &&
+        reject_gate_applies_to_ci) {
+        soft_quiet = improved_under_backoff || recovery_stalled_handoff;
+    }
+    const bool soft_quiet_stalled =
+        soft_quiet && oie_quiet_handoff_stalled_;
+    const bool confident_quiet_stalled_first_handoff =
+        !reject_gate_applies_to_ci && !mmf_attempted_ &&
+        ci_posterior_confident && ci_is_energy_maximum && soft_quiet_stalled;
+    const bool trap_retry_ready = trap_detected &&
+                                  (!trap_backoff_active_ ||
+                                   trap_surface_updated_);
     // Pure restore-reject lock is global until residual progress,
     // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
     // rejected-seed state remain CI-scoped below.
@@ -850,15 +863,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !improved_under_backoff &&
         !improved_since_pure_reject && !band_information_exhausted &&
-        !recovery_stalled_handoff) {
+        !recovery_stalled_handoff &&
+        !confident_quiet_stalled_first_handoff && !trap_retry_ready) {
         return false;
-    }
-    const bool pure_reject_progress_release =
-        detail::shouldLeaseAfterPureRejectProgress(
-            pure_reject_lock_, improved_under_backoff,
-            improved_since_pure_reject);
-    if (pure_reject_progress_release) {
-        return true;
     }
     // After a non-Helped force-improving burst, soft quiet and confidence
     // reopen only under the backoff bar. Trap and noise-floor still lease
@@ -868,21 +875,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !band_information_exhausted && !recovery_stalled_handoff) {
         return false;
     }
-    bool soft_quiet = oie_acquisition_quiet;
-    if (soft_quiet && soft_quiet_blocked_after_reject_ &&
-        reject_gate_applies_to_ci) {
-        soft_quiet = improved_under_backoff || recovery_stalled_handoff;
-    }
-    const bool soft_quiet_stalled =
-        soft_quiet && oie_quiet_handoff_stalled_;
-    const bool confident_quiet_stalled_first_handoff =
-        !mmf_attempted_ && ci_posterior_confident && ci_is_energy_maximum &&
-        soft_quiet_stalled;
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
-        ci_posterior_confident || pure_reject_progress_release,
+        ci_posterior_confident,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
