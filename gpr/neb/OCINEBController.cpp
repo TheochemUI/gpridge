@@ -523,6 +523,14 @@ bool isOieAcquisitionQuietForMmf(double max_chain_energy_variance,
            max_chain_energy_variance <= posterior_variance_threshold;
 }
 
+bool isForceImprovingRecoveryStalledHandoff(
+    bool force_improving_recovery_active, bool ci_posterior_confident,
+    bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled)
+{
+    return force_improving_recovery_active && ci_posterior_confident &&
+           oie_acquisition_quiet && oie_quiet_handoff_stalled;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -557,9 +565,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
         return false;
     }
     const bool force_recovery_stalled_handoff =
-        force_improving_recovery_active && ci_posterior_confident &&
-        oie_acquisition_quiet && oie_acquisition_stalled;
-    // Exhaustion and certified handoff states void the adaptive bar.
+        isForceImprovingRecoveryStalledHandoff(
+            force_improving_recovery_active, ci_posterior_confident,
+            oie_acquisition_quiet, oie_acquisition_stalled);
+    // Exhaustion, recovery-stall, and certified handoff states void the
+    // adaptive bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (certified_handoff && ci_posterior_confident) return true;
@@ -982,13 +992,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_since_pure_reject) {
         return false;
     }
-    // Force-improving recovery re-entry stays on the near-saddle scale:
-    // residuals under the adaptive threshold may lease, while a rebound above
-    // the threshold remains governed by the ordinary threshold gate.
     const bool recovery_stalled_handoff =
-        force_improving_recovery_active_ && ci_posterior_confident &&
-        oie_acquisition_quiet && oie_quiet_handoff_stalled_ &&
-        improved_under_backoff;
+        detail::isForceImprovingRecoveryStalledHandoff(
+            force_improving_recovery_active_, ci_posterior_confident,
+            oie_acquisition_quiet, oie_quiet_handoff_stalled_);
     const bool stale_rejected_seed_handoff =
         soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum &&
