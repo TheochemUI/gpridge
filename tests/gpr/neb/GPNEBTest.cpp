@@ -4667,6 +4667,26 @@ TEST(OCINEBControllerTest, ForceOnlyHelpedEndpointDiagnosticPrintsReference)
     EXPECT_NE(diagnostic.find("reverse_barrier=-0.339"), std::string::npos);
 }
 
+TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticLabelsUncertifiedEnergy)
+{
+    const std::string diagnostic =
+        gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+            /*step_budget_termination=*/false, /*recovery_phase=*/0,
+            /*phase_count=*/3, /*curvature=*/-51.2074,
+            /*recovery_baseline=*/4.04902, /*recovery_force=*/3.65179,
+            /*raw_pre_force=*/4.04902, /*raw_force=*/3.65179,
+            /*reference_energy=*/-38.1028, /*candidate_energy=*/-38.168,
+            /*reactant_energy=*/-38.9848, /*product_energy=*/-38.6637,
+            /*saddle_certified=*/false);
+
+    EXPECT_NE(diagnostic.find("alignment termination"), std::string::npos);
+    EXPECT_NE(diagnostic.find("candidate energy -38.1028 -> -38.168"),
+              std::string::npos);
+    EXPECT_NE(diagnostic.find("lower_valid_energy=1"), std::string::npos);
+    EXPECT_NE(diagnostic.find("saddle_certified=0"), std::string::npos);
+    EXPECT_EQ(diagnostic.find("saddle energy"), std::string::npos);
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
