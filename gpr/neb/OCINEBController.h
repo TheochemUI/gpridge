@@ -226,16 +226,9 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
 [[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
     const GPNEBConfig& neb_config);
 
-/// Phase budget for one MMF burst. After force-improving non-Helped recovery,
-/// half the full phase budget re-probes the plateau without another full
-/// pure-reject tax (Baker 10/22/24). Full budget otherwise.
-[[nodiscard]] int resolveDimerPhaseBudget(
-    const OCINEBConfig& oci_config, bool force_improving_recovery_active);
-
 [[nodiscard]] gpr::InputParameters buildDimerParameters(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
-    gpr::AtomsConfiguration& tmp,
-    bool force_improving_recovery_active = false);
+    gpr::AtomsConfiguration& tmp);
 
 }  // namespace detail
 
