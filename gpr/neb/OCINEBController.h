@@ -103,6 +103,13 @@ struct MmfRecoveryCandidate {
     bool dimer_converged, bool helped_angle_certified,
     double helped_displacement, double max_displacement);
 
+/// Force-only Helped whose energy sits below either path endpoint is a side
+/// saddle / below-endpoint stationary point. Refuse before commit so the
+/// OIE hook does not restore after thr collapse (Baker 08).
+[[nodiscard]] bool shouldRejectForceOnlyHelpedBelowEndpoints(
+    bool dimer_converged, bool helped_angle_certified, double dimer_final_energy,
+    double reactant_energy, double product_energy);
+
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
                                               double pre_raw_force);

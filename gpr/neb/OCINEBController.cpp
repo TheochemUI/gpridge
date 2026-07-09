@@ -112,6 +112,22 @@ bool shouldRejectUncertifiedHelpedDisplacement(bool dimer_converged,
            helped_displacement > max_displacement;
 }
 
+bool shouldRejectForceOnlyHelpedBelowEndpoints(bool dimer_converged,
+                                               bool helped_angle_certified,
+                                               double dimer_final_energy,
+                                               double reactant_energy,
+                                               double product_energy)
+{
+    // Force-only Helped with energy below either endpoint is a side saddle
+    // (Baker 08 formyloxyethyl: F 31→0.039, bar≈0.005, then hook_reject +
+    // pure-lock thrash). Angle-certified Helped may still sit slightly below
+    // a seed energy on multi-saddle ridges; the endpoint floor is the PES
+    // certificate the OIE hook would apply after commit.
+    if (!dimer_converged || helped_angle_certified) return false;
+    return !isTruePesSaddleEnergyCandidate(dimer_final_energy, reactant_energy,
+                                           product_energy);
+}
+
 /// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
 /// that improves the worse metric can advance (Baker 15: all-phase reject
 /// when NEB-only baseline was already low while the true residual stayed
@@ -1430,12 +1446,23 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // mode is uncertified; restore the band-placed CI so the burst can
     // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
     // keeps a flat saddle that converges at the seed energy acceptable.
+    //
+    // Endpoint floor (force-only only): even force-improving Helped is refused
+    // when the dimer energy sits below either path endpoint. That is the side
+    // saddle Baker 08 commits (bar≈0.005), thr-collapses via Helped success,
+    // then loses to hook_reject + pure-lock. Seed-relative descent may still
+    // force-improve on ridges above both endpoints.
     const bool helped_descended_below_seed = savedCiEnergyValid &&
                                              std::isfinite(dimerFinalEnergy) &&
                                              dimerFinalEnergy < savedCiEnergy;
-    const bool helped_wrong_mode_downhill = helped_descended_below_seed &&
-                                            !dimerAngleCertified &&
-                                            !helped_force_improves;
+    const bool helped_below_endpoints =
+        detail::shouldRejectForceOnlyHelpedBelowEndpoints(
+            dimer.getConverged(), dimerAngleCertified, dimerFinalEnergy,
+            path.image(0).energy, path.image(path.numImages() - 1).energy);
+    const bool helped_wrong_mode_downhill =
+        !dimerAngleCertified &&
+        (helped_below_endpoints ||
+         (helped_descended_below_seed && !helped_force_improves));
     // The basin guard handles uncertified downhill modes while the EMD
     // angle-cert override handles false-TS excursions.
 
@@ -1476,10 +1503,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     } else if (dimer.getConverged() && !helped_ran_away &&
                helped_wrong_mode_downhill) {
-        // Force-converged on a poorly-aligned min-mode that descended below the
-        // seed CI energy: a wrong-direction step onto a negative-curvature
-        // shoulder below a band endpoint. Reject and restore the band-placed CI
-        // so the saddle basin is preserved; do not certify convergence.
+        // Force-converged on a poorly-aligned min-mode: side saddle below an
+        // endpoint, or seed-relative descent without force progress. Reject
+        // and restore the band-placed CI; do not certify convergence or
+        // collapse thr via Helped success.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
@@ -1487,11 +1514,21 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
-                      << "(unaligned min-mode descended below seed CI energy: "
-                      << dimerFinalEnergy << " < " << savedCiEnergy
-                      << ", omega=" << result.final_rotation_omega
-                      << "), restored CI position" << std::endl;
+            if (helped_below_endpoints) {
+                std::cout
+                    << "[ocineb] burst @ outer hook: Helped rejected "
+                    << "(force-only below path endpoints: E="
+                    << dimerFinalEnergy << ", omega="
+                    << result.final_rotation_omega
+                    << "), restored CI position" << std::endl;
+            } else {
+                std::cout
+                    << "[ocineb] burst @ outer hook: Helped rejected "
+                    << "(unaligned min-mode descended below seed CI energy: "
+                    << dimerFinalEnergy << " < " << savedCiEnergy
+                    << ", omega=" << result.final_rotation_omega
+                    << "), restored CI position" << std::endl;
+            }
         }
     } else if (dimer.getConverged() && helped_ran_away) {
         // The dimer reported convergence but translated the CI past the
