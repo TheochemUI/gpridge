@@ -317,3 +317,54 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleNoiseGateSkipsVarianceMean)
     EXPECT_DOUBLE_EQ(oracle_noise_mean, 7.0);
     EXPECT_EQ(oracle_calls, 3);
 }
+
+TEST(OieOracleConsensusTest, LazyPotentialOracleTracksEnergyAndForceNoise)
+{
+    int oracle_calls = 0;
+    double energy_noise_rms = 0.0;
+    double force_noise_rms = 0.0;
+    bool record_noise = true;
+    auto energy_value = std::make_shared<double>(0.02);
+    auto force_value = std::make_shared<double>(0.06);
+    const std::vector<int> atomic_numbers = {1};
+    const std::array<double, 9> box = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                       0.0,  0.0, 0.0, 10.0};
+
+    auto oracle = gpr::neb::makeLazyPotentialOracle(
+        [energy_value, force_value]() {
+            return pot::PotentialWrapper::from_force_with_uncertainty(
+                [energy_value, force_value](
+                    long N, const double* R, const int*, double* F, double* U,
+                    double* energy_noise, double* force_noise,
+                    const double*) {
+                    for (long i = 0; i < 3 * N; ++i)
+                        F[i] = -R[i];
+                    if (U) *U = 0.0;
+                    if (energy_noise) *energy_noise = *energy_value;
+                    if (force_noise) *force_noise = *force_value;
+                });
+        },
+        atomic_numbers, box, oracle_calls, nullptr, &energy_noise_rms,
+        &record_noise, &force_noise_rms);
+
+    Eigen::VectorXd x(3);
+    x << 1.0, 0.0, 0.0;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(energy_noise_rms, 0.02);
+    EXPECT_DOUBLE_EQ(force_noise_rms, 0.06);
+
+    *energy_value = 0.10;
+    *force_value = 0.20;
+    record_noise = false;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(energy_noise_rms, 0.02);
+    EXPECT_DOUBLE_EQ(force_noise_rms, 0.06);
+
+    *energy_value = 0.04;
+    *force_value = 0.08;
+    record_noise = true;
+    (void)oracle(x);
+    EXPECT_DOUBLE_EQ(energy_noise_rms, 0.03);
+    EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
+    EXPECT_EQ(oracle_calls, 3);
+}

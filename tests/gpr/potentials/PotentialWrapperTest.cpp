@@ -38,6 +38,17 @@ struct TupleRgPot {
     }
 };
 
+struct QuadRgPot {
+    std::tuple<double, rgpot::types::AtomMatrix, double, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        rgpot::types::AtomMatrix forces(positions.rows(), 3);
+        forces.setConstant(1.5);
+        return {2.5, forces, 0.03, 0.07};
+    }
+};
+
 }  // namespace
 
 TEST(PotentialWrapperTest, WrapMorsePotential)
@@ -149,6 +160,35 @@ TEST(PotentialWrapperTest, RgpotTupleReturnPreservesVariance)
     for (double value : F) {
         EXPECT_DOUBLE_EQ(value, -4.0);
     }
+}
+
+TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
+{
+    QuadRgPot pot;
+    auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
+
+    const long N = 2;
+    double R[6] = {1., 2., 3., 4., 5., 6.};
+    int atomicNrs[2] = {1, 1};
+    double F[6] = {};
+    double U = 0.;
+    double energy_noise_rms = -1.;
+    double force_noise_rms = -1.;
+    double legacy_variance = -1.;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    wrapped.forceWithUncertainty(N, R, atomicNrs, F, &U, &energy_noise_rms,
+                                 &force_noise_rms, box);
+
+    EXPECT_DOUBLE_EQ(U, 2.5);
+    EXPECT_DOUBLE_EQ(energy_noise_rms, 0.03);
+    EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
+    for (double value : F) {
+        EXPECT_DOUBLE_EQ(value, 1.5);
+    }
+
+    wrapped.force(N, R, atomicNrs, F, &U, &legacy_variance, box);
+    EXPECT_DOUBLE_EQ(legacy_variance, 0.03);
 }
 
 } /* namespace tests */
