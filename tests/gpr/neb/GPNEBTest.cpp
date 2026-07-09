@@ -4313,8 +4313,7 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    // Production max_disp=0: thr gate applies even with keep=true (v153
-    // keep-without-thr regressed PASS cells via off-ridge recovery).
+    // With no displacement trust ball, the threshold gate still applies.
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/1.30934, /*recovery_force=*/0.96,
         /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
