@@ -302,8 +302,8 @@ struct PureLockHopState {
 
 [[nodiscard]] bool isTrustedRecoveryProgressHandoff(
     bool trusted_recovery_active, double trusted_retry_reject_force,
-    double conv_force, bool current_chain_certificate,
-    bool oie_acquisition_quiet);
+    double conv_force, bool ci_posterior_confident,
+    bool current_chain_certificate, bool oie_acquisition_quiet);
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
