@@ -5036,6 +5036,12 @@ TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
     EXPECT_TRUE(after_restore_hop.pure_reject_lock);
     EXPECT_DOUBLE_EQ(after_restore_hop.pure_reject_force, 11.765);
     EXPECT_FALSE(after_restore_hop.force_improving_recovery_active);
+
+    PureLockHopState trusted_recovery;
+    trusted_recovery.trusted_recovery_active = true;
+    const PureLockHopState after_trusted_hop =
+        pureLockStateAfterCiHop(trusted_recovery);
+    EXPECT_TRUE(after_trusted_hop.trusted_recovery_active);
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
