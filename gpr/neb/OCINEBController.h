@@ -210,6 +210,13 @@ struct PureLockHopState {
 };
 [[nodiscard]] PureLockHopState pureLockStateAfterCiHop(PureLockHopState state);
 
+/// After a force-improving non-Helped recovery lands the residual under the
+/// adaptive thr, re-lease once on the same climbing image before the outer
+/// loop can hop the marker and discard the near-saddle (Baker 09).
+[[nodiscard]] bool shouldImmediateRereleaseAfterFi(
+    bool force_improving_recovery_active, double post_force,
+    double current_threshold, double force_tolerance);
+
 /// A CI oracle selected from a GP-under-threshold handoff is a posterior update,
 /// not an immediate MMF trap. Promote only a prior handoff state whose mismatch
 /// survives into a later hook invocation.
