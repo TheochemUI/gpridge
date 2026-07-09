@@ -892,10 +892,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         oie_acquisition_quiet && oie_quiet_handoff_stalled_ &&
         improved_under_backoff;
     const bool stale_rejected_seed_handoff =
-        soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
-        !rejected_seed_replay && ci_posterior_confident &&
-        ci_is_energy_maximum && oie_acquisition_quiet &&
-        oie_quiet_handoff_stalled_;
+        soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
+        ci_posterior_confident && ci_is_energy_maximum &&
+        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
