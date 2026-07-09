@@ -4856,6 +4856,32 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
     (void)post_force;
 }
 
+TEST(OCINEBControllerTest, ImmediateRereleaseAfterFiUnderThr)
+{
+    using gpr::neb::detail::shouldImmediateRereleaseAfterFi;
+
+    // FI lands at 0.17 under thr=3.15, still above NEB tol — re-lease same CI.
+    EXPECT_TRUE(shouldImmediateRereleaseAfterFi(
+        /*force_improving_recovery_active=*/true, /*post_force=*/0.169793,
+        /*current_threshold=*/3.14706, /*force_tolerance=*/0.0514221));
+    // Already converged: no re-lease.
+    EXPECT_FALSE(shouldImmediateRereleaseAfterFi(
+        true, /*post_force=*/0.04, /*current_threshold=*/3.14706,
+        /*force_tolerance=*/0.0514221));
+    // Above thr: no re-lease (wall residual).
+    EXPECT_FALSE(shouldImmediateRereleaseAfterFi(
+        true, /*post_force=*/10.15, /*current_threshold=*/3.14706,
+        /*force_tolerance=*/0.0514221));
+    // Not FI recovery: no re-lease.
+    EXPECT_FALSE(shouldImmediateRereleaseAfterFi(
+        false, /*post_force=*/0.169793, /*current_threshold=*/3.14706,
+        /*force_tolerance=*/0.0514221));
+    // Unseeded thr: no re-lease.
+    EXPECT_FALSE(shouldImmediateRereleaseAfterFi(
+        true, /*post_force=*/0.169793, /*current_threshold=*/-1.0,
+        /*force_tolerance=*/0.0514221));
+}
+
 TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
 {
     // FI recovery pure-locks at post residual of the advanced image. When the

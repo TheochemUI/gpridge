@@ -420,6 +420,21 @@ PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
     return state;
 }
 
+bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
+                                     double post_force,
+                                     double current_threshold,
+                                     double force_tolerance)
+{
+    if (!force_improving_recovery_active) return false;
+    if (!isMmfAdaptiveThresholdSeeded(current_threshold)) return false;
+    if (!std::isfinite(post_force) || !(post_force > 0.0)) return false;
+    if (!std::isfinite(force_tolerance) || !(force_tolerance > 0.0)) {
+        return false;
+    }
+    // Still above NEB convergence, but inside the adaptive near-saddle bar.
+    return post_force > force_tolerance && post_force <= current_threshold;
+}
+
 bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                                  int hook_outer_iter,
                                                  double gp_force,
@@ -2121,6 +2136,27 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                          sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
+            // FI recovery can land under thr without Helped. Re-lease once on
+            // the same CI before the outer loop hops the marker and rebounds
+            // the residual (Baker 09 pure-lock/thr-reset stall after hop).
+            if (!burst.convergedAfterMMF) {
+                const auto d = controller->diagnostics();
+                if (detail::shouldImmediateRereleaseAfterFi(
+                        d.force_improving_recovery_active, burst.newForce,
+                        d.current_threshold, neb_config.conv_tol)) {
+                    if (neb_config.verbose && isRank0()) {
+                        std::cout
+                            << "[ocineb] immediate FI re-lease outer="
+                            << outer_iter << " ci=" << ci_image_idx
+                            << " force=" << burst.newForce
+                            << " thr=" << d.current_threshold << std::endl;
+                    }
+                    burst = controller->run(path, ci_image_idx, oracle,
+                                            neb_config, sess, effective_trap);
+                    total_oracle_calls += burst.oracle_calls;
+                    ++bursts_fired;
+                }
+            }
             if (burst.convergedAfterMMF) {
                 dimer_saddle_image_idx = ci_image_idx;
                 converged = true;
