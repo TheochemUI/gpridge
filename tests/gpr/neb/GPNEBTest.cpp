@@ -5136,6 +5136,37 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     TrustedRecoveryStalledHandoffUsesCurrentChainCertificate)
+{
+    using gpr::neb::detail::isTrustedRecoveryStalledHandoff;
+
+    EXPECT_TRUE(isTrustedRecoveryStalledHandoff(
+        /*trusted_recovery_active=*/true,
+        /*ci_posterior_confident=*/false,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_TRUE(isTrustedRecoveryStalledHandoff(
+        /*trusted_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
+        /*trusted_recovery_active=*/false,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
+        /*trusted_recovery_active=*/true,
+        /*ci_posterior_confident=*/false,
+        /*current_chain_certificate=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+}
+
+TEST(OCINEBControllerTest,
      CertifiedForceImprovingRecoveryStallVoidsAdaptiveBar)
 {
     using gpr::neb::detail::shouldTriggerMmf;
