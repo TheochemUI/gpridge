@@ -4663,22 +4663,22 @@ TEST(OCINEBControllerTest, PureRejectProgressUnderBackoffReleases)
         /*improved_since_pure_reject=*/true));
 }
 
-TEST(OCINEBControllerTest, ForceImprovingRecoveryReseedsAdaptiveBar)
+TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
 {
-    // After a force-improving non-Helped recovery, thr must drop to
-    // trigger_factor * post so the next lease needs further residual drop
-    // (Baker 24: wall-scale thr left post << thr and re-leased 19×).
-    gpr::neb::OCINEBConfig cfg;
-    cfg.trigger_factor = 0.31;
-    gpr::neb::OCINEBController controller(cfg);
-    controller.initBaseline(/*baseline_force=*/73.5008);
-    EXPECT_DOUBLE_EQ(controller.threshold(), 73.5008 * 0.31);
+    // After force-improving non-Helped recovery the adaptive bar stays at
+    // the pre-burst seed; re-lease is gated by pure_reject_force = post so
+    // residual must drop strictly below the improved force (Baker 24).
+    // Reseeding thr=post*trigger (v137) froze Baker 24 RED under 120s.
+    using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
 
-    // Simulate the force-improving recovery reseed used in run().
     const double post_force = 5.92958;
-    controller.initBaseline(post_force);
-    EXPECT_DOUBLE_EQ(controller.threshold(), post_force * 0.31);
-    EXPECT_GT(post_force, controller.threshold());
+    EXPECT_TRUE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
+        /*improved_since_pure_reject=*/true));  // force < post
+    EXPECT_FALSE(shouldLeaseAfterPureRejectProgress(
+        /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
+        /*improved_since_pure_reject=*/false));  // force == post plateau
+    (void)post_force;
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
