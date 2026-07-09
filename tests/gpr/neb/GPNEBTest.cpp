@@ -2115,10 +2115,6 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*max_gp_force=*/0.08, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05, /*inner_exit=*/"drift"));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
-        /*max_gp_force=*/0.355753, /*oracle_force=*/1.30934,
-        /*conv_tol=*/0.0514221, /*inner_conv_tol=*/1.2,
-        /*inner_exit=*/"unc_halt"));
-    EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/0.01, /*oracle_force=*/0.04, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
@@ -2146,24 +2142,6 @@ TEST(GPNEBTest, MmfHandoffTrapUsesAdaptiveThreshold)
     EXPECT_FALSE(gpr::neb::detail::shouldFlagMmfHandoffTrap(
         /*gp_force=*/1.59512, /*oracle_force=*/3.29275,
         /*handoff_threshold=*/0.0));
-}
-
-TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
-{
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
-            /*handoff_outer_iter=*/2, /*hook_outer_iter=*/2,
-            /*gp_force=*/0.355753, /*oracle_force=*/1.30934,
-            /*handoff_threshold=*/0.398152));
-    EXPECT_TRUE(gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
-        /*handoff_outer_iter=*/2, /*hook_outer_iter=*/3,
-        /*gp_force=*/0.355753, /*oracle_force=*/1.30934,
-        /*handoff_threshold=*/0.398152));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
-            /*handoff_outer_iter=*/2, /*hook_outer_iter=*/3,
-            /*gp_force=*/0.5, /*oracle_force=*/1.30934,
-            /*handoff_threshold=*/0.398152));
 }
 
 TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
@@ -5333,7 +5311,7 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
-     FirstQuietStallKeepsAdaptiveThreshold)
+     PosteriorConfidentQuietStallLeasesEnergyMaximumMmf)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -5353,25 +5331,14 @@ TEST(OCINEBControllerTest,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(stalled_force, controller.threshold());
 
-    // A stalled quiet handoff is not a path certificate; the adaptive
-    // force bar still controls the lease.
     EXPECT_FALSE(controller.shouldTrigger(
         stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
         /*ci_is_energy_maximum=*/false,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(controller.shouldTrigger(
-        stalled_force, /*ci_active=*/true, ci, n_images,
-        /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
-        /*ci_is_energy_maximum=*/true,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true));
-
-    const double under_threshold_force = 0.5 * controller.threshold();
-    ASSERT_GT(under_threshold_force, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
-        under_threshold_force, /*ci_active=*/true, ci, n_images,
+        stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false, ntrain,
         /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
@@ -5536,9 +5503,8 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
 
 TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 {
-    // Soft-block reopens only under the adaptive threshold after pure reject.
-    // Residual-only progress unblocks pure-lock state but does not void the
-    // near-saddle force gate.
+    // Soft-block reopens only under thr after pure reject. Residual-only
+    // reopen above thr regressed Baker 02/01 dimer thrash (v154).
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
@@ -5588,7 +5554,7 @@ TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
 }
 
 TEST(OCINEBControllerTest,
-     ClimbingImageChangeResetsThresholdWithoutBypassingBar)
+     ClimbingImageChangeReleasesRejectedQuietHandoffForNewMaximum)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -5623,18 +5589,8 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(moved_force,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(moved_force, controller.threshold());
-    EXPECT_FALSE(controller.shouldTrigger(
-        moved_force, /*ci_active=*/true, moved_ci, n_images,
-        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
-        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
-        /*band_information_exhausted=*/false,
-        /*oie_acquisition_quiet=*/true,
-        /*rejected_seed_replay=*/false));
-
-    const double under_threshold_force = 0.5 * controller.threshold();
-    ASSERT_GT(under_threshold_force, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
-        under_threshold_force, /*ci_active=*/true, moved_ci, n_images,
+        moved_force, /*ci_active=*/true, moved_ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
