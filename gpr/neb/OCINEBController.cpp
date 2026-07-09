@@ -10,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <utility>
 
 #include "NEBOraclePotential.h"
@@ -155,6 +156,20 @@ bool shouldRejectForceOnlyHelpedBelowEndpoints(bool dimer_converged,
     if (!dimer_converged || helped_angle_certified) return false;
     return !isTruePesSaddleEnergyCandidate(dimer_final_energy, reactant_energy,
                                            product_energy);
+}
+
+std::string forceOnlyHelpedBelowEndpointDiagnostic(double dimer_final_energy,
+                                                   double reactant_energy,
+                                                   double product_energy)
+{
+    std::ostringstream os;
+    const double endpoint_floor = std::max(reactant_energy, product_energy);
+    os << "force-only below path endpoints: E=" << dimer_final_energy
+       << ", reactant=" << reactant_energy << ", product=" << product_energy
+       << ", endpoint_floor=" << endpoint_floor
+       << ", forward_barrier=" << (dimer_final_energy - reactant_energy)
+       << ", reverse_barrier=" << (dimer_final_energy - product_energy);
+    return os.str();
 }
 
 /// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
@@ -1768,8 +1783,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             } else if (helped_below_endpoints) {
                 std::cout
                     << "[ocineb] burst @ outer hook: Helped rejected "
-                    << "(force-only below path endpoints: E="
-                    << dimerFinalEnergy << ", omega="
+                    << "("
+                    << detail::forceOnlyHelpedBelowEndpointDiagnostic(
+                           dimerFinalEnergy, path.image(0).energy,
+                           path.image(path.numImages() - 1).energy)
+                    << ", omega="
                     << result.final_rotation_omega
                     << "), restored CI position" << std::endl;
             } else {

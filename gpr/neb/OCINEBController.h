@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -124,6 +125,9 @@ struct MmfRecoveryCandidate {
 [[nodiscard]] bool shouldRejectForceOnlyHelpedBelowEndpoints(
     bool dimer_converged, bool helped_angle_certified, double dimer_final_energy,
     double reactant_energy, double product_energy);
+
+[[nodiscard]] std::string forceOnlyHelpedBelowEndpointDiagnostic(
+    double dimer_final_energy, double reactant_energy, double product_energy);
 
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
