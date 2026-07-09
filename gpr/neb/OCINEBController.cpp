@@ -361,6 +361,26 @@ bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
     return force_certified && negative_mode_curvature;
 }
 
+bool applyDimerSaddleSummary(GPNEBResult& result, int dimer_saddle_image_idx)
+{
+    if (!result.path) return false;
+    if (dimer_saddle_image_idx <= 0 ||
+        dimer_saddle_image_idx >= result.path->numImages() - 1) {
+        return false;
+    }
+    const auto& saddle = result.path->image(dimer_saddle_image_idx);
+    const auto& reactant = result.path->image(0);
+    const auto& product = result.path->image(result.path->numImages() - 1);
+    if (!saddle.evaluated || !std::isfinite(saddle.energy) ||
+        !std::isfinite(reactant.energy) || !std::isfinite(product.energy)) {
+        return false;
+    }
+    result.max_energy_image = dimer_saddle_image_idx;
+    result.barrier_energy = saddle.energy - reactant.energy;
+    result.reverse_barrier_energy = saddle.energy - product.energy;
+    return true;
+}
+
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
                                   bool adaptive_threshold_seeded)
 {
@@ -1902,6 +1922,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     auto handoff_trap_state = std::make_shared<OciMmfHandoffTrapState>();
     int total_oracle_calls = 0;
     int bursts_fired = 0;
+    int dimer_saddle_image_idx = -1;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
     neb_cfg_with_hook.current_ci_oracle_priority =
@@ -1945,11 +1966,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     auto caller_hook = neb_config.outer_iter_hook;
     neb_cfg_with_hook.outer_iter_hook =
         [controller, &oracle, &neb_config, &total_oracle_calls, &bursts_fired,
-         handoff_trap_state, caller_hook](NEBPath& path, int ci_image_idx,
-                                          int outer_iter,
-                                          ActiveLearningSession& sess,
-                                          bool& converged,
-                                          bool trap_detected) {
+         &dimer_saddle_image_idx, handoff_trap_state, caller_hook](
+            NEBPath& path, int ci_image_idx, int outer_iter,
+            ActiveLearningSession& sess, bool& converged, bool trap_detected) {
             if (caller_hook)
                 caller_hook(path, ci_image_idx, outer_iter, sess, converged,
                             trap_detected);
@@ -2082,11 +2101,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                          sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
-            if (burst.convergedAfterMMF) converged = true;
+            if (burst.convergedAfterMMF) {
+                dimer_saddle_image_idx = ci_image_idx;
+                converged = true;
+            }
         };
 
     result.neb_result = gpNEB(oracle, initial, final_state, n_images,
                               neb_cfg_with_hook, &session);
+    detail::applyDimerSaddleSummary(result.neb_result, dimer_saddle_image_idx);
     result.barrier_energy = result.neb_result.barrier_energy;
     result.dimer_ran = (bursts_fired > 0);
     result.dimer_oracle_calls = total_oracle_calls;
