@@ -335,6 +335,20 @@ bool isPrematureForceOnlyHelped(bool is_helped_status, bool force_certified,
     return ci_stable_outer_count < 1;
 }
 
+bool forceOnlyHelpedPathCertified(bool helped_angle_certified, double alignment,
+                                  double alignment_cos_tol)
+{
+    if (helped_angle_certified) return true;
+    if (!std::isfinite(alignment) || !std::isfinite(alignment_cos_tol)) {
+        return false;
+    }
+    const double a = std::abs(alignment);
+    if (a > 1.0 || alignment_cos_tol < 0.0 || alignment_cos_tol > 1.0) {
+        return false;
+    }
+    return a * a >= alignment_cos_tol;
+}
+
 bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
                                      double force_tolerance)
 {
@@ -349,14 +363,15 @@ bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
 
 bool mmfBurstConvergedAfterAcceptance(MMFStatus status, bool force_certified,
                                       bool helped_angle_certified,
-                                      double final_mode_curvature)
+                                      double final_mode_curvature,
+                                      bool helped_path_certified)
 {
     // Angle-certified Helped is a saddle certificate.
     if (helped_angle_certified) return true;
     // Force-only Helped can update the chain geometry, but terminal
-    // convergence requires the min-mode angle certificate. Recovery handbacks
-    // use force certification plus strictly negative min-mode curvature.
-    if (status == MMFStatus::Helped) return false;
+    // convergence requires a path certificate. Recovery handbacks use force
+    // certification plus strictly negative min-mode curvature.
+    if (status == MMFStatus::Helped && !helped_path_certified) return false;
     const bool negative_mode_curvature =
         std::isfinite(final_mode_curvature) && final_mode_curvature < 0.0;
     return force_certified && negative_mode_curvature;
@@ -1490,6 +1505,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             : std::numeric_limits<double>::infinity();
     const bool dimerAngleCertified =
         found_saddle_mode && dimer.isMinModeAngleCertified();
+    const bool helpedPathCertified = detail::forceOnlyHelpedPathCertified(
+        dimerAngleCertified, result.alignment, cfg_.alignment_cos_tol);
     // The EMD displacement cap is an anti-run-away heuristic for modes that
     // drag the CI off the path. Angle-certified saddles may exceed the local
     // displacement guard; force-only Helped remains localized.
@@ -1520,20 +1537,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_force_improves = std::isfinite(helped_neb_force) &&
                                        std::isfinite(pre_neb_force) &&
                                        helped_neb_force < pre_neb_force;
-    // Basin guard. The dimer force-converged but its min-mode is NOT
-    // angle-certified (negative curvature + rotation aligned to the true
-    // lowest-curvature eigenvector), AND it translated the climbing image to a
-    // geometry whose absolute energy fell below the seed CI energy. That is the
-    // signature of a wrong-direction descent off a poorly-aligned mode onto a
-    // negative-curvature shoulder below a band endpoint -- exactly what the
-    // GPNEB saddle-energy certificate rejects. Exception (force-first, same
-    // principle as MMF recovery): if the chain NEB force at the CI strictly
-    // improves, commit anyway — multi-saddle ridges (Baker 16) often sit
-    // slightly below the seed energy while the residual still descends.
-    // Refuse only when energy descends AND force does not improve AND the
-    // mode is uncertified; restore the band-placed CI so the burst can
-    // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
-    // keeps a flat saddle that converges at the seed energy acceptable.
+    // Basin guard. The dimer force-converged but lacks a path-local saddle
+    // certificate, or it translated the climbing image to a geometry whose
+    // absolute energy fell below the seed CI energy without force progress.
+    // Both are wrong-direction descents off poorly-aligned modes onto
+    // negative-curvature shoulders. Restore the band-placed CI so the burst
+    // can re-trigger with a fresh mode. Strict energy inequality (no
+    // tolerance) keeps a flat saddle that converges at the seed energy
+    // acceptable.
     //
     // Endpoint floor for force-only Helped: even force-improving handbacks are
     // refused when the dimer energy sits below either path endpoint.
@@ -1546,19 +1557,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         detail::shouldRejectForceOnlyHelpedBelowEndpoints(
             dimer.getConverged(), dimerAngleCertified, dimerFinalEnergy,
             path.image(0).energy, path.image(path.numImages() - 1).energy);
-    const bool helped_wrong_mode_downhill =
-        !dimerAngleCertified &&
-        (helped_below_endpoints ||
-         (helped_descended_below_seed && !helped_force_improves));
-    // The basin guard handles uncertified downhill modes while the EMD
-    // angle-cert override handles false-TS excursions.
+    const bool helped_wrong_mode =
+        !helpedPathCertified ||
+        (!dimerAngleCertified &&
+         (helped_below_endpoints ||
+          (helped_descended_below_seed && !helped_force_improves)));
+    // The basin guard handles uncertified path modes while the EMD angle-cert
+    // override handles false-TS excursions.
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_wrong_mode_downhill) {
-        // Helped: the dimer reached the saddle-force criterion and either kept
-        // the climbing image at/above the seed energy or certified the saddle
-        // on its min-mode angle + curvature. Write the converged configuration
-        // back and cache the mode.
+        !helped_wrong_mode) {
+        // Helped: the dimer reached the saddle-force criterion and certified
+        // the saddle on its min-mode angle or path-local mode power. Write the
+        // converged configuration back and cache the mode.
         cached_mode_ = finalMode;
         has_cached_mode_ = true;
         const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
@@ -1588,8 +1599,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << (result.min_mode_angle_certified ? 1 : 0) << ")"
                       << std::endl;
         }
-    } else if (dimer.getConverged() && !helped_ran_away &&
-               helped_wrong_mode_downhill) {
+    } else if (dimer.getConverged() && !helped_ran_away && helped_wrong_mode) {
         // Force-converged on a poorly-aligned min-mode: side saddle below an
         // endpoint, or seed-relative descent without force progress. Reject
         // and restore the band-placed CI; do not certify convergence or
@@ -1601,7 +1611,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         if (isRank0()) {
-            if (helped_below_endpoints) {
+            if (!helpedPathCertified) {
+                std::cout
+                    << "[ocineb] burst @ outer hook: Helped rejected "
+                    << "(force-only lacks path certificate: alignment="
+                    << result.alignment << ", tol=" << cfg_.alignment_cos_tol
+                    << ", omega=" << result.final_rotation_omega
+                    << "), restored CI position" << std::endl;
+            } else if (helped_below_endpoints) {
                 std::cout
                     << "[ocineb] burst @ outer hook: Helped rejected "
                     << "(force-only below path endpoints: E="
@@ -1894,12 +1911,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
     // point (shoulders, minima), so force alone must not accept the burst.
-    // Angle-certified Helped is a saddle. Recovery uses force certification
-    // plus negative curvature; force-only Helped advances without terminating.
+    // Angle-certified or path-certified Helped is a saddle. Recovery uses
+    // force certification plus negative curvature; unpath-certified Helped is
+    // restored before it can terminate.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
+    const bool helped_path_certified =
+        result.status == MMFStatus::Helped &&
+        detail::forceOnlyHelpedPathCertified(
+            helped_angle_certified, result.alignment, cfg_.alignment_cos_tol);
     // Classical no-GP OCINEB measurements on this exact oracle refute
     // the earlier locality gate here: the far-walked certified saddles
     // it blocked (Baker 19 at 0.456 vs classical 0.4506, Baker 16 at
@@ -1910,7 +1932,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // failure ever observed, a below-endpoint side saddle on 08).
     result.convergedAfterMMF = detail::mmfBurstConvergedAfterAcceptance(
         result.status, force_certified, helped_angle_certified,
-        result.final_mode_curvature);
+        result.final_mode_curvature, helped_path_certified);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
