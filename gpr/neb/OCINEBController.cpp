@@ -381,7 +381,8 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
 {
     // Pure-lock is global: reopen under the adaptive threshold or when the
     // residual drops below the pure-reject force recorded for the handoff.
-    // CI-scoped reopen let climbing-image hops re-arm thrash on Baker 01.
+    // Pure-lock re-entry is global: climbing-image hops must not re-arm
+    // restore/reject cycles at wall-scale residuals.
     return pure_reject_lock &&
            (improved_under_backoff || improved_since_pure_reject);
 }
@@ -425,8 +426,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool oie_acquisition_stalled,
                       bool force_improving_recovery_active,
                       bool confident_quiet_stalled_first_handoff,
-                      bool pure_reject_progress_handoff,
-                      bool pure_reject_surrogate_progress_handoff)
+                      bool pure_reject_progress_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -461,8 +461,6 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
     if (confident_quiet_stalled_handoff) return true;
-    if (pure_reject_surrogate_progress_handoff && oie_acquisition_quiet)
-        return true;
     if (pure_reject_progress_handoff && ci_posterior_confident) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
@@ -852,8 +850,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool ci_is_energy_maximum,
                                      bool band_information_exhausted,
                                      bool oie_acquisition_quiet,
-                                     bool rejected_seed_replay,
-                                     double surrogate_handoff_force) const
+                                     bool rejected_seed_replay) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     const bool reject_gate_applies_to_ci =
@@ -869,27 +866,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
         pure_reject_force_ > 0.0 && std::isfinite(convForce) &&
         convForce < pure_reject_force_;
-    const bool surrogate_improved_since_pure_reject =
-        pure_reject_lock_ && std::isfinite(pure_reject_force_) &&
-        pure_reject_force_ > 0.0 && std::isfinite(surrogate_handoff_force) &&
-        surrogate_handoff_force < pure_reject_force_ &&
-        std::isfinite(convForce) && std::isfinite(baseline_force_) &&
-        convForce < baseline_force_;
     const bool pure_reject_residual_progress =
         detail::shouldLeaseAfterPureRejectProgress(
             pure_reject_lock_, improved_under_backoff,
             improved_since_pure_reject);
-    const bool pure_reject_surrogate_progress =
-        detail::shouldLeaseAfterPureRejectProgress(
-            pure_reject_lock_, /*improved_under_backoff=*/false,
-            surrogate_improved_since_pure_reject);
-    const bool pure_reject_progress =
-        pure_reject_residual_progress || pure_reject_surrogate_progress;
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
-        !improved_since_pure_reject &&
-        !surrogate_improved_since_pure_reject) {
+        !improved_since_pure_reject) {
         return false;
     }
     const bool recovery_stalled_handoff =
@@ -915,18 +899,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // rejected-seed state remain CI-scoped below.
     // Recovery-stall still leases: force-improving recovery locks at the post
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
-    if (pure_reject_lock_ && !pure_reject_progress &&
+    if (pure_reject_lock_ && !pure_reject_residual_progress &&
         !band_information_exhausted &&
         !recovery_stalled_handoff &&
         !confident_quiet_stalled_first_handoff && !trap_retry_ready) {
         return false;
     }
     // After a non-Helped burst, soft quiet and confidence reopen under the
-    // adaptive thr bar only. Residual-below-pure-reject reopen (v154) added
-    // extra dimer leases on Baker 02 (PASS e=67 → HIGH e=94) and thrash on
-    // 01 (50 bursts). Pure-lock still reopens on residual progress above;
-    // soft-block stays thr-gated so confidence cannot re-lease wall-scale
-    // residuals after a pure reject. Trap and noise-floor still lease.
+    // adaptive threshold only. Pure-lock residual progress only unblocks the
+    // restore/reject lock; it does not void the near-saddle force gate.
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
         !band_information_exhausted && !recovery_stalled_handoff) {
@@ -934,10 +915,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     }
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
-    // Do not pass pure_reject residual/surrogate progress into shouldTriggerMmf:
-    // that path leases above thr whenever residual drops below pure_reject_force
-    // and regressed HIGH evals. Pure-lock early-return above already unblocked
-    // residual progress; the thr gate below remains the lease bar.
+    // Pure-lock residual progress unblocks the lock above; the adaptive
+    // threshold remains the lease bar for non-trap handoffs.
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
@@ -946,8 +925,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_,
         confident_quiet_stalled_first_handoff,
-        /*pure_reject_progress_handoff=*/false,
-        /*pure_reject_surrogate_progress_handoff=*/false);
+        /*pure_reject_progress_handoff=*/false);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -2021,9 +1999,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
-                oie_acquisition_quiet, rejected_seed_replay,
-                handoff_trap_state ? handoff_trap_state->gp_force
-                                   : std::numeric_limits<double>::infinity());
+                oie_acquisition_quiet, rejected_seed_replay);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
                     const auto diagnostics = controller->diagnostics();
