@@ -272,6 +272,9 @@ struct PureLockHopState {
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
     bool trusted_recovery_advanced, bool rejected_helped_handback);
 
+[[nodiscard]] bool shouldRecordRejectedSeedForRecoveryGate(
+    bool preserve_fi_recovery_gate, bool preserve_trusted_recovery_gate);
+
 [[nodiscard]] bool shouldKeepTrustedRecoveryGateAfterAdvance(
     bool trusted_recovery_advanced, bool force_improved);
 
