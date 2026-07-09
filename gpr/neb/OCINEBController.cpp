@@ -137,6 +137,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                            bool keep_force_improving_burst)
 {
     int best_phase = -1;
+    double best_energy = std::numeric_limits<double>::infinity();
     double best_force = std::numeric_limits<double>::infinity();
     double best_curvature = std::numeric_limits<double>::infinity();
     for (const MmfRecoveryCandidate& candidate: candidates) {
@@ -150,14 +151,26 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                                      keep_force_improving_burst)) {
             continue;
         }
-        // The force/adaptive gates decide whether a phase is usable. Rank the
-        // usable handbacks by residual first so the handback preserves the
-        // best stationary candidate found by the burst; curvature resolves
-        // equal-residual saddle-mode candidates.
-        if (candidate.recovery_force < best_force ||
-            (candidate.recovery_force == best_force &&
-             candidate.curvature < best_curvature)) {
+        const bool candidate_has_energy =
+            std::isfinite(candidate.saddle_energy);
+        const bool best_has_energy = std::isfinite(best_energy);
+        bool prefer_candidate = false;
+        if (candidate_has_energy != best_has_energy) {
+            prefer_candidate = candidate_has_energy;
+        } else if (candidate_has_energy &&
+                   candidate.saddle_energy != best_energy) {
+            prefer_candidate = candidate.saddle_energy < best_energy;
+        } else if (candidate.recovery_force != best_force) {
+            prefer_candidate = candidate.recovery_force < best_force;
+        } else {
+            prefer_candidate = candidate.curvature < best_curvature;
+        }
+        // The force/adaptive gates decide whether a phase is usable. Rank
+        // usable handbacks by saddle energy first so a lower valid branch is
+        // preserved; residual and curvature refine same-energy candidates.
+        if (prefer_candidate) {
             best_phase = candidate.phase;
+            best_energy = candidate.saddle_energy;
             best_force = candidate.recovery_force;
             best_curvature = candidate.curvature;
         }
@@ -1563,7 +1576,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             recovery_candidates.push_back({/*phase=*/h,
                                            /*curvature=*/phase.curvature,
                                            /*recovery_force=*/phase_recovery_force,
-                                           /*displacement=*/phase_disp});
+                                           /*displacement=*/phase_disp,
+                                           /*saddle_energy=*/phase.energy + e0});
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
