@@ -4250,9 +4250,8 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
-    // keep=true + no EMD ball (production max_burst_displacement default 0):
-    // force improve alone accepts; thr is not required.
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // No EMD ball + invalid thr: force improve alone is not enough.
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/-1.0,
@@ -4285,7 +4284,7 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/13.9597,
         /*keep_force_improving_burst=*/false));
 
-    // keep=true (production): thr is not a recovery veto.
+    // keep=true with EMD ball: thr is not a recovery veto.
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
         /*recovery_displacement=*/0.277276,
@@ -4314,18 +4313,18 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/0.436382,
         /*keep_force_improving_burst=*/true));
 
-    // No displacement trust ball: strict force improvement is enough when
-    // keep_force_improving_burst is enabled.
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
-        /*pre_force=*/1.30934, /*recovery_force=*/0.96,
-        /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
-        /*acceptance_force_threshold=*/0.398152,
-        /*keep_force_improving_burst=*/true));
+    // Production max_disp=0: thr gate applies even with keep=true (v153
+    // keep-without-thr regressed PASS cells via off-ridge recovery).
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/1.30934, /*recovery_force=*/0.96,
         /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
         /*acceptance_force_threshold=*/0.398152,
-        /*keep_force_improving_burst=*/false));
+        /*keep_force_improving_burst=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/1.30934, /*recovery_force=*/0.30,
+        /*recovery_displacement=*/0.0, /*max_displacement=*/0.0,
+        /*acceptance_force_threshold=*/0.398152,
+        /*keep_force_improving_burst=*/true));
 }
 
 TEST(OCINEBControllerTest, RecoveryPhaseSelectorFiltersBeforeResidualRanking)
