@@ -846,10 +846,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // Pure restore-reject lock is global until residual progress,
     // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
     // rejected-seed state remain CI-scoped below.
-    // Force-improving recovery pure-locks at post residual while thr may still
-    // be wall-scale (post << thr). Under-thr release would re-lease immediately
-    // and thrash Baker 10/22/24. After force-improve, only residual drop below
-    // post / recovery-stall / exhaust reopens; thr release stays for pure F→F.
+    // Force-improving recovery pure-locks at the handback residual while the
+    // threshold may remain wall-scale. Threshold-only release can immediately
+    // reacquire MMF and destabilize Baker 10/22/24. Release requires residual
+    // improvement, recovery-stall handoff, or noise-floor exhaustion; threshold
+    // release stays limited to pure F-to-F.
     const bool thr_release_after_pure =
         improved_under_backoff && !force_improving_recovery_active_;
     if (pure_reject_lock_ && !thr_release_after_pure &&
