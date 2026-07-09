@@ -151,12 +151,11 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             continue;
         }
         // The force/adaptive gates decide whether a phase is usable. Rank the
-        // usable handbacks by residual first so the handback preserves the
-        // best stationary candidate found by the burst; curvature resolves
-        // equal-residual saddle-mode candidates.
-        if (candidate.recovery_force < best_force ||
-            (candidate.recovery_force == best_force &&
-             candidate.curvature < best_curvature)) {
+        // usable handbacks by saddle-mode evidence so a low-force shoulder
+        // does not beat a stronger negative-curvature phase.
+        if (candidate.curvature < best_curvature ||
+            (candidate.curvature == best_curvature &&
+             candidate.recovery_force < best_force)) {
             best_phase = candidate.phase;
             best_force = candidate.recovery_force;
             best_curvature = candidate.curvature;
@@ -846,21 +845,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // Pure restore-reject lock is global until residual progress,
     // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
     // rejected-seed state remain CI-scoped below.
-    // Force-improving recovery pure-locks at the handback residual while the
-    // threshold may remain wall-scale. Threshold-only release can immediately
-    // reacquire MMF and destabilize Baker 10/22/24. Release requires residual
-    // improvement, recovery-stall handoff, or noise-floor exhaustion; threshold
-    // release stays limited to pure F-to-F.
-    const bool thr_release_after_pure =
-        improved_under_backoff && !force_improving_recovery_active_;
-    if (pure_reject_lock_ && !thr_release_after_pure &&
+    // Recovery-stall still leases: force-improving recovery locks at the post
+    // force, so quiet-stall is the intended re-entry when OIE stops dropping.
+    if (pure_reject_lock_ && !improved_under_backoff &&
         !improved_since_pure_reject && !band_information_exhausted &&
         !recovery_stalled_handoff) {
         return false;
     }
     const bool pure_reject_progress_release =
         detail::shouldLeaseAfterPureRejectProgress(
-            pure_reject_lock_, thr_release_after_pure,
+            pure_reject_lock_, improved_under_backoff,
             improved_since_pure_reject);
     if (pure_reject_progress_release) {
         return true;
