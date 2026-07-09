@@ -584,7 +584,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     // adaptive bar.
     if (band_information_exhausted) return true;
     if (force_recovery_stalled_handoff) return true;
-    if (certified_handoff && ci_posterior_confident) return true;
+    if (certified_handoff) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
     if (!(std::isfinite(current_threshold) && current_threshold > 0.0)) {
@@ -1017,8 +1017,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         current_chain_certificate && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum &&
         oie_acquisition_quiet;
-    const bool certified_handoff =
-        stale_rejected_seed_handoff || current_chain_certified_handoff;
+    const bool certified_handoff = stale_rejected_seed_handoff ||
+                                   current_chain_certified_handoff ||
+                                   recovery_stalled_handoff;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
