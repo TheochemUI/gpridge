@@ -4266,7 +4266,7 @@ TEST(OCINEBControllerTest,
     using gpr::neb::detail::mmfBurstConvergedAfterAcceptance;
 
     // Force-only Helped can advance the chain, but it is not a terminal
-    // channel certificate without the min-mode angle evidence.
+    // channel certificate without path evidence.
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
         MMFStatus::Helped, /*force_certified=*/true,
         /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
