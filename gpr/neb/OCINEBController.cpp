@@ -527,7 +527,19 @@ bool isForceImprovingRecoveryStalledHandoff(
     bool force_improving_recovery_active, bool ci_posterior_confident,
     bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled)
 {
-    return force_improving_recovery_active && ci_posterior_confident &&
+    return isForceImprovingRecoveryStalledHandoff(
+        force_improving_recovery_active, ci_posterior_confident,
+        /*current_chain_certificate=*/false, oie_acquisition_quiet,
+        oie_quiet_handoff_stalled);
+}
+
+bool isForceImprovingRecoveryStalledHandoff(
+    bool force_improving_recovery_active, bool ci_posterior_confident,
+    bool current_chain_certificate, bool oie_acquisition_quiet,
+    bool oie_quiet_handoff_stalled)
+{
+    return force_improving_recovery_active &&
+           (ci_posterior_confident || current_chain_certificate) &&
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
@@ -995,7 +1007,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool recovery_stalled_handoff =
         detail::isForceImprovingRecoveryStalledHandoff(
             force_improving_recovery_active_, ci_posterior_confident,
-            oie_acquisition_quiet, oie_quiet_handoff_stalled_);
+            current_chain_certificate, oie_acquisition_quiet,
+            oie_quiet_handoff_stalled_);
     const bool stale_rejected_seed_handoff =
         soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum &&
