@@ -5035,6 +5035,38 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
         /*force_improving_recovery_active=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     ForceImprovingRecoveryStalledHandoffDoesNotRequireBackoffForce)
+{
+    using gpr::neb::detail::isForceImprovingRecoveryStalledHandoff;
+
+    EXPECT_TRUE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/false,
+        /*ci_posterior_confident=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*oie_acquisition_quiet=*/false,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/false));
+}
+
 TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 {
     using gpr::neb::detail::isBandInformationExhaustedForMmf;
