@@ -5021,6 +5021,24 @@ TEST(OCINEBControllerTest, ImmediateRereleaseAfterFiUnderThr)
         /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest,
+     ImmediateRereleaseSkipsTrustedHighResidualHandback)
+{
+    using gpr::neb::detail::shouldImmediateRereleaseAfterOciRecovery;
+
+    EXPECT_FALSE(shouldImmediateRereleaseAfterOciRecovery(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/true,
+        /*post_force=*/1.58919, /*current_threshold=*/3.77265,
+        /*force_tolerance=*/0.0514221));
+
+    EXPECT_TRUE(shouldImmediateRereleaseAfterOciRecovery(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*post_force=*/0.169793, /*current_threshold=*/3.14706,
+        /*force_tolerance=*/0.0514221));
+}
+
 TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
 {
     using gpr::neb::detail::shouldPreserveFiRecoveryGateAfterRetry;
