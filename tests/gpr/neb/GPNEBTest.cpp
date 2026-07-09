@@ -5136,6 +5136,21 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
         /*rejected_helped_handback=*/true));
 }
 
+TEST(OCINEBControllerTest, TrustedRetryRejectRecordsSeedGeometry)
+{
+    using gpr::neb::detail::shouldRecordRejectedSeedForRecoveryGate;
+
+    EXPECT_TRUE(shouldRecordRejectedSeedForRecoveryGate(
+        /*preserve_fi_recovery_gate=*/false,
+        /*preserve_trusted_recovery_gate=*/true));
+    EXPECT_FALSE(shouldRecordRejectedSeedForRecoveryGate(
+        /*preserve_fi_recovery_gate=*/true,
+        /*preserve_trusted_recovery_gate=*/false));
+    EXPECT_FALSE(shouldRecordRejectedSeedForRecoveryGate(
+        /*preserve_fi_recovery_gate=*/false,
+        /*preserve_trusted_recovery_gate=*/false));
+}
+
 TEST(OCINEBControllerTest, TrustedRecoveryAdvanceGateRequiresForceProgress)
 {
     using gpr::neb::detail::shouldKeepTrustedRecoveryGateAfterAdvance;
