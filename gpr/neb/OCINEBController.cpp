@@ -860,7 +860,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool ci_is_energy_maximum,
                                      bool band_information_exhausted,
                                      bool oie_acquisition_quiet,
-                                     bool rejected_seed_replay) const
+                                     bool rejected_seed_replay,
+                                     bool current_chain_certificate) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     const bool reject_gate_applies_to_ci =
@@ -897,11 +898,17 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         soft_quiet_blocked_after_reject_ && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
+    const bool current_chain_certified_handoff =
+        current_chain_certificate && !rejected_seed_replay &&
+        ci_posterior_confident && ci_is_energy_maximum &&
+        oie_acquisition_quiet && oie_quiet_handoff_stalled_;
+    const bool certified_stalled_handoff =
+        stale_rejected_seed_handoff || current_chain_certified_handoff;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
         soft_quiet = improved_under_backoff || recovery_stalled_handoff ||
-                     stale_rejected_seed_handoff;
+                     certified_stalled_handoff;
     }
     const bool soft_quiet_stalled =
         soft_quiet && oie_quiet_handoff_stalled_;
@@ -916,7 +923,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (pure_reject_lock_ && !pure_reject_residual_progress &&
         !band_information_exhausted &&
         !recovery_stalled_handoff &&
-        !stale_rejected_seed_handoff &&
+        !certified_stalled_handoff &&
         !trap_retry_ready) {
         return false;
     }
@@ -926,7 +933,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
         !band_information_exhausted && !recovery_stalled_handoff &&
-        !stale_rejected_seed_handoff) {
+        !certified_stalled_handoff) {
         return false;
     }
     const double trigger_threshold =
@@ -940,7 +947,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_,
-        stale_rejected_seed_handoff);
+        certified_stalled_handoff);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -1990,6 +1997,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
+            const bool current_chain_certificate =
+                sess.hasCurrentChainCertificate(
+                    ci_image_idx, path.image(ci_image_idx).positions);
             // Adaptive handoff trap: GP residual under the MMF bar while the
             // true CI force remains above it (same predicate as
             // GPNEB::detail::shouldFlagMmfHandoffTrap). The pick callback and
@@ -2011,7 +2021,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
-                oie_acquisition_quiet, rejected_seed_replay);
+                oie_acquisition_quiet, rejected_seed_replay,
+                current_chain_certificate);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
                     const auto diagnostics = controller->diagnostics();
@@ -2038,6 +2049,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.mmf_reject_climbing_image
                               << " rejected_seed="
                               << rejected_seed_replay
+                              << " current_cert="
+                              << current_chain_certificate
                               << " quiet=" << oie_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident

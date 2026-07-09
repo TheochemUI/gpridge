@@ -145,6 +145,11 @@ struct ActiveLearningSession {
     double last_max_chain_energy_variance =
         std::numeric_limits<double>::quiet_NaN();
 
+    /// Per-image chain geometry confirmed by a true-PES certificate row.
+    /// A certificate is valid only for the same image and coincident
+    /// geometry; a different geometry requires its own oracle row.
+    std::vector<Eigen::VectorXd> current_chain_certificate_positions;
+
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
     /// distributed Cholesky used for chain-wide variance probes.
@@ -520,6 +525,28 @@ struct ActiveLearningSession {
             image_models[image_idx].appendObservation(
                 positions, energy, gradient, global_row_index);
         }
+    }
+
+    void recordCurrentChainCertificate(int image_idx,
+                                       const Eigen::VectorXd& positions)
+    {
+        if (image_idx < 0) return;
+        const auto slot = static_cast<std::size_t>(image_idx);
+        if (current_chain_certificate_positions.size() <= slot) {
+            current_chain_certificate_positions.resize(slot + 1);
+        }
+        current_chain_certificate_positions[slot] = positions;
+    }
+
+    [[nodiscard]] bool hasCurrentChainCertificate(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (image_idx < 0) return false;
+        const auto slot = static_cast<std::size_t>(image_idx);
+        if (slot >= current_chain_certificate_positions.size()) return false;
+        const auto& certified = current_chain_certificate_positions[slot];
+        if (certified.size() == 0) return false;
+        return detail::positionsCoincide(certified, positions);
     }
 
     /// Rebuild image ~i~'s local training set as the trajectory-aware

@@ -413,7 +413,8 @@ public:
                        bool ci_is_energy_maximum = false,
                        bool band_information_exhausted = false,
                        bool oie_acquisition_quiet = false,
-                       bool rejected_seed_replay = false) const;
+                       bool rejected_seed_replay = false,
+                       bool current_chain_certificate = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
