@@ -922,17 +922,22 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         return false;
     }
     // After a non-Helped burst, soft quiet and confidence reopen under the
-    // adaptive threshold. Surrogate progress below the pure-reject residual is
-    // a verification lease only when the true force already improves on the
-    // original baseline.
+    // adaptive thr bar only. Residual-below-pure-reject reopen (v154) added
+    // extra dimer leases on Baker 02 (PASS e=67 → HIGH e=94) and thrash on
+    // 01 (50 bursts). Pure-lock still reopens on residual progress above;
+    // soft-block stays thr-gated so confidence cannot re-lease wall-scale
+    // residuals after a pure reject. Trap and noise-floor still lease.
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
-        !improved_under_backoff && !pure_reject_surrogate_progress &&
-        !trap_detected &&
+        !improved_under_backoff && !trap_detected &&
         !band_information_exhausted && !recovery_stalled_handoff) {
         return false;
     }
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
+    // Do not pass pure_reject residual/surrogate progress into shouldTriggerMmf:
+    // that path leases above thr whenever residual drops below pure_reject_force
+    // and regressed HIGH evals. Pure-lock early-return above already unblocked
+    // residual progress; the thr gate below remains the lease bar.
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
@@ -941,8 +946,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_,
         confident_quiet_stalled_first_handoff,
-        pure_reject_residual_progress,
-        pure_reject_surrogate_progress);
+        /*pure_reject_progress_handoff=*/false,
+        /*pure_reject_surrogate_progress_handoff=*/false);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -996,8 +1001,9 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     noteMmfRejectTrainingSnapshot(ntrain);
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
-    // Hook-rejected Helped restores the CI (side saddle / below-endpoint), so
-    // pure-lock prevents deterministic Helped-hook replay at the same seed.
+    // Hook-rejected Helped restores the CI (side saddle / below-endpoint): a
+    // pure restore. Without pure-lock Baker 08 re-fired the same Helped→hook
+    // reject loop.
     if (detail::isMmfAdaptiveThresholdSeeded(current_threshold_) &&
         std::isfinite(convForce) && convForce > 0.0) {
         pure_reject_lock_ = true;
@@ -1161,9 +1167,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // legitimate data for image ~ci_image_idx~'s local surrogate but
     // would re-anchor a global theta to the clustered burst region.
     // The MMF gate in gpNEB ensures the CI image has enough direct
-    // active-learning samples for this hook, so the per-image attach is the
-    // common path. Fall back to the global GP only if the per-image surrogate
-    // is missing.
+    // active-learning samples before this hook fires, so the
+    // per-image attach is the common path. Fall back to the global GP
+    // only if the per-image surrogate is missing.
     // The global band GP inherits the full distributed dataset and runs on the
     // distributed (ScaLAPACK) backend; the per-image GP is ~5x slower
     // (per-image Eigen-Cholesky maintenance + unstable theta on the clustered
@@ -1439,8 +1445,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
     // NEB force at the dimer endpoint (chain objective), same metric as
-    // force-improving recovery. This force is the basin guard for a dimer
-    // endpoint that improves the chain objective.
+    // force-improving recovery. Used to override the energy-only basin guard.
     const double helped_neb_force = [&]() -> double {
         if (!(dimer.getConverged() &&
               dimer_final_pos.size() == savedPositions.size() &&
