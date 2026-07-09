@@ -4271,6 +4271,13 @@ TEST(OCINEBControllerTest,
         MMFStatus::Helped, /*force_certified=*/true,
         /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
 
+    // Force-only Helped with a path certificate is a terminal saddle
+    // certificate when force and curvature also agree.
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+        MMFStatus::Helped, /*force_certified=*/true,
+        /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5,
+        /*helped_path_certified=*/true));
+
     // Recovery handbacks: same force + negative curvature certificate.
     EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
         MMFStatus::Skipped, /*force_certified=*/true,
@@ -4286,6 +4293,27 @@ TEST(OCINEBControllerTest,
     EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
         MMFStatus::Helped, /*force_certified=*/false,
         /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
+}
+
+TEST(OCINEBControllerTest, ForceOnlyHelpedPathCertificateUsesModePower)
+{
+    using gpr::neb::detail::forceOnlyHelpedPathCertified;
+
+    // The configured alignment tolerance applies to squared tangent
+    // projection for force-only Helped success.
+    EXPECT_FALSE(forceOnlyHelpedPathCertified(
+        /*helped_angle_certified=*/false, /*alignment=*/0.362155,
+        /*alignment_cos_tol=*/0.3));
+    EXPECT_TRUE(forceOnlyHelpedPathCertified(
+        /*helped_angle_certified=*/false, /*alignment=*/0.614746,
+        /*alignment_cos_tol=*/0.3));
+    EXPECT_TRUE(forceOnlyHelpedPathCertified(
+        /*helped_angle_certified=*/true, /*alignment=*/0.0,
+        /*alignment_cos_tol=*/0.3));
+    EXPECT_FALSE(forceOnlyHelpedPathCertified(
+        /*helped_angle_certified=*/false,
+        /*alignment=*/std::numeric_limits<double>::quiet_NaN(),
+        /*alignment_cos_tol=*/0.3));
 }
 
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
