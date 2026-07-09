@@ -5260,6 +5260,37 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     TrustedRecoveryProgressHandoffUsesRetryForce)
+{
+    using gpr::neb::detail::isTrustedRecoveryProgressHandoff;
+
+    EXPECT_TRUE(isTrustedRecoveryProgressHandoff(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/2.39349,
+        /*conv_force=*/1.73833,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/2.39349,
+        /*conv_force=*/2.39349,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/2.39349,
+        /*conv_force=*/1.73833,
+        /*current_chain_certificate=*/false,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+        /*trusted_recovery_active=*/false,
+        /*trusted_retry_reject_force=*/2.39349,
+        /*conv_force=*/1.73833,
+        /*current_chain_certificate=*/true,
+        /*oie_acquisition_quiet=*/true));
+}
+
+TEST(OCINEBControllerTest,
      CertifiedForceImprovingRecoveryStallVoidsAdaptiveBar)
 {
     using gpr::neb::detail::shouldTriggerMmf;
