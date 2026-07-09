@@ -151,11 +151,12 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             continue;
         }
         // The force/adaptive gates decide whether a phase is usable. Rank the
-        // usable handbacks by saddle-mode evidence so a low-force shoulder
-        // does not beat a stronger negative-curvature phase.
-        if (candidate.curvature < best_curvature ||
-            (candidate.curvature == best_curvature &&
-             candidate.recovery_force < best_force)) {
+        // usable handbacks by residual first so the handback preserves the
+        // best stationary candidate found by the burst; curvature resolves
+        // equal-residual saddle-mode candidates.
+        if (candidate.recovery_force < best_force ||
+            (candidate.recovery_force == best_force &&
+             candidate.curvature < best_curvature)) {
             best_phase = candidate.phase;
             best_force = candidate.recovery_force;
             best_curvature = candidate.curvature;
