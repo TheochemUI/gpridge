@@ -65,11 +65,10 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
         }
         return true;
     }
-    // No EMD trust ball (production default max_burst_displacement=0).
-    // Without a geometry trust bound, recovery must beat the adaptive near-
-    // saddle bar so partial force improvements cannot walk the CI off-ridge
-    // (v153 keep-without-thr regressed 02/09/10 and inflated HIGH evals).
-    // keep_force_improving only relaxes the thr gate inside an EMD ball.
+    // Without a geometry trust bound, recovery must beat the adaptive
+    // near-saddle bar so partial force improvements cannot walk the CI
+    // off-ridge. keep_force_improving only relaxes the threshold gate inside
+    // an explicit EMD ball.
     (void)keep_force_improving_burst;
     if (!(acceptance_force_threshold > 0.0 &&
           std::isfinite(acceptance_force_threshold))) {
