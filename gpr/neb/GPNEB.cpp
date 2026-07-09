@@ -1569,10 +1569,11 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                          double conv_tol, double inner_conv_tol,
                          const char* inner_exit)
 {
+    const bool has_force_tolerance =
+        std::isfinite(conv_tol) && conv_tol > 0.0;
     const bool gp_force_fixed =
-        inner_conv_tol > 0.0 && std::isfinite(inner_conv_tol) &&
-        std::isfinite(max_gp_force) && max_gp_force >= 0.0 &&
-        max_gp_force < inner_conv_tol;
+        has_force_tolerance && std::isfinite(max_gp_force) &&
+        max_gp_force >= 0.0 && max_gp_force < conv_tol;
     const bool trust_fixed =
         inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
     // Surrogate chaos trap (Baker 16 class): true CI force is already at
@@ -1586,7 +1587,7 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
          std::strcmp(inner_exit, "itercap") == 0 ||
          std::strcmp(inner_exit, "unc_halt") == 0) &&
         std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
-        std::isfinite(conv_tol) && conv_tol > 0.0 && oracle_force <= conv_tol &&
+        has_force_tolerance && oracle_force <= conv_tol &&
         max_gp_force > conv_tol;
     const bool oracle_mismatch_exceeds_inner_resolution =
         conv_tol >= 0.0 && inner_conv_tol > 0.0 &&
@@ -1594,8 +1595,8 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
         std::isfinite(inner_conv_tol) &&
         (oracle_force - conv_tol) > inner_conv_tol;
     if (surrogate_chaos) return true;
-    return conv_tol >= 0.0 && std::isfinite(oracle_force) &&
-           std::isfinite(conv_tol) && (gp_force_fixed || trust_fixed) &&
+    return has_force_tolerance && std::isfinite(oracle_force) &&
+           (gp_force_fixed || trust_fixed) &&
            oracle_mismatch_exceeds_inner_resolution;
 }
 
