@@ -184,6 +184,9 @@ enum class MmfInformationGate : std::uint8_t {
     MMFStatus status, bool force_certified, bool helped_angle_certified,
     double final_mode_curvature);
 
+[[nodiscard]] bool applyDimerSaddleSummary(GPNEBResult& result,
+                                           int dimer_saddle_image_idx);
+
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
     MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
 
