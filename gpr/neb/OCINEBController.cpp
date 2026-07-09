@@ -451,6 +451,19 @@ bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
     return post_force > force_tolerance && post_force <= current_threshold;
 }
 
+bool shouldPreserveFiRecoveryGateAfterRetry(
+    bool force_improving_recovery_active, double pre_force,
+    double current_threshold, double force_tolerance)
+{
+    if (!force_improving_recovery_active) return false;
+    if (!isMmfAdaptiveThresholdSeeded(current_threshold)) return false;
+    if (!std::isfinite(pre_force) || !(pre_force > 0.0)) return false;
+    if (!std::isfinite(force_tolerance) || !(force_tolerance > 0.0)) {
+        return false;
+    }
+    return pre_force > force_tolerance && pre_force <= current_threshold;
+}
+
 bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                                  int hook_outer_iter,
                                                  double gp_force,
@@ -1890,16 +1903,30 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
     } else {
-        updateThresholdBackoff(threshold_pre_force);
+        const bool preserve_fi_recovery_gate =
+            detail::shouldPreserveFiRecoveryGateAfterRetry(
+                force_improving_recovery_active_, threshold_pre_force,
+                current_threshold_, cfg_.force_tolerance);
+        if (!preserve_fi_recovery_gate) {
+            updateThresholdBackoff(threshold_pre_force);
+        }
         // Snapshot PRE-burst training size: rejected bursts may still stage
         // dimer rows; the information gate must wait for OIE (or a later
         // successful lease) to grow the set beyond that baseline, not for
         // the failed lease's own staged rows.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
-        noteMmfRejectCiPosition(savedPositions, ci_image_idx);
-        pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded);
+        if (preserve_fi_recovery_gate) {
+            mmf_reject_ci_position_.resize(0);
+            mmf_reject_climbing_image_ = -1;
+            soft_quiet_blocked_after_reject_ = true;
+            force_improving_recovery_active_ = true;
+            pure_reject_lock_ = true;
+        } else {
+            noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+            pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
+                result.status, force_improved, adaptive_threshold_seeded);
+        }
         if (pure_reject_lock_) {
             // Ratchet pure_reject_force to the live residual.
             pure_reject_force_ = threshold_pre_force;
