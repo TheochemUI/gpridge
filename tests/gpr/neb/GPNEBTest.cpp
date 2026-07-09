@@ -3102,6 +3102,30 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
                      0.05);
 }
 
+TEST(GPNEBTest, ModelNoiseToleranceUsesForceRmsDirectly)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.lbfgs_max_move = 0.1;
+    double energy_noise_rms = 0.001;
+    double force_noise_rms = 0.056;
+    config.oracle_energy_noise_rms = &energy_noise_rms;
+    config.oracle_force_noise_rms = &force_noise_rms;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.056);
+    EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
+
+    energy_noise_rms = 0.02;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.2);
+
+    force_noise_rms = std::numeric_limits<double>::infinity();
+    energy_noise_rms = 0.001;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.05);
+}
+
 TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
 {
     Eigen::VectorXd init(1), final_state(1);
