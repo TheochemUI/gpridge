@@ -4842,6 +4842,8 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
     // the pre-burst seed; re-lease is gated by pure_reject_force = post so
     // residual must drop strictly below the improved force (Baker 24).
     // Reseeding thr=post*trigger (v137) froze Baker 24 RED under 120s.
+    // On climbing-image hop the FI pure-lock is cleared (image-local post
+    // residual); pure-restore pure-lock stays global (Baker 08).
     using gpr::neb::detail::shouldLeaseAfterPureRejectProgress;
 
     const double post_force = 5.92958;
@@ -4852,6 +4854,35 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryLocksAtPostResidual)
         /*pure_reject_lock=*/true, /*improved_under_backoff=*/false,
         /*improved_since_pure_reject=*/false));  // force == post plateau
     (void)post_force;
+}
+
+TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
+{
+    // FI recovery pure-locks at post residual of the advanced image. When the
+    // climbing-image marker hops, thr reloads and residual rebounds on the new
+    // marker — the post residual is not a valid reopen scale there (Baker 09).
+    using gpr::neb::detail::PureLockHopState;
+    using gpr::neb::detail::pureLockStateAfterCiHop;
+
+    PureLockHopState fi_locked;
+    fi_locked.pure_reject_lock = true;
+    fi_locked.pure_reject_force = 0.169793;
+    fi_locked.force_improving_recovery_active = true;
+    const PureLockHopState after_fi_hop = pureLockStateAfterCiHop(fi_locked);
+    EXPECT_FALSE(after_fi_hop.pure_reject_lock);
+    EXPECT_FALSE(after_fi_hop.force_improving_recovery_active);
+    EXPECT_FALSE(std::isfinite(after_fi_hop.pure_reject_force));
+
+    // Pure restore-reject pure-lock (no FI recovery) stays global across hops.
+    PureLockHopState pure_restore;
+    pure_restore.pure_reject_lock = true;
+    pure_restore.pure_reject_force = 11.765;
+    pure_restore.force_improving_recovery_active = false;
+    const PureLockHopState after_restore_hop =
+        pureLockStateAfterCiHop(pure_restore);
+    EXPECT_TRUE(after_restore_hop.pure_reject_lock);
+    EXPECT_DOUBLE_EQ(after_restore_hop.pure_reject_force, 11.765);
+    EXPECT_FALSE(after_restore_hop.force_improving_recovery_active);
 }
 
 TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)

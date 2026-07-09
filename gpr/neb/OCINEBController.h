@@ -199,6 +199,17 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool pure_reject_lock, bool improved_under_backoff,
     bool improved_since_pure_reject = false);
 
+/// Climbing-image hop transition for pure-lock / FI-recovery state.
+/// Force-improving recovery pure-locks at an image-local post residual; that
+/// scale does not transfer when the marker hops (Baker 09). Pure restore-reject
+/// pure-lock stays global (Baker 08).
+struct PureLockHopState {
+    bool pure_reject_lock = false;
+    double pure_reject_force = std::numeric_limits<double>::quiet_NaN();
+    bool force_improving_recovery_active = false;
+};
+[[nodiscard]] PureLockHopState pureLockStateAfterCiHop(PureLockHopState state);
+
 /// A CI oracle selected from a GP-under-threshold handoff is a posterior update,
 /// not an immediate MMF trap. Promote only a prior handoff state whose mismatch
 /// survives into a later hook invocation.
