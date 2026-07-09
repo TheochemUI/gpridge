@@ -3446,6 +3446,49 @@ TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
             Arm::CurrentChainPriority));
 }
 
+TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
+{
+    gpr::neb::detail::OieInnerHandoffPrecheck state;
+    state.oie_acquisition_quiet = true;
+    state.current_chain_certificate = true;
+    state.planned_current_chain_or_ci = true;
+    state.soft_quiet_blocked_after_reject = true;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+
+    state.soft_quiet_blocked_after_reject = false;
+    state.trusted_recovery_active = true;
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+}
+
+TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
+{
+    gpr::neb::detail::OieInnerHandoffPrecheck state;
+    state.oie_acquisition_quiet = true;
+    state.current_chain_certificate = true;
+    state.planned_current_chain_or_ci = true;
+    state.trusted_recovery_active = true;
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
+
+    state.rejected_seed_replay = true;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+
+    state.rejected_seed_replay = false;
+    state.planned_current_chain_or_ci = false;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+
+    state.planned_current_chain_or_ci = true;
+    state.oie_acquisition_quiet = false;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 {
     const gpr::neb::AdaptiveSo3Policy raw_endpoint_policy(false);
