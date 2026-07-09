@@ -148,7 +148,8 @@ struct CliArgs {
                                         // (k_min for variable spring;
                                         //  < 0 = derive 0.1 * k_max -> 0.972,
                                         //  matching eOn ew_ksp_min)
-    int neb_max_inner_iter = 10000;     // --neb-max-inner-iter
+    int neb_max_inner_iter =
+        gpr::neb::kDefaultGpOieInnerIterations;  // --neb-max-inner-iter
     double lbfgs_max_move = 0.1;  // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;        // --neb-lbfgs-memory
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
