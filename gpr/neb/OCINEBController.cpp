@@ -2399,11 +2399,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 diagnostics.oie_quiet_handoff_stalled;
             state.rejected_seed_replay = rejected_seed_replay;
             state.planned_current_chain_or_ci = planned_current_chain_or_ci;
-            if (detail::ciPosteriorConfident(path, ci_image_idx, kappa)) {
-                return detail::shouldBypassOieInnerForHandoff(
-                    state, /*accepted_inner_steps=*/0);
-            }
-            return false;
+            (void)kappa;
+            return detail::shouldBypassOieInnerForHandoff(
+                state, /*accepted_inner_steps=*/0);
         };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =

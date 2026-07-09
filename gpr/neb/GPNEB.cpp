@@ -4660,30 +4660,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     handoff_ci_idx < path.numImages() - 1) {
                     const double handoff_ci_force =
                         path.nebForce(handoff_ci_idx).norm();
-                    std::vector<double> handoff_per_image_var;
-                    const auto handoff_variance_probe =
-                        probeChainEnergyVariance(&handoff_per_image_var,
-                                                 /*force_global_only=*/true);
-                    const double handoff_threshold =
-                        detail::effectivePosteriorVarianceThreshold(
-                            config,
-                            std::optional<double>{
-                                gp.getSexpAtCovarianceFunction()
-                                    .getMagnSigma2()});
                     const bool current_chain_certificate =
                         session && session->hasCurrentChainCertificate(
                                        handoff_ci_idx,
                                        path.image(handoff_ci_idx).positions);
-                    const bool planned_current_chain_or_ci =
-                        current_chain_certificate;
-                    skip_inner_for_handoff =
-                        current_chain_certificate &&
-                        config.oie_inner_handoff_priority(
-                            path, handoff_ci_idx, outer, handoff_ci_force,
-                            handoff_variance_probe.first, handoff_threshold,
-                            current_chain_certificate,
-                            planned_current_chain_or_ci, session);
-                    if (skip_inner_for_handoff) inner_exit = "handoff";
+                    if (current_chain_certificate) {
+                        const double handoff_threshold =
+                            detail::effectivePosteriorVarianceThreshold(
+                                config,
+                                std::optional<double>{
+                                    gp.getSexpAtCovarianceFunction()
+                                        .getMagnSigma2()});
+                        const double handoff_chain_variance =
+                            session->last_max_chain_energy_variance;
+                        const bool planned_current_chain_or_ci = true;
+                        skip_inner_for_handoff =
+                            std::isfinite(handoff_chain_variance) &&
+                            handoff_chain_variance >= 0.0 &&
+                            config.oie_inner_handoff_priority(
+                                path, handoff_ci_idx, outer, handoff_ci_force,
+                                handoff_chain_variance, handoff_threshold,
+                                current_chain_certificate,
+                                planned_current_chain_or_ci, session);
+                        if (skip_inner_for_handoff) inner_exit = "handoff";
+                    }
                 }
             }
             for (; inner < configured_inner_limit; ++inner) {
