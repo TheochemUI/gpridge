@@ -1918,12 +1918,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
-            // Adaptive handoff trap: GP residual under the MMF bar while
-            // the true CI force remains above it (same predicate as
-            // GPNEB::detail::shouldFlagMmfHandoffTrap).
+            // Adaptive handoff trap: GP residual under the MMF bar while the
+            // true CI force remains above it (same predicate as
+            // GPNEB::detail::shouldFlagMmfHandoffTrap). Match on CI only — not
+            // outer_iter. Requiring outer_iter equality dropped Baker 09 leases
+            // when the pick callback and outer hook disagreed on outer bookkeeping
+            // (v148: gp=0.74 thr=3.65 force=7.1 but adaptive_trap=0, wall-timeout
+            // with 0 bursts; v145 Helped at force 2.79).
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
-                handoff_trap_state->outer_iter == outer_iter &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
                 std::isfinite(handoff_trap_state->gp_force) &&
                 std::isfinite(conv_force) &&
