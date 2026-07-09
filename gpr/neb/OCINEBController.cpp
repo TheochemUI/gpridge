@@ -101,6 +101,24 @@ bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
     return (recovery_force - force_tolerance) <= force_tolerance;
 }
 
+double effectiveMmfRecoveryDisplacementCap(double configured_cap,
+                                           double left_spacing,
+                                           double right_spacing)
+{
+    if (std::isfinite(configured_cap) && configured_cap > 0.0) {
+        return configured_cap;
+    }
+
+    double cap = std::numeric_limits<double>::infinity();
+    if (std::isfinite(left_spacing) && left_spacing > 0.0) {
+        cap = std::min(cap, left_spacing);
+    }
+    if (std::isfinite(right_spacing) && right_spacing > 0.0) {
+        cap = std::min(cap, right_spacing);
+    }
+    return std::isfinite(cap) ? cap : configured_cap;
+}
+
 bool shouldRejectUncertifiedHelpedDisplacement(bool dimer_converged,
                                                bool helped_angle_certified,
                                                double helped_displacement,
@@ -1197,8 +1215,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // Optional operator-specified burst-displacement guard. The default is
     // certificate-driven: saddle energy, force, curvature, and adjacent-path
-    // checks decide whether an MMF handback is admissible.
+    // checks decide whether a Helped handback is admissible. Recovery phases
+    // derive their trust ball from adjacent path spacing when no operator cap
+    // is configured.
     const double burst_disp_cap = cfg_.max_burst_displacement;
+
+    const auto local_spacing_to = [&](int image_idx) -> double {
+        if (image_idx < 0 || image_idx >= path.numImages()) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const Eigen::VectorXd& neighbor_positions =
+            path.image(image_idx).positions;
+        if (neighbor_positions.size() != savedPositions.size() ||
+            neighbor_positions.size() == 0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        return emdDistance(savedPositions, neighbor_positions,
+                           session.atoms_config);
+    };
+    const double recovery_disp_cap =
+        detail::effectiveMmfRecoveryDisplacementCap(
+            burst_disp_cap, local_spacing_to(ci_image_idx - 1),
+            local_spacing_to(ci_image_idx + 1));
 
     path.computeNEBForces();
     const double pre_neb_force = path.nebForce(ci_image_idx).norm();
@@ -1736,7 +1774,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
-            recovery_candidates, recovery_baseline, burst_disp_cap,
+            recovery_candidates, recovery_baseline, recovery_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst);
         has_cached_mode_ = false;
         result.status =
@@ -1775,7 +1813,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     : std::numeric_limits<double>::infinity();
             const bool reject_uncertified_handback =
                 detail::shouldRejectUncertifiedMmfRecoveryHandback(
-                    best_force, recovery_displacement, burst_disp_cap,
+                    best_force, recovery_displacement, recovery_disp_cap,
                     cfg_.force_tolerance);
             if (reject_uncertified_handback) {
                 path.image(ci_image_idx).positions = savedPositions;
@@ -1785,8 +1823,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     std::cout << "[ocineb] burst @ outer hook: recovery "
                               << "rejected (EMD displacement "
                               << recovery_displacement << " > cap "
-                              << burst_disp_cap << ", raw force " << best_force
-                              << " within convergence band), "
+                              << recovery_disp_cap << ", raw force "
+                              << best_force << " within convergence band), "
                               << "restored CI position" << std::endl;
                 }
             } else {
