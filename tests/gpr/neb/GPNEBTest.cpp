@@ -4190,6 +4190,40 @@ TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
         /*band_force=*/0.03, /*force_tolerance=*/0.05));
 }
 
+TEST(OCINEBControllerTest, DimerSaddleSummaryIgnoresNonstationaryBandSpike)
+{
+    Eigen::VectorXd initial(1), final_state(1);
+    initial << 0.0;
+    final_state << 5.0;
+    gpr::neb::GPNEBResult result;
+    result.path = std::make_unique<gpr::neb::NEBPath>(initial, final_state, 4);
+
+    const std::vector<double> energies = {
+        -31.4652099609375, -31.43153082804298, -31.43949027989279,
+        -31.012542724609375, -30.384714126586914, -32.753726959228516};
+    const std::vector<double> gradients = {0.0, 0.2, 0.1, 0.0428132, 2.881,
+                                           0.0};
+    for (int i = 0; i < result.path->numImages(); ++i) {
+        auto& image = result.path->image(i);
+        image.energy = energies[static_cast<std::size_t>(i)];
+        image.gradient = Eigen::VectorXd::Constant(1, gradients[i]);
+        image.evaluated = true;
+    }
+    result.max_energy_image = 4;
+    result.barrier_energy =
+        result.path->image(4).energy - result.path->image(0).energy;
+    result.reverse_barrier_energy =
+        result.path->image(4).energy -
+        result.path->image(result.path->numImages() - 1).energy;
+
+    EXPECT_TRUE(gpr::neb::detail::applyDimerSaddleSummary(
+        result, /*dimer_saddle_image_idx=*/3));
+
+    EXPECT_EQ(result.max_energy_image, 3);
+    EXPECT_NEAR(result.barrier_energy, 0.452667236328125, 1e-12);
+    EXPECT_NEAR(result.reverse_barrier_energy, 1.7411842346191406, 1e-12);
+}
+
 TEST(OCINEBControllerTest, MmfBurstAcceptanceRequiresSecondOrderEvidence)
 {
     using gpr::neb::MMFStatus;
