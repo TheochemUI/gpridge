@@ -4265,9 +4265,9 @@ TEST(OCINEBControllerTest,
     using gpr::neb::MMFStatus;
     using gpr::neb::detail::mmfBurstConvergedAfterAcceptance;
 
-    // Force certification plus negative curvature is a saddle certificate
-    // even without an angle certificate.
-    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+    // Force-only Helped can advance the chain, but it is not a terminal
+    // channel certificate without the min-mode angle evidence.
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
         MMFStatus::Helped, /*force_certified=*/true,
         /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
 
