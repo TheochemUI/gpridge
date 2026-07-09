@@ -5488,6 +5488,57 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
 }
 
+TEST(OCINEBControllerTest, SoftBlockReleasesOnPureRejectResidualProgress)
+{
+    // Baker 05: pure reject at F≈1.12, thr≈0.40. Residual later at F≈0.96 is
+    // below pure_reject_force but still above thr. Soft-block used to require
+    // thr only and veto re-lease while pure_lock would reopen.
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd ci_position(2);
+    ci_position << 1.0, 2.0;
+    constexpr long ci = 9;
+    constexpr long n_images = 18;
+    const double seed_force = 1.28436;
+    const double reject_force = 1.11546;
+    const double residual_progress = 0.96;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(seed_force,
+                                     /*oie_acquisition_quiet=*/true);
+    controller.recordUncertifiedMmfHookReject(reject_force, ci_position,
+                                              /*ntrain=*/14, ci);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/20);
+    controller.recordMmfHandoffForce(residual_progress,
+                                     /*oie_acquisition_quiet=*/true);
+
+    ASSERT_TRUE(controller.diagnostics().pure_reject_lock);
+    ASSERT_TRUE(controller.diagnostics().soft_quiet_blocked_after_reject);
+    ASSERT_GT(controller.threshold(), 0.0);
+    ASSERT_GT(residual_progress, controller.threshold());
+    ASSERT_LT(residual_progress, reject_force);
+
+    // Plateau at/above pure-reject force stays blocked.
+    EXPECT_FALSE(controller.shouldTrigger(
+        reject_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/20, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+
+    // Residual strictly below pure-reject force reopens soft-block and pure-lock.
+    EXPECT_TRUE(controller.shouldTrigger(
+        residual_progress, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/20, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true));
+}
+
 TEST(OCINEBControllerTest,
      ClimbingImageChangeReleasesRejectedQuietHandoffForNewMaximum)
 {
