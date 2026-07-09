@@ -4652,6 +4652,21 @@ TEST(OCINEBControllerTest, ForceOnlyHelpedRejectsBelowEndpointEnergy)
         /*product_energy=*/1.0));
 }
 
+TEST(OCINEBControllerTest, ForceOnlyHelpedEndpointDiagnosticPrintsReference)
+{
+    const std::string diagnostic =
+        gpr::neb::detail::forceOnlyHelpedBelowEndpointDiagnostic(
+            /*dimer_final_energy=*/-38.7091, /*reactant_energy=*/-39.0481,
+            /*product_energy=*/-38.3701);
+
+    EXPECT_NE(diagnostic.find("E=-38.7091"), std::string::npos);
+    EXPECT_NE(diagnostic.find("reactant=-39.0481"), std::string::npos);
+    EXPECT_NE(diagnostic.find("product=-38.3701"), std::string::npos);
+    EXPECT_NE(diagnostic.find("endpoint_floor=-38.3701"), std::string::npos);
+    EXPECT_NE(diagnostic.find("forward_barrier=0.339"), std::string::npos);
+    EXPECT_NE(diagnostic.find("reverse_barrier=-0.339"), std::string::npos);
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
