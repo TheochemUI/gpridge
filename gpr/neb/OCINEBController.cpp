@@ -507,6 +507,16 @@ bool shouldPreserveFiRecoveryGateAfterRetry(
     return pre_force > force_tolerance && pre_force <= current_threshold;
 }
 
+bool shouldPreserveTrustedRecoveryGateAfterRetry(
+    bool trusted_recovery_active, MMFStatus status, bool force_improved,
+    bool trusted_recovery_advanced)
+{
+    if (!trusted_recovery_active) return false;
+    if (status == MMFStatus::Helped) return false;
+    if (force_improved || trusted_recovery_advanced) return false;
+    return true;
+}
+
 bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                                  int hook_outer_iter,
                                                  double gp_force,
@@ -2021,7 +2031,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             detail::shouldPreserveFiRecoveryGateAfterRetry(
                 force_improving_recovery_active_, threshold_pre_force,
                 current_threshold_, cfg_.force_tolerance);
-        if (!preserve_fi_recovery_gate) {
+        const bool preserve_trusted_recovery_gate =
+            detail::shouldPreserveTrustedRecoveryGateAfterRetry(
+                trusted_recovery_active_, result.status, force_improved,
+                result.trusted_recovery_advanced);
+        if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
             updateThresholdBackoff(threshold_pre_force);
         }
         // Snapshot PRE-burst training size: rejected bursts may still stage
@@ -2030,13 +2044,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // the failed lease's own staged rows.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
-        if (preserve_fi_recovery_gate) {
+        if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
             mmf_reject_ci_position_.resize(0);
             mmf_reject_climbing_image_ = -1;
             soft_quiet_blocked_after_reject_ = true;
-            force_improving_recovery_active_ = true;
-            trusted_recovery_active_ = false;
-            pure_reject_lock_ = true;
+            force_improving_recovery_active_ = preserve_fi_recovery_gate;
+            trusted_recovery_active_ = preserve_trusted_recovery_gate;
+            pure_reject_lock_ = preserve_fi_recovery_gate;
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
             trusted_recovery_active_ = false;
