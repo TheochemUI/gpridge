@@ -882,17 +882,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !improved_since_pure_reject) {
         return false;
     }
-    // Force-improving recovery pure-locks at the post residual. Quiet-stall
-    // re-entry remains valid only while the live residual stays at or below
-    // that post residual; a rebound is a wall-scale lease and must pass
-    // through the adaptive threshold.
-    const bool residual_holds_fi_progress =
-        !std::isfinite(pure_reject_force_) || pure_reject_force_ <= 0.0 ||
-        (std::isfinite(convForce) && convForce <= pure_reject_force_);
+    // Force-improving recovery pure-locks at the post residual and
+    // recovery-stall voids thr in shouldTriggerMmf. Allow that void only
+    // while residual is still under the adaptive thr (near-saddle). Wall-
+    // scale rebound (Baker 02 FI then F~2.18) must not re-lease; residual
+    // under thr but above post may re-lease (v158 post-only regressed 06/09).
     const bool recovery_stalled_handoff =
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_ &&
-        residual_holds_fi_progress;
+        improved_under_backoff;
     const bool stale_rejected_seed_handoff =
         soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !rejected_seed_replay && ci_posterior_confident &&
