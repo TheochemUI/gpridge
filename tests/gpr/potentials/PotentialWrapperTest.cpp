@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <tuple>
 
@@ -16,14 +17,19 @@ namespace tests {
 
 namespace {
 
+rgpot::types::AtomMatrix constantForces(const size_t rows, const double value)
+{
+    rgpot::types::AtomMatrix forces(rows, 3);
+    std::fill(forces.data(), forces.data() + forces.size(), value);
+    return forces;
+}
+
 struct PairRgPot {
     std::pair<double, rgpot::types::AtomMatrix> operator()(
         const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
         const std::array<std::array<double, 3>, 3>&) const
     {
-        rgpot::types::AtomMatrix forces(positions.rows(), 3);
-        forces.setConstant(2.0);
-        return {3.5, forces};
+        return {3.5, constantForces(positions.rows(), 2.0)};
     }
 };
 
@@ -32,9 +38,7 @@ struct TupleRgPot {
         const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
         const std::array<std::array<double, 3>, 3>&) const
     {
-        rgpot::types::AtomMatrix forces(positions.rows(), 3);
-        forces.setConstant(-4.0);
-        return {7.25, forces, 0.125};
+        return {7.25, constantForces(positions.rows(), -4.0), 0.125};
     }
 };
 
@@ -43,9 +47,7 @@ struct QuadRgPot {
         const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
         const std::array<std::array<double, 3>, 3>&) const
     {
-        rgpot::types::AtomMatrix forces(positions.rows(), 3);
-        forces.setConstant(1.5);
-        return {2.5, forces, 0.03, 0.07};
+        return {2.5, constantForces(positions.rows(), 1.5), 0.03, 0.07};
     }
 };
 
