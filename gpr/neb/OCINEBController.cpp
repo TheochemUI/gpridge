@@ -582,6 +582,12 @@ bool shouldPreserveTrustedRecoveryGateAfterRetry(
     return true;
 }
 
+bool shouldKeepTrustedRecoveryGateAfterAdvance(bool trusted_recovery_advanced,
+                                               bool force_improved)
+{
+    return trusted_recovery_advanced && force_improved;
+}
+
 bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                                  int hook_outer_iter,
                                                  double gp_force,
@@ -2149,7 +2155,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = force_improved;
-        trusted_recovery_active_ = result.trusted_recovery_advanced;
+        trusted_recovery_active_ =
+            detail::shouldKeepTrustedRecoveryGateAfterAdvance(
+                result.trusted_recovery_advanced, force_improved);
         trusted_retry_reject_force_ =
             std::numeric_limits<double>::quiet_NaN();
         if (force_improved && adaptive_threshold_seeded &&

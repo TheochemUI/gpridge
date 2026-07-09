@@ -272,6 +272,9 @@ struct PureLockHopState {
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
     bool trusted_recovery_advanced, bool rejected_helped_handback);
 
+[[nodiscard]] bool shouldKeepTrustedRecoveryGateAfterAdvance(
+    bool trusted_recovery_advanced, bool force_improved);
+
 /// A CI oracle selected from a GP-under-threshold handoff is a posterior update,
 /// not an immediate MMF trap. Promote only a prior handoff state whose mismatch
 /// survives into a later hook invocation.
