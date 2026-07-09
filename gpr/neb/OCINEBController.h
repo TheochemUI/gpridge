@@ -223,7 +223,8 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool band_information_exhausted = false, bool oie_acquisition_quiet = false,
     bool oie_acquisition_stalled = false,
     bool force_improving_recovery_active = false,
-    bool confident_quiet_stalled_first_handoff = false);
+    bool confident_quiet_stalled_first_handoff = false,
+    bool pure_reject_progress_handoff = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
