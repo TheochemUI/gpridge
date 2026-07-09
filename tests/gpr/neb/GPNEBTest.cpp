@@ -5267,24 +5267,35 @@ TEST(OCINEBControllerTest,
         /*trusted_recovery_active=*/true,
         /*ci_posterior_confident=*/false,
         /*current_chain_certificate=*/true,
+        /*ci_is_energy_maximum=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_TRUE(isTrustedRecoveryStalledHandoff(
         /*trusted_recovery_active=*/true,
         /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/false,
+        /*ci_is_energy_maximum=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
         /*trusted_recovery_active=*/false,
         /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/true,
+        /*ci_is_energy_maximum=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
         /*trusted_recovery_active=*/true,
         /*ci_posterior_confident=*/false,
         /*current_chain_certificate=*/false,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
+        /*trusted_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/true,
+        /*ci_is_energy_maximum=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
 }
