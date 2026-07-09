@@ -843,11 +843,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         force_improving_recovery_active_ && ci_posterior_confident &&
         oie_acquisition_quiet && oie_quiet_handoff_stalled_;
     // Pure F→F reject lock is GLOBAL until residual under thr / pure-reject
-    // force, or noise-floor exhaust. CI-scoped lock re-armed on every
-    // climbing-image hop and burned 20–36 non-Helped bursts on Baker 01.
-    // Soft-quiet / rejected-seed remain CI-scoped below.
+    // force, recovery-stall handoff, or noise-floor exhaust. CI-scoped lock
+    // re-armed on every climbing-image hop and burned 20–36 non-Helped
+    // bursts on Baker 01. Soft-quiet / rejected-seed remain CI-scoped below.
+    // Recovery-stall still leases: force-improving recovery locks at the post
+    // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !improved_under_backoff &&
-        !improved_since_pure_reject && !band_information_exhausted) {
+        !improved_since_pure_reject && !band_information_exhausted &&
+        !recovery_stalled_handoff) {
         return false;
     }
     const bool pure_reject_progress_release =
@@ -1685,24 +1688,24 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
         pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
     } else if (force_improved) {
-        // Partial recovery without Helped advanced the chain force. Re-seed
-        // the adaptive bar from the improved residual so soft-quiet re-open
-        // requires further force drop. Leaving thr at the pre-burst wall-scale
-        // bar re-leases immediately (post << thr) and burned 19×~32 dimer
-        // oracles on Baker 24 plateauing at F≈5.9 without Helped.
-        if (std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
-            std::isfinite(cfg_.trigger_factor) && cfg_.trigger_factor > 0.0) {
-            initBaseline(threshold_post_force);
-        }
+        // Partial recovery without Helped advanced the chain force. Do not
+        // reseed the adaptive bar (v137 thr=post*trigger froze Baker 24 RED).
+        // Pure-lock at the post-recovery residual instead: re-lease only when
+        // OIE drops force strictly below post, recovery-stall handoff fires,
+        // or noise-floor exhausts. Stops Baker 24 plateau thrash (19× F≈5.9)
+        // without collapsing the lease bar below the live residual.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
         force_improving_recovery_active_ = true;
-        pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-            result.status, force_improved, adaptive_threshold_seeded);
-        if (!pure_reject_lock_) {
+        if (adaptive_threshold_seeded &&
+            std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
+            pure_reject_lock_ = true;
+            pure_reject_force_ = threshold_post_force;
+        } else {
+            pure_reject_lock_ = false;
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
     } else {
