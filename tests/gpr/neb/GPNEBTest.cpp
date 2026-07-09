@@ -5126,6 +5126,18 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
         /*rejected_helped_handback=*/true));
 }
 
+TEST(OCINEBControllerTest, TrustedRecoveryAdvanceGateRequiresForceProgress)
+{
+    using gpr::neb::detail::shouldKeepTrustedRecoveryGateAfterAdvance;
+
+    EXPECT_TRUE(shouldKeepTrustedRecoveryGateAfterAdvance(
+        /*trusted_recovery_advanced=*/true, /*force_improved=*/true));
+    EXPECT_FALSE(shouldKeepTrustedRecoveryGateAfterAdvance(
+        /*trusted_recovery_advanced=*/true, /*force_improved=*/false));
+    EXPECT_FALSE(shouldKeepTrustedRecoveryGateAfterAdvance(
+        /*trusted_recovery_advanced=*/false, /*force_improved=*/true));
+}
+
 TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
 {
     // FI recovery pure-locks at post residual of the advanced image. When the
