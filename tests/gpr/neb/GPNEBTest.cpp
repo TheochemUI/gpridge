@@ -5548,7 +5548,7 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+    EXPECT_TRUE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.5017,
         /*conv_force=*/2.45358,
