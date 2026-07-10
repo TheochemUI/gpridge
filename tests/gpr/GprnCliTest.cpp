@@ -62,3 +62,29 @@ TEST(GprnCliTest, FixedPointReparamCanBeDisabled)
 
     EXPECT_FALSE(cli.oie_fixed_point_reparam);
 }
+
+TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
+{
+    std::array<char*, 13> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("6-31g"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("scf"),
+        const_cast<char*>("--nwchem-scf-type"),
+        const_cast<char*>("rhf"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.potential, "nwchem");
+    EXPECT_EQ(cli.nwchem_basis, "6-31g");
+    EXPECT_EQ(cli.nwchem_theory, "scf");
+    EXPECT_EQ(cli.nwchem_scf_type, "rhf");
+}
