@@ -1233,7 +1233,22 @@ struct NEBBandObjectiveGeodesicOptions {
     std::vector<char> moving_atoms;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
+    // Per-primitive internal trust radii derived from the band's own
+    // discretization (internalTrustFromPathSpacing): a relaxation step may
+    // change each internal by about one inter-image spacing before it jumps
+    // past the resolution of the band itself. Empty disables the constraint;
+    // entries <= 0 leave that primitive unconstrained. Units follow the
+    // primitive (Angstrom for bonds, radians for angles/dihedrals), so no
+    // cross-unit mixing enters the scale test.
+    Eigen::VectorXd internal_trust_per_primitive;
 };
+
+// Median adjacent-image |dq_k| per primitive over the path: the band's own
+// internal-coordinate discretization scale. Primitives the path does not
+// traverse (zero median spacing) get 0 and stay unconstrained.
+[[nodiscard]] Eigen::VectorXd internalTrustFromPathSpacing(
+    const NEBPath& path,
+    const gpr::geometry::InternalCoordinateSet& internal_coordinates);
 
 class GlobalLBFGSObjective {
 public:

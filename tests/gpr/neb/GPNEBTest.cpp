@@ -2292,6 +2292,44 @@ TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
         5, 5, false, /*freeze_plateau=*/true));
 }
 
+TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
+{
+    // Two atoms on the x-axis; the band stretches the bond 1.0 -> 1.8, so
+    // linear interpolation gives a 0.2 Angstrom bond change per segment.
+    Eigen::VectorXd init(6), final_state(6);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    final_state << 0.0, 0.0, 0.0, 1.8, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const gpr::geometry::InternalCoordinateSet ics(
+        2, {}, {gpr::geometry::PrimitiveInternal::bond(0, 1)});
+
+    const Eigen::VectorXd trust =
+        gpr::neb::detail::internalTrustFromPathSpacing(path, ics);
+    ASSERT_EQ(trust.size(), 1);
+    EXPECT_NEAR(trust(0), 0.2, 1e-12);
+}
+
+TEST(GPNEBTest, InternalTrustLeavesUntraversedPrimitivesUnconstrained)
+{
+    // The bond between atoms 0 and 1 never changes along the band; the
+    // 0-2 bond stretches. The static primitive gets zero trust (excluded
+    // from the constraint), the traversed one gets its median spacing.
+    Eigen::VectorXd init(9), final_state(9);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0;
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const gpr::geometry::InternalCoordinateSet ics(
+        3, {},
+        {gpr::geometry::PrimitiveInternal::bond(0, 1),
+         gpr::geometry::PrimitiveInternal::bond(0, 2)});
+
+    const Eigen::VectorXd trust =
+        gpr::neb::detail::internalTrustFromPathSpacing(path, ics);
+    ASSERT_EQ(trust.size(), 2);
+    EXPECT_NEAR(trust(0), 0.0, 1e-12);
+    EXPECT_NEAR(trust(1), 0.25, 1e-12);
+}
+
 TEST(GPNEBTest, ForceSignalOracleImageFlagsWorstSigmaToForceRatio)
 {
     Eigen::VectorXd init(2), final_state(2);
