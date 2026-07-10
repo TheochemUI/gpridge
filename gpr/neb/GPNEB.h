@@ -348,6 +348,7 @@ struct GPNEBConfig {
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
+    bool lbfgs_angle_reset = true;
 
     // Sketched L-BFGS history sub-sampling. Gower-Richtarik (2015)
     // sketch-and-project view: at each two-loop call, sub-sample
