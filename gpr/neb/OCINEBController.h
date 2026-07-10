@@ -86,6 +86,8 @@ struct MMFRunResult {
     double final_mode_curvature = std::numeric_limits<double>::quiet_NaN();
     /// A non-Helped recovery phase was accepted and written to the chain.
     bool trusted_recovery_advanced = false;
+    /// The recovery selector found no acceptable phase to hand back.
+    bool recovery_selection_exhausted = false;
     /// The dimer force-converged, but path/endpoint/EMD guards rejected the
     /// handback and restored the band-placed climbing image.
     bool rejected_helped_handback = false;
@@ -295,7 +297,8 @@ struct PureLockHopState {
 [[nodiscard]] bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
     bool trusted_recovery_advanced, bool rejected_helped_handback,
-    MMFRejectKind reject_kind = MMFRejectKind::None);
+    MMFRejectKind reject_kind = MMFRejectKind::None,
+    bool recovery_selection_exhausted = false);
 
 [[nodiscard]] bool shouldRecordRejectedSeedForRecoveryGate(
     bool preserve_fi_recovery_gate, bool preserve_trusted_recovery_gate);
