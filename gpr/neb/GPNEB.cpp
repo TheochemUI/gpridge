@@ -6879,6 +6879,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " s2n=" << gp.getSigma2() << " lmin=" << lmin
                         << " lmax=" << lmax;
                 }
+                // Direct solve-health observable: the GP's force misfit at
+                // the climbing image's own stored training row. A healthy
+                // fit interpolates its data to the likelihood noise; a
+                // misfit orders of magnitude above sigma_n at a training
+                // point indicts the solve (conditioning floor smoothing,
+                // stale factor, dropped rows), not the data.
+                if (session) {
+                    const int misfit_idx =
+                        detail::selectOieClimbingImageIndex(ci_active, path);
+                    if (misfit_idx > 0 && misfit_idx < path.numImages() - 1) {
+                        const int row = detail::findRestorableObservationRow(
+                            training_obs, path.image(misfit_idx));
+                        if (row >= 0) {
+                            gpr::Observation misfit_probe =
+                                makeProbe(misfit_idx);
+                            {
+                                auto model = session->acquireGlobalModel();
+                                model.gp().calculatePotentialDispatched(
+                                    misfit_probe);
+                            }
+                            const Eigen::VectorXd pred_grad =
+                                detail::observationGradient(misfit_probe);
+                            if (pred_grad.size() ==
+                                training_obs.G.row(row).size()) {
+                                const double misfit =
+                                    (pred_grad -
+                                     training_obs.G.row(row).transpose())
+                                        .norm();
+                                std::cout << " ci_row_misfit=" << misfit;
+                            }
+                        }
+                    }
+                }
                 std::cout << " dt="
                           << std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() -
