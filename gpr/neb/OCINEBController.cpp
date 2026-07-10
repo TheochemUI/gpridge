@@ -274,9 +274,11 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                            bool keep_force_improving_burst,
                            double reference_saddle_energy,
                            double reactant_energy, double product_energy,
-                           MmfRecoverySelectionStats* stats)
+                           MmfRecoverySelectionStats* stats,
+                           bool allow_directional_out_of_trust_recovery)
 {
     int best_phase = -1;
+    int best_acceptance_rank = std::numeric_limits<int>::max();
     double best_energy = std::numeric_limits<double>::infinity();
     double best_force = std::numeric_limits<double>::infinity();
     double best_curvature = std::numeric_limits<double>::infinity();
@@ -312,6 +314,18 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                 !decision.within_displacement_trust) {
                 ++stats->out_of_trust_candidates;
             }
+        }
+        const bool directional_out_of_trust =
+            allow_directional_out_of_trust_recovery &&
+            !decision.accepted && decision.force_improves &&
+            decision.has_displacement_trust &&
+            !decision.within_displacement_trust;
+        if (stats && directional_out_of_trust) {
+            ++stats->directional_out_of_trust_candidates;
+        }
+        const int acceptance_rank =
+            decision.accepted ? 0 : (directional_out_of_trust ? 1 : -1);
+        if (stats) {
             if (decision.force_improves && !decision.accepted) {
                 if (decision.has_displacement_trust &&
                     decision.within_displacement_trust &&
@@ -323,7 +337,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                 }
             }
         }
-        if (!decision.accepted) {
+        if (acceptance_rank < 0) {
             continue;
         }
         if (stats) ++stats->accepted_candidates;
@@ -331,7 +345,9 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             std::isfinite(candidate.saddle_energy);
         const bool best_has_energy = std::isfinite(best_energy);
         bool prefer_candidate = false;
-        if (candidate_has_energy != best_has_energy) {
+        if (acceptance_rank != best_acceptance_rank) {
+            prefer_candidate = acceptance_rank < best_acceptance_rank;
+        } else if (candidate_has_energy != best_has_energy) {
             prefer_candidate = candidate_has_energy;
         } else if (candidate_has_energy &&
                    candidate.saddle_energy != best_energy) {
@@ -345,6 +361,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
         // force-safe handbacks by saddle energy first so a lower valid branch
         // is preserved; residual and curvature refine same-energy candidates.
         if (prefer_candidate) {
+            best_acceptance_rank = acceptance_rank;
             best_phase = candidate.phase;
             best_energy = candidate.saddle_energy;
             best_force = candidate.recovery_force;
@@ -2217,7 +2234,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             current_threshold_, cfg_.keep_force_improving_burst,
             recovery_reference_energy, path.image(0).energy,
             path.image(path.numImages() - 1).energy,
-            &recovery_selection_stats);
+            &recovery_selection_stats,
+            /*allow_directional_out_of_trust_recovery=*/true);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
@@ -2238,6 +2256,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << recovery_selection_stats.force_improving_candidates
                           << ", out_of_trust="
                           << recovery_selection_stats.out_of_trust_candidates
+                          << ", directional_out_of_trust="
+                          << recovery_selection_stats
+                                 .directional_out_of_trust_candidates
                           << ", threshold_rejected="
                           << recovery_selection_stats
                                  .threshold_rejected_candidates
