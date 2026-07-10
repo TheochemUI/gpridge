@@ -2572,6 +2572,41 @@ Eigen::VectorXd NEBBandObjective::force() const
         f.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
             path_.nebForce(i);
     }
+    // Internal-coordinate natural gradient (Sella / geomeTRIC): the
+    // optimizer descends in the primitive internals q, whose gradient is
+    // g_q = G^{-1} B g_x with the Wilson B-matrix and G = B B^T. The
+    // minimum-norm Cartesian realisation of a q-space steepest-descent
+    // step is B^T G^{-1} g_q = B^T G^{-1} G^{-1} B g_x -- a positive
+    // semi-definite transform, so descent directions stay descent. This
+    // is what conditions molecular relaxation: curvature is measured
+    // along bonds/angles/dihedrals instead of raw Cartesians, rigid-body
+    // components vanish in the row space of B, and motion that no
+    // internal coordinate can express is projected out. Redundant
+    // primitives make G singular; the rank-revealing pseudo-inverse
+    // handles the null space with Eigen's default threshold. The
+    // retraction in stepPositions closes each step back onto the
+    // internal manifold, completing the chart.
+    if (geodesic_.internal_coordinates) {
+        try {
+            for (int i = 1; i < path_.numImages() - 1; ++i) {
+                const Eigen::Index off =
+                    static_cast<Eigen::Index>(i - 1) * per;
+                const Eigen::MatrixXd B =
+                    geodesic_.internal_coordinates->jacobian(
+                        path_.image(i).positions);
+                if (B.rows() == 0 || B.cols() != per) continue;
+                const Eigen::MatrixXd G = B * B.transpose();
+                Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(
+                    G);
+                const Eigen::MatrixXd Ginv = cod.pseudoInverse();
+                const Eigen::VectorXd fq = Ginv * (B * f.segment(off, per));
+                const Eigen::VectorXd fx = B.transpose() * (Ginv * fq);
+                if (fx.allFinite()) f.segment(off, per) = fx;
+            }
+        } catch (const std::invalid_argument&) {
+        } catch (const std::runtime_error&) {
+        }
+    }
     return f;
 }
 
