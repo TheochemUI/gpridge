@@ -1749,12 +1749,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // surrogate re-learns the neighbourhood from new oracle rows on EVERY
     // burst (~28 calls each; Baker 01 spent 449 of its 642 calls inside 16
     // bursts, 70 percent of the budget, versus the ~35-call budget of a
-    // whole standalone GP-dimer search). The fresh fit remains the escape
-    // for the trapped case: trap_detected marks the session GP as
-    // over-confident-but-inaccurate at the CI (its smoothed curvature
-    // produced a spurious GP-quiet min-mode), where re-using it would send
-    // the dimer down the same wrong mode.
-    const bool lease_session_gp = has_gp && !trap_detected;
+    // whole standalone GP-dimer search). Escalate to the fresh fit on
+    // EVIDENCE, not prediction: (a) trap_detected marks the session GP as
+    // over-confident-but-inaccurate at the CI, and (b) a rejected burst
+    // latched at this CI (rejectedMmfSeedPositionMatches) means the leased
+    // surrogate's local curvature already sent the dimer down a wrong or
+    // unproductive mode once -- the retry pays the fresh bootstrap because
+    // the cheap path demonstrably failed here. Boards with lease-always
+    // lost the systems whose rescue WAS the sharp from-scratch curvature
+    // (eboard3: 23/25 flipped to failure) while fresh-always burned 70
+    // percent of the call budget; the failure-triggered escalation takes
+    // each regime where the evidence points.
+    const bool reject_latched_here = rejectedMmfSeedPositionMatches(
+        savedPositions, &session.atoms_config,
+        static_cast<long>(ci_image_idx));
+    const bool lease_session_gp =
+        has_gp && !trap_detected && !reject_latched_here;
     if (lease_session_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
