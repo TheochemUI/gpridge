@@ -2784,16 +2784,11 @@ GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
 void GlobalLBFGSOptimizer::warnIfMaxMoveExceedsTrustRegion(double max_move)
 {
     // 0.2 A is the eOn default and the practical upper bound where
-    // the L-BFGS quadratic model still holds. Past this the step
-    // clamp fires every iter, distance_reset wipes the history every
-    // iter, and the optimizer degenerates into clamped steepest
-    // descent -- visible as inner=0 iter counts and stalled outer
-    // convergence. One-shot per (optimizer, max_move) pair.
+    // the L-BFGS quadratic model still holds. One-shot per
+    // (optimizer, max_move) pair.
     if (max_move > 0.2 && !max_move_warned_) {
-        std::cerr
-            << "[gpneb] WARNING: max_move=" << max_move
-            << " exceeds 0.2 A; L-BFGS history will distance_reset every iter"
-            << std::endl;
+        std::cerr << "[gpneb] WARNING: max_move=" << max_move
+                  << " exceeds 0.2 A" << std::endl;
         max_move_warned_ = true;
     }
 }
@@ -2979,10 +2974,16 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(GlobalLBFGSObjective& objective,
     }
 
     const Eigen::VectorXd proposed = -z;
-    if (objective.maxMotion(proposed) >= max_move && options_.distance_reset) {
-        clearHistory();
-        return objective.limitMotion(H0 * force, max_move);
-    }
+    // A quasi-Newton proposal larger than max_move is CLIPPED, never used
+    // as a reset signal. Wiping the history on oversized proposals
+    // degenerates the optimizer into capped steepest descent for as long
+    // as forces are large -- on a k ~ 10 spring band that is every early
+    // iteration, and 300-step inner loops then leave a 10 eV/A band force
+    // untouched (kappa=0 on every logged outer). The curvature pairs stay
+    // valid under clipping (Nocedal & Wright Sec. 7.2); it is exactly the
+    // stiff spring curvature the history must accumulate for the step to
+    // shrink naturally. The ascent-angle guard below remains the only
+    // history reset.
 
     const double proposed_norm = proposed.norm();
     const double force_norm = force.norm();
@@ -3849,7 +3850,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.finite_difference = config.lbfgs_finite_difference;
         band_options.auto_scale = config.lbfgs_auto_scale;
         band_options.angle_reset = config.lbfgs_angle_reset;
-        band_options.distance_reset = config.lbfgs_distance_reset;
         band_options.sketch_history = config.lbfgs_sketch_history;
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -4416,6 +4416,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
+            // Outer-start anchors for the certifier's cold-start escape;
+            // set where the per-outer snapshot is taken below.
+            const std::vector<Eigen::VectorXd>* certifier_start_positions =
+                nullptr;
+            TrustRadius certifier_anchor_trust;
+            certifier_anchor_trust.setAtomsConfiguration(atoms_config);
+            certifier_anchor_trust.setDistanceMetric(config.trust_metric);
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -4433,9 +4440,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (trust_obs->R.rows() == 0) return false;
                     const double distance = trust_model->distanceToTraining(
                         path.image(i).positions);
-                    if (!std::isfinite(distance) ||
-                        distance > trust_threshold) {
-                        return false;
+                    const bool covered = std::isfinite(distance) &&
+                                         distance <= trust_threshold;
+                    if (!covered) {
+                        // Cold-start escape: an image whose START position
+                        // sits outside the trusted region (no data near it
+                        // yet) cannot be frozen in place -- with a handful
+                        // of rows most of the band is uncovered and an
+                        // absolute distance-to-training gate rejects every
+                        // step from iteration zero (elja instrumentation:
+                        // exit=trust_cert asteps=0 from outer 0 at
+                        // ntrain=3). Such an image may move up to the
+                        // trust radius from its outer-start anchor; the
+                        // acquisition covers it within a few outers and
+                        // the absolute gate takes over.
+                        if (certifier_start_positions == nullptr ||
+                            i >= static_cast<int>(
+                                     certifier_start_positions->size()) ||
+                            (*certifier_start_positions)[i].size() !=
+                                path.image(i).positions.size()) {
+                            return false;
+                        }
+                        EigenMatrix start_anchor(
+                            1, (*certifier_start_positions)[i].size());
+                        start_anchor.row(0) =
+                            (*certifier_start_positions)[i].transpose();
+                        certifier_anchor_trust.setTrainingData(start_anchor);
+                        const double moved =
+                            certifier_anchor_trust.distanceToTraining(
+                                path.image(i).positions);
+                        if (!std::isfinite(moved) ||
+                            moved > trust_threshold) {
+                            return false;
+                        }
                     }
                     if (std::isfinite(ratio_gate_threshold) &&
                         training_obs.R.rows() > 0) {
@@ -4594,6 +4631,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     return v;
                 }();
+            certifier_start_positions = &outer_start_image_positions;
             const Eigen::Index outer_start_ntrain = training_obs.R.rows();
             gpr::TrustRadius drift_metric;
             drift_metric.setAtomsConfiguration(atoms_config);
@@ -7262,7 +7300,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.finite_difference = config.lbfgs_finite_difference;
     ndl_band_options.auto_scale = config.lbfgs_auto_scale;
     ndl_band_options.angle_reset = config.lbfgs_angle_reset;
-    ndl_band_options.distance_reset = config.lbfgs_distance_reset;
     ndl_band_options.sketch_history = config.lbfgs_sketch_history;
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -7420,7 +7457,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // [gp_oie] line emitted by the GP-OIE branch so smokes can
         // diff iteration-by-iteration against eOn / OIE for the same
         // cell. Includes the chain L-BFGS history size and a
-        // history-reset flag so distance_reset / angle_reset cascades
+        // history-reset flag so angle_reset cascades
         // are visible without recompiling for verbose mode.
         if (config.verbose) {
             const int hi_now = path.highestEnergyImageIndex();
