@@ -5829,6 +5829,13 @@ TEST(OCINEBControllerTest,
     EXPECT_FALSE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
         /*trap_surface_updated=*/true,
         /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/std::numeric_limits<double>::quiet_NaN(),
+        /*conv_force=*/1.0,
+        /*current_threshold=*/1.33508));
+
+    EXPECT_FALSE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+        /*trap_surface_updated=*/true,
+        /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/4.17649,
         /*conv_force=*/4.18111,
         /*current_threshold=*/1.33508));
@@ -5845,6 +5852,37 @@ TEST(OCINEBControllerTest,
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/4.17649,
         /*conv_force=*/1.0,
+        /*current_threshold=*/1.33508));
+}
+
+TEST(OCINEBControllerTest, TrustedRetryRetiresAfterThresholdProgress)
+{
+    using gpr::neb::detail::shouldRetireTrustedRetryAfterProgress;
+
+    EXPECT_TRUE(shouldRetireTrustedRetryAfterProgress(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/1.29713,
+        /*current_threshold=*/1.33508));
+    EXPECT_FALSE(shouldRetireTrustedRetryAfterProgress(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/1.44011,
+        /*current_threshold=*/1.33508));
+    EXPECT_FALSE(shouldRetireTrustedRetryAfterProgress(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/4.18111,
+        /*current_threshold=*/1.33508));
+    EXPECT_FALSE(shouldRetireTrustedRetryAfterProgress(
+        /*trusted_recovery_active=*/false,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/1.29713,
+        /*current_threshold=*/1.33508));
+    EXPECT_FALSE(shouldRetireTrustedRetryAfterProgress(
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/std::numeric_limits<double>::quiet_NaN(),
+        /*conv_force=*/1.29713,
         /*current_threshold=*/1.33508));
 }
 
