@@ -6250,6 +6250,36 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     CurrentChainCertificateLeasesUnderAdaptiveBarWithoutGlobalMaximum)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    constexpr long ci = 10;
+    constexpr long n_images = 18;
+    constexpr std::size_t ntrain = 80;
+    const double trusted_handoff_force = 4.26787;
+    const double certified_force = 1.10939;
+
+    controller.updateStabilityForOuter(ci, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(trusted_handoff_force,
+                                     /*oie_acquisition_quiet=*/true);
+
+    ASSERT_GT(controller.threshold(), certified_force);
+    EXPECT_TRUE(controller.shouldTrigger(
+        certified_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false, ntrain,
+        /*ci_is_energy_maximum=*/false,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+}
+
+TEST(OCINEBControllerTest,
      CurrentChainCertificateWaitsDuringTrustedRetryPending)
 {
     using gpr::neb::detail::isCurrentChainCertifiedHandoff;
