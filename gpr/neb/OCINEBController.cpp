@@ -1743,16 +1743,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
-    // ALWAYS-FRESH dimer (documented hard default, Baker_24of24 record,
-    // commit 084149bb lineage): the leased band GP's band-wide length
-    // scale gives a spurious local min-mode at the CI -- every recovery
-    // phase rejects and the burst never reaches Helped (Baker 12's lease
-    // bursts, re-derived independently on this line as the 15.4 eV
-    // walkers). Only a fresh empty_obs dimer, its GP fit on true oracle
-    // calls around the CI, force-converges to the saddle. The extra
-    // oracle cost is the known price of correctness; it concentrates on
-    // burst-firing (hard) systems.
-    const bool lease_session_gp = false;
+    // The burst leases the SESSION GP by default: it is warm on the band's
+    // accumulated rows around the CI, so the dimer runs on the surrogate and
+    // pays the oracle only for validation. Bootstrapping a fresh local
+    // surrogate re-learns the neighbourhood from new oracle rows on EVERY
+    // burst (~28 calls each; Baker 01 spent 449 of its 642 calls inside 16
+    // bursts, 70 percent of the budget, versus the ~35-call budget of a
+    // whole standalone GP-dimer search). Escalate to the fresh fit on
+    // EVIDENCE, not prediction: (a) trap_detected marks the session GP as
+    // over-confident-but-inaccurate at the CI, and (b) a rejected burst
+    // latched at this CI (rejectedMmfSeedPositionMatches) means the leased
+    // surrogate's local curvature already sent the dimer down a wrong or
+    // unproductive mode once -- the retry pays the fresh bootstrap because
+    // the cheap path demonstrably failed here. Boards with lease-always
+    // lost the systems whose rescue WAS the sharp from-scratch curvature
+    // (eboard3: 23/25 flipped to failure) while fresh-always burned 70
+    // percent of the call budget; the failure-triggered escalation takes
+    // each regime where the evidence points.
+    const bool reject_latched_here = rejectedMmfSeedPositionMatches(
+        savedPositions, &session.atoms_config,
+        static_cast<long>(ci_image_idx));
+    const bool lease_session_gp =
+        has_gp && !trap_detected && !reject_latched_here;
     if (lease_session_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
