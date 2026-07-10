@@ -6972,8 +6972,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
                           << " ntrain=" << training_obs.R.rows()
-                          << " exit=" << inner_exit << " bms=" << band_max_step
+                          << " exit=" << inner_exit
+                          << " asteps=" << accepted_inner_steps
+                          << " bms=" << band_max_step
                           << " kappa=" << band_optimizer.lastCurvatureScale();
+                {
+                    // Band-tear indicator: the largest adjacent-image
+                    // Cartesian separation. A segment far above the mean
+                    // spacing turns the k~10 spring term into the dominant
+                    // force and the inner relaxation spends its budget
+                    // equalizing spacing instead of descending.
+                    double max_seg = 0.0;
+                    for (int i = 0; i + 1 < path.numImages(); ++i) {
+                        const double seg = (path.image(i + 1).positions -
+                                            path.image(i).positions)
+                                               .norm();
+                        if (std::isfinite(seg)) max_seg = std::max(max_seg, seg);
+                    }
+                    std::cout << " maxseg=" << max_seg;
+                }
                 {
                     const auto& ls =
                         gp.getSexpAtCovarianceFunction().getLengthScaleRef();
