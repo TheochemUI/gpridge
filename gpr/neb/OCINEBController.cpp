@@ -1280,8 +1280,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             trusted_retry_progress_pending, current_chain_certificate,
             rejected_seed_replay, ci_posterior_confident,
             ci_is_energy_maximum, oie_acquisition_quiet);
+    const bool current_chain_under_threshold_handoff =
+        !trusted_retry_progress_pending && current_chain_certificate &&
+        !rejected_seed_replay && oie_acquisition_quiet &&
+        std::isfinite(convForce) && convForce > 0.0 &&
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+        convForce <= current_threshold_;
     const bool certified_handoff = stale_rejected_seed_handoff ||
                                    current_chain_certified_handoff ||
+                                   current_chain_under_threshold_handoff ||
                                    recovery_stalled_handoff ||
                                    trusted_recovery_progress_handoff;
     bool soft_quiet = oie_acquisition_quiet;
