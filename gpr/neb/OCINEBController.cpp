@@ -701,10 +701,9 @@ bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
                                     bool ci_is_energy_maximum,
                                     bool oie_acquisition_quiet)
 {
-    (void)trusted_retry_progress_pending;
-    return current_chain_certificate && !rejected_seed_replay &&
-           ci_posterior_confident && ci_is_energy_maximum &&
-           oie_acquisition_quiet;
+    return !trusted_retry_progress_pending && current_chain_certificate &&
+           !rejected_seed_replay && ci_posterior_confident &&
+           ci_is_energy_maximum && oie_acquisition_quiet;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
