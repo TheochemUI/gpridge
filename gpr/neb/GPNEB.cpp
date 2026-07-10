@@ -284,26 +284,43 @@ bool chainVarianceDemandsUncertaintyHalt(double max_chain_energy_variance,
 // likely right than wrong exactly while sigma_F <= ||F_gp|| (the one-sigma
 // descent-correctness bound; no free constant). Near convergence
 // ||F_gp|| -> 0 while sigma_F stays positive; there the bar is the
-// acceptance tolerance itself: sigma_F < conv_tol means the surrogate
-// resolves forces below the tolerance the outer loop accepts at, so a
-// GP-converged claim is meaningful. Energy variance never enters: it says
-// nothing about force-direction error, which is what moves the band.
-// Returns the interior image with the worst sigma_F / max(||F||, conv_tol)
-// ratio when any image violates the bound, else -1.
+// acceptance tolerance itself. Only the EPISTEMIC part of the predictive
+// variance enters: the gradient-variance trace at a fully-observed image
+// floors at ~dof * sigma_n^2 (the likelihood noise, irreducible by any
+// acquisition), and for dof = 3N that floor already exceeds conv_tol on
+// systems past a few atoms -- the raw-trace criterion then demands the
+// model resolve below its own noise floor and the inner loop halts at
+// iteration zero forever (Baker 05: 129 consecutive outers, halts served
+// and re-fired). Subtracting the noise floor leaves the data-reducible
+// error: zero at observed images, the prior scale in extrapolation.
+// Energy variance never enters: it says nothing about force-direction
+// error, which is what moves the band.
+// Returns the interior image with the worst epistemic-sigma ratio when
+// any image violates the bound, else -1.
 int forceSignalOracleImage(const std::vector<double>& per_image_grad_var,
-                           const NEBPath& path, double conv_tol)
+                           const NEBPath& path, double conv_tol,
+                           double likelihood_sigma2)
 {
     int worst = -1;
     double worst_ratio = 1.0;
     const double tol = (std::isfinite(conv_tol) && conv_tol > 0.0)
                            ? conv_tol
                            : std::numeric_limits<double>::min();
+    const double dof =
+        path.numImages() > 2
+            ? static_cast<double>(path.image(1).positions.size())
+            : 0.0;
+    const double noise_floor =
+        (std::isfinite(likelihood_sigma2) && likelihood_sigma2 > 0.0)
+            ? dof * likelihood_sigma2
+            : 0.0;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i >= static_cast<int>(per_image_grad_var.size())) break;
         const double var = per_image_grad_var[i];
         const double sigma =
-            std::isfinite(var) ? std::sqrt(std::max(var, 0.0))
-                               : std::numeric_limits<double>::infinity();
+            std::isfinite(var)
+                ? std::sqrt(std::max(var - noise_floor, 0.0))
+                : std::numeric_limits<double>::infinity();
         const double f = path.nebForce(i).norm();
         const double denom =
             std::max(std::isfinite(f) ? f : 0.0, tol);
@@ -4955,7 +4972,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     probeChainGradientVariance(&proposal_per_image_grad_var,
                                                /*force_global_only=*/true);
                     const int signal_image = detail::forceSignalOracleImage(
-                        proposal_per_image_grad_var, path, config.conv_tol);
+                        proposal_per_image_grad_var, path, config.conv_tol,
+                        std::max(0.0, gp.getSigma2()));
                     if (signal_image >= 0) {
                         unc_halt_signal_image = signal_image;
                         inner_exit = "unc_halt";
