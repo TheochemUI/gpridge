@@ -607,10 +607,11 @@ bool shouldPreserveFiRecoveryGateAfterRetry(
 bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
     bool trusted_recovery_advanced, bool rejected_helped_handback,
-    MMFRejectKind reject_kind)
+    MMFRejectKind reject_kind, bool recovery_selection_exhausted)
 {
     if (!trusted_recovery_active) return false;
     if (status == MMFStatus::Helped) return false;
+    if (recovery_selection_exhausted) return false;
     if (rejected_helped_handback &&
         reject_kind != MMFRejectKind::ForceOnlyBelowEndpoint) {
         return false;
@@ -2151,6 +2152,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
         if (recovery_phase < 0) {
+            result.recovery_selection_exhausted =
+                recovery_selection_stats.accepted_candidates == 0;
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
@@ -2353,7 +2356,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
                 result.trusted_recovery_advanced,
-                result.rejected_helped_handback, result.reject_kind);
+                result.rejected_helped_handback, result.reject_kind,
+                result.recovery_selection_exhausted);
         if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
             updateThresholdBackoff(threshold_pre_force);
         }
