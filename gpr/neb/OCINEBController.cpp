@@ -47,7 +47,8 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double reference_saddle_energy,
                              double candidate_saddle_energy,
                              double reactant_energy,
-                             double product_energy)
+                             double product_energy,
+                             bool candidate_saddle_certified)
 {
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
@@ -62,6 +63,7 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
             return false;
         }
         const bool lower_valid_saddle_energy =
+            candidate_saddle_certified &&
             std::isfinite(reference_saddle_energy) &&
             std::isfinite(candidate_saddle_energy) &&
             candidate_saddle_energy < reference_saddle_energy &&
@@ -248,7 +250,8 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                                      keep_force_improving_burst,
                                      reference_saddle_energy,
                                      candidate.saddle_energy, reactant_energy,
-                                     product_energy)) {
+                                     product_energy,
+                                     candidate.saddle_certified)) {
             continue;
         }
         const bool candidate_has_energy =
@@ -2102,7 +2105,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                            /*curvature=*/phase.curvature,
                                            /*recovery_force=*/phase_recovery_force,
                                            /*displacement=*/phase_disp,
-                                           /*saddle_energy=*/phase.energy + e0});
+                                           /*saddle_energy=*/phase.energy + e0,
+                                           /*saddle_certified=*/false});
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
