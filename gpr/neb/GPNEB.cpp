@@ -5119,20 +5119,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 ++accepted_inner_steps;
             }
-            // Anchor update (Koistinen 2019 last-converged): only a
-            // relaxation that reached the GP fixed point below both
-            // tolerances replaces the anchor. Everything else -- itercap,
-            // drift, trust rejections -- leaves the anchor untouched and
-            // is discarded at the next outer's restart; its information
-            // survives in the training rows it bought.
-            if (!frozen_sweep && accepted_inner_steps > 0 &&
-                std::strcmp(inner_exit, "converged") == 0) {
-                anchor_positions.clear();
-                anchor_positions.reserve(path.numImages());
-                for (int i = 0; i < path.numImages(); ++i) {
-                    anchor_positions.push_back(path.image(i).positions);
-                }
-            }
+            // The anchor is the seeded witness band, never replaced: a
+            // GP-converged fixed point is no quality guarantee (fast01
+            // Baker 01: one early converged exit on a garbage surface
+            // installed a collapsed 0.41 eV band as the anchor and 199
+            // outers restored to it). Every outer relaxes the witness on
+            // an ever-better model; the relaxed band is the acquisition
+            // proposal and the dimer target, and all progress lives in
+            // the training rows.
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze
