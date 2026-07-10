@@ -2551,12 +2551,14 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
 OieOracleTargetDecision
 OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
     const OieOracleTargetDecision& fallback, int image_index,
-    OieOracleSelectionArm arm, bool ci_activation_needs_oracle) const
+    OieOracleSelectionArm arm, bool ci_activation_needs_oracle,
+    bool saddle_handoff_needs_ci_oracle) const
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
     if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
         !isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
-        ci_activation_needs_oracle || !isInterior(image_index) ||
+        ci_activation_needs_oracle || saddle_handoff_needs_ci_oracle ||
+        !isInterior(image_index) ||
         hasTrueCurrentOracleData(image_index)) {
         return fallback;
     }
@@ -5473,7 +5475,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
                 !local_oracle_decision.selectedByRejectedProposal() &&
-                !ci_activation_needs_oracle) {
+                !ci_activation_needs_oracle &&
+                !saddle_handoff_needs_ci_oracle) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
                 std::vector<double> tpe_force(n_im_tpe, 0.0);
@@ -5517,7 +5520,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         oracle_target_planner.selectPosteriorAcquisitionTarget(
                             local_oracle_decision, tpe.image_index,
                             detail::OieOracleSelectionArm::TPE,
-                            ci_activation_needs_oracle);
+                            ci_activation_needs_oracle,
+                            saddle_handoff_needs_ci_oracle);
                 }
             }
             // PS-BAX acquisition (opt-in). Same priority gating as the TPE arm.
@@ -5531,7 +5535,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // -- no new GP infrastructure.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
                 !local_oracle_decision.selectedByRejectedProposal() &&
-                !ci_activation_needs_oracle) {
+                !ci_activation_needs_oracle &&
+                !saddle_handoff_needs_ci_oracle) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
                     EigenMatrix chain_pos(n_im_ps - 2,
@@ -5568,7 +5573,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 .selectPosteriorAcquisitionTarget(
                                     local_oracle_decision, ps.image_index + 1,
                                     detail::OieOracleSelectionArm::PSBAX,
-                                    ci_activation_needs_oracle);
+                                    ci_activation_needs_oracle,
+                                    saddle_handoff_needs_ci_oracle);
                     }
                 }
             }
