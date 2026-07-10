@@ -832,6 +832,12 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
+                                  bool hook_moved_chain)
+{
+    return config.oie_hook_reparam && hook_moved_chain;
+}
+
 int configuredGpInnerLimit(int max_inner_iter_gp)
 {
     return std::max(0, max_inner_iter_gp);
@@ -6891,8 +6897,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                       *session);
                     }
                 }
-                hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
-                if (hook_moved_chain) {
+                if (detail::shouldScheduleOieHookReparam(config,
+                                                          hook_moved_chain)) {
+                    hook_reparam_pending = true;
                     hook_reparam_anchor_idx = hook_ci_idx;
                 }
                 const Eigen::VectorXd hook_ci_force_vector =
@@ -6910,8 +6917,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             config.conv_tol, band_max_step)) {
                         recordLatestClimbRestartSnapshot(
                             hook_ci_idx, /*from_drift=*/false);
-                        hook_reparam_pending = true;
-                        hook_reparam_anchor_idx = hook_ci_idx;
+                        if (detail::shouldScheduleOieHookReparam(config,
+                                                                  true)) {
+                            hook_reparam_pending = true;
+                            hook_reparam_anchor_idx = hook_ci_idx;
+                        }
                         frozen_sweep = false;
                         band_optimizer.reset();
                     }

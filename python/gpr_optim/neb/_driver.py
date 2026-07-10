@@ -170,6 +170,7 @@ class GPNEB:
         lbfgs_auto_scale: bool = True,
         lbfgs_angle_reset: bool = True,
         lbfgs_distance_reset: bool = True,
+        oie_hook_reparam: bool = True,
         reparam_period: int = 0,
         reparam_tol: float = -1.0,
     ) -> bool:
@@ -213,6 +214,7 @@ class GPNEB:
         cfg.lbfgs_auto_scale = bool(lbfgs_auto_scale)
         cfg.lbfgs_angle_reset = bool(lbfgs_angle_reset)
         cfg.lbfgs_distance_reset = bool(lbfgs_distance_reset)
+        cfg.oie_hook_reparam = bool(oie_hook_reparam)
         cfg.reparam_period = int(reparam_period)
         cfg.reparam_tol = float(reparam_tol)
         cfg.spring_constant = self.spring_constant
