@@ -623,6 +623,15 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
 
     if (disable_output_normalization_) {
+        // Center the energy block first (standardizeTargets divides by
+        // y_scale_ == 1 under this flag, so it centers only). RMS-scaling
+        // RAW absolute targets makes the frame scale |mean(E)|-sized: the
+        // objective then fits a near-constant O(1) energy signal with
+        // crushed gradients, and the exit un-shift multiplies the fitted
+        // signal variance by rms^2 ~ E_abs^2 (observed as magnSigma2
+        // exploding to ~4e4 on raw PET-MAD energies). Centered targets
+        // give an eV-scale rms and a benign scale-free objective frame.
+        standardizeTargets(targets, energy_count);
         const Eigen::Index m = targets.size();
         if (m > 0) {
             const double rms =

@@ -490,8 +490,12 @@ void GaussianProcessRegression::setHyperparameters(
 
     const bool has_energy = all_obs.E.size() > 0;
     const bool has_positions = all_obs.R.rows() > 0 && all_obs.R.cols() > 0;
-    const bool needs_output_statistics =
-        !disable_output_normalization_ || update_sqrt_prior_param;
+    // The energy mean is the constant prior mean, needed in BOTH branches:
+    // a zero-mean GP on raw absolute energies reverts every extrapolation
+    // toward 0 eV absolute and inflates the signal-variance seed to
+    // mean(y^2) ~ E_abs^2. Warm refits must recompute it too, or the
+    // targets standardized at the next full-data rebuild use a stale mean.
+    const bool needs_output_statistics = true;
     const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
 
 #ifndef NDEBUG
@@ -523,7 +527,12 @@ void GaussianProcessRegression::setHyperparameters(
     // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
     // cancellation actually harms the forces on the HS-SVD path.
     if (disable_output_normalization_) {
-        y_mean_ = 0.0;
+        // The flag disables SCALE standardization only (the HS-SVD stable
+        // basis solves at cond=1 regardless of target scale). Mean
+        // centering is a different object: the constant prior mean. The
+        // constant-offset kernel is zeroed below under the assumption the
+        // targets are centered, so the mean must be centered here too.
+        y_mean_ = mean_y;
         y_scale_ = 1.0;
     } else {
         y_mean_ = mean_y;
