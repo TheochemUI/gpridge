@@ -5317,7 +5317,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const double f = path.nebForce(i).norm();
                         if (std::isfinite(f)) tmax = std::max(tmax, f);
                     }
-                    if (tmax < anchor_true_max_force) {
+                    // Channel gate: a band converging toward an
+                    // off-channel saddle keeps lowering its true force,
+                    // so a force-only key follows it into the wrong
+                    // channel and the anchor-restart then RESTARTS there
+                    // every outer (03 unseeded ground 446 calls at a
+                    // genuine 4.70 eV saddle on a 3.11 eV system). The
+                    // candidate's true maximum energy must also sit at or
+                    // below the connecting-path ceiling -- lazily armed
+                    // through the same witness machinery as acceptance --
+                    // or the anchor stays put and the outer-top restore
+                    // rethreads the band back onto the witnessed channel.
+                    int max_e_idx = -1;
+                    double max_e = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (std::isfinite(path.image(i).energy) &&
+                            path.image(i).energy > max_e) {
+                            max_e = path.image(i).energy;
+                            max_e_idx = i;
+                        }
+                    }
+                    if (tmax < anchor_true_max_force && max_e_idx > 0 &&
+                        belowPathCeiling(max_e_idx)) {
                         anchor_true_max_force = tmax;
                         anchor_positions.clear();
                         anchor_positions.reserve(path.numImages());
