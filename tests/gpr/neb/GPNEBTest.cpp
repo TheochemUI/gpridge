@@ -5212,6 +5212,7 @@ TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
 TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
 {
     using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
+    using gpr::neb::MMFRejectKind;
 
     EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
@@ -5242,6 +5243,15 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
         /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
         /*rejected_helped_handback=*/true));
+    EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/true,
+        MMFRejectKind::ForceOnlyBelowEndpoint));
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/true, MMFRejectKind::UncertifiedPath));
 }
 
 TEST(OCINEBControllerTest, TrustedRetryRejectRecordsSeedGeometry)
@@ -5497,7 +5507,7 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+    EXPECT_TRUE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/1.73833,
@@ -5508,7 +5518,7 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true));
-    EXPECT_FALSE(isTrustedRecoveryProgressHandoff(
+    EXPECT_TRUE(isTrustedRecoveryProgressHandoff(
         /*trusted_recovery_active=*/true,
         /*trusted_retry_reject_force=*/2.39349,
         /*conv_force=*/1.73833,
