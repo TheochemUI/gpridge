@@ -5954,6 +5954,26 @@ TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
     EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
 }
 
+TEST(OCINEBControllerTest, StabilityUpdateTracksCiChangesWithinOuter)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/58);
+    controller.initBaseline(/*baseline_force=*/4.30672);
+    ASSERT_NEAR(controller.threshold(), 1.3350832, 1e-12);
+
+    controller.updateStabilityForOuter(/*climbingImage=*/9, /*outerIter=*/58);
+    EXPECT_LT(controller.diagnostics().current_threshold, 0.0);
+
+    controller.recordMmfHandoffForce(/*handoff_force=*/1.25025,
+                                     /*oie_acquisition_quiet=*/true);
+    EXPECT_NEAR(controller.threshold(), 0.3875775, 1e-12);
+}
+
 TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
 {
     gpr::neb::OCINEBConfig cfg;
