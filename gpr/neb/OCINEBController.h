@@ -701,6 +701,7 @@ private:
     // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
     int lastStabilityOuter_ = -1;
+    long lastStabilityClimbingImage_ = -1;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
     bool mmf_attempted_ = false;

@@ -1424,9 +1424,13 @@ void OCINEBController::updateStability(long climbingImage)
 void OCINEBController::updateStabilityForOuter(long climbingImage,
                                                int outerIter)
 {
-    if (outerIter == lastStabilityOuter_) return;
+    if (outerIter == lastStabilityOuter_ &&
+        climbingImage == lastStabilityClimbingImage_) {
+        return;
+    }
     updateStability(climbingImage);
     lastStabilityOuter_ = outerIter;
+    lastStabilityClimbingImage_ = climbingImage;
 }
 
 void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
