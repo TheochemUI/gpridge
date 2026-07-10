@@ -368,6 +368,10 @@ struct PureLockHopState {
     bool ci_is_energy_maximum, bool oie_acquisition_quiet,
     bool exhausted_recovery_reject_active = false);
 
+[[nodiscard]] bool exhaustedRecoveryRejectAppliesToCi(
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image);
+
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
