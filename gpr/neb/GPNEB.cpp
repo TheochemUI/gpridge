@@ -6022,6 +6022,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        /*force_stencil=*/false);
                 }
             }
+            // Predictive-calibration surprise of the acquired rows under
+            // the CURRENT model: z^2 = (E_true - mu)^2 / (var + sigma_n^2)
+            // per row. z^2 <= 1 for every row means the model already
+            // explains the new evidence within its own stated uncertainty
+            // -- refitting theta then buys nothing, and skipping SCG keeps
+            // the hyperparameter signature unchanged so the solve takes
+            // the incremental O(N^2) append instead of the full
+            // factorization (the N^3 cost that converted mid-size boards
+            // into wall timeouts at ~3 s per outer).
+            double batch_max_surprise_z2 = 0.0;
             if (!oracle_positions_batch.empty()) {
                 const auto oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
@@ -6105,6 +6115,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             // criterion; dropping it makes the certificate
                             // verdict flicker with gate decisions.
                             force_quiet_witness;
+                        {
+                            gpr::Observation mean_probe;
+                            mean_probe.R.resize(1, oracle_positions.size());
+                            mean_probe.R.row(0) = oracle_positions.transpose();
+                            gpr::Observation var_probe = mean_probe;
+                            {
+                                auto model = session->acquireGlobalModel();
+                                model.gp().calculatePotentialDispatched(
+                                    mean_probe);
+                                model.gp().calculateVarianceDispatched(
+                                    var_probe);
+                            }
+                            const double mu = mean_probe.E.size() > 0
+                                                  ? mean_probe.E(0, 0)
+                                                  : e_oracle;
+                            const double var =
+                                var_probe.E.size() > 0
+                                    ? detail::sanitizePosteriorVariance(
+                                          var_probe.E(0, 0))
+                                    : 0.0;
+                            const double denom =
+                                std::max(var, 0.0) +
+                                std::max(0.0, gp.getSigma2());
+                            if (denom > 0.0 && std::isfinite(mu)) {
+                                const double z2 =
+                                    (e_oracle - mu) * (e_oracle - mu) / denom;
+                                batch_max_surprise_z2 =
+                                    std::max(batch_max_surprise_z2, z2);
+                            } else {
+                                batch_max_surprise_z2 =
+                                    std::numeric_limits<double>::infinity();
+                            }
+                        }
                         session->appendObservation(image_idx, oracle_positions,
                                                    e_oracle, g_oracle,
                                                    certificate_row);
@@ -6166,12 +6209,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // climbing-image marker reassignment is correct.
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
+            const bool calibrated_batch =
+                !reinit_hyperparams && !frozen_sweep &&
+                !oracle_positions_batch.empty() &&
+                std::isfinite(batch_max_surprise_z2) &&
+                batch_max_surprise_z2 <= 1.0;
             const bool fixed_theta_refresh =
-                oracle_positions_batch.size() == 1 &&
-                detail::shouldUseFixedThetaRefreshFromImspe(
-                    config, config.acquisition, selected_imspe_score,
-                    imspe_chain_trace, reinit_hyperparams, frozen_sweep,
-                    oracle_uses_rejected_proposal, oracle_updates_current_path);
+                calibrated_batch ||
+                (oracle_positions_batch.size() == 1 &&
+                 detail::shouldUseFixedThetaRefreshFromImspe(
+                     config, config.acquisition, selected_imspe_score,
+                     imspe_chain_trace, reinit_hyperparams, frozen_sweep,
+                     oracle_uses_rejected_proposal,
+                     oracle_updates_current_path));
             if (!oracle_positions_batch.empty()) {
                 if (fixed_theta_refresh) {
                     if (session) {
