@@ -693,6 +693,14 @@ bool isTrustedRecoveryStalledHandoff(bool trusted_recovery_active,
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
+bool shouldUseTrustedRecoveryStalledHandoff(
+    bool trusted_retry_progress_pending,
+    bool trusted_recovery_stalled_handoff)
+{
+    (void)trusted_retry_progress_pending;
+    return trusted_recovery_stalled_handoff;
+}
+
 bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
                                       double trusted_retry_reject_force,
                                       double conv_force,
@@ -1264,12 +1272,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             force_improving_recovery_active_, ci_posterior_confident,
             current_chain_certificate, oie_acquisition_quiet,
             oie_quiet_handoff_stalled_);
-    const bool trusted_recovery_stalled_handoff =
-        !trusted_retry_progress_pending &&
+    const bool trusted_recovery_stalled_signal =
         detail::isTrustedRecoveryStalledHandoff(
             trusted_recovery_active_, ci_posterior_confident,
             current_chain_certificate, ci_is_energy_maximum,
             oie_acquisition_quiet, oie_quiet_handoff_stalled_);
+    const bool trusted_recovery_stalled_handoff =
+        detail::shouldUseTrustedRecoveryStalledHandoff(
+            trusted_retry_progress_pending, trusted_recovery_stalled_signal);
     const bool recovery_stalled_handoff =
         force_recovery_stalled_handoff || trusted_recovery_stalled_handoff;
     const bool trusted_recovery_progress_handoff =
