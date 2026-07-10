@@ -113,6 +113,7 @@ struct MmfRecoverySelectionStats {
     int invalid_candidates = 0;
     int force_improving_candidates = 0;
     int out_of_trust_candidates = 0;
+    int directional_out_of_trust_candidates = 0;
     int threshold_rejected_candidates = 0;
     int no_trust_threshold_rejected_candidates = 0;
     int certified_lower_energy_candidates = 0;
@@ -201,7 +202,8 @@ struct MmfRecoveryAcceptanceDecision {
         std::numeric_limits<double>::quiet_NaN(),
     double reactant_energy = std::numeric_limits<double>::quiet_NaN(),
     double product_energy = std::numeric_limits<double>::quiet_NaN(),
-    MmfRecoverySelectionStats* stats = nullptr);
+    MmfRecoverySelectionStats* stats = nullptr,
+    bool allow_directional_out_of_trust_recovery = false);
 
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
