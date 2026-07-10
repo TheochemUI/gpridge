@@ -331,6 +331,11 @@ struct PureLockHopState {
     bool rejected_seed_replay, bool ci_posterior_confident,
     bool ci_is_energy_maximum, bool oie_acquisition_quiet);
 
+[[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+    bool trap_surface_updated, bool trusted_recovery_active,
+    double trusted_retry_reject_force, double conv_force,
+    double current_threshold);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
