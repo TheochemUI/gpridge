@@ -395,7 +395,8 @@ struct PureLockHopState {
     bool trusted_retry_progress_pending, bool current_chain_certificate,
     bool rejected_seed_replay, bool ci_posterior_confident,
     bool ci_is_energy_maximum, bool oie_acquisition_quiet,
-    bool exhausted_recovery_reject_active = false);
+    bool exhausted_recovery_reject_active = false,
+    bool exhausted_recovery_progress_ready = false);
 
 [[nodiscard]] bool exhaustedRecoveryRejectAppliesToCi(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
@@ -567,6 +568,7 @@ struct OCINEBDiagnostics {
     double baseline_force = -1.0;
     bool soft_quiet_blocked_after_reject = false;
     bool pure_reject_lock = false;
+    double pure_reject_force = std::numeric_limits<double>::quiet_NaN();
     bool trap_backoff_active = false;
     bool trap_surface_updated = false;
     bool uncertified_hook_reject_active = false;
@@ -716,6 +718,7 @@ public:
                 baseline_force_,
                 soft_quiet_blocked_after_reject_,
                 pure_reject_lock_,
+                pure_reject_force_,
                 trap_backoff_active_,
                 trap_surface_updated_,
                 uncertified_hook_reject_active_,
