@@ -768,6 +768,15 @@ bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
            ci_is_energy_maximum && oie_acquisition_quiet;
 }
 
+bool exhaustedRecoveryRejectAppliesToCi(
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image)
+{
+    if (!exhausted_recovery_reject_active) return false;
+    return reject_climbing_image < 0 || climbing_image < 0 ||
+           reject_climbing_image == climbing_image;
+}
+
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
@@ -1281,6 +1290,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool reject_gate_applies_to_ci =
         mmf_reject_climbing_image_ < 0 ||
         climbingImage == mmf_reject_climbing_image_;
+    const bool exhausted_recovery_reject_applies =
+        detail::exhaustedRecoveryRejectAppliesToCi(
+            exhausted_recovery_reject_active_, mmf_reject_climbing_image_,
+            climbingImage);
     const bool improved_under_backoff =
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         std::isfinite(convForce) && convForce <= current_threshold_;
@@ -1327,7 +1340,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             rejected_seed_replay, current_chain_certificate,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet);
     const bool stale_rejected_seed_handoff =
-        !exhausted_recovery_reject_active_ &&
+        !exhausted_recovery_reject_applies &&
         !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
         !rejected_seed_replay && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
@@ -1337,7 +1350,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             trusted_retry_progress_pending, current_chain_certificate,
             rejected_seed_replay, ci_posterior_confident,
             ci_is_energy_maximum, oie_acquisition_quiet,
-            exhausted_recovery_reject_active_);
+            exhausted_recovery_reject_applies);
     const bool current_chain_under_threshold_handoff =
         !trusted_retry_progress_pending && current_chain_certificate &&
         !rejected_seed_replay && oie_acquisition_quiet &&
@@ -2690,6 +2703,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " exhausted_recovery_reject="
                               << diagnostics
                                      .exhausted_recovery_reject_active
+                              << " exhausted_recovery_gate="
+                              << exhausted_recovery_reject_applies
                               << " trusted_retry_force="
                               << diagnostics.trusted_retry_reject_force
                               << " uncert_hook="
@@ -2745,6 +2760,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.trusted_recovery_active
                           << " exhausted_recovery_reject="
                           << diagnostics.exhausted_recovery_reject_active
+                          << " exhausted_recovery_gate="
+                          << exhausted_recovery_reject_applies
                           << " trusted_retry_force="
                           << diagnostics.trusted_retry_reject_force
                           << " uncert_hook="
