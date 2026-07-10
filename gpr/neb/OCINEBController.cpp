@@ -2707,6 +2707,54 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return;
             }
+            if (neb_config.verbose && isRank0()) {
+                const auto diagnostics = controller->diagnostics();
+                std::cout << "[ocineb] gate-fire outer=" << outer_iter
+                          << " ci=" << ci_image_idx
+                          << " force=" << conv_force
+                          << " threshold=" << diagnostics.current_threshold
+                          << " baseline=" << diagnostics.baseline_force
+                          << " pure_lock=" << diagnostics.pure_reject_lock
+                          << " soft_block="
+                          << diagnostics.soft_quiet_blocked_after_reject
+                          << " quiet_stalled="
+                          << diagnostics.oie_quiet_handoff_stalled
+                          << " force_recovery="
+                          << diagnostics.force_improving_recovery_active
+                          << " trusted_recovery="
+                          << diagnostics.trusted_recovery_active
+                          << " trusted_retry_force="
+                          << diagnostics.trusted_retry_reject_force
+                          << " uncert_hook="
+                          << diagnostics.uncertified_hook_reject_active
+                          << " info_gate="
+                          << mmfInformationGateName(diagnostics.info_gate)
+                          << " reject_ci="
+                          << diagnostics.mmf_reject_climbing_image
+                          << " rejected_seed=" << rejected_seed_replay
+                          << " current_cert=" << current_chain_certificate
+                          << " quiet=" << oie_acquisition_quiet
+                          << " exhausted=" << band_information_exhausted
+                          << " confident=" << ci_posterior_confident
+                          << " trap=" << effective_trap
+                          << " adaptive_trap=" << adaptive_handoff_trap
+                          << " gp_handoff_force="
+                          << (handoff_trap_state
+                                  ? handoff_trap_state->gp_force
+                                  : std::numeric_limits<double>::infinity())
+                          << " gp_handoff_threshold="
+                          << (handoff_trap_state
+                                  ? handoff_trap_state->threshold
+                                  : std::numeric_limits<double>::quiet_NaN())
+                          << " energy_max=" << ci_is_energy_max
+                          << " ntrain=" << ntrain_now
+                          << " reject_ntrain="
+                          << diagnostics.ntrain_at_last_mmf_reject
+                          << " chain_var=" << chain_var
+                          << " noise_floor=" << noise_floor
+                          << " posterior_threshold=" << posterior_threshold
+                          << std::endl;
+            }
 
             detail::OracleNoiseUpdatePause noise_pause(
                 neb_config.oracle_noise_updates_enabled);
