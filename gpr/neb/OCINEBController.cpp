@@ -711,11 +711,14 @@ bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     double trusted_retry_reject_force, double conv_force,
     double current_threshold)
 {
-    (void)trusted_recovery_active;
-    (void)trusted_retry_reject_force;
-    (void)conv_force;
-    (void)current_threshold;
-    return trap_surface_updated;
+    if (!trap_surface_updated) return false;
+    const bool trusted_retry_progress_pending =
+        trusted_recovery_active && std::isfinite(trusted_retry_reject_force) &&
+        trusted_retry_reject_force > 0.0;
+    if (!trusted_retry_progress_pending) return true;
+    return std::isfinite(conv_force) && conv_force > 0.0 &&
+           std::isfinite(current_threshold) && current_threshold > 0.0 &&
+           conv_force <= current_threshold;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
@@ -1358,7 +1361,10 @@ bool OCINEBController::wantsCurrentCiOracle(
     updateStabilityForOuter(climbingImage, outerIter);
     // Unseeded: wait for quiet residual to seed thr before forcing CI oracles.
     if (!baselineSet()) return false;
-    const bool trap_retry_needs_oracle = trap_surface_updated_;
+    const bool trap_retry_needs_oracle =
+        detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+            trap_surface_updated_, trusted_recovery_active_,
+            trusted_retry_reject_force_, convForce, current_threshold_);
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
                          trap_detected || trap_retry_needs_oracle, ntrain_now,
