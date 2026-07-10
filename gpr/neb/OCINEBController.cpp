@@ -50,6 +50,67 @@ bool isLowerValidSaddleEnergy(double reference_saddle_energy,
                                           reactant_energy, product_energy);
 }
 
+MmfRecoveryAcceptanceDecision classifyMmfRecovery(
+    double pre_force, double recovery_force, double recovery_displacement,
+    double max_displacement, double acceptance_force_threshold,
+    bool keep_force_improving_burst, double reference_saddle_energy,
+    double candidate_saddle_energy, double reactant_energy,
+    double product_energy, bool candidate_saddle_certified)
+{
+    MmfRecoveryAcceptanceDecision decision;
+    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force)) {
+        return decision;
+    }
+    decision.finite_input = true;
+    // Recovery handbacks move the chain geometry, so they obey the same EMD
+    // trust ball used for committing dimer observations.
+    decision.has_displacement_trust =
+        std::isfinite(max_displacement) && max_displacement > 0.0;
+    decision.force_improves = recovery_force < pre_force;
+    decision.threshold_limited = acceptance_force_threshold > 0.0 &&
+                                 std::isfinite(acceptance_force_threshold);
+    decision.threshold_passed =
+        decision.threshold_limited &&
+        recovery_force < acceptance_force_threshold;
+    if (decision.has_displacement_trust) {
+        decision.within_displacement_trust =
+            std::isfinite(recovery_displacement) &&
+            recovery_displacement <= max_displacement;
+        if (!decision.within_displacement_trust) {
+            return decision;
+        }
+        decision.lower_valid_saddle_energy =
+            candidate_saddle_certified &&
+            isLowerValidSaddleEnergy(reference_saddle_energy,
+                                     candidate_saddle_energy, reactant_energy,
+                                     product_energy);
+        if (!decision.force_improves) {
+            decision.accepted = decision.lower_valid_saddle_energy;
+            return decision;
+        }
+        if (!keep_force_improving_burst &&
+            decision.threshold_limited && !decision.threshold_passed) {
+            decision.accepted = decision.lower_valid_saddle_energy;
+            return decision;
+        }
+        decision.accepted = true;
+        return decision;
+    }
+    // Without a geometry trust bound, recovery must beat the adaptive
+    // near-saddle bar so partial force improvements cannot walk the CI
+    // off-ridge. keep_force_improving only relaxes the threshold gate inside
+    // an explicit EMD ball.
+    (void)keep_force_improving_burst;
+    if (!decision.force_improves) {
+        return decision;
+    }
+    if (!decision.threshold_limited) {
+        return decision;
+    }
+    decision.accepted = decision.threshold_passed;
+    return decision;
+}
+
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
@@ -61,43 +122,13 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double product_energy,
                              bool candidate_saddle_certified)
 {
-    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
-        return false;
-    // Recovery handbacks move the chain geometry, so they obey the same EMD
-    // trust ball used for committing dimer observations.
-    const bool has_displacement_trust =
-        std::isfinite(max_displacement) && max_displacement > 0.0;
-    const bool force_improves = recovery_force < pre_force;
-    if (has_displacement_trust) {
-        if (!std::isfinite(recovery_displacement) ||
-            recovery_displacement > max_displacement) {
-            return false;
-        }
-        const bool lower_valid_saddle_energy =
-            candidate_saddle_certified &&
-            isLowerValidSaddleEnergy(reference_saddle_energy,
-                                     candidate_saddle_energy, reactant_energy,
-                                     product_energy);
-        if (!force_improves) return lower_valid_saddle_energy;
-        if (!keep_force_improving_burst &&
-            acceptance_force_threshold > 0.0 &&
-            std::isfinite(acceptance_force_threshold) &&
-            !(recovery_force < acceptance_force_threshold)) {
-            return lower_valid_saddle_energy;
-        }
-        return true;
-    }
-    // Without a geometry trust bound, recovery must beat the adaptive
-    // near-saddle bar so partial force improvements cannot walk the CI
-    // off-ridge. keep_force_improving only relaxes the threshold gate inside
-    // an explicit EMD ball.
-    if (!force_improves) return false;
-    (void)keep_force_improving_burst;
-    if (!(acceptance_force_threshold > 0.0 &&
-          std::isfinite(acceptance_force_threshold))) {
-        return false;
-    }
-    return recovery_force < acceptance_force_threshold;
+    return classifyMmfRecovery(
+               pre_force, recovery_force, recovery_displacement,
+               max_displacement, acceptance_force_threshold,
+               keep_force_improving_burst, reference_saddle_energy,
+               candidate_saddle_energy, reactant_energy, product_energy,
+               candidate_saddle_certified)
+        .accepted;
 }
 
 bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
@@ -254,11 +285,18 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             !(candidate.curvature < 0.0)) {
             continue;
         }
+        const MmfRecoveryAcceptanceDecision decision = classifyMmfRecovery(
+            pre_force, candidate.recovery_force, candidate.displacement,
+            max_displacement, acceptance_force_threshold,
+            keep_force_improving_burst, reference_saddle_energy,
+            candidate.saddle_energy, reactant_energy, product_energy,
+            candidate.saddle_certified);
         if (stats) {
             ++stats->negative_curvature_candidates;
-            if (std::isfinite(pre_force) &&
-                std::isfinite(candidate.recovery_force) &&
-                candidate.recovery_force < pre_force) {
+            if (!decision.finite_input) {
+                ++stats->invalid_candidates;
+            }
+            if (decision.force_improves) {
                 ++stats->force_improving_candidates;
             }
             if (isLowerValidSaddleEnergy(reference_saddle_energy,
@@ -270,14 +308,22 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                     ++stats->uncertified_lower_energy_candidates;
                 }
             }
+            if (decision.has_displacement_trust &&
+                !decision.within_displacement_trust) {
+                ++stats->out_of_trust_candidates;
+            }
+            if (decision.force_improves && !decision.accepted) {
+                if (decision.has_displacement_trust &&
+                    decision.within_displacement_trust &&
+                    decision.threshold_limited &&
+                    !decision.threshold_passed) {
+                    ++stats->threshold_rejected_candidates;
+                } else if (!decision.has_displacement_trust) {
+                    ++stats->no_trust_threshold_rejected_candidates;
+                }
+            }
         }
-        const bool accepted = shouldAcceptMmfRecovery(
-            pre_force, candidate.recovery_force, candidate.displacement,
-            max_displacement, acceptance_force_threshold,
-            keep_force_improving_burst, reference_saddle_energy,
-            candidate.saddle_energy, reactant_energy, product_energy,
-            candidate.saddle_certified);
-        if (!accepted) {
+        if (!decision.accepted) {
             continue;
         }
         if (stats) ++stats->accepted_candidates;
@@ -2186,8 +2232,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << "(min curv = " << best_curv
                           << ", candidates="
                           << recovery_selection_stats.negative_curvature_candidates
+                          << ", invalid="
+                          << recovery_selection_stats.invalid_candidates
                           << ", force_improving="
                           << recovery_selection_stats.force_improving_candidates
+                          << ", out_of_trust="
+                          << recovery_selection_stats.out_of_trust_candidates
+                          << ", threshold_rejected="
+                          << recovery_selection_stats
+                                 .threshold_rejected_candidates
+                          << ", no_trust_threshold="
+                          << recovery_selection_stats
+                                 .no_trust_threshold_rejected_candidates
                           << ", certified_lower_energy="
                           << recovery_selection_stats
                                  .certified_lower_energy_candidates
