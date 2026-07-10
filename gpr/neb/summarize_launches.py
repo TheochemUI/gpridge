@@ -7,7 +7,35 @@ import argparse
 import json
 from pathlib import Path
 
-from baker_firetasks import BAKER_LABELS
+try:
+    from baker_firetasks import BAKER_LABELS
+except ImportError:  # pragma: no cover - optional FW dep
+    BAKER_LABELS = [
+        "01_hcn",
+        "02_hcch",
+        "03_h2co",
+        "04_ch3o",
+        "05_cyclopropyl",
+        "06_bicyclobutane",
+        "08_formyloxyethyl",
+        "09_parentdielsalder",
+        "10_tetrazine",
+        "11_trans_butadiene",
+        "12_ethane_h2_abstraction",
+        "13_hf_abstraction",
+        "14_vinyl_alcohol",
+        "15_hocl",
+        "16_h2po4_anion",
+        "17_claisen",
+        "18_silylene_insertion",
+        "19_hnccs",
+        "20_hconh3_cation",
+        "21_acrolein_rot",
+        "22_hconhoh",
+        "23_hcn_h2",
+        "24_h2cnh",
+        "25_hcnh2",
+    ]
 
 # Classical true-PES CI-NEB on PET-MAD-S (session notes + RunGuide cells).
 # Gate: |bar - ref| < 0.15 eV when ref is known; unknown cells only check conv.
