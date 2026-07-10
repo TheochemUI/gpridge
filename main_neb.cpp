@@ -25,7 +25,13 @@
 #include <utility>
 #include <vector>
 
-#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#if defined(RGPOT_HAS_NWCHEM_FRONTEND) && \
+    __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
+    __has_include("rgpot/rpc/Potentials.capnp.h")
+#define GPRN_HAS_RGPOT_NWCHEM 1
+#endif
+
+#ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/message.h>
 #endif
 
@@ -48,7 +54,7 @@
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
 
-#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#ifdef GPRN_HAS_RGPOT_NWCHEM
 #include "rgpot/NWChemPot/NWChemPot.hpp"
 #endif
 
@@ -1337,7 +1343,7 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
-#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#ifdef GPRN_HAS_RGPOT_NWCHEM
     potential_available = potential_available || cli.potential == "nwchem";
 #endif
     if (!potential_available) {
@@ -1387,7 +1393,7 @@ int main(int argc, char** argv)
                 std::make_shared<rgpot::XTBPot>(cfg));
         }
 #endif
-#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#ifdef GPRN_HAS_RGPOT_NWCHEM
         if (potential_name == "nwchem") {
             ::capnp::MallocMessageBuilder msg;
             auto params = msg.initRoot<::NWChemParams>();
