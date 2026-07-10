@@ -48,6 +48,14 @@ enum class MMFStatus : int {
     PositiveCurvature = -2,  ///< CI was a minimum; restore position.
 };
 
+enum class MMFRejectKind {
+    None = 0,
+    UncertifiedPath,
+    ForceOnlyBelowEndpoint,
+    SeedEnergyDescent,
+    Displacement,
+};
+
 /// Result of one ~OCINEBController::run~ invocation.
 struct MMFRunResult {
     /// Oracle force at CI image AFTER MMF (= conv_force input if
@@ -81,6 +89,8 @@ struct MMFRunResult {
     /// The dimer force-converged, but path/endpoint/EMD guards rejected the
     /// handback and restored the band-placed climbing image.
     bool rejected_helped_handback = false;
+    /// Reason for rejected_helped_handback, used by recovery-gate policy.
+    MMFRejectKind reject_kind = MMFRejectKind::None;
 };
 
 struct OCINEBConfig;
@@ -227,10 +237,12 @@ enum class MmfInformationGate : std::uint8_t {
                                            int dimer_saddle_image_idx);
 
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
-    MMFStatus status, bool force_improved, bool adaptive_threshold_seeded);
+    MMFStatus status, bool force_improved, bool adaptive_threshold_seeded,
+    MMFRejectKind reject_kind = MMFRejectKind::None);
 [[nodiscard]] bool shouldPureLockAfterMmfReject(
     MMFStatus status, bool force_improved, bool trusted_recovery_advanced,
-    bool adaptive_threshold_seeded);
+    bool adaptive_threshold_seeded,
+    MMFRejectKind reject_kind = MMFRejectKind::None);
 
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
@@ -270,7 +282,8 @@ struct PureLockHopState {
 
 [[nodiscard]] bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
-    bool trusted_recovery_advanced, bool rejected_helped_handback);
+    bool trusted_recovery_advanced, bool rejected_helped_handback,
+    MMFRejectKind reject_kind = MMFRejectKind::None);
 
 [[nodiscard]] bool shouldRecordRejectedSeedForRecoveryGate(
     bool preserve_fi_recovery_gate, bool preserve_trusted_recovery_gate);

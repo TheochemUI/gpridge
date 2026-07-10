@@ -482,20 +482,23 @@ bool applyDimerSaddleSummary(GPNEBResult& result, int dimer_saddle_image_idx)
 }
 
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
-                                  bool adaptive_threshold_seeded)
+                                  bool adaptive_threshold_seeded,
+                                  MMFRejectKind reject_kind)
 {
     return shouldPureLockAfterMmfReject(
         status, force_improved, /*trusted_recovery_advanced=*/false,
-        adaptive_threshold_seeded);
+        adaptive_threshold_seeded, reject_kind);
 }
 
 bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
                                   bool trusted_recovery_advanced,
-                                  bool adaptive_threshold_seeded)
+                                  bool adaptive_threshold_seeded,
+                                  MMFRejectKind reject_kind)
 {
     if (!adaptive_threshold_seeded) return false;
     if (status == MMFStatus::Helped) return false;
     if (trusted_recovery_advanced) return false;
+    if (reject_kind == MMFRejectKind::ForceOnlyBelowEndpoint) return false;
     // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
 }
@@ -573,11 +576,15 @@ bool shouldPreserveFiRecoveryGateAfterRetry(
 
 bool shouldPreserveTrustedRecoveryGateAfterRetry(
     bool trusted_recovery_active, MMFStatus status, bool force_improved,
-    bool trusted_recovery_advanced, bool rejected_helped_handback)
+    bool trusted_recovery_advanced, bool rejected_helped_handback,
+    MMFRejectKind reject_kind)
 {
     if (!trusted_recovery_active) return false;
     if (status == MMFStatus::Helped) return false;
-    if (rejected_helped_handback) return false;
+    if (rejected_helped_handback &&
+        reject_kind != MMFRejectKind::ForceOnlyBelowEndpoint) {
+        return false;
+    }
     if (force_improved || trusted_recovery_advanced) return false;
     return true;
 }
@@ -698,9 +705,10 @@ bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
                                       bool oie_acquisition_quiet)
 {
     (void)current_threshold;
-    return trusted_recovery_active && ci_posterior_confident &&
-           ci_is_energy_maximum && !rejected_seed_replay &&
-           current_chain_certificate && oie_quiet_handoff_stalled &&
+    (void)ci_posterior_confident;
+    (void)oie_quiet_handoff_stalled;
+    return trusted_recovery_active && ci_is_energy_maximum &&
+           !rejected_seed_replay && current_chain_certificate &&
            oie_acquisition_quiet &&
            std::isfinite(trusted_retry_reject_force) &&
            trusted_retry_reject_force > 0.0 && std::isfinite(conv_force) &&
@@ -1964,6 +1972,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         result.rejected_helped_handback = true;
+        if (!helpedPathCertified) {
+            result.reject_kind = MMFRejectKind::UncertifiedPath;
+        } else if (helped_below_endpoints) {
+            result.reject_kind = MMFRejectKind::ForceOnlyBelowEndpoint;
+        } else {
+            result.reject_kind = MMFRejectKind::SeedEnergyDescent;
+        }
         if (isRank0()) {
             if (!helpedPathCertified) {
                 std::cout
@@ -2003,6 +2018,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status = MMFStatus::Skipped;
         result.newForce = pre_force;
         result.rejected_helped_handback = true;
+        result.reject_kind = MMFRejectKind::Displacement;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
                       << "(EMD displacement " << helped_emd_disp << " > cap "
@@ -2282,7 +2298,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
                 result.trusted_recovery_advanced,
-                result.rejected_helped_handback);
+                result.rejected_helped_handback, result.reject_kind);
         if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
             updateThresholdBackoff(threshold_pre_force);
         }
@@ -2315,7 +2331,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             trusted_retry_reject_force_ =
                 std::numeric_limits<double>::quiet_NaN();
             pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-                result.status, force_improved, adaptive_threshold_seeded);
+                result.status, force_improved, result.trusted_recovery_advanced,
+                adaptive_threshold_seeded, result.reject_kind);
         }
         if (pure_reject_lock_) {
             // Ratchet pure_reject_force to the live residual.
