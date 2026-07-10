@@ -1065,7 +1065,8 @@ public:
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,
-        OieOracleSelectionArm arm, bool ci_activation_needs_oracle) const;
+        OieOracleSelectionArm arm, bool ci_activation_needs_oracle,
+        bool saddle_handoff_needs_ci_oracle = false) const;
 
 private:
     [[nodiscard]] bool isInterior(int idx) const;
