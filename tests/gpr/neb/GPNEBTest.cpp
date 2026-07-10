@@ -3666,6 +3666,34 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
               gpr::neb::detail::OieOracleSelectionArm::CurrentClimbingImage);
 }
 
+TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1);
+    ASSERT_EQ(fallback.image_index, 3);
+    ASSERT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
+
+    const auto decision = planner.selectPosteriorAcquisitionTarget(
+        fallback, /*image_index=*/1,
+        gpr::neb::detail::OieOracleSelectionArm::TPE,
+        /*ci_activation_needs_oracle=*/false,
+        /*saddle_handoff_needs_ci_oracle=*/true);
+
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
+}
+
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
