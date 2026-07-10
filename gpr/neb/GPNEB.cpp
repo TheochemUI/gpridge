@@ -4214,6 +4214,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // visit). New information (training growth) resets the set.
         std::vector<Eigen::VectorXd> fixed_point_signatures;
         Eigen::Index fixed_point_signatures_ntrain = -1;
+        // Conn-Gould-Toint agreement-controlled trust radius (config
+        // rho_trust): state lives across outer iterations; the fidelity
+        // update after each oracle evaluation moves it.
+        double rho_trust_radius = config.trust_radius;
+        const double rho_trust_cap = std::max(
+            config.trust_adaptive_floor,
+            config.trust_adaptive_A /
+                std::sqrt(std::max(1.0, static_cast<double>(config.n_atoms))));
         const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
@@ -4337,9 +4345,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (training_obs.R.rows() > 0) {
                 ratio_trust.setTrainingData(training_obs.R);
             }
-            double trust_threshold = gpOieTrustThreshold(
-                config, static_cast<int>(training_obs.R.rows()),
-                config.n_atoms);
+            double trust_threshold =
+                config.rho_trust
+                    ? rho_trust_radius
+                    : gpOieTrustThreshold(
+                          config, static_cast<int>(training_obs.R.rows()),
+                          config.n_atoms);
 
             // Scale-free override: replace the fixed/adaptive EMD radius with
             // tau * median EMD pairwise spread, anchored once (first outer with
@@ -6023,6 +6034,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             if (!oracle_positions_batch.empty()) {
+                // CGT fidelity probe: predict the gradient at the
+                // acquisition target with the CURRENT surrogate, before
+                // the fresh row retrains it. The comparison against the
+                // oracle gradient below is the agreement signal that
+                // drives the rho-controlled trust radius.
+                Eigen::VectorXd rho_pred_gradient;
+                if (config.rho_trust) {
+                    gpr::Observation fidelity_probe;
+                    fidelity_probe.R.resize(
+                        1, oracle_positions_batch[0].size());
+                    fidelity_probe.R.row(0) =
+                        oracle_positions_batch[0].transpose();
+                    if (session) {
+                        auto model = session->acquireGlobalModel();
+                        model.gp().calculatePotentialDispatched(
+                            fidelity_probe);
+                    } else {
+                        gp.calculatePotentialDispatched(fidelity_probe);
+                    }
+                    if (fidelity_probe.G.size() > 0) {
+                        rho_pred_gradient =
+                            fidelity_probe.G.row(0).transpose();
+                    }
+                }
                 const auto oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context);
@@ -6030,6 +6065,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<int>(oracle_positions_batch.size());
                 result.oracle_calls_outer +=
                     static_cast<int>(oracle_positions_batch.size());
+                if (config.rho_trust && !oracle_results.empty() &&
+                    rho_pred_gradient.size() > 0 &&
+                    rho_pred_gradient.size() ==
+                        oracle_results[0].gradient.size()) {
+                    // Relative gradient error at the frontier row. The
+                    // scale floors at conv_tol so a near-stationary true
+                    // gradient cannot inflate the ratio into a spurious
+                    // shrink. Conn-Gould-Toint Algorithm 6.1.1 constants:
+                    // eta_1 = 0.25, eta_2 = 0.75, gamma_1 = 0.25,
+                    // gamma_2 = 2. Floor trust_t_min, cap the physical
+                    // limit -- both existing documented constants.
+                    const double err =
+                        (rho_pred_gradient - oracle_results[0].gradient)
+                            .norm();
+                    const double scale = std::max(
+                        oracle_results[0].gradient.norm(), config.conv_tol);
+                    const double fidelity = err / scale;
+                    if (std::isfinite(fidelity)) {
+                        if (fidelity > 0.75) {
+                            rho_trust_radius = std::max(
+                                0.25 * rho_trust_radius, config.trust_t_min);
+                        } else if (fidelity < 0.25) {
+                            rho_trust_radius = std::min(2.0 * rho_trust_radius,
+                                                        rho_trust_cap);
+                        }
+                    }
+                }
                 for (std::size_t k = 0; k < oracle_positions_batch.size();
                      ++k) {
                     const int image_idx = oracle_indices[k];
@@ -7345,6 +7407,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " asteps=" << accepted_inner_steps
                           << " bms=" << band_max_step
                           << " kappa=" << band_optimizer.lastCurvatureScale();
+                if (config.rho_trust) {
+                    std::cout << " rtr=" << rho_trust_radius;
+                }
                 {
                     // Band-tear indicator: the largest adjacent-image
                     // Cartesian separation. A segment far above the mean
