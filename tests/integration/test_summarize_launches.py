@@ -1,4 +1,5 @@
 import importlib.util
+import sys
 from pathlib import Path
 
 
@@ -16,7 +17,16 @@ def _load_summarize_launches(path: Path):
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    previous_baker_firetasks = sys.modules.pop("baker_firetasks", None)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(path.parent))
+        if previous_baker_firetasks is not None:
+            sys.modules["baker_firetasks"] = previous_baker_firetasks
+        else:
+            sys.modules.pop("baker_firetasks", None)
     return module
 
 
