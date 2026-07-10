@@ -326,7 +326,7 @@ struct GPNEBConfig {
         true;  // Reparametrize the band once when the OIE outer map reaches a
                // fixed point without a CI certificate.
     bool oie_hook_reparam =
-        true;  // Reparametrize after a retained outer-hook chain motion.
+        true;  // Reparametrize after retained local OIE path motions.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
                                      // nebmmf reference config:
@@ -641,6 +641,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
+[[nodiscard]] bool shouldScheduleOiePathMotionReparam(
+    const GPNEBConfig& config, bool path_moved);
 [[nodiscard]] bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
                                                 bool hook_moved_chain);
 
