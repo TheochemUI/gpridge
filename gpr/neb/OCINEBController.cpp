@@ -39,6 +39,17 @@ struct OracleNoiseUpdatePause {
     bool previous = true;
 };
 
+bool isLowerValidSaddleEnergy(double reference_saddle_energy,
+                              double candidate_saddle_energy,
+                              double reactant_energy, double product_energy)
+{
+    return std::isfinite(reference_saddle_energy) &&
+           std::isfinite(candidate_saddle_energy) &&
+           candidate_saddle_energy < reference_saddle_energy &&
+           isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
+                                          reactant_energy, product_energy);
+}
+
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
@@ -64,11 +75,9 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
         }
         const bool lower_valid_saddle_energy =
             candidate_saddle_certified &&
-            std::isfinite(reference_saddle_energy) &&
-            std::isfinite(candidate_saddle_energy) &&
-            candidate_saddle_energy < reference_saddle_energy &&
-            isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
-                                           reactant_energy, product_energy);
+            isLowerValidSaddleEnergy(reference_saddle_energy,
+                                     candidate_saddle_energy, reactant_energy,
+                                     product_energy);
         if (!force_improves) return lower_valid_saddle_energy;
         if (!keep_force_improving_burst &&
             acceptance_force_threshold > 0.0 &&
@@ -233,7 +242,8 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                            double acceptance_force_threshold,
                            bool keep_force_improving_burst,
                            double reference_saddle_energy,
-                           double reactant_energy, double product_energy)
+                           double reactant_energy, double product_energy,
+                           MmfRecoverySelectionStats* stats)
 {
     int best_phase = -1;
     double best_energy = std::numeric_limits<double>::infinity();
@@ -244,16 +254,33 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             !(candidate.curvature < 0.0)) {
             continue;
         }
-        if (!shouldAcceptMmfRecovery(pre_force, candidate.recovery_force,
-                                     candidate.displacement, max_displacement,
-                                     acceptance_force_threshold,
-                                     keep_force_improving_burst,
-                                     reference_saddle_energy,
-                                     candidate.saddle_energy, reactant_energy,
-                                     product_energy,
-                                     candidate.saddle_certified)) {
+        if (stats) {
+            ++stats->negative_curvature_candidates;
+            if (std::isfinite(pre_force) &&
+                std::isfinite(candidate.recovery_force) &&
+                candidate.recovery_force < pre_force) {
+                ++stats->force_improving_candidates;
+            }
+            if (isLowerValidSaddleEnergy(reference_saddle_energy,
+                                         candidate.saddle_energy,
+                                         reactant_energy, product_energy)) {
+                if (candidate.saddle_certified) {
+                    ++stats->certified_lower_energy_candidates;
+                } else {
+                    ++stats->uncertified_lower_energy_candidates;
+                }
+            }
+        }
+        const bool accepted = shouldAcceptMmfRecovery(
+            pre_force, candidate.recovery_force, candidate.displacement,
+            max_displacement, acceptance_force_threshold,
+            keep_force_improving_burst, reference_saddle_energy,
+            candidate.saddle_energy, reactant_energy, product_energy,
+            candidate.saddle_certified);
+        if (!accepted) {
             continue;
         }
+        if (stats) ++stats->accepted_candidates;
         const bool candidate_has_energy =
             std::isfinite(candidate.saddle_energy);
         const bool best_has_energy = std::isfinite(best_energy);
@@ -2113,11 +2140,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const double recovery_reference_energy =
             savedCiEnergyValid ? savedCiEnergy
                                : std::numeric_limits<double>::quiet_NaN();
+        detail::MmfRecoverySelectionStats recovery_selection_stats;
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
             recovery_candidates, recovery_baseline, recovery_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst,
             recovery_reference_energy, path.image(0).energy,
-            path.image(path.numImages() - 1).energy);
+            path.image(path.numImages() - 1).energy,
+            &recovery_selection_stats);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
@@ -2128,7 +2157,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: recovery rejected "
                           << "(min curv = " << best_curv
-                          << ", no accepted force-improving phase), restored "
+                          << ", candidates="
+                          << recovery_selection_stats.negative_curvature_candidates
+                          << ", force_improving="
+                          << recovery_selection_stats.force_improving_candidates
+                          << ", certified_lower_energy="
+                          << recovery_selection_stats
+                                 .certified_lower_energy_candidates
+                          << ", uncertified_lower_energy="
+                          << recovery_selection_stats
+                                 .uncertified_lower_energy_candidates
+                          << ", accepted="
+                          << recovery_selection_stats.accepted_candidates
+                          << "), restored "
                           << "CI position" << std::endl;
             }
         } else {
