@@ -4292,6 +4292,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double relaxation_inner = std::numeric_limits<double>::infinity();
             const double effective_inner_conv_tol = detail::oieGpInnerTolerance(
                 config, smallest_oracle_force, ci_active);
+            // OIE step H.IV stops the inner relaxation on the max GP force
+            // over ALL intermediate images, not the climbing image alone.
+            // The tangent at the climbing image is estimated from its
+            // neighbours; an exit with the rest of the band unrelaxed hands
+            // the CI a tangent from unrelaxed geometry, and the outer loop
+            // then spends oracle calls correcting the resulting drift. The
+            // whole-band measure uses the adaptive non-CI tolerance (bounded
+            // below by conv_tol / gp_tol_divisor, the H.IV T_CI/10 scale).
+            const double chain_inner_conv_tol = detail::oieGpInnerTolerance(
+                config, smallest_oracle_force, /*ci_active=*/false);
             auto refreshGpPath = [&](bool preserve_evaluated) {
                 const int n_im = path.numImages();
                 std::vector<char> local_required(n_im, 0);
@@ -4788,7 +4798,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = "refresh_fail";
                     break;
                 }
-                if (relaxation_inner < effective_inner_conv_tol) {
+                if (relaxation_inner < effective_inner_conv_tol &&
+                    max_inner < chain_inner_conv_tol) {
                     inner_exit = "converged";
                     break;
                 }
@@ -6689,11 +6700,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 frozen_sweep = false;
             } else if (frozen_sweep) {
                 // Mid-sweep: keep confirming images one per round as long
-                // as every image confirmed so far sits below conv_tol on
-                // the true PES. A confirmed image above conv_tol means the
-                // GP-converged band was wrong there; bail out and relax
-                // again with the new data.
-                frozen_sweep = (max_true_force_eval < config.conv_tol);
+                // as every image confirmed so far sits below the band
+                // acceptance tier on the true PES. The band tier is the
+                // two-tier T_MEP role (Koistinen 2017 Sec. 5): the full-band
+                // accept above demands max_oracle_force < model_noise_tol,
+                // and the CI keeps the tight conv_tol via its certificates,
+                // so a sweep only becomes pointless once a confirmed image
+                // exceeds BOTH tiers -- the GP-converged band was wrong
+                // there; bail out and relax again with the new data.
+                frozen_sweep = (max_true_force_eval <
+                                std::max(config.conv_tol, model_noise_tol));
             } else {
                 // Exploring: enter the full-band sweep once the inner
                 // relaxation drove the GP band force below conv_tol
@@ -6726,10 +6742,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::oieTerminalSweepReferenceForce(relaxed_gp_force,
                                                            max_oracle_force,
                                                            has_true_force_eval);
+                // The sweep-entry force gates are band-tier checks (MATLAB
+                // normF_R < T_MEP): the GP band force and any already
+                // observed true force compare against the loosest tier an
+                // accept path uses, not the tight CI conv_tol. The CI's own
+                // gate (ci_force_confident above) keeps conv_tol.
                 frozen_sweep = detail::shouldStartTerminalSweep(
                     terminal_reference_force, max_chain_var,
                     uncertainty_threshold, has_true_force_eval,
-                    max_true_force_eval, config.conv_tol, ci_force_confident,
+                    max_true_force_eval,
+                    std::max(config.conv_tol, model_noise_tol),
+                    ci_force_confident,
                     config.climbing_image_converged_only && ci_active);
             }
             if (!result.converged && !config.outer_iter_hook &&
