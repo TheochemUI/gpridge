@@ -4305,36 +4305,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
-            // Per-outer travel bound: one relaxation may move an image at
-            // most about one inter-image spacing (median adjacent-image
-            // EMD of the current band) before the drift certifier hands
-            // the excursion to the oracle. The adaptive trust radius spans
-            // several image spacings, so a single 100+-step relaxation
-            // inside it can tear the band it started from (fast01 Baker
-            // 05: maxseg 0.3 -> 1.27 within one outer, amplitude then
-            // covering the torn-band rows). The bound is the band's own
-            // discretization -- the same derivation as the per-step
-            // internal trust, applied to the outer excursion.
-            {
-                TrustRadius spacing_metric;
-                spacing_metric.setAtomsConfiguration(atoms_config);
-                spacing_metric.setDistanceMetric(config.trust_metric);
-                std::vector<double> adj;
-                adj.reserve(std::max(0, path.numImages() - 1));
-                EigenMatrix adj_anchor(1, path.image(0).positions.size());
-                for (int i = 0; i + 1 < path.numImages(); ++i) {
-                    adj_anchor.row(0) = path.image(i).positions.transpose();
-                    spacing_metric.setTrainingData(adj_anchor);
-                    const double d = spacing_metric.distanceToTraining(
-                        path.image(i + 1).positions);
-                    if (std::isfinite(d) && d > 0.0) adj.push_back(d);
-                }
-                if (!adj.empty()) {
-                    auto mid = adj.begin() + adj.size() / 2;
-                    std::nth_element(adj.begin(), mid, adj.end());
-                    trust_threshold = std::min(trust_threshold, *mid);
-                }
-            }
+
             // Scale-free override: replace the fixed/adaptive EMD radius with
             // tau * median EMD pairwise spread, anchored once (first outer with
             // >=2 training rows). sftr.radius() == 0.0 means not yet anchored.
@@ -4814,6 +4785,41 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // EMD equivalent of Koistinen 2017's max-1d-log cumulative
             // stopping criterion, using the threshold already
             // calibrated for the EMD metric.
+            // Discrete non-crossing bound: an image may travel at most
+            // its own adjacent-image spacing at outer start before the
+            // drift certifier hands the excursion to the oracle. Local
+            // geometry, no constants: stretched band regions keep room to
+            // relax while a tearing image is stopped at the spacing that
+            // would make it cross its neighbour (fast01 Baker 05 tore
+            // maxseg 0.3 -> 1.27 within one outer under the global
+            // radius; a global median clamp then starved Baker 03).
+            std::vector<double> outer_start_local_spacing;
+            {
+                TrustRadius spacing_metric;
+                spacing_metric.setAtomsConfiguration(atoms_config);
+                spacing_metric.setDistanceMetric(config.trust_metric);
+                const int n_im_sp = path.numImages();
+                std::vector<double> adj(std::max(0, n_im_sp - 1),
+                                        std::numeric_limits<double>::infinity());
+                EigenMatrix adj_anchor(1, path.image(0).positions.size());
+                for (int i = 0; i + 1 < n_im_sp; ++i) {
+                    adj_anchor.row(0) = path.image(i).positions.transpose();
+                    spacing_metric.setTrainingData(adj_anchor);
+                    const double d = spacing_metric.distanceToTraining(
+                        path.image(i + 1).positions);
+                    adj[static_cast<std::size_t>(i)] =
+                        (std::isfinite(d) && d > 0.0)
+                            ? d
+                            : std::numeric_limits<double>::infinity();
+                }
+                outer_start_local_spacing.assign(
+                    n_im_sp, std::numeric_limits<double>::infinity());
+                for (int i = 1; i + 1 < n_im_sp; ++i) {
+                    outer_start_local_spacing[static_cast<std::size_t>(i)] =
+                        std::min(adj[static_cast<std::size_t>(i - 1)],
+                                 adj[static_cast<std::size_t>(i)]);
+                }
+            }
             const std::vector<Eigen::VectorXd> outer_start_image_positions =
                 [&] {
                     std::vector<Eigen::VectorXd> v(path.numImages());
@@ -4939,9 +4945,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_drift_image = i;
                     }
                 }
+                double drift_bound = trust_threshold;
+                if (max_drift_image > 0 &&
+                    max_drift_image < static_cast<int>(
+                                          outer_start_local_spacing.size()) &&
+                    std::isfinite(
+                        outer_start_local_spacing[static_cast<std::size_t>(
+                            max_drift_image)])) {
+                    drift_bound = std::min(
+                        drift_bound,
+                        outer_start_local_spacing[static_cast<std::size_t>(
+                            max_drift_image)]);
+                }
                 const bool drift_break =
-                    !config.eon_inner_mode && trust_threshold > 0.0 &&
-                    max_cumulative_drift > trust_threshold &&
+                    !config.eon_inner_mode && drift_bound > 0.0 &&
+                    max_cumulative_drift > drift_bound &&
                     max_drift_image > 0;
                 // No variance-based inner halt: the posterior variance says
                 // nothing about force-direction error, and every halt
