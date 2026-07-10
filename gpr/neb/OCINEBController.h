@@ -106,6 +106,14 @@ struct MmfRecoveryCandidate {
     bool saddle_certified = false;
 };
 
+struct MmfRecoverySelectionStats {
+    int negative_curvature_candidates = 0;
+    int force_improving_candidates = 0;
+    int certified_lower_energy_candidates = 0;
+    int uncertified_lower_energy_candidates = 0;
+    int accepted_candidates = 0;
+};
+
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
                                            double recovery_force,
                                            double recovery_displacement,
@@ -163,7 +171,8 @@ struct MmfRecoveryCandidate {
     double reference_saddle_energy =
         std::numeric_limits<double>::quiet_NaN(),
     double reactant_energy = std::numeric_limits<double>::quiet_NaN(),
-    double product_energy = std::numeric_limits<double>::quiet_NaN());
+    double product_energy = std::numeric_limits<double>::quiet_NaN(),
+    MmfRecoverySelectionStats* stats = nullptr);
 
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
