@@ -252,31 +252,30 @@ double signalVarianceForUncertaintyHalt(double fitted_magn_sigma2,
     return 0.0;
 }
 
-// True when the chain energy variance demands an uncertainty halt:
-// (CatLearn) max_var > relative * fitted_signal, OR
-// (runaway amplitude) fitted > data_energy_scale AND max_var >
-// data_energy_scale. The second clause catches fitted-amplitude runaway without
-// lowering the relative halt floor on mild cells.
+// True when the chain energy variance demands an uncertainty halt: the
+// CatLearn criterion max_var > relative * fitted_signal. The posterior
+// variance saturates at magnSigma2 in full extrapolation, so the relative
+// bound is the complete criterion. Comparing the fitted amplitude to a
+// MAD-robust energy scale is NOT a valid runaway guard: MAD discards the
+// wall-region rows the amplitude must legitimately explain, so on any run
+// that sampled repulsive geometries the comparison is permanently true and
+// the band freezes at zero inner steps while acquisitions accumulate
+// (Baker 01: 92 consecutive outers with inner=0 exit=unc_halt at
+// max_var 1.4e-3 eV^2 against a healthy fit).
 bool chainVarianceDemandsUncertaintyHalt(double max_chain_energy_variance,
                                          double fitted_magn_sigma2,
                                          double robust_training_energy_variance,
                                          double inner_unc_relative)
 {
+    (void)robust_training_energy_variance;
     if (!(std::isfinite(max_chain_energy_variance) &&
           max_chain_energy_variance > 0.0))
         return false;
     const bool fit_ok =
         std::isfinite(fitted_magn_sigma2) && fitted_magn_sigma2 > 0.0;
-    const bool robust_ok = std::isfinite(robust_training_energy_variance) &&
-                           robust_training_energy_variance > 0.0;
-    if (fit_ok && inner_unc_relative > 0.0 &&
-        max_chain_energy_variance > inner_unc_relative * fitted_magn_sigma2)
-        return true;
-    if (fit_ok && robust_ok &&
-        fitted_magn_sigma2 > robust_training_energy_variance &&
-        max_chain_energy_variance > robust_training_energy_variance)
-        return true;
-    return false;
+    return fit_ok && inner_unc_relative > 0.0 &&
+           max_chain_energy_variance >
+               inner_unc_relative * fitted_magn_sigma2;
 }
 
 // Clash-resistant energy scale for the runaway absolute halt only.
