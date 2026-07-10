@@ -453,7 +453,6 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.lbfgs_finite_difference = 1e-6;
     c.lbfgs_auto_scale = 1;
     c.lbfgs_angle_reset = 1;
-    c.lbfgs_distance_reset = 1;
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
     return c;
@@ -1251,7 +1250,6 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
     neb_cfg.lbfgs_finite_difference = config->lbfgs_finite_difference;
     neb_cfg.lbfgs_auto_scale = (config->lbfgs_auto_scale != 0);
     neb_cfg.lbfgs_angle_reset = (config->lbfgs_angle_reset != 0);
-    neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
 

@@ -463,7 +463,6 @@ typedef struct {
         lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
     int lbfgs_auto_scale;        /**< 0=off, 1=on. Default: 1 */
     int lbfgs_angle_reset;       /**< 0=off, 1=on. Default: 1 */
-    int lbfgs_distance_reset;    /**< 0=off, 1=on. Default: 1 */
 
     /* Compatibility fields; GP-NEB reparametrization is event-driven. */
     int reparam_period; /**< Legacy periodic control, retained for ABI
