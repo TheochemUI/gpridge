@@ -3468,23 +3468,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     std::mt19937 rng(config.seed);
     bool ci_active = false;
 
-    // Evaluate endpoints (always needed) - parallelized to avoid replication
+    // Evaluate endpoints (always needed) - parallelized to avoid
+    // replication. Wall-budget restarts restore the session's endpoint
+    // rows instead of re-purchasing them.
     {
-        std::vector<Eigen::VectorXd> endpoints = {initial, final_state};
-        auto res = parallelEvaluate(endpoints, oracle);
+        const bool endpoints_restored =
+            session &&
+            detail::restoreObservedImageIfPresent(session->training_obs,
+                                                  path.image(0)) &&
+            detail::restoreObservedImageIfPresent(
+                session->training_obs, path.image(path.numImages() - 1));
+        if (!endpoints_restored) {
+            std::vector<Eigen::VectorXd> endpoints = {initial, final_state};
+            auto res = parallelEvaluate(endpoints, oracle);
 
-        path.image(0).energy = res[0].energy;
-        path.image(0).gradient = res[0].gradient;
-        path.image(0).evaluated = true;
+            path.image(0).energy = res[0].energy;
+            path.image(0).gradient = res[0].gradient;
+            path.image(0).evaluated = true;
 
-        path.image(path.numImages() - 1).energy = res[1].energy;
-        path.image(path.numImages() - 1).gradient = res[1].gradient;
-        path.image(path.numImages() - 1).evaluated = true;
+            path.image(path.numImages() - 1).energy = res[1].energy;
+            path.image(path.numImages() - 1).gradient = res[1].gradient;
+            path.image(path.numImages() - 1).evaluated = true;
 
-        // Oracle calls are distributed; we increment by the number of points
-        // evaluated across all ranks.
-        result.oracle_calls += 2;
-        result.oracle_calls_endpoints += 2;
+            // Oracle calls are distributed; we increment by the number of
+            // points evaluated across all ranks.
+            result.oracle_calls += 2;
+            result.oracle_calls_endpoints += 2;
+        }
     }
 
     const bool uses_one_image_eval =
@@ -3501,18 +3511,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         (isGpOieMode(config.mode) && config.seed_full_chain);
 
     if (do_initial_design) {
+        // Bayesian continuation across wall-budget restarts: rows the
+        // session already holds at these exact positions are restored,
+        // not re-purchased -- the deterministic band reset makes every
+        // restart's initial design identical, and re-oracling it would
+        // pay the full design again on each attempt.
         std::vector<Eigen::VectorXd> intermediates;
+        std::vector<int> pending_idx;
         for (int i = 1; i < path.numImages() - 1; ++i) {
+            if (session && detail::restoreObservedImageIfPresent(
+                               session->training_obs, path.image(i))) {
+                continue;
+            }
             intermediates.push_back(path.image(i).positions);
+            pending_idx.push_back(i);
         }
-        auto res = parallelEvaluate(intermediates, oracle);
-        for (int i = 0; i < static_cast<int>(intermediates.size()); ++i) {
-            path.image(i + 1).energy = res[i].energy;
-            path.image(i + 1).gradient = res[i].gradient;
-            path.image(i + 1).evaluated = true;
+        if (!intermediates.empty()) {
+            auto res = parallelEvaluate(intermediates, oracle);
+            for (int k = 0; k < static_cast<int>(pending_idx.size()); ++k) {
+                const int i = pending_idx[k];
+                path.image(i).energy = res[k].energy;
+                path.image(i).gradient = res[k].gradient;
+                path.image(i).evaluated = true;
+            }
+            result.oracle_calls += static_cast<int>(intermediates.size());
+            result.oracle_calls_initial +=
+                static_cast<int>(intermediates.size());
         }
-        result.oracle_calls += static_cast<int>(intermediates.size());
-        result.oracle_calls_initial += static_cast<int>(intermediates.size());
     }
 
     // Compute initial NEB forces
