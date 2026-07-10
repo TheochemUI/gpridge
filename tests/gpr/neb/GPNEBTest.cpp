@@ -1859,6 +1859,34 @@ TEST(GPNEBTest, OieHookConvergenceAllowsMissingAdjacentMepEvidence)
         /*mep_force_tol=*/0.05));
 }
 
+TEST(GPNEBTest, OieHookRejectDiagnosticReportsCertificateResiduals)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, 0.20;
+    path.image(3).gradient << 0.0, 0.01;
+
+    const std::string diagnostic =
+        gpr::neb::detail::oieHookConvergenceRejectionDiagnostic(
+            path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
+            /*mep_force_tol=*/0.05);
+
+    EXPECT_NE(diagnostic.find("saddle_energy_ok=1"), std::string::npos);
+    EXPECT_NE(diagnostic.find("adj_perp_ok=0"), std::string::npos);
+    EXPECT_NE(diagnostic.find("left_perp_linf=0.2"), std::string::npos);
+    EXPECT_NE(diagnostic.find("right_perp_linf=0.01"), std::string::npos);
+    EXPECT_NE(diagnostic.find("mep_tol=0.05"), std::string::npos);
+}
+
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
 {
     Eigen::VectorXd init(2), final_state(2);
