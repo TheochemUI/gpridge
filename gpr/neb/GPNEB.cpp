@@ -1057,6 +1057,15 @@ bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
     return hook_converged && !hook_certified;
 }
 
+bool shouldRetainRejectedOieHookSaddleForRethread(bool hook_converged,
+                                                  bool hook_certified,
+                                                  bool saddle_energy_ok,
+                                                  bool adjacent_mep_ok)
+{
+    return hook_converged && !hook_certified && saddle_energy_ok &&
+           !adjacent_mep_ok;
+}
+
 bool shouldSkipOieInnerAfterRejectedHookConvergence(bool hook_converged,
                                                     bool hook_certified)
 {
