@@ -996,12 +996,21 @@ bool isUncHaltFreezePlateau(double entry_energy_variance,
 bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
                              bool late_ridge_plateau, bool freeze_plateau)
 {
-    // Freeze plateau disables probes for the whole outer so L-BFGS can relax
-    // under trust/drift. Late-ridge skips only iter 0; the trust certificate
-    // still bounds every accepted step.
-    if (inner_iter < 0) return false;
+    // The halt is an EXCURSION check on the moving band (CatLearn: stop
+    // when the relaxation has carried images into low-signal territory
+    // and sample there), never a preemptive gate at the start point. At
+    // iteration zero the band sits where the previous outer's oracle
+    // rows were taken; any not-yet-observed image legitimately carries
+    // prior-scale gradient variance there, so a zero-iteration probe
+    // always finds a violator and the band never takes a single
+    // surrogate step -- the method degenerates into per-image sampling
+    // with dimer bursts firing from an unrelaxed phantom band (Baker 02:
+    // inner=0 on every outer, burst walked to an off-channel saddle).
+    // The internal step trust and the drift certifier bound how far the
+    // band can travel between probes.
+    (void)late_ridge_plateau;
+    if (inner_iter <= 0) return false;
     if (freeze_plateau) return false;
-    if (inner_iter == 0 && late_ridge_plateau) return false;
     if (unc_probe_stride <= 1) return true;
     return inner_iter % unc_probe_stride == 0;
 }
