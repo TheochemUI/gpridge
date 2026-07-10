@@ -2866,6 +2866,50 @@ Eigen::Index NEBBandObjective::imageDof() const
     return path_.image(1).positions.size();
 }
 
+Eigen::VectorXd internalTrustFromPathSpacing(
+    const NEBPath& path,
+    const gpr::geometry::InternalCoordinateSet& internal_coordinates)
+{
+    const int n_images = path.numImages();
+    if (n_images < 2) return Eigen::VectorXd();
+    std::vector<Eigen::VectorXd> q(static_cast<std::size_t>(n_images));
+    Eigen::Index n_primitives = -1;
+    try {
+        for (int i = 0; i < n_images; ++i) {
+            q[static_cast<std::size_t>(i)] =
+                internal_coordinates.values(path.image(i).positions);
+            if (n_primitives < 0)
+                n_primitives = q[static_cast<std::size_t>(i)].size();
+            if (q[static_cast<std::size_t>(i)].size() != n_primitives)
+                return Eigen::VectorXd();
+        }
+    } catch (const std::invalid_argument&) {
+        return Eigen::VectorXd();
+    } catch (const std::runtime_error&) {
+        return Eigen::VectorXd();
+    }
+    if (n_primitives <= 0) return Eigen::VectorXd();
+    Eigen::VectorXd trust = Eigen::VectorXd::Zero(n_primitives);
+    std::vector<double> spacing(static_cast<std::size_t>(n_images - 1));
+    for (Eigen::Index k = 0; k < n_primitives; ++k) {
+        bool finite = true;
+        for (int i = 0; i + 1 < n_images; ++i) {
+            const double dq = std::abs(q[static_cast<std::size_t>(i + 1)](k) -
+                                       q[static_cast<std::size_t>(i)](k));
+            if (!std::isfinite(dq)) {
+                finite = false;
+                break;
+            }
+            spacing[static_cast<std::size_t>(i)] = dq;
+        }
+        if (!finite) continue;
+        auto mid = spacing.begin() + spacing.size() / 2;
+        std::nth_element(spacing.begin(), mid, spacing.end());
+        trust(k) = *mid;
+    }
+    return trust;
+}
+
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
@@ -2876,15 +2920,21 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     // radius, then retracts the (possibly scaled) step back onto the
     // internal-coordinate manifold. This keeps the band/dimer relaxation from
     // stepping into broken geometries that the GP then learns (the silylene
-    // force blow-up / sub-reactant collapses). Applied whenever an internal-
-    // coordinate set is available and a trust radius is configured, independent
-    // of the geodesic-SIDPP initial-path option. Env-gated (GPR_INTERNAL_TRUST,
-    // Angstrom/radian) during validation before promotion to a config flag.
+    // force blow-up / sub-reactant collapses). The trust radii are the band's
+    // own per-primitive inter-image spacings (internalTrustFromPathSpacing),
+    // so the constraint is parameter-free and unit-consistent per primitive.
+    // GPR_INTERNAL_TRUST (Angstrom/radian) overrides with a single scalar
+    // radius across primitives for experiments.
     const char* internal_trust_env = std::getenv("GPR_INTERNAL_TRUST");
     const double internal_trust =
         internal_trust_env != nullptr ? std::atof(internal_trust_env) : 0.0;
+    const bool derived_trust =
+        internal_trust_env == nullptr &&
+        geodesic_.internal_trust_per_primitive.size() > 0 &&
+        geodesic_.internal_trust_per_primitive.maxCoeff() > 0.0;
     const bool constrained_step =
-        internal_trust > 0.0 && geodesic_.internal_coordinates != nullptr;
+        (internal_trust > 0.0 || derived_trust) &&
+        geodesic_.internal_coordinates != nullptr;
 
     if (!geodesic_.enabled && !constrained_step) return positions + step;
     if (positions.size() != step.size()) return positions + step;
@@ -2901,17 +2951,31 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
             const Eigen::VectorXd p = positions.segment(offset, per);
             Eigen::VectorXd s = step.segment(offset, per);
             if (constrained_step) {
-                // MaxInternalStep trust region: scale the Cartesian step so the
-                // largest linearised internal-coordinate change |B s|_inf does
-                // not exceed the internal trust radius.
+                // MaxInternalStep trust region: scale the Cartesian step so
+                // no linearised internal-coordinate change exceeds its trust
+                // radius. Scalar env radius applies across primitives; the
+                // derived radii test each primitive against its own
+                // inter-image spacing.
                 const Eigen::MatrixXd B =
                     geodesic_.internal_coordinates->jacobian(p);
                 if (B.cols() == s.size() && B.rows() > 0) {
                     const Eigen::VectorXd ds_int = B * s;
-                    const double max_int =
-                        ds_int.size() > 0 ? ds_int.cwiseAbs().maxCoeff() : 0.0;
-                    if (std::isfinite(max_int) && max_int > internal_trust)
-                        s *= internal_trust / max_int;
+                    double worst_ratio = 1.0;
+                    for (Eigen::Index k = 0; k < ds_int.size(); ++k) {
+                        const double radius =
+                            internal_trust > 0.0
+                                ? internal_trust
+                                : (k < geodesic_.internal_trust_per_primitive
+                                           .size()
+                                       ? geodesic_
+                                             .internal_trust_per_primitive(k)
+                                       : 0.0);
+                        if (!(radius > 0.0)) continue;
+                        const double change = std::abs(ds_int(k));
+                        if (std::isfinite(change) && change / radius > worst_ratio)
+                            worst_ratio = change / radius;
+                    }
+                    if (worst_ratio > 1.0) s /= worst_ratio;
                 }
             }
             if (geodesic_.internal_coordinates) {
@@ -4545,6 +4609,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             geodesic_options.moving_atoms = config.moving_atoms;
             geodesic_options.internal_coordinates =
                 detail::makeGeodesicInternalCoordinatesForPath(path, config);
+            if (geodesic_options.internal_coordinates) {
+                geodesic_options.internal_trust_per_primitive =
+                    detail::internalTrustFromPathSpacing(
+                        path, *geodesic_options.internal_coordinates);
+            }
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
