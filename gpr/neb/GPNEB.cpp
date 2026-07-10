@@ -3661,6 +3661,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ceiling_witness_positions.push_back(path.image(i).positions);
         }
     }
+    // Lazy ceiling witness: without the phase-1 seed the initial band is
+    // not oracle-evaluated and the ceiling starts unarmed. Retain the
+    // initial band geometry (and whatever true energies it already has)
+    // so an acceptance attempt can arm the ceiling on demand: the witness
+    // is only paid for -- one oracle call per unevaluated interior image,
+    // once per run -- when a candidate saddle exceeds the GP-predicted
+    // witness maximum, i.e. exactly when the ceiling could reject.
+    std::vector<Eigen::VectorXd> initial_band_positions;
+    initial_band_positions.reserve(path.numImages());
+    std::vector<double> initial_band_true_energy(
+        path.numImages(), std::numeric_limits<double>::quiet_NaN());
+    for (int i = 0; i < path.numImages(); ++i) {
+        initial_band_positions.push_back(path.image(i).positions);
+        if (path.image(i).evaluated &&
+            std::isfinite(path.image(i).energy)) {
+            initial_band_true_energy[i] = path.image(i).energy;
+        }
+    }
     // Koistinen 2019 anchor-restart: every outer iteration's relaxation
     // starts from the ANCHOR band -- initially the seeded witness band,
     // replaced only by a relaxation that genuinely converged on the GP.
@@ -4335,9 +4353,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // above; a certified saddle above it is a stationary point of
             // the wrong channel.
             const auto belowPathCeiling = [&](int saddle_idx) {
-                if (!std::isfinite(connecting_path_energy_ceiling)) {
-                    return true;
-                }
                 if (saddle_idx <= 0 || saddle_idx >= path.numImages() - 1 ||
                     !std::isfinite(path.image(saddle_idx).energy)) {
                     return false;
@@ -4348,6 +4363,81 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                      *config.oracle_energy_noise_rms > 0.0)
                         ? *config.oracle_energy_noise_rms
                         : 0.0;
+                if (!std::isfinite(connecting_path_energy_ceiling)) {
+                    // Lazy arming. Trigger on the GP-predicted witness
+                    // maximum: a candidate below even the predicted
+                    // initial-path maximum cannot be rejected by the true
+                    // ceiling (which the prediction estimates), so the
+                    // witness stays unpaid. Only a candidate ABOVE the
+                    // prediction can be an off-channel saddle -- then the
+                    // witness band is oracle-evaluated once and the true
+                    // ceiling decides ("GP proposes, oracle disposes").
+                    double predicted_witness_max =
+                        -std::numeric_limits<double>::infinity();
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        double e_i = initial_band_true_energy[i];
+                        if (!std::isfinite(e_i)) {
+                            gpr::Observation probe;
+                            probe.R.resize(
+                                1, initial_band_positions[i].size());
+                            probe.R.row(0) =
+                                initial_band_positions[i].transpose();
+                            gp.calculatePotentialDispatched(probe);
+                            e_i = probe.E.size() > 0
+                                      ? probe.E(0, 0)
+                                      : std::numeric_limits<
+                                            double>::quiet_NaN();
+                        }
+                        if (std::isfinite(e_i)) {
+                            predicted_witness_max =
+                                std::max(predicted_witness_max, e_i);
+                        }
+                    }
+                    if (!std::isfinite(predicted_witness_max) ||
+                        path.image(saddle_idx).energy <=
+                            predicted_witness_max + slack) {
+                        return true;
+                    }
+                    std::vector<Eigen::VectorXd> pending;
+                    std::vector<int> pending_idx;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (!std::isfinite(initial_band_true_energy[i])) {
+                            pending.push_back(initial_band_positions[i]);
+                            pending_idx.push_back(i);
+                        }
+                    }
+                    if (!pending.empty()) {
+                        auto res = parallelEvaluate(pending, oracle);
+                        for (int k = 0;
+                             k < static_cast<int>(pending_idx.size()); ++k) {
+                            initial_band_true_energy[pending_idx[k]] =
+                                res[k].energy;
+                        }
+                        result.oracle_calls +=
+                            static_cast<int>(pending.size());
+                        result.oracle_calls_initial +=
+                            static_cast<int>(pending.size());
+                    }
+                    double band_max =
+                        -std::numeric_limits<double>::infinity();
+                    bool all_true = path.numImages() > 2;
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        if (!std::isfinite(initial_band_true_energy[i])) {
+                            all_true = false;
+                            break;
+                        }
+                        band_max = std::max(band_max,
+                                            initial_band_true_energy[i]);
+                    }
+                    if (!all_true) {
+                        return true;
+                    }
+                    connecting_path_energy_ceiling = band_max;
+                    if (session) {
+                        session->path_energy_ceiling = band_max;
+                    }
+                    ceiling_witness_positions = initial_band_positions;
+                }
                 return path.image(saddle_idx).energy <=
                        connecting_path_energy_ceiling + slack;
             };
