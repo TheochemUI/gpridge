@@ -310,6 +310,7 @@ struct CliArgs {
     // same barrier). The library default agrees; this CLI default is
     // the one that reaches the config.
     bool use_adaptive_trust = false;     // --use-adaptive-trust
+    bool rho_trust = false;              // --rho-trust (CGT agreement radius)
     double trust_radius = 0.5;           // --trust-radius
     double trust_adaptive_A = 1.3;       // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;  // --trust-adaptive-floor
@@ -590,6 +591,8 @@ CliArgs parseCli(int argc, char** argv)
             a.trust_metric = next("--trust-metric");
         else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
             a.use_adaptive_trust = bopt(next("--use-adaptive-trust"));
+        else if (std::strcmp(argv[i], "--rho-trust") == 0)
+            a.rho_trust = bopt(next("--rho-trust"));
         else if (std::strcmp(argv[i], "--trust-radius") == 0)
             a.trust_radius = std::atof(next("--trust-radius"));
         else if (std::strcmp(argv[i], "--trust-adaptive-A") == 0)
@@ -1583,6 +1586,7 @@ int main(int argc, char** argv)
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
+    config.rho_trust = cli.rho_trust;
     config.trust_radius = cli.trust_radius;
     config.trust_adaptive_A = cli.trust_adaptive_A;
     config.trust_adaptive_floor = cli.trust_adaptive_floor;
