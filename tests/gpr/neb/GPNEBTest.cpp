@@ -5492,6 +5492,22 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     TrustedRecoveryQuietStallBypassesPendingRetryForce)
+{
+    using gpr::neb::detail::shouldUseTrustedRecoveryStalledHandoff;
+
+    EXPECT_TRUE(shouldUseTrustedRecoveryStalledHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*trusted_recovery_stalled_handoff=*/true));
+    EXPECT_TRUE(shouldUseTrustedRecoveryStalledHandoff(
+        /*trusted_retry_progress_pending=*/false,
+        /*trusted_recovery_stalled_handoff=*/true));
+    EXPECT_FALSE(shouldUseTrustedRecoveryStalledHandoff(
+        /*trusted_retry_progress_pending=*/true,
+        /*trusted_recovery_stalled_handoff=*/false));
+}
+
+TEST(OCINEBControllerTest,
      TrustedRecoveryProgressHandoffUsesRetryForce)
 {
     using gpr::neb::detail::isTrustedRecoveryProgressHandoff;
