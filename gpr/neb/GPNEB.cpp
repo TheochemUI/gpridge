@@ -2649,6 +2649,38 @@ Eigen::VectorXd internalTrustFromPathSpacing(
         std::nth_element(spacing.begin(), mid, spacing.end());
         trust(k) = *mid;
     }
+    // Kind-median floor: a spectator primitive with a tiny-but-nonzero
+    // median spacing otherwise annihilates the whole step (the scale test
+    // divides by its radius; Baker 20 accepted 300 zero-length steps per
+    // outer and deadlocked with the acquisition seeing no new geometry).
+    // Each primitive's radius is floored at the median radius of its own
+    // KIND (bond/angle/dihedral), so spectators inherit the traversal
+    // scale of their kind while staying unit-consistent. Kinds the band
+    // does not traverse at all keep zero radii and stay unconstrained.
+    const auto& prims = internal_coordinates.primitives();
+    if (static_cast<Eigen::Index>(prims.size()) == n_primitives) {
+        for (int kind = 0; kind < 3; ++kind) {
+            std::vector<double> kind_radii;
+            for (Eigen::Index k = 0; k < n_primitives; ++k) {
+                if (static_cast<int>(prims[static_cast<std::size_t>(k)].kind) ==
+                        kind &&
+                    trust(k) > 0.0) {
+                    kind_radii.push_back(trust(k));
+                }
+            }
+            if (kind_radii.empty()) continue;
+            auto mid = kind_radii.begin() + kind_radii.size() / 2;
+            std::nth_element(kind_radii.begin(), mid, kind_radii.end());
+            const double kind_median = *mid;
+            for (Eigen::Index k = 0; k < n_primitives; ++k) {
+                if (static_cast<int>(prims[static_cast<std::size_t>(k)].kind) ==
+                        kind &&
+                    trust(k) > 0.0 && trust(k) < kind_median) {
+                    trust(k) = kind_median;
+                }
+            }
+        }
+    }
     return trust;
 }
 
