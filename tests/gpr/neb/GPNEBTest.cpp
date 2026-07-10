@@ -2277,17 +2277,19 @@ TEST(GPNEBTest, UncHaltFreezePlateauRequiresPriorStallAndPathologicalVar)
         0.001, 0.01, true, /*consecutive_zero_step_unc_halts=*/1));
 }
 
-TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
+TEST(GPNEBTest, UncHaltProbeIsExcursionOnlyNeverIterZero)
 {
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
+    // Iteration zero never probes: the halt checks the MOVED band, not
+    // the start point where the previous outer's oracle rows were taken.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
         0, 5, /*late_ridge_plateau=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5, true));
-    // Later iters keep CatLearn cadence even on late ridge.
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, true));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, true));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 1, false));
+    // Stride cadence applies once the band has moved.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, false));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, false));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 1, false));
     // Freeze disables all probes for the outer.
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        0, 5, false, /*freeze_plateau=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
         5, 5, false, /*freeze_plateau=*/true));
 }
