@@ -845,6 +845,12 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
     if (!state.current_chain_certificate) return false;
     if (state.rejected_seed_replay) return false;
     if (!state.planned_current_chain_or_ci) return false;
+    if (std::isfinite(state.ci_force) &&
+        std::isfinite(state.handoff_force_threshold) &&
+        state.handoff_force_threshold > 0.0 &&
+        state.ci_force > state.handoff_force_threshold) {
+        return false;
+    }
     return state.soft_quiet_blocked_after_reject ||
            state.trusted_recovery_active ||
            state.trusted_retry_progress_pending ||

@@ -650,6 +650,8 @@ struct OieInnerHandoffPrecheck {
     bool oie_quiet_handoff_stalled = false;
     bool rejected_seed_replay = false;
     bool planned_current_chain_or_ci = false;
+    double ci_force = std::numeric_limits<double>::quiet_NaN();
+    double handoff_force_threshold = std::numeric_limits<double>::quiet_NaN();
 };
 
 [[nodiscard]] bool shouldBypassOieInnerForHandoff(
