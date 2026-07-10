@@ -212,6 +212,15 @@ TEST(GPNEBConfigTest, InnerIterationBudgetIsExplicitConfiguration)
     EXPECT_EQ(gpr::neb::detail::configuredGpInnerLimit(-7), 0);
 }
 
+TEST(GPNEBConfigTest, FixedPointReparamIsExplicitConfiguration)
+{
+    gpr::neb::GPNEBConfig cfg;
+    EXPECT_TRUE(cfg.oie_fixed_point_reparam);
+
+    cfg.oie_fixed_point_reparam = false;
+    EXPECT_FALSE(cfg.oie_fixed_point_reparam);
+}
+
 TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
 {
     gpr::InputParameters params;
