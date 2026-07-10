@@ -2690,6 +2690,18 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             trap_detected);
             path.computeNEBForces();
             const double conv_force = path.nebForce(ci_image_idx).norm();
+            // eOn's MMF trigger compares the BAND convergence force (max
+            // NEB force over all intermediate images) to the adaptive
+            // threshold, not the climbing image's force alone. A sparse or
+            // over-smoothed surrogate reports a quiet CI while the band is
+            // still steep; a dimer launched from such a band walks off the
+            // MEP and certifies a true saddle that is not the path's saddle.
+            // The CI force stays the trap-bookkeeping quantity below.
+            double band_conv_force = conv_force;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                band_conv_force =
+                    std::max(band_conv_force, path.nebForce(i).norm());
+            }
 
             // Track stability (mirrors eOn).
             controller->updateStabilityForOuter(static_cast<long>(ci_image_idx),
@@ -2722,7 +2734,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(ci_image_idx).positions,
                     static_cast<long>(ci_image_idx));
             }
-            controller->recordMmfHandoffForce(conv_force,
+            controller->recordMmfHandoffForce(band_conv_force,
                                               oie_acquisition_quiet);
             const bool ci_is_energy_max =
                 path.highestEnergyImageIndex() == ci_image_idx;
@@ -2751,7 +2763,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 trap_detected || adaptive_handoff_trap;
 
             const bool trigger = controller->shouldTrigger(
-                conv_force, /*ci_active=*/true,
+                band_conv_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
@@ -2769,6 +2781,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::cout << "[ocineb] gate-skip outer=" << outer_iter
                               << " ci=" << ci_image_idx
                               << " force=" << conv_force
+                              << " band_force=" << band_conv_force
                               << " threshold="
                               << diagnostics.current_threshold
                               << " baseline=" << diagnostics.baseline_force
@@ -2834,6 +2847,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::cout << "[ocineb] gate-fire outer=" << outer_iter
                           << " ci=" << ci_image_idx
                           << " force=" << conv_force
+                              << " band_force=" << band_conv_force
                           << " threshold=" << diagnostics.current_threshold
                           << " baseline=" << diagnostics.baseline_force
                           << " pure_lock=" << diagnostics.pure_reject_lock
