@@ -3593,6 +3593,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         if (all_evaluated) connecting_path_energy_ceiling = band_max;
     }
+    if (session) {
+        session->path_energy_ceiling = connecting_path_energy_ceiling;
+    }
     // The witness band behind the ceiling: rethreading target when an
     // acceptance is rejected as above-ceiling. It lies on the correct
     // channel by construction (it is the evaluated connecting path whose
