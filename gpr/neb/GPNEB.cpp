@@ -3607,6 +3607,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ceiling_witness_positions.push_back(path.image(i).positions);
         }
     }
+    // Koistinen 2019 anchor-restart: every outer iteration's relaxation
+    // starts from the ANCHOR band -- initially the seeded witness band,
+    // replaced only by a relaxation that genuinely converged on the GP.
+    // Progress lives in the training data, not in the band state, so a
+    // relaxation that walked into a torn or phantom configuration is
+    // simply discarded at the next outer instead of becoming the anchor
+    // for further ratcheting (fast01 Baker 01: the band ratcheted to a
+    // 15.4 eV phantom through drift advances and every later mechanism
+    // -- reverts, bursts, ceilings -- then operated around the torn
+    // state).
+    std::vector<Eigen::VectorXd> anchor_positions = ceiling_witness_positions;
+    if (anchor_positions.empty()) {
+        anchor_positions.reserve(path.numImages());
+        for (int i = 0; i < path.numImages(); ++i) {
+            anchor_positions.push_back(path.image(i).positions);
+        }
+    }
 
     // Compute initial NEB forces
     path.computeNEBForces();
@@ -4730,6 +4747,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 band_optimizer.rebuildSketchedH0(
                     hvp, static_cast<int>(x0_band.size()));
             }
+            // Anchor-restart: the relaxation phase always starts from
+            // the anchor band. Frozen sweeps keep the current (GP-
+            // converged) band they are confirming.
+            if (!frozen_sweep && !anchor_positions.empty()) {
+                if (detail::restoreOiePathPositions(
+                        path, anchor_positions,
+                        /*preserve_climbing_marker=*/false)) {
+                    path.computeNEBForces();
+                }
+            }
             // Snapshot the chain positions at outer start; per-image
             // EMD from this snapshot to the current chain is the
             // cumulative drift signal. Break the inner loop when any
@@ -5092,40 +5119,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 ++accepted_inner_steps;
             }
-            // Post-relaxation quality gate (ChemGP neb_oie.rs, Koistinen
-            // 2019): a relaxation is accepted only if it IMPROVED the GP
-            // band force; one that ends worse walked the band toward the
-            // surrogate's own artifacts, and accepting the excursion
-            // re-anchors the next outer there, compounding outer over
-            // outer (measured: eboard5 landed phantom barriers to 35 eV
-            // under 10-percent partial acceptance, whose damage compounds
-            // over a hundred outers). The revert is FULL: unlike the
-            // reference's loop, this one cannot deadlock on an unmoved
-            // band -- the certificate cascade (CI, current-chain,
-            // frozen-sweep arms) and the dimer hook keep buying oracle
-            // rows regardless of band motion, so the band simply waits
-            // until the surrogate demonstrably descends. Band mobility is
-            // thereby self-regulating: frozen while the model is wrong,
-            // free exactly as the model earns it.
+            // Anchor update (Koistinen 2019 last-converged): only a
+            // relaxation that reached the GP fixed point below both
+            // tolerances replaces the anchor. Everything else -- itercap,
+            // drift, trust rejections -- leaves the anchor untouched and
+            // is discarded at the next outer's restart; its information
+            // survives in the training rows it bought.
             if (!frozen_sweep && accepted_inner_steps > 0 &&
-                std::isfinite(pre_relax_gp_force) &&
-                std::isfinite(max_inner) && max_inner > pre_relax_gp_force) {
-                bool reverted = false;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (i < static_cast<int>(
-                                outer_start_image_positions.size()) &&
-                        outer_start_image_positions[i].size() ==
-                            path.image(i).positions.size()) {
-                        path.image(i).positions =
-                            outer_start_image_positions[i];
-                        path.image(i).evaluated = false;
-                        reverted = true;
-                    }
-                }
-                if (reverted) {
-                    (void)refreshAllGpPath();
-                    band_optimizer.reset();
-                    inner_exit = "revert";
+                std::strcmp(inner_exit, "converged") == 0) {
+                anchor_positions.clear();
+                anchor_positions.reserve(path.numImages());
+                for (int i = 0; i < path.numImages(); ++i) {
+                    anchor_positions.push_back(path.image(i).positions);
                 }
             }
             // GP force on the band after the inner relaxation (MATLAB
