@@ -2280,6 +2280,28 @@ TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
     EXPECT_NEAR(trust(0), 0.2, 1e-12);
 }
 
+TEST(GPNEBTest, InternalTrustFloorsSpectatorsAtKindMedian)
+{
+    // The 0-1 bond barely changes (1e-9 per segment); the 0-2 bond
+    // stretches 0.25 per segment. Without the kind-median floor the
+    // spectator's tiny radius annihilates every step (the scale test
+    // divides by it); with the floor it inherits the bond-kind median.
+    Eigen::VectorXd init(9), final_state(9);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0;
+    final_state << 0.0, 0.0, 0.0, 1.0 + 4e-9, 0.0, 0.0, 0.0, 3.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const gpr::geometry::InternalCoordinateSet ics(
+        3, {},
+        {gpr::geometry::PrimitiveInternal::bond(0, 1),
+         gpr::geometry::PrimitiveInternal::bond(0, 2)});
+
+    const Eigen::VectorXd trust =
+        gpr::neb::detail::internalTrustFromPathSpacing(path, ics);
+    ASSERT_EQ(trust.size(), 2);
+    EXPECT_NEAR(trust(0), 0.25, 1e-9);
+    EXPECT_NEAR(trust(1), 0.25, 1e-12);
+}
+
 TEST(GPNEBTest, InternalTrustLeavesUntraversedPrimitivesUnconstrained)
 {
     // The bond between atoms 0 and 1 never changes along the band; the
