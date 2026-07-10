@@ -2415,6 +2415,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "activation";
         case OieOracleSelectionArm::RejectedProposal:
             return "rejected";
+        case OieOracleSelectionArm::ForceSignal:
+            return "force_signal";
         case OieOracleSelectionArm::CurrentChainPriority:
             return "current_chain";
         case OieOracleSelectionArm::FrozenSweep:
@@ -2601,8 +2603,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
-    bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx) const
+    bool variance_exceeded, int max_var_idx, int current_chain_priority_idx,
+    int force_signal_idx) const
 {
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
@@ -2616,6 +2618,21 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         isInterior(rejected_proposal_acquisition.image_index)) {
         return decision(rejected_proposal_acquisition.image_index,
                         OieOracleSelectionArm::RejectedProposal);
+    }
+
+    // Force-signal routing (CatLearn max-uncertainty-on-halt semantics):
+    // when the inner relaxation halted because an image's predictive
+    // gradient std broke the descent-correctness bound, the oracle goes
+    // to THAT image. The halt and the acquisition consume the same
+    // quantity, so each halt strictly reduces its own cause; serving the
+    // certificate cascade instead leaves the bound standing and the
+    // outer loop livelocks at inner=0 while re-confirming the climbing
+    // image. Skipped when the violating image already carries a row at
+    // its current geometry (the residual std there is the noise floor,
+    // which the halt's conv_tol denominator already accounts for).
+    if (isInterior(force_signal_idx) &&
+        !hasTrueCurrentOracleData(force_signal_idx)) {
+        return decision(force_signal_idx, OieOracleSelectionArm::ForceSignal);
     }
 
     if (isInterior(current_chain_priority_idx) &&
@@ -4717,6 +4734,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
             bool skip_inner_for_handoff = false;
+            // Image whose gradient std broke the force-signal bound when
+            // the inner loop halted this outer; -1 otherwise. Routes the
+            // acquisition to the violating image (ForceSignal arm).
+            int unc_halt_signal_image = -1;
             // The inner halt is the force-signal criterion inside the loop
             // below; it needs no per-outer threshold. The plateau waivers
             // (late-ridge, freeze) existed to break energy-variance halt
@@ -4867,6 +4888,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const int signal_image = detail::forceSignalOracleImage(
                         proposal_per_image_grad_var, path, config.conv_tol);
                     if (signal_image >= 0) {
+                        unc_halt_signal_image = signal_image;
                         inner_exit = "unc_halt";
                         break;
                     }
@@ -5534,7 +5556,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
-                    max_var_idx, current_chain_priority_idx);
+                    max_var_idx, current_chain_priority_idx,
+                    unc_halt_signal_image);
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // the variance-acquisition tier ONLY; the rejected-trust latch and
             // the CI-activation / frozen-sweep arms preempt it exactly as the
