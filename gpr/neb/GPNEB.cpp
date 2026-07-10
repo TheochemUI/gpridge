@@ -4423,52 +4423,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        connecting_path_energy_ceiling + slack;
             };
             band_optimizer.reset();
-            // Above-ceiling rows train the GP -- they are true, paid-for
-            // repulsive knowledge -- but grant NO trust territory. The
-            // certified region is the union of trust balls around training
-            // rows, and the acquisition oracles the drift frontier every
-            // outer, so a single row bought at a torn configuration extends
-            // the certified tube there and the band re-walks it forever
-            // (04: late-run bands wandered to oracle-confirmed 8 eV
-            // configurations that earlier tears had made "trusted"). A row
-            // whose true energy exceeds the connecting-path ceiling provably
-            // lies off the MEP channel; it must not certify band motion.
-            {
-                const double ceiling_slack =
-                    (config.oracle_energy_noise_rms &&
-                     std::isfinite(*config.oracle_energy_noise_rms) &&
-                     *config.oracle_energy_noise_rms > 0.0)
-                        ? *config.oracle_energy_noise_rms
-                        : 0.0;
-                if (std::isfinite(connecting_path_energy_ceiling) &&
-                    training_obs.E.rows() == training_obs.R.rows() &&
-                    training_obs.R.rows() > 0) {
-                    Eigen::Index kept = 0;
-                    for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
-                        if (training_obs.E(r, 0) <=
-                            connecting_path_energy_ceiling + ceiling_slack) {
-                            ++kept;
-                        }
-                    }
-                    if (kept > 0 && kept < training_obs.R.rows()) {
-                        EigenMatrix trust_rows(kept, training_obs.R.cols());
-                        Eigen::Index w = 0;
-                        for (Eigen::Index r = 0; r < training_obs.R.rows();
-                             ++r) {
-                            if (training_obs.E(r, 0) <=
-                                connecting_path_energy_ceiling +
-                                    ceiling_slack) {
-                                trust_rows.row(w++) = training_obs.R.row(r);
-                            }
-                        }
-                        trust.setTrainingData(trust_rows);
-                    } else {
-                        trust.setTrainingData(training_obs.R);
-                    }
-                } else {
-                    trust.setTrainingData(training_obs.R);
-                }
-            }
+            trust.setTrainingData(training_obs.R);
             if (training_obs.R.rows() > 0) {
                 ratio_trust.setTrainingData(training_obs.R);
             }
