@@ -2232,6 +2232,37 @@ TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
             /*handoff_threshold=*/0.398152));
 }
 
+TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
+{
+    // Two atoms 1.0 apart; a step drives them 0.8 toward each other.
+    // With r_limit = 0.4 each atom may move at most
+    // 0.5 * (1 - 0.4) * 1.0 = 0.3, so the post-step separation stays
+    // >= r_limit * d_min = 0.4 instead of collapsing to 0.2.
+    Eigen::VectorXd init(6), final_state(6);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 0.0);
+
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions opts;
+    opts.n_atoms = 2;
+    opts.min_distance_ratio_limit = 0.4;
+    gpr::neb::detail::NEBBandObjective objective(path, {}, std::move(opts));
+
+    Eigen::VectorXd positions(6), step(6);
+    positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    step << 0.4, 0.0, 0.0, -0.4, 0.0, 0.0;
+
+    const Eigen::VectorXd out = objective.stepPositions(positions, step);
+    ASSERT_EQ(out.size(), 6);
+    const double separation = (out.segment(3, 3) - out.segment(0, 3)).norm();
+    EXPECT_NEAR(separation, 0.4, 1e-12);
+
+    // A benign step below the cap passes through unscaled.
+    step << 0.05, 0.0, 0.0, 0.05, 0.0, 0.0;
+    const Eigen::VectorXd benign = objective.stepPositions(positions, step);
+    EXPECT_NEAR((benign - (positions + step)).norm(), 0.0, 1e-12);
+}
+
 TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
 {
     // Two atoms on the x-axis; the band stretches the bond 1.0 -> 1.8, so
