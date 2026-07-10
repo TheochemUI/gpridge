@@ -493,8 +493,7 @@ void GaussianProcessRegression::setHyperparameters(
     // The energy mean is the constant prior mean, needed in BOTH branches:
     // a zero-mean GP on raw absolute energies reverts every extrapolation
     // toward 0 eV absolute and inflates the signal-variance seed to
-    // mean(y^2) ~ E_abs^2. Warm refits must recompute it too, or the
-    // targets standardized at the next full-data rebuild use a stale mean.
+    // mean(y^2) ~ E_abs^2.
     const bool needs_output_statistics = true;
     const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
 
@@ -532,7 +531,19 @@ void GaussianProcessRegression::setHyperparameters(
         // centering is a different object: the constant prior mean. The
         // constant-offset kernel is zeroed below under the assumption the
         // targets are centered, so the mean must be centered here too.
-        y_mean_ = mean_y;
+        //
+        // FROZEN after the first data-bearing fit: any constant m is a
+        // valid prior mean (posterior mean = m + k^T alpha); what matters
+        // is that every row in the model is centered by the SAME m. The
+        // HS-SVD basis appends rows incrementally between full rebuilds,
+        // so a per-refit drifting mean labels same-region rows with
+        // different targets -- an O(eV) drift against a 1e-2 eV noise
+        // scale is a thousand-sigma self-contradiction the optimizer can
+        // only explain by inflating the signal variance.
+        if (!y_mean_frozen_ && has_energy) {
+            y_mean_ = mean_y;
+            y_mean_frozen_ = true;
+        }
         y_scale_ = 1.0;
     } else {
         y_mean_ = mean_y;
