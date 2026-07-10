@@ -998,8 +998,6 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::lbfgs_finite_difference)
       .def_rw("lbfgs_auto_scale", &gpr::neb::GPNEBConfig::lbfgs_auto_scale)
       .def_rw("lbfgs_angle_reset", &gpr::neb::GPNEBConfig::lbfgs_angle_reset)
-      .def_rw("lbfgs_distance_reset",
-              &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)

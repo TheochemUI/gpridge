@@ -7674,7 +7674,7 @@ TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
     EXPECT_GE(objective.refresh_count, 2);
 }
 
-TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
+TEST(GPNEBTest, GlobalLBFGSClipsOversizedStepAndKeepsHistory)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
@@ -7683,18 +7683,19 @@ TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
 
     gpr::neb::detail::GlobalLBFGSOptions options;
     options.auto_scale = false;
-    options.distance_reset = true;
     gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
 
     ASSERT_TRUE(optimizer.step(objective, 1.0));
     const Eigen::VectorXd r_after_first = objective.positions();
-    ASSERT_TRUE(objective.refresh(false));
-    const Eigen::VectorXd force_after_first = objective.force();
     ASSERT_TRUE(optimizer.step(objective, 0.05));
 
-    EXPECT_EQ(optimizer.historySize(), 0);
-    EXPECT_TRUE(objective.positions().isApprox(
-        r_after_first + 0.01 * force_after_first, 1e-12));
+    // An oversized quasi-Newton proposal is clipped to max_move; the
+    // curvature pair survives. Wiping history on clipped steps
+    // degenerates the optimizer into capped steepest descent for as
+    // long as forces are large (kappa=0 on every outer, 300-step inner
+    // loops leaving a 10 eV/A band force untouched).
+    EXPECT_EQ(optimizer.historySize(), 1);
+    EXPECT_NEAR((objective.positions() - r_after_first).norm(), 0.05, 1e-12);
 }
 
 TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
@@ -7708,7 +7709,6 @@ TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
 
     gpr::neb::detail::GlobalLBFGSOptions options;
     options.auto_scale = false;
-    options.distance_reset = false;
     gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
 
     ASSERT_TRUE(optimizer.step(objective, 1.0));
