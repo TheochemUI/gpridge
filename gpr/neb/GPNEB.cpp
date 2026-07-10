@@ -187,181 +187,6 @@ double effectivePosteriorVarianceThreshold(
     return base * signal;
 }
 
-double robustEnergyVarianceFromObservations(
-    const gpr::Observation& training_obs)
-{
-    // Two chemistry/data scales for the reaction energy surface:
-    // (1) MAD robust variance (same 1.4826 factor as use_ls_prior magnSigma2
-    //     anchor), resistant to isolated clashes.
-    // (2) Uniform-on-range variance of observed energies: (Emax-Emin)^2/12.
-    //     Active-learning sets can have tiny MAD when sampled energies are
-    //     nearly duplicated, while the path still spans a barrier; the range
-    //     term keeps the uncertainty halt on the observed reaction scale.
-    std::vector<double> evals;
-    evals.reserve(static_cast<std::size_t>(
-        std::max<Eigen::Index>(0, training_obs.E.size())));
-    for (Eigen::Index r = 0; r < training_obs.E.rows(); ++r) {
-        for (Eigen::Index c = 0; c < training_obs.E.cols(); ++c) {
-            const double ev = training_obs.E(r, c);
-            if (std::isfinite(ev)) evals.push_back(ev);
-        }
-    }
-    if (evals.size() < 2) return 0.0;
-    double e_min = evals[0];
-    double e_max = evals[0];
-    for (double ev: evals) {
-        e_min = std::min(e_min, ev);
-        e_max = std::max(e_max, ev);
-    }
-    const double span = e_max - e_min;
-    const double range_var =
-        (std::isfinite(span) && span > 0.0) ? (span * span) / 12.0 : 0.0;
-
-    std::vector<double> sorted = evals;
-    std::sort(sorted.begin(), sorted.end());
-    const auto median = [](std::vector<double>& v) {
-        const std::size_t m = v.size();
-        return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
-    };
-    const double e_med = median(sorted);
-    std::vector<double> abs_dev(evals.size());
-    for (std::size_t i = 0; i < evals.size(); ++i)
-        abs_dev[i] = std::abs(evals[i] - e_med);
-    std::sort(abs_dev.begin(), abs_dev.end());
-    const double mad = median(abs_dev);
-    const double robust_std = 1.4826 * mad;
-    const double mad_var = robust_std * robust_std;
-    const double scale = std::max(
-        (std::isfinite(mad_var) && mad_var > 0.0) ? mad_var : 0.0,
-        (std::isfinite(range_var) && range_var > 0.0) ? range_var : 0.0);
-    return (std::isfinite(scale) && scale > 0.0) ? scale : 0.0;
-}
-
-double signalVarianceForUncertaintyHalt(double fitted_magn_sigma2,
-                                        double robust_training_energy_variance)
-{
-    // Primary CatLearn scale: fitted signal variance (posterior saturates at
-    // magnSigma2 in full extrapolation). Callers form
-    // threshold = inner_unc_relative * signal. Robust observed-energy variance
-    // is only a fallback when the fitted signal scale is unavailable.
-    if (std::isfinite(fitted_magn_sigma2) && fitted_magn_sigma2 > 0.0)
-        return fitted_magn_sigma2;
-    if (std::isfinite(robust_training_energy_variance) &&
-        robust_training_energy_variance > 0.0)
-        return robust_training_energy_variance;
-    return 0.0;
-}
-
-// True when the chain energy variance demands an uncertainty halt: the
-// CatLearn criterion max_var > relative * fitted_signal. The posterior
-// variance saturates at magnSigma2 in full extrapolation, so the relative
-// bound is the complete criterion. Comparing the fitted amplitude to a
-// MAD-robust energy scale is NOT a valid runaway guard: MAD discards the
-// wall-region rows the amplitude must legitimately explain, so on any run
-// that sampled repulsive geometries the comparison is permanently true and
-// the band freezes at zero inner steps while acquisitions accumulate
-// (Baker 01: 92 consecutive outers with inner=0 exit=unc_halt at
-// max_var 1.4e-3 eV^2 against a healthy fit).
-bool chainVarianceDemandsUncertaintyHalt(double max_chain_energy_variance,
-                                         double fitted_magn_sigma2,
-                                         double robust_training_energy_variance,
-                                         double inner_unc_relative)
-{
-    (void)robust_training_energy_variance;
-    if (!(std::isfinite(max_chain_energy_variance) &&
-          max_chain_energy_variance > 0.0))
-        return false;
-    const bool fit_ok =
-        std::isfinite(fitted_magn_sigma2) && fitted_magn_sigma2 > 0.0;
-    return fit_ok && inner_unc_relative > 0.0 &&
-           max_chain_energy_variance >
-               inner_unc_relative * fitted_magn_sigma2;
-}
-
-// Force-signal oracle demand. The inner step p = -P F_gp improves the true
-// objective iff F_true . p > 0; with F_true ~ N(F_gp, sigma_F^2 I) that
-// probability is Phi(||F_gp|| / sigma_F), so the surrogate step is more
-// likely right than wrong exactly while sigma_F <= ||F_gp|| (the one-sigma
-// descent-correctness bound; no free constant). Near convergence
-// ||F_gp|| -> 0 while sigma_F stays positive; there the bar is the
-// acceptance tolerance itself. Only the EPISTEMIC part of the predictive
-// variance enters: the gradient-variance trace at a fully-observed image
-// floors at ~dof * sigma_n^2 (the likelihood noise, irreducible by any
-// acquisition), and for dof = 3N that floor already exceeds conv_tol on
-// systems past a few atoms -- the raw-trace criterion then demands the
-// model resolve below its own noise floor and the inner loop halts at
-// iteration zero forever (Baker 05: 129 consecutive outers, halts served
-// and re-fired). Subtracting the noise floor leaves the data-reducible
-// error: zero at observed images, the prior scale in extrapolation.
-// Energy variance never enters: it says nothing about force-direction
-// error, which is what moves the band.
-// Returns the interior image with the worst epistemic-sigma ratio when
-// any image violates the bound, else -1.
-int forceSignalOracleImage(const std::vector<double>& per_image_grad_var,
-                           const NEBPath& path, double conv_tol,
-                           double likelihood_sigma2)
-{
-    int worst = -1;
-    double worst_ratio = 1.0;
-    const double tol = (std::isfinite(conv_tol) && conv_tol > 0.0)
-                           ? conv_tol
-                           : std::numeric_limits<double>::min();
-    const double dof =
-        path.numImages() > 2
-            ? static_cast<double>(path.image(1).positions.size())
-            : 0.0;
-    const double noise_floor =
-        (std::isfinite(likelihood_sigma2) && likelihood_sigma2 > 0.0)
-            ? dof * likelihood_sigma2
-            : 0.0;
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        if (i >= static_cast<int>(per_image_grad_var.size())) break;
-        const double var = per_image_grad_var[i];
-        const double sigma =
-            std::isfinite(var)
-                ? std::sqrt(std::max(var - noise_floor, 0.0))
-                : std::numeric_limits<double>::infinity();
-        const double f = path.nebForce(i).norm();
-        const double denom =
-            std::max(std::isfinite(f) ? f : 0.0, tol);
-        const double ratio = sigma / denom;
-        if (ratio > worst_ratio) {
-            worst_ratio = ratio;
-            worst = i;
-        }
-    }
-    return worst;
-}
-
-// Clash-resistant energy scale for the runaway absolute halt only.
-double robustEnergyVarianceMadOnly(const gpr::Observation& training_obs)
-{
-    std::vector<double> evals;
-    evals.reserve(static_cast<std::size_t>(
-        std::max<Eigen::Index>(0, training_obs.E.size())));
-    for (Eigen::Index r = 0; r < training_obs.E.rows(); ++r) {
-        for (Eigen::Index c = 0; c < training_obs.E.cols(); ++c) {
-            const double ev = training_obs.E(r, c);
-            if (std::isfinite(ev)) evals.push_back(ev);
-        }
-    }
-    if (evals.size() < 2) return 0.0;
-    std::vector<double> sorted = evals;
-    std::sort(sorted.begin(), sorted.end());
-    const auto median = [](std::vector<double>& v) {
-        const std::size_t m = v.size();
-        return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
-    };
-    const double e_med = median(sorted);
-    std::vector<double> abs_dev(evals.size());
-    for (std::size_t i = 0; i < evals.size(); ++i)
-        abs_dev[i] = std::abs(evals[i] - e_med);
-    std::sort(abs_dev.begin(), abs_dev.end());
-    const double mad = median(abs_dev);
-    const double v = (1.4826 * mad) * (1.4826 * mad);
-    return (std::isfinite(v) && v > 0.0) ? v : 0.0;
-}
-
 double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 {
     double tol = config.conv_tol;
@@ -922,97 +747,6 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
            state.trusted_recovery_active ||
            state.trusted_retry_progress_pending ||
            state.oie_quiet_handoff_stalled;
-}
-
-/// Late classical-ridge plateau (Baker 15/19): chain energy variance has
-/// blown up while the CI NEB force is already much smaller than the band
-/// max (residual lives on non-CI beads). Only then may we skip the first
-/// L-BFGS unc_halt probe so trust can advance; early outers keep full
-/// CatLearn halt (skip-all-inner0 alone regressed 09@0.001, 19@2.37).
-bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
-                           double inner_unc_threshold, double ci_gp_force,
-                           double max_gp_force)
-{
-    constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
-    if (!ci_active) return false;
-    if (!(std::isfinite(entry_energy_variance) && entry_energy_variance > 0.0))
-        return false;
-    if (!(std::isfinite(inner_unc_threshold) && inner_unc_threshold > 0.0))
-        return false;
-    if (!(entry_energy_variance > inner_unc_threshold &&
-          entry_energy_variance > kPathologicalEntryEnergyVar))
-        return false;
-    if (!(std::isfinite(ci_gp_force) && ci_gp_force >= 0.0 &&
-          std::isfinite(max_gp_force) && max_gp_force > 0.0))
-        return false;
-    // Strict CI-ahead gate (Baker 15 plateau: ci~0.32 vs max~1.82).
-    // Ratio 0.5 without ci<1 let 17 accept wrong ridges; 19 still has
-    // F_ci~6.5 so it never matched this gate (use isUncHaltFreezePlateau).
-    if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
-    if (!(ci_gp_force < 1.0)) return false;
-    // Residual-force scale vs sqrt(energy variance): excludes early exploration
-    // where CI is accidentally low while the band still carries a large
-    // residual force. See derive_late_ridge_force_scale.py.
-    // Calibrated screen, not a derived tolerance: the 2.0 was fitted
-    // against observed force scales with an implied 1 A displacement
-    // (derive_late_ridge_force_scale.py), so the length conversion is
-    // absorbed by the calibration constant.
-    constexpr double kForceVarScale = 2.0;
-    const double force_scale =
-        kForceVarScale * std::sqrt(entry_energy_variance);
-    if (!(max_gp_force < force_scale)) return false;
-    return true;
-}
-
-/// Repeated unc_halt freeze: a zero-step unc_halt paired with pathological
-/// entry variance means re-probing the same fixed point buys no information.
-/// Two consecutive zero-step unc_halts also identify a zero-information loop.
-/// Waive probes for one outer so L-BFGS can move under trust; unchanged-chain
-/// probes cannot reduce uncertainty.
-bool isUncHaltFreezePlateau(double entry_energy_variance,
-                            double inner_unc_threshold,
-                            bool prev_outer_zero_step_unc_halt,
-                            int consecutive_zero_step_unc_halts)
-{
-    // Confirmed stall: a repeated zero-step unc_halt means one re-probe
-    // failed to change the state.
-    if (consecutive_zero_step_unc_halts >= 2) return true;
-
-    constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
-    if (!prev_outer_zero_step_unc_halt) return false;
-    if (!(std::isfinite(entry_energy_variance) && entry_energy_variance > 0.0))
-        return false;
-    if (!(std::isfinite(inner_unc_threshold) && inner_unc_threshold > 0.0))
-        return false;
-    if (!(entry_energy_variance > inner_unc_threshold &&
-          entry_energy_variance > kPathologicalEntryEnergyVar))
-        return false;
-    // Same residual-force scale as late-ridge. max_gp_force is not an
-    // argument here; freeze arms only after an explicit zero-step stall so
-    // early high-force exploration still probes.
-    return true;
-}
-
-bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
-                             bool late_ridge_plateau, bool freeze_plateau)
-{
-    // The halt is an EXCURSION check on the moving band (CatLearn: stop
-    // when the relaxation has carried images into low-signal territory
-    // and sample there), never a preemptive gate at the start point. At
-    // iteration zero the band sits where the previous outer's oracle
-    // rows were taken; any not-yet-observed image legitimately carries
-    // prior-scale gradient variance there, so a zero-iteration probe
-    // always finds a violator and the band never takes a single
-    // surrogate step -- the method degenerates into per-image sampling
-    // with dimer bursts firing from an unrelaxed phantom band (Baker 02:
-    // inner=0 on every outer, burst walked to an off-channel saddle).
-    // The internal step trust and the drift certifier bound how far the
-    // band can travel between probes.
-    (void)late_ridge_plateau;
-    if (inner_iter <= 0) return false;
-    if (freeze_plateau) return false;
-    if (unc_probe_stride <= 1) return true;
-    return inner_iter % unc_probe_stride == 0;
 }
 
 bool shouldUseBestPathRestart(double best_force, double current_force)
@@ -1758,8 +1492,7 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
     const bool surrogate_chaos =
         inner_exit != nullptr &&
         (std::strcmp(inner_exit, "drift") == 0 ||
-         std::strcmp(inner_exit, "itercap") == 0 ||
-         std::strcmp(inner_exit, "unc_halt") == 0) &&
+         std::strcmp(inner_exit, "itercap") == 0) &&
         std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
         has_force_tolerance && oracle_force <= conv_tol &&
         max_gp_force > conv_tol;
@@ -2441,8 +2174,6 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "activation";
         case OieOracleSelectionArm::RejectedProposal:
             return "rejected";
-        case OieOracleSelectionArm::ForceSignal:
-            return "force_signal";
         case OieOracleSelectionArm::CurrentChainPriority:
             return "current_chain";
         case OieOracleSelectionArm::FrozenSweep:
@@ -2629,8 +2360,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
-    bool variance_exceeded, int max_var_idx, int current_chain_priority_idx,
-    int force_signal_idx) const
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx) const
 {
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
@@ -2644,21 +2375,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         isInterior(rejected_proposal_acquisition.image_index)) {
         return decision(rejected_proposal_acquisition.image_index,
                         OieOracleSelectionArm::RejectedProposal);
-    }
-
-    // Force-signal routing (CatLearn max-uncertainty-on-halt semantics):
-    // when the inner relaxation halted because an image's predictive
-    // gradient std broke the descent-correctness bound, the oracle goes
-    // to THAT image. The halt and the acquisition consume the same
-    // quantity, so each halt strictly reduces its own cause; serving the
-    // certificate cascade instead leaves the bound standing and the
-    // outer loop livelocks at inner=0 while re-confirming the climbing
-    // image. Skipped when the violating image already carries a row at
-    // its current geometry (the residual std there is the noise floor,
-    // which the halt's conv_tol denominator already accounts for).
-    if (isInterior(force_signal_idx) &&
-        !hasTrueCurrentOracleData(force_signal_idx)) {
-        return decision(force_signal_idx, OieOracleSelectionArm::ForceSignal);
     }
 
     if (isInterior(current_chain_priority_idx) &&
@@ -4072,8 +3788,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             session->refitGP(cold_start);
             // Amplitude is owned by the hyperparameter objective; early
             // training sets can have near-duplicate energies, so a MAD clamp
-            // would collapse the fitted signal. Data-scale runaway is handled
-            // by chainVarianceDemandsUncertaintyHalt.
+            // would collapse the fitted signal.
         } else {
             gp.setHyperparameters(training_obs, atoms_config, cold_start,
                                   cold_start, cold_start);
@@ -4270,11 +3985,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // for the image it evaluates -- so it already tracks the MATLAB
         // reference's `uneval` mask.
         bool frozen_sweep = false;
-        // A zero-step unc_halt feeds freeze plateau detection. Count
-        // consecutive stalls so a confirmed zero-information loop can waive
-        // probes even when entry variance is not pathological.
-        bool prev_outer_zero_step_unc_halt = false;
-        int consecutive_zero_step_unc_halts = 0;
 
         // Interior-position signatures of fixed points seen since the
         // training set last changed; a fixed point recurring at any seen
@@ -4829,21 +4539,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
             bool skip_inner_for_handoff = false;
-            // Image whose gradient std broke the force-signal bound when
-            // the inner loop halted this outer; -1 otherwise. Routes the
-            // acquisition to the violating image (ForceSignal arm).
-            int unc_halt_signal_image = -1;
-            // The inner halt is the force-signal criterion inside the loop
-            // below; it needs no per-outer threshold. The plateau waivers
-            // (late-ridge, freeze) existed to break energy-variance halt
-            // freezes; the signal halt routes an oracle row into the
-            // violating region on every halt, so information grows
-            // monotonically and no waiver machinery is needed.
             //
             // Do not early-exit on non-improving force: the NEB force
             // (spring + tangent projection) is non-conservative, so ||F||
             // is not a merit function. Inner budget remains the configured
-            // cap; unc_halt / trust / drift bound unproductive motion.
+            // cap; trust / drift bound unproductive motion.
             if (skip_inner_after_rejected_hook) {
                 inner_exit = "hook_reject";
             }
@@ -4939,56 +4639,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     !config.eon_inner_mode && trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
-                // CatLearn-style max-uncertainty inner halt
-                // (Garrido Torres et al. 2019, catlearn/optimizer/
-                // local.py:run_max_unc). Halt the inner loop when
-                // max chain ENERGY-variance exceeds
-                // max_inner_chain_uncertainty (eV^2). Energy variance
-                // because it is scale-invariant w.r.t. dof count,
-                // matching CatLearn's per-image uncertainty
-                // semantics. The bound is applied per image, so it
-                // does not scale with the number of beads between
-                // endpoints. The picker
-                // (post-loop) routes the oracle to the high-variance
-                // image at its current chain position; no revert.
-                //
-                // Probe every unc_probe_stride iters (default 5) to
-                // amortise the per-image energy variance probe over
-                // the inner loop. The probe is the dominant cost
-                // when the inner loop runs many iters (each call
-                // takes N image leases that may refit local GPs).
-                // The bound on chain wandering remains within stride
-                // x lbfgs_max_move per probe interval.
-                //
-                // Late-ridge: skip iter==0 only. Freeze: no probes this outer.
-                // Force-signal halt (replaces the CatLearn energy-variance
-                // halt): advance on the GP while every image's predictive
-                // gradient std keeps sigma_F <= max(||F_gp||, conv_tol);
-                // surrender to the oracle at the first image where the
-                // force prediction loses signal. Each halt routes an oracle
-                // row into exactly the region that failed, so halts add
-                // information monotonically and cannot freeze the band the
-                // way the energy-variance criterion did (a fitted amplitude
-                // covering wall rows held that halt true at zero inner
-                // steps for entire runs).
-                if ((config.inner_unc_relative > 0.0 ||
-                     config.max_inner_chain_uncertainty > 0.0) &&
-                    detail::shouldProbeInnerUncHalt(
-                        inner, config.unc_probe_stride,
-                        /*late_ridge_unc_plateau=*/false,
-                        /*freeze_unc_plateau=*/false)) {
-                    std::vector<double> proposal_per_image_grad_var;
-                    probeChainGradientVariance(&proposal_per_image_grad_var,
-                                               /*force_global_only=*/true);
-                    const int signal_image = detail::forceSignalOracleImage(
-                        proposal_per_image_grad_var, path, config.conv_tol,
-                        std::max(0.0, gp.getSigma2()));
-                    if (signal_image >= 0) {
-                        unc_halt_signal_image = signal_image;
-                        inner_exit = "unc_halt";
-                        break;
-                    }
-                }
+                // No variance-based inner halt: the posterior variance says
+                // nothing about force-direction error, and every halt
+                // criterion tried on it froze the band at zero inner steps
+                // (energy-variance: fitted amplitude covering wall rows held
+                // it true forever; gradient-signal: not-yet-observed images
+                // carry prior-scale variance at iteration zero). Excursion
+                // control is geometric: the EMD drift certifier and the
+                // per-step trust gate below bound how far the band may leave
+                // the training data before the oracle is consulted, and the
+                // internal step trust caps each step to the band's own
+                // discretization.
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. The certifier
                 // bisects toward the proposal and commits the largest
@@ -5053,7 +4714,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // stationary kernel with one lengthscale can
                     // represent: the hyperparameter fit flattens the
                     // model (lengthscales at the bound, posterior ==
-                    // prior) and the outer loop spins on unc_halt.
+                    // prior) and the outer loop spins without information gain.
                     (void)projectProposalToOuterTrust(acquisition_positions);
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
@@ -5163,14 +4824,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     break;
                 }
                 ++accepted_inner_steps;
-            }
-            prev_outer_zero_step_unc_halt =
-                std::strcmp(inner_exit, "unc_halt") == 0 &&
-                accepted_inner_steps == 0;
-            if (prev_outer_zero_step_unc_halt) {
-                ++consecutive_zero_step_unc_halts;
-            } else {
-                consecutive_zero_step_unc_halts = 0;
             }
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
@@ -5652,8 +5305,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
-                    max_var_idx, current_chain_priority_idx,
-                    unc_halt_signal_image);
+                    max_var_idx, current_chain_priority_idx);
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // the variance-acquisition tier ONLY; the rejected-trust latch and
             // the CI-activation / frozen-sweep arms preempt it exactly as the
