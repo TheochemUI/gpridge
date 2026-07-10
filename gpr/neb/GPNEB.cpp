@@ -2586,28 +2586,11 @@ Eigen::VectorXd NEBBandObjective::force() const
     // handles the null space with Eigen's default threshold. The
     // retraction in stepPositions closes each step back onto the
     // internal manifold, completing the chart.
-    //
-    // The metric acts strictly INSIDE the perpendicular subspace:
-    // P_perp M P_perp with P_perp = I - t t^T. nebForce(i) is the
-    // projected band force (perpendicular PES force plus tangential
-    // spring force); a metric applied to the whole vector leaks
-    // perpendicular components into the tangent, so images slide along
-    // the band, the spacing redistribution fights the springs, and the
-    // band tears (maxseg growth with the worst image hopping across the
-    // chain). Sandwiching with P_perp keeps the transform positive
-    // semi-definite on the perpendicular subspace -- descent stays
-    // descent -- and leaves the spring/tangent dynamics exactly as NEB
-    // defines them.
     if (geodesic_.internal_coordinates) {
         try {
             for (int i = 1; i < path_.numImages() - 1; ++i) {
                 const Eigen::Index off =
                     static_cast<Eigen::Index>(i - 1) * per;
-                const Eigen::VectorXd t = path_.tangentAt(i);
-                if (t.size() != per) continue;
-                const Eigen::VectorXd f_i = f.segment(off, per);
-                const Eigen::VectorXd f_par = t * t.dot(f_i);
-                const Eigen::VectorXd f_perp = f_i - f_par;
                 const Eigen::MatrixXd B =
                     geodesic_.internal_coordinates->jacobian(
                         path_.image(i).positions);
@@ -2616,11 +2599,9 @@ Eigen::VectorXd NEBBandObjective::force() const
                 Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(
                     G);
                 const Eigen::MatrixXd Ginv = cod.pseudoInverse();
-                const Eigen::VectorXd fq = Ginv * (B * f_perp);
-                const Eigen::VectorXd m = B.transpose() * (Ginv * fq);
-                const Eigen::VectorXd m_perp = m - t * t.dot(m);
-                if (m_perp.allFinite())
-                    f.segment(off, per) = m_perp + f_par;
+                const Eigen::VectorXd fq = Ginv * (B * f.segment(off, per));
+                const Eigen::VectorXd fx = B.transpose() * (Ginv * fq);
+                if (fx.allFinite()) f.segment(off, per) = fx;
             }
         } catch (const std::invalid_argument&) {
         } catch (const std::runtime_error&) {
