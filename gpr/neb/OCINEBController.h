@@ -336,6 +336,10 @@ struct PureLockHopState {
     bool current_chain_certificate, bool ci_is_energy_maximum,
     bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled);
 
+[[nodiscard]] bool shouldUseTrustedRecoveryStalledHandoff(
+    bool trusted_retry_progress_pending,
+    bool trusted_recovery_stalled_handoff);
+
 [[nodiscard]] bool isTrustedRecoveryProgressHandoff(
     bool trusted_recovery_active, double trusted_retry_reject_force,
     double conv_force, double current_threshold, bool ci_posterior_confident,
