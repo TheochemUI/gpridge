@@ -5813,6 +5813,41 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
         /*numImages=*/18, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     SurfaceUpdatedTrapRetryWaitsForTrustedRetryForceLease)
+{
+    using gpr::neb::detail::
+        shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle;
+
+    EXPECT_TRUE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+        /*trap_surface_updated=*/true,
+        /*trusted_recovery_active=*/false,
+        /*trusted_retry_reject_force=*/std::numeric_limits<double>::quiet_NaN(),
+        /*conv_force=*/8.0,
+        /*current_threshold=*/1.33508));
+
+    EXPECT_FALSE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+        /*trap_surface_updated=*/true,
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/4.18111,
+        /*current_threshold=*/1.33508));
+
+    EXPECT_TRUE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+        /*trap_surface_updated=*/true,
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/1.0,
+        /*current_threshold=*/1.33508));
+
+    EXPECT_FALSE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+        /*trap_surface_updated=*/false,
+        /*trusted_recovery_active=*/true,
+        /*trusted_retry_reject_force=*/4.17649,
+        /*conv_force=*/1.0,
+        /*current_threshold=*/1.33508));
+}
+
 TEST(OCINEBControllerTest, TrapRetryTreatsTrainingGrowthAsPosteriorUpdate)
 {
     gpr::neb::OCINEBConfig cfg;

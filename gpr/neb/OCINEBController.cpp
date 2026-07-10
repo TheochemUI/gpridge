@@ -706,6 +706,18 @@ bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
            ci_is_energy_maximum && oie_acquisition_quiet;
 }
 
+bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+    bool trap_surface_updated, bool trusted_recovery_active,
+    double trusted_retry_reject_force, double conv_force,
+    double current_threshold)
+{
+    (void)trusted_recovery_active;
+    (void)trusted_retry_reject_force;
+    (void)conv_force;
+    (void)current_threshold;
+    return trap_surface_updated;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
