@@ -4305,6 +4305,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
+            // Per-outer travel bound: one relaxation may move an image at
+            // most about one inter-image spacing (median adjacent-image
+            // EMD of the current band) before the drift certifier hands
+            // the excursion to the oracle. The adaptive trust radius spans
+            // several image spacings, so a single 100+-step relaxation
+            // inside it can tear the band it started from (fast01 Baker
+            // 05: maxseg 0.3 -> 1.27 within one outer, amplitude then
+            // covering the torn-band rows). The bound is the band's own
+            // discretization -- the same derivation as the per-step
+            // internal trust, applied to the outer excursion.
+            {
+                TrustRadius spacing_metric;
+                spacing_metric.setAtomsConfiguration(atoms_config);
+                spacing_metric.setDistanceMetric(config.trust_metric);
+                std::vector<double> adj;
+                adj.reserve(std::max(0, path.numImages() - 1));
+                EigenMatrix adj_anchor(1, path.image(0).positions.size());
+                for (int i = 0; i + 1 < path.numImages(); ++i) {
+                    adj_anchor.row(0) = path.image(i).positions.transpose();
+                    spacing_metric.setTrainingData(adj_anchor);
+                    const double d = spacing_metric.distanceToTraining(
+                        path.image(i + 1).positions);
+                    if (std::isfinite(d) && d > 0.0) adj.push_back(d);
+                }
+                if (!adj.empty()) {
+                    auto mid = adj.begin() + adj.size() / 2;
+                    std::nth_element(adj.begin(), mid, adj.end());
+                    trust_threshold = std::min(trust_threshold, *mid);
+                }
+            }
             // Scale-free override: replace the fixed/adaptive EMD radius with
             // tau * median EMD pairwise spread, anchored once (first outer with
             // >=2 training rows). sftr.radius() == 0.0 means not yet anchored.
@@ -7520,6 +7550,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         } else {
             result.max_energy_image = path.highestEnergyImageIndex();
+        }
+        // Non-converged exits report from the ANCHOR band -- the best
+        // state the run has MEASURED on the true PES -- never from
+        // whatever mid-excursion band the wall kill happened to catch
+        // (fast01 Baker 05 reported a 16.2 eV phantom while holding a
+        // measured witness band at the correct scale).
+        if (!result.converged && !anchor_positions.empty() &&
+            static_cast<int>(anchor_positions.size()) == path.numImages()) {
+            if (detail::restoreOiePathPositions(
+                    path, anchor_positions,
+                    /*preserve_climbing_marker=*/false)) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    (void)detail::restoreObservedImageIfPresent(
+                        training_obs, path.image(i));
+                }
+                path.computeNEBForces();
+                result.max_energy_image = path.highestEnergyImageIndex();
+            }
         }
         // Forward barrier: E_saddle - E_reactant. The earlier
         // min(reactant, product) variant gave the reverse barrier for
