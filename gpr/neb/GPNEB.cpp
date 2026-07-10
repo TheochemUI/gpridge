@@ -5036,16 +5036,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 ++accepted_inner_steps;
             }
             // Post-relaxation quality gate (ChemGP neb_oie.rs, Koistinen
-            // 2019): a relaxation that ENDS with a worse GP band force than
-            // it started damaged the path -- the surrogate walked the band
-            // toward its own artifacts, and accepting the excursion
-            // re-anchors the next outer there, compounding outer over outer
-            // (Baker 01: quiet CI at outer 102 wrecked to a torn 10.9 eV
-            // band by outer 103). Revert to 10 percent of the displacement:
-            // full revert deadlocks (no new positions -> no new data), the
-            // partial acceptance keeps fresh geometry flowing while capping
-            // the damage of a bad surrogate at a tenth of one
-            // trust-bounded excursion.
+            // 2019): a relaxation is accepted only if it IMPROVED the GP
+            // band force; one that ends worse walked the band toward the
+            // surrogate's own artifacts, and accepting the excursion
+            // re-anchors the next outer there, compounding outer over
+            // outer (measured: eboard5 landed phantom barriers to 35 eV
+            // under 10-percent partial acceptance, whose damage compounds
+            // over a hundred outers). The revert is FULL: unlike the
+            // reference's loop, this one cannot deadlock on an unmoved
+            // band -- the certificate cascade (CI, current-chain,
+            // frozen-sweep arms) and the dimer hook keep buying oracle
+            // rows regardless of band motion, so the band simply waits
+            // until the surrogate demonstrably descends. Band mobility is
+            // thereby self-regulating: frozen while the model is wrong,
+            // free exactly as the model earns it.
             if (!frozen_sweep && accepted_inner_steps > 0 &&
                 std::isfinite(pre_relax_gp_force) &&
                 std::isfinite(max_inner) && max_inner > pre_relax_gp_force) {
@@ -5056,9 +5060,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         outer_start_image_positions[i].size() ==
                             path.image(i).positions.size()) {
                         path.image(i).positions =
-                            outer_start_image_positions[i] +
-                            0.1 * (path.image(i).positions -
-                                   outer_start_image_positions[i]);
+                            outer_start_image_positions[i];
                         path.image(i).evaluated = false;
                         reverted = true;
                     }
