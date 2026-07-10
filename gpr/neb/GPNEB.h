@@ -1042,6 +1042,7 @@ enum class OieOracleSelectionArm {
     None = 0,
     ActivationPriority,
     RejectedProposal,
+    ForceSignal,
     CurrentChainPriority,
     FrozenSweep,
     CurrentClimbingImage,
@@ -1081,10 +1082,19 @@ public:
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0);
 
+    /// ~force_signal_idx~: the image whose predictive gradient std broke
+    /// the one-sigma descent-correctness bound and halted the inner
+    /// relaxation this outer (forceSignalOracleImage), -1 when the inner
+    /// loop exited for any other reason. The halt and the acquisition
+    /// must consume the same quantity: serving any other image leaves the
+    /// halt condition standing and the outer loop livelocks at inner=0
+    /// (Baker 02: 217 consecutive outers oracling the climbing image
+    /// while the violating image kept prior variance).
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
         bool variance_exceeded, int max_var_idx,
-        int current_chain_priority_idx = -1) const;
+        int current_chain_priority_idx = -1,
+        int force_signal_idx = -1) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,

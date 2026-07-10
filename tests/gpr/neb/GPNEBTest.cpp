@@ -3532,6 +3532,53 @@ TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
+TEST(GPNEBTest, ForceSignalHaltRoutesOracleToViolatingImage)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+
+    // The halt's violating image outranks the current-chain certificate
+    // cascade: serving the climbing image instead leaves the halt
+    // condition standing and the outer loop livelocks at inner=0.
+    const auto decision = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::ForceSignal);
+
+    // A violating image that already carries a row at its current
+    // geometry cannot gain information; the cascade decides instead.
+    std::vector<char> observed_now = {1, 0, 0, 1, 1};
+    const gpr::neb::detail::OieOracleTargetPlanner planner_observed(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, observed_now, observed_now,
+        posterior_certified_current, variances);
+    const auto fallback = planner_observed.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
+    EXPECT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+    EXPECT_EQ(fallback.image_index, 2);
+
+    // A rejected-proposal latch still outranks the halt routing.
+    rejected.image_index = 1;
+    rejected.positions = Eigen::VectorXd::Ones(2);
+    const auto latched = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
+    EXPECT_EQ(latched.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
+}
+
 TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
