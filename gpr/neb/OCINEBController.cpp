@@ -823,13 +823,9 @@ bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
                                     bool ci_posterior_confident,
                                     bool ci_is_energy_maximum,
                                     bool oie_acquisition_quiet,
-                                    bool exhausted_recovery_reject_active,
-                                    bool exhausted_recovery_progress_ready)
+                                    bool exhausted_recovery_reject_active)
 {
-    if (exhausted_recovery_reject_active &&
-        !exhausted_recovery_progress_ready) {
-        return false;
-    }
+    if (exhausted_recovery_reject_active) return false;
     return !trusted_retry_progress_pending && current_chain_certificate &&
            !rejected_seed_replay && ci_posterior_confident &&
            ci_is_energy_maximum && oie_acquisition_quiet;
@@ -1412,15 +1408,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !rejected_seed_replay && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_quiet_handoff_stalled_;
-    const bool exhausted_recovery_progress_ready =
-        exhausted_recovery_reject_applies && pure_reject_residual_progress;
     const bool current_chain_certified_handoff =
         detail::isCurrentChainCertifiedHandoff(
             trusted_retry_progress_pending, current_chain_certificate,
             rejected_seed_replay, ci_posterior_confident,
             ci_is_energy_maximum, oie_acquisition_quiet,
-            exhausted_recovery_reject_applies,
-            exhausted_recovery_progress_ready);
+            exhausted_recovery_reject_applies);
     const bool current_chain_under_threshold_handoff =
         !trusted_retry_progress_pending && current_chain_certificate &&
         !rejected_seed_replay && oie_acquisition_quiet &&
@@ -2773,13 +2766,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             diagnostics.exhausted_recovery_reject_active,
                             diagnostics.mmf_reject_climbing_image,
                             static_cast<long>(ci_image_idx));
-                    const bool exhausted_recovery_progress =
-                        exhausted_recovery_gate &&
-                        diagnostics.pure_reject_lock &&
-                        std::isfinite(diagnostics.pure_reject_force) &&
-                        diagnostics.pure_reject_force > 0.0 &&
-                        std::isfinite(conv_force) &&
-                        conv_force < diagnostics.pure_reject_force;
                     std::cout << "[ocineb] gate-skip outer=" << outer_iter
                               << " ci=" << ci_image_idx
                               << " force=" << conv_force
@@ -2801,8 +2787,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      .exhausted_recovery_reject_active
                               << " exhausted_recovery_gate="
                               << exhausted_recovery_gate
-                              << " exhausted_recovery_progress="
-                              << exhausted_recovery_progress
                               << " trusted_retry_force="
                               << diagnostics.trusted_retry_reject_force
                               << " uncert_hook="
@@ -2847,12 +2831,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         diagnostics.exhausted_recovery_reject_active,
                         diagnostics.mmf_reject_climbing_image,
                         static_cast<long>(ci_image_idx));
-                const bool exhausted_recovery_progress =
-                    exhausted_recovery_gate && diagnostics.pure_reject_lock &&
-                    std::isfinite(diagnostics.pure_reject_force) &&
-                    diagnostics.pure_reject_force > 0.0 &&
-                    std::isfinite(conv_force) &&
-                    conv_force < diagnostics.pure_reject_force;
                 std::cout << "[ocineb] gate-fire outer=" << outer_iter
                           << " ci=" << ci_image_idx
                           << " force=" << conv_force
@@ -2871,8 +2849,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.exhausted_recovery_reject_active
                           << " exhausted_recovery_gate="
                           << exhausted_recovery_gate
-                          << " exhausted_recovery_progress="
-                          << exhausted_recovery_progress
                           << " trusted_retry_force="
                           << diagnostics.trusted_retry_reject_force
                           << " uncert_hook="
