@@ -2183,7 +2183,7 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/0.355753, /*oracle_force=*/1.30934,
         /*conv_tol=*/0.0514221, /*inner_conv_tol=*/1.2,
-        /*inner_exit=*/"unc_halt"));
+        /*inner_exit=*/"itercap"));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/0.01, /*oracle_force=*/0.04, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
@@ -2232,68 +2232,6 @@ TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
             /*handoff_threshold=*/0.398152));
 }
 
-TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
-{
-    // Baker 15 plateau shape: var ~1e4, ci 0.32, max 1.82.
-    EXPECT_TRUE(gpr::neb::detail::isLateRidgeUncPlateau(
-        /*ci_active=*/true, /*entry_energy_variance=*/11226.0,
-        /*inner_unc_threshold=*/10.0, /*ci_gp_force=*/0.32,
-        /*max_gp_force=*/1.82));
-    // Baker 19 plateau keeps F_ci O(1) — not this gate (ci < 1 fails).
-    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(true, 548.7, 47.6,
-                                                         6.55449, 13.5761));
-    // Mild over-threshold only — not pathological.
-    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
-        true, /*entry_energy_variance=*/50.0, /*inner_unc_threshold=*/10.0,
-        0.32, 1.82));
-    // CI is worst bead (ratio >= 0.5).
-    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
-        true, 11226.0, 10.0, /*ci_gp_force=*/2.0, /*max_gp_force=*/2.5));
-    // No CI mode.
-    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(false, 11226.0, 10.0,
-                                                         0.32, 1.82));
-    // Baker 17 early: CI accidentally ahead but max_F >> 2*sqrt(var).
-    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
-        true, 330.907, 10.0, /*ci_gp_force=*/0.12, /*max_gp_force=*/262.642));
-}
-
-TEST(GPNEBTest, UncHaltFreezePlateauRequiresPriorStallAndPathologicalVar)
-{
-    // Baker 19 freeze: var~549, prior outer zero-step unc_halt.
-    EXPECT_TRUE(gpr::neb::detail::isUncHaltFreezePlateau(
-        /*entry_energy_variance=*/548.7, /*inner_unc_threshold=*/47.6,
-        /*prev_outer_zero_step_unc_halt=*/true));
-    // No prior stall — early exploration keeps CatLearn halt.
-    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(548.7, 47.6, false));
-    // Mild over-threshold only.
-    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(50.0, 10.0, true));
-    // Confirmed zero-information re-probe loop (two consecutive zero-step
-    // unc_halts): waive even when entry variance is not pathological.
-    EXPECT_TRUE(gpr::neb::detail::isUncHaltFreezePlateau(
-        /*entry_energy_variance=*/0.001, /*inner_unc_threshold=*/0.01,
-        /*prev_outer_zero_step_unc_halt=*/true,
-        /*consecutive_zero_step_unc_halts=*/2));
-    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(
-        0.001, 0.01, true, /*consecutive_zero_step_unc_halts=*/1));
-}
-
-TEST(GPNEBTest, UncHaltProbeIsExcursionOnlyNeverIterZero)
-{
-    // Iteration zero never probes: the halt checks the MOVED band, not
-    // the start point where the previous outer's oracle rows were taken.
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        0, 5, /*late_ridge_plateau=*/false));
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5, true));
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 1, false));
-    // Stride cadence applies once the band has moved.
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, false));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, false));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 1, false));
-    // Freeze disables all probes for the outer.
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        5, 5, false, /*freeze_plateau=*/true));
-}
-
 TEST(GPNEBTest, InternalTrustFromPathSpacingIsMedianAdjacentChange)
 {
     // Two atoms on the x-axis; the band stretches the bond 1.0 -> 1.8, so
@@ -2330,101 +2268,6 @@ TEST(GPNEBTest, InternalTrustLeavesUntraversedPrimitivesUnconstrained)
     ASSERT_EQ(trust.size(), 2);
     EXPECT_NEAR(trust(0), 0.0, 1e-12);
     EXPECT_NEAR(trust(1), 0.25, 1e-12);
-}
-
-TEST(GPNEBTest, ForceSignalOracleImageFlagsWorstSigmaToForceRatio)
-{
-    Eigen::VectorXd init(2), final_state(2);
-    init << 0.0, 0.0;
-    final_state << 4.0, 0.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).gradient = Eigen::VectorXd::Zero(2);
-    }
-    // Strong perpendicular force on every interior image: ||F_gp|| = 1.
-    for (int i = 1; i <= 3; ++i) path.image(i).gradient << 0.0, -1.0;
-    path.computeNEBForces();
-
-    // sigma_F below every ||F_gp||: the surrogate step is more likely right
-    // than wrong everywhere (Phi(||F||/sigma) > Phi(1)); no oracle demand.
-    std::vector<double> grad_var(path.numImages(), 0.01);
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path,
-                                                       /*conv_tol=*/0.05),
-              -1);
-
-    // One image loses force signal (sigma = 2 > ||F|| = 1): flagged.
-    grad_var[2] = 4.0;
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
-              2);
-
-    // Two violators: the worst sigma / max(||F||, conv_tol) ratio wins.
-    grad_var[1] = 9.0;
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
-              1);
-}
-
-TEST(GPNEBTest, ForceSignalOracleImageUsesConvTolFloorNearConvergence)
-{
-    Eigen::VectorXd init(2), final_state(2);
-    init << 0.0, 0.0;
-    final_state << 4.0, 0.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).gradient = Eigen::VectorXd::Zero(2);
-    }
-    // Quiet band: ||F_gp|| = 0 everywhere, so conv_tol is the denominator.
-    path.computeNEBForces();
-
-    // sigma_F below conv_tol: the surrogate resolves forces at the accept
-    // tier even on a quiet band; no demand.
-    std::vector<double> grad_var(path.numImages(), 0.0016);
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path,
-                                                       /*conv_tol=*/0.05),
-              -1);
-
-    // sigma_F above conv_tol at a quiet image: a GP-converged claim there
-    // is unresolvable; demand the oracle.
-    grad_var[3] = 0.01;
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
-              3);
-
-    // Non-finite variance carries no usable force prediction: flagged.
-    grad_var[3] = 0.0016;
-    grad_var[1] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
-              1);
-}
-
-TEST(GPNEBTest, ForceSignalOracleImageSubtractsLikelihoodNoiseFloor)
-{
-    Eigen::VectorXd init(2), final_state(2);
-    init << 0.0, 0.0;
-    final_state << 4.0, 0.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).gradient = Eigen::VectorXd::Zero(2);
-    }
-    path.computeNEBForces();
-
-    // A fully-observed quiet band: the variance trace sits at the
-    // dof * sigma_n^2 likelihood floor (dof = 2 here). The floor is
-    // irreducible by acquisition, so it must not trigger a halt even
-    // when it exceeds conv_tol -- demanding resolution below the model's
-    // own noise floor livelocks the inner loop at iteration zero.
-    const double sigma_n2 = 0.02;  // sigma_floor = 0.2 >> conv_tol
-    std::vector<double> grad_var(path.numImages(), 2.0 * sigma_n2);
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(
-                  grad_var, path, /*conv_tol=*/0.05, sigma_n2),
-              -1);
-
-    // Epistemic variance above the floor at a quiet image: flagged.
-    grad_var[2] = 2.0 * sigma_n2 + 0.01;  // sigma_epi = 0.1 > conv_tol
-    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(
-                  grad_var, path, /*conv_tol=*/0.05, sigma_n2),
-              2);
 }
 
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
@@ -3600,53 +3443,6 @@ TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
     EXPECT_EQ(decision.image_index, 2);
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
-}
-
-TEST(GPNEBTest, ForceSignalHaltRoutesOracleToViolatingImage)
-{
-    std::vector<char> evaluated = {1, 0, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 1};
-    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
-    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
-    gpr::neb::detail::ProposalAcquisitionTarget rejected;
-
-    const gpr::neb::detail::OieOracleTargetPlanner planner(
-        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
-        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
-        variances);
-
-    // The halt's violating image outranks the current-chain certificate
-    // cascade: serving the climbing image instead leaves the halt
-    // condition standing and the outer loop livelocks at inner=0.
-    const auto decision = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm,
-              gpr::neb::detail::OieOracleSelectionArm::ForceSignal);
-
-    // A violating image that already carries a row at its current
-    // geometry cannot gain information; the cascade decides instead.
-    std::vector<char> observed_now = {1, 0, 0, 1, 1};
-    const gpr::neb::detail::OieOracleTargetPlanner planner_observed(
-        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
-        /*ci_idx=*/2, observed_now, observed_now,
-        posterior_certified_current, variances);
-    const auto fallback = planner_observed.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
-    EXPECT_EQ(fallback.arm,
-              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
-    EXPECT_EQ(fallback.image_index, 2);
-
-    // A rejected-proposal latch still outranks the halt routing.
-    rejected.image_index = 1;
-    rejected.positions = Eigen::VectorXd::Ones(2);
-    const auto latched = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/2, /*force_signal_idx=*/3);
-    EXPECT_EQ(latched.arm,
-              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
 }
 
 TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
@@ -8069,60 +7865,5 @@ TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 
 // Cap fitted magnSigma2 by robust training energy variance so a runaway
 // amplitude cannot inflate inner_unc_relative * s2.
-TEST(GPNEBDetailTest, SignalVarianceForUncertaintyHaltCapsRunawayMagnSigma2)
-{
-    // Barrier-scale energies ~ O(1); MAD robust var stays O(1).
-    gpr::Observation obs;
-    obs.E.resize(5, 1);
-    obs.E << 0.0, 0.5, 1.0, 1.5, 2.0;
-    const double robust =
-        gpr::neb::detail::robustEnergyVarianceFromObservations(obs);
-    ASSERT_GT(robust, 0.0);
-    ASSERT_LT(robust, 10.0);
-
-    // Full extrapolation: max_var saturates toward the fitted amplitude and
-    // crosses the relative bound; halt.
-    EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        /*max_var=*/2500.0, /*fit=*/4000.0, /*robust=*/1.0, /*rel=*/0.5));
-    // Partial extrapolation with an inflated fit: variance is well under the
-    // relative bound, so the band keeps relaxing. The MAD-robust comparison
-    // that used to halt here froze bands permanently (MAD discards the wall
-    // rows the amplitude legitimately explains).
-    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        500.0, 4000.0, 1.0, 0.5));
-    // Mild well-trained cell: low max_var, large fit; no halt.
-    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        0.0009, 199.0, 0.33, 0.5));
-    // Standard CatLearn: max_var > relative * fit.
-    EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        60.0, 100.0, 80.0, 0.5));
-    // Fit slightly above robust; chain var below the relative bound; no halt.
-    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        1.07, 88.0, 8.0, 0.5));
-}
-
-TEST(GPNEBDetailTest, SignalVarianceForUncertaintyHaltUsesFitWhenRobustMissing)
-{
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::signalVarianceForUncertaintyHalt(1.5, 0.0), 1.5);
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::signalVarianceForUncertaintyHalt(0.0, 2.0), 2.0);
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::signalVarianceForUncertaintyHalt(0.0, 0.0), 0.0);
-}
-
 // Training-energy MAD is the only amplitude ceiling: pure data scale.
-TEST(GPNEBDetailTest, RobustEnergyVarianceMadOnlyPositiveForSpreadEnergies)
-{
-    gpr::Observation obs;
-    obs.E.resize(5, 1);
-    obs.E << 0.0, 0.5, 1.0, 1.5, 2.0;
-    const double mad = gpr::neb::detail::robustEnergyVarianceMadOnly(obs);
-    EXPECT_GT(mad, 0.0);
-    EXPECT_LT(mad, 10.0);
-    // Flat energies: MAD variance is zero (or near-zero).
-    obs.E << 1.0, 1.0, 1.0, 1.0, 1.0;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::robustEnergyVarianceMadOnly(obs), 0.0);
-}
-
 }  // namespace

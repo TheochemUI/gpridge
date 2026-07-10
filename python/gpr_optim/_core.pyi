@@ -284,9 +284,7 @@ class GPNEBConfig:
     reparam_tol: float
     inner_conv_tol: float
     gp_tol_divisor: float
-    max_inner_chain_uncertainty: float
     inner_unc_relative: float
-    unc_probe_stride: int
     best_path_restart_factor: float
     trust_metric: DistanceMetricType
     use_adaptive_trust: bool

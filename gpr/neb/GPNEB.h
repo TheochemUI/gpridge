@@ -411,47 +411,15 @@ struct GPNEBConfig {
                                    // fixed inner_conv_tol remains the
                                    // lower bound.
 
-    // Inner-loop early-halt on max chain posterior energy variance
-    // (CatLearn max_unc; Garrido Torres et al. 2019). Disabled by
-    // default. CatLearn's 0.3 eV (= 0.09 eV^2) gate is calibrated to
-    // EMT-scale potentials; PET-MAD posterior energy variance sits at
-    // 0.1--500 eV^2 (~1000x larger), so an absolute gate fires on the
-    // first inner step and strangles the surrogate relaxation -- the
-    // band never relaxes on the GP, every GP step costs an oracle
-    // call, and OIE loses its advantage over AIE. The geometric
-    // trust region (trust_metric distance to the training set,
-    // Koistinen 2017/2019) bounds inner-loop wandering instead, and
-    // is scale-invariant. Set > 0 only for EMT-scale benches whose
-    // variance lands near CatLearn's 0.09 eV^2.
-    double max_inner_chain_uncertainty = 0.0;
-
-    // Condition-aware inner halt, scale-relative to the fitted GP signal
-    // variance sigma_f^2 (getMagnSigma2). The inner band relaxation breaks when
-    // the max chain energy variance exceeds inner_unc_relative * sigma_f^2.
-    // The posterior variance saturates at sigma_f^2 in full extrapolation, so
-    // this bounds the inner relaxation to the GP's reliable region
-    // intrinsically
-    // -- it self-calibrates to the signal scale instead of a hand-tuned eV^2
-    // constant (max_inner_chain_uncertainty), and it is what makes a wider
-    // trust floor safe: the relaxation may step further per outer but stops
-    // before it wanders into the ill-conditioned extrapolation region that
-    // stalls the Cholesky/predict. The effective halt is
-    // max(max_inner_chain_uncertainty, inner_unc_relative * sigma_f^2).
-    // Default 0.0 (disabled), matching gprn CLI. Set 0.5 only when
-    // deliberately wanting half-signal extrapolation halt.
-    // 0 disables the relative term.
+    // Relative CI-residual ratio for the MMF hook trigger
+    // (shouldRunOciMmfHookOnCurrentTrueCi): the hook may open when
+    // ci_force <= inner_unc_relative * max_band_force while both sit
+    // above conv_tol. The inner relaxation itself carries no
+    // variance-based halt -- posterior variance says nothing about
+    // force-direction error; excursion control is the geometric EMD
+    // trust/drift certifier plus the internal step trust.
+    // 0 disables the relative trigger term.
     double inner_unc_relative = 0.0;
-
-    // Inner-loop unc-halt probe cadence. Probes max chain energy
-    // variance every unc_probe_stride inner iterations rather than
-    // every iteration. The probe is the dominant cost in late-outer
-    // inner loops where the chain takes many L-BFGS steps (each
-    // probe does N image leases that may refit local GPs).
-    // Wandering remains bounded by stride x lbfgs_max_move per
-    // probe interval. 1 = probe every iter (legacy); higher
-    // amortises cost. Default 5 keeps the bound around 0.5 A
-    // wandering between probes at lbfgs_max_move = 0.1.
-    int unc_probe_stride = 5;
 
     // Best-path-restart guard (CatLearn ML-NEB; analog of
     // CatLearn best-path rewind (activelearning.py check_fmax): track the
@@ -665,30 +633,6 @@ struct OieInnerHandoffPrecheck {
 [[nodiscard]] bool shouldBypassOieInnerForHandoff(
     const OieInnerHandoffPrecheck& state, int accepted_inner_steps);
 
-/// True when entry chain energy variance is pathologically high and the CI
-/// GP NEB force is already much smaller than the band max (Baker 15
-/// classical-ridge plateau). Gates first-iter unc_halt skip only.
-[[nodiscard]] bool isLateRidgeUncPlateau(bool ci_active,
-                                         double entry_energy_variance,
-                                         double inner_unc_threshold,
-                                         double ci_gp_force,
-                                         double max_gp_force);
-
-/// True when entry variance is pathological after a zero-step unc_halt, or
-/// when repeated zero-step unc_halts confirm a zero-information re-probe loop.
-/// Gates first-iter / whole-outer unc_halt skip; combines with late-ridge.
-[[nodiscard]] bool isUncHaltFreezePlateau(
-    double entry_energy_variance, double inner_unc_threshold,
-    bool prev_outer_zero_step_unc_halt,
-    int consecutive_zero_step_unc_halts = 0);
-
-/// CatLearn unc_halt probe cadence. `late_ridge_plateau` skips iter 0 only;
-/// `freeze_plateau` disables probes for the whole outer while trust/drift
-/// still bound motion.
-[[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
-                                           bool late_ridge_plateau,
-                                           bool freeze_plateau = false);
-
 /// Force-ratio best-path restart gate. Always false: best-climb, equal, and
 /// best-path snapshots are restored by explicit priority rather than a free
 /// multiplicative force-ratio threshold.
@@ -852,32 +796,6 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
-
-// Robust variance of finite training energies: chemistry/data scale for the
-// reaction, independent of the fitted magnSigma2.
-[[nodiscard]] double robustEnergyVarianceFromObservations(
-    const gpr::Observation& training_obs);
-
-// Primary CatLearn scale for relative uncertainty (fitted magnSigma2).
-[[nodiscard]] double signalVarianceForUncertaintyHalt(
-    double fitted_magn_sigma2, double robust_training_energy_variance);
-
-// CatLearn relative halt OR data-scale runaway absolute halt (see impl).
-[[nodiscard]] bool chainVarianceDemandsUncertaintyHalt(
-    double max_chain_energy_variance, double fitted_magn_sigma2,
-    double robust_training_energy_variance, double inner_unc_relative);
-
-// Force-signal oracle demand: the interior image with the worst
-// sigma_epi / max(||F_gp||, conv_tol) ratio when any image's EPISTEMIC
-// gradient std (variance trace minus the dof * likelihood-noise floor)
-// exceeds that one-sigma descent-correctness bound, else -1.
-[[nodiscard]] int forceSignalOracleImage(
-    const std::vector<double>& per_image_grad_var, const NEBPath& path,
-    double conv_tol, double likelihood_sigma2 = 0.0);
-
-// MAD-only robust energy variance (clash-resistant; for runaway halt).
-[[nodiscard]] double robustEnergyVarianceMadOnly(
-    const gpr::Observation& training_obs);
 
 [[nodiscard]] double updateInitialForceBaseline(double current_baseline,
                                                 double oracle_force,
@@ -1043,7 +961,6 @@ enum class OieOracleSelectionArm {
     None = 0,
     ActivationPriority,
     RejectedProposal,
-    ForceSignal,
     CurrentChainPriority,
     FrozenSweep,
     CurrentClimbingImage,
@@ -1083,19 +1000,10 @@ public:
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0);
 
-    /// ~force_signal_idx~: the image whose predictive gradient std broke
-    /// the one-sigma descent-correctness bound and halted the inner
-    /// relaxation this outer (forceSignalOracleImage), -1 when the inner
-    /// loop exited for any other reason. The halt and the acquisition
-    /// must consume the same quantity: serving any other image leaves the
-    /// halt condition standing and the outer loop livelocks at inner=0
-    /// (Baker 02: 217 consecutive outers oracling the climbing image
-    /// while the violating image kept prior variance).
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
         bool variance_exceeded, int max_var_idx,
-        int current_chain_priority_idx = -1,
-        int force_signal_idx = -1) const;
+        int current_chain_priority_idx = -1) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,
