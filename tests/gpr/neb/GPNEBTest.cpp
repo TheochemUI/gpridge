@@ -225,12 +225,18 @@ TEST(GPNEBConfigTest, HookReparamIsExplicitConfiguration)
 {
     gpr::neb::GPNEBConfig cfg;
     EXPECT_TRUE(cfg.oie_hook_reparam);
+    EXPECT_TRUE(gpr::neb::detail::shouldScheduleOiePathMotionReparam(
+        cfg, /*path_moved=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldScheduleOieHookReparam(
         cfg, /*hook_moved_chain=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldScheduleOiePathMotionReparam(
+        cfg, /*path_moved=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldScheduleOieHookReparam(
         cfg, /*hook_moved_chain=*/false));
 
     cfg.oie_hook_reparam = false;
+    EXPECT_FALSE(gpr::neb::detail::shouldScheduleOiePathMotionReparam(
+        cfg, /*path_moved=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldScheduleOieHookReparam(
         cfg, /*hook_moved_chain=*/true));
 }
