@@ -6941,7 +6941,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     misfit_probe);
                             }
                             const Eigen::VectorXd pred_grad =
-                                detail::observationGradient(misfit_probe);
+                                observationGradient(misfit_probe);
                             if (pred_grad.size() ==
                                 training_obs.G.row(row).size()) {
                                 const double misfit =
