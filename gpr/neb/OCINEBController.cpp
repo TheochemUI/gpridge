@@ -67,7 +67,7 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
             candidate_saddle_energy < reference_saddle_energy &&
             isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
                                            reactant_energy, product_energy);
-        if (!force_improves) return false;
+        if (!force_improves) return lower_valid_saddle_energy;
         if (!keep_force_improving_burst &&
             acceptance_force_threshold > 0.0 &&
             std::isfinite(acceptance_force_threshold) &&
