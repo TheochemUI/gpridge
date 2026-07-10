@@ -30,6 +30,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "AcquisitionStrategy.h"
@@ -787,6 +788,10 @@ struct OieInnerHandoffPrecheck {
                                                          double conv_tol);
 
 [[nodiscard]] bool hasOieHookConvergenceCertificate(
+    const NEBPath& path, int saddle_index, double energy_force_tol,
+    double mep_force_tol);
+
+[[nodiscard]] std::string oieHookConvergenceRejectionDiagnostic(
     const NEBPath& path, int saddle_index, double energy_force_tol,
     double mep_force_tol);
 
