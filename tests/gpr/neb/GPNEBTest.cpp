@@ -6435,6 +6435,24 @@ TEST(OCINEBControllerTest,
         /*exhausted_recovery_reject_active=*/false));
 }
 
+TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)
+{
+    using gpr::neb::detail::exhaustedRecoveryRejectAppliesToCi;
+
+    EXPECT_TRUE(exhaustedRecoveryRejectAppliesToCi(
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/16, /*climbing_image=*/16));
+    EXPECT_FALSE(exhaustedRecoveryRejectAppliesToCi(
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/16, /*climbing_image=*/10));
+    EXPECT_TRUE(exhaustedRecoveryRejectAppliesToCi(
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/-1, /*climbing_image=*/10));
+    EXPECT_FALSE(exhaustedRecoveryRejectAppliesToCi(
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/16, /*climbing_image=*/16));
+}
+
 TEST(OCINEBControllerTest,
      CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
 {
