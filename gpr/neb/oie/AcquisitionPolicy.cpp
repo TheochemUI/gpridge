@@ -265,36 +265,28 @@ std::vector<double> oieUtility(
     if (m == 0) return util;
 
     const double beta = ucbBeta(outer_iter, static_cast<int>(m));
-    const std::vector<double> z_ev = standardize(ev_int);
     const std::vector<double> z_fv = standardize(fv_int);
     const std::vector<double> z_f = standardize(f_int);
-    // The acquisition drives down the GP's predictive force error, which
-    // decomposes (scripts/oie_acquisition_accuracy_derivation.py, SymPy:
-    // E[(F_true - F_gp)^2] = bias(x)^2 + posterior_var(x)) into a BIAS term and
-    // a VARIANCE term. A pure-variance objective (z_fv + z_ev) sees only the
-    // second term -- it is blind to bias. On the Baker bands the GP runs
-    // over-confident (max_var ~ 1e-4) while still drifting, so bias^2 >> var
-    // (629x in the derivation): the variance channel is a dead signal and the
-    // band collapses to a spurious near-reactant saddle (24_h2cnh: 0.015 vs
-    // 1.741). The bias proxy is the predicted force magnitude |F| (the band is
-    // not relaxed there, so the GP gradient is unresolved/extrapolating) plus
-    // the energy (the saddle locus is where accuracy matters most). A large |F|
-    // that is "shit force" GP extrapolation is exactly what the oracle must
-    // correct, so it belongs in the score. UCB form: exploit the bias proxy,
-    // explore with the variance channels (beta_t schedules the TPE good/bad
-    // density ratio).
-    (void)e_int;  // standardized below only when a confident band max exists
+    // The acquisition objective is FORCE accuracy alone. It decomposes
+    // (scripts/oie_acquisition_accuracy_derivation.py, SymPy:
+    // E[(F_true - F_gp)^2] = bias(x)^2 + force_var(x)) into a BIAS term,
+    // proxied by the predicted force magnitude |F| (an unrelaxed or
+    // extrapolating GP gradient is exactly what the oracle must correct),
+    // and the gradient posterior VARIANCE. Energy variance never enters:
+    // it carries no information about force-direction error, and mixing
+    // it in let over-confident energy channels outvote a drifting force
+    // model. UCB form: exploit the bias proxy, explore the force
+    // variance (beta_t schedules the TPE good/bad density ratio).
+    (void)ev_int;
     for (std::size_t i = 0; i < m; ++i) {
-        // Cold start (no confident band maximum): exploit force-magnitude bias,
-        // explore force/energy variance.
-        util[i] = z_f[i] + beta * (z_fv[i] + 0.5 * z_ev[i]);
+        util[i] = z_f[i] + beta * z_fv[i];
     }
     if (confident) {
-        // A confident band maximum exists: add the saddle-energy locus to the
-        // bias exploit term so the oracle concentrates on resolving the TS.
+        // A confident band maximum exists: weight the saddle locus so the
+        // oracle resolves force accuracy WHERE it decides the barrier.
         const std::vector<double> z_e = standardize(e_int);
         for (std::size_t i = 0; i < m; ++i) {
-            util[i] = (z_e[i] + z_f[i]) + beta * (z_fv[i] + 0.5 * z_ev[i]);
+            util[i] = (z_e[i] + z_f[i]) + beta * z_fv[i];
         }
     }
     return util;
