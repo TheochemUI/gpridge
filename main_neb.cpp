@@ -25,6 +25,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#include <capnp/message.h>
+#endif
+
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
@@ -43,6 +47,10 @@
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
+
+#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+#include "rgpot/NWChemPot/NWChemPot.hpp"
+#endif
 
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
@@ -329,6 +337,9 @@ struct CliArgs {
     bool ls_prior = true;           // --ls-prior (default on; Karvonen)
     bool principled_nugget = true;  // --principled-nugget (Marchildon)
     double kappa_max = 0.0;         // --kappa-max
+    std::string nwchem_basis = "sto-3g";  // --nwchem-basis
+    std::string nwchem_theory = "scf";    // --nwchem-theory
+    std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -617,6 +628,12 @@ CliArgs parseCli(int argc, char** argv)
             a.principled_nugget = bopt(next("--principled-nugget"));
         else if (std::strcmp(argv[i], "--kappa-max") == 0)
             a.kappa_max = std::atof(next("--kappa-max"));
+        else if (std::strcmp(argv[i], "--nwchem-basis") == 0)
+            a.nwchem_basis = next("--nwchem-basis");
+        else if (std::strcmp(argv[i], "--nwchem-theory") == 0)
+            a.nwchem_theory = next("--nwchem-theory");
+        else if (std::strcmp(argv[i], "--nwchem-scf-type") == 0)
+            a.nwchem_scf_type = next("--nwchem-scf-type");
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr
@@ -632,7 +649,9 @@ CliArgs parseCli(int argc, char** argv)
                "[--trace-con neb_trace.con] "
                "[--scalefree-trust true|false] [--scalefree-tau <double>] "
                "[--ls-prior true|false] [--principled-nugget true|false] "
-               "[--kappa-max <double>] [--config params.bin]\n";
+               "[--kappa-max <double>] "
+               "[--nwchem-basis <basis>] [--nwchem-theory <theory>] "
+               "[--nwchem-scf-type <rhf|uhf|xc>] [--config params.bin]\n";
         std::exit(1);
     }
     return a;
@@ -1318,6 +1337,9 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
+#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+    potential_available = potential_available || cli.potential == "nwchem";
+#endif
     if (!potential_available) {
         std::cerr << "unknown potential: " << cli.potential << "\n";
         std::exit(1);
@@ -1331,6 +1353,9 @@ int main(int argc, char** argv)
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
+    const std::string nwchem_basis = cli.nwchem_basis;
+    const std::string nwchem_theory = cli.nwchem_theory;
+    const std::string nwchem_scf_type = cli.nwchem_scf_type;
     auto metatomic_force_quality = std::make_shared<std::atomic<bool>>(false);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -1340,7 +1365,8 @@ int main(int argc, char** argv)
     auto potential_factory = [potential_name, model_path, device,
                               metatomic_rotations, metatomic_so3_policy,
                               metatomic_so3_probe,
-                              metatomic_uncertainty, metatomic_force_quality] {
+                              metatomic_uncertainty, metatomic_force_quality,
+                              nwchem_basis, nwchem_theory, nwchem_scf_type] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -1359,6 +1385,17 @@ int main(int argc, char** argv)
             cfg.method = rgpot::GFNMethod::GFNFF;
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::XTBPot>(cfg));
+        }
+#endif
+#ifdef RGPOT_HAS_NWCHEM_FRONTEND
+        if (potential_name == "nwchem") {
+            ::capnp::MallocMessageBuilder msg;
+            auto params = msg.initRoot<::NWChemParams>();
+            params.setBasis(nwchem_basis);
+            params.setTheory(nwchem_theory);
+            params.setScfType(nwchem_scf_type);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::NWChemPot>(params.asReader()));
         }
 #endif
 #ifdef RGPOT_HAS_METATOMIC
