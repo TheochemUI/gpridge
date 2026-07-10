@@ -5259,6 +5259,32 @@ TEST(OCINEBControllerTest, TrustedRetryRejectRecordsSeedGeometry)
         /*preserve_trusted_recovery_gate=*/false));
 }
 
+TEST(OCINEBControllerTest, TrustedRetryRejectForceDoesNotRatchetOnFailedRetry)
+{
+    using gpr::neb::detail::trustedRetryRejectForceAfterRetry;
+
+    EXPECT_DOUBLE_EQ(trustedRetryRejectForceAfterRetry(
+                         /*preserve_trusted_recovery_gate=*/true,
+                         /*existing_trusted_retry_reject_force=*/
+                         std::numeric_limits<double>::quiet_NaN(),
+                         /*retry_reject_force=*/3.62526),
+                     3.62526);
+    EXPECT_DOUBLE_EQ(trustedRetryRejectForceAfterRetry(
+                         /*preserve_trusted_recovery_gate=*/true,
+                         /*existing_trusted_retry_reject_force=*/3.62526,
+                         /*retry_reject_force=*/3.16273),
+                     3.62526);
+    EXPECT_DOUBLE_EQ(trustedRetryRejectForceAfterRetry(
+                         /*preserve_trusted_recovery_gate=*/true,
+                         /*existing_trusted_retry_reject_force=*/3.62526,
+                         /*retry_reject_force=*/4.05875),
+                     3.62526);
+    EXPECT_FALSE(std::isfinite(trustedRetryRejectForceAfterRetry(
+        /*preserve_trusted_recovery_gate=*/false,
+        /*existing_trusted_retry_reject_force=*/3.62526,
+        /*retry_reject_force=*/3.16273)));
+}
+
 TEST(OCINEBControllerTest, TrustedRecoveryHandbackHarvestsAcceptedRow)
 {
     using gpr::neb::detail::shouldHarvestAcceptedRecoveryObservation;
