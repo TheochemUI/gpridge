@@ -278,6 +278,44 @@ bool chainVarianceDemandsUncertaintyHalt(double max_chain_energy_variance,
                inner_unc_relative * fitted_magn_sigma2;
 }
 
+// Force-signal oracle demand. The inner step p = -P F_gp improves the true
+// objective iff F_true . p > 0; with F_true ~ N(F_gp, sigma_F^2 I) that
+// probability is Phi(||F_gp|| / sigma_F), so the surrogate step is more
+// likely right than wrong exactly while sigma_F <= ||F_gp|| (the one-sigma
+// descent-correctness bound; no free constant). Near convergence
+// ||F_gp|| -> 0 while sigma_F stays positive; there the bar is the
+// acceptance tolerance itself: sigma_F < conv_tol means the surrogate
+// resolves forces below the tolerance the outer loop accepts at, so a
+// GP-converged claim is meaningful. Energy variance never enters: it says
+// nothing about force-direction error, which is what moves the band.
+// Returns the interior image with the worst sigma_F / max(||F||, conv_tol)
+// ratio when any image violates the bound, else -1.
+int forceSignalOracleImage(const std::vector<double>& per_image_grad_var,
+                           const NEBPath& path, double conv_tol)
+{
+    int worst = -1;
+    double worst_ratio = 1.0;
+    const double tol = (std::isfinite(conv_tol) && conv_tol > 0.0)
+                           ? conv_tol
+                           : std::numeric_limits<double>::min();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i >= static_cast<int>(per_image_grad_var.size())) break;
+        const double var = per_image_grad_var[i];
+        const double sigma =
+            std::isfinite(var) ? std::sqrt(std::max(var, 0.0))
+                               : std::numeric_limits<double>::infinity();
+        const double f = path.nebForce(i).norm();
+        const double denom =
+            std::max(std::isfinite(f) ? f : 0.0, tol);
+        const double ratio = sigma / denom;
+        if (ratio > worst_ratio) {
+            worst_ratio = ratio;
+            worst = i;
+        }
+    }
+    return worst;
+}
+
 // Clash-resistant energy scale for the runaway absolute halt only.
 double robustEnergyVarianceMadOnly(const gpr::Observation& training_obs)
 {
@@ -4679,74 +4717,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
             bool skip_inner_for_handoff = false;
-            // Condition-aware inner halt threshold, scale-relative to the GP
-            // signal variance (so it self-calibrates per system). Computed once
-            // per outer; theta is fixed across the inner loop.
-            const double fitted_magn_sigma2 =
-                gp.getSexpAtCovarianceFunction().getMagnSigma2();
-            // Combined (MAD + range) for diagnostics; MAD-only for the
-            // runaway absolute halt so clash-inflated energy spans cannot
-            // disable it.
-            const double robust_energy_var =
-                detail::robustEnergyVarianceFromObservations(training_obs);
-            const double robust_mad_only =
-                detail::robustEnergyVarianceMadOnly(training_obs);
-            const double inner_unc_threshold = [&]() -> double {
-                // Diagnostic single threshold for plateau detection only.
-                // Halt decisions use chainVarianceDemandsUncertaintyHalt.
-                double scaled = 0.0;
-                if (config.inner_unc_relative > 0.0) {
-                    const double s2 = detail::signalVarianceForUncertaintyHalt(
-                        fitted_magn_sigma2, robust_energy_var);
-                    if (std::isfinite(s2) && s2 > 0.0)
-                        scaled = config.inner_unc_relative * s2;
-                }
-                return std::max(config.max_inner_chain_uncertainty, scaled);
-            }();
-            // Late classical-ridge: first-iter unc_halt skip only.
-            // Freeze plateau: whole-outer waive.
-            bool late_ridge_unc_plateau = false;
-            bool freeze_unc_plateau = false;
-            if (inner_unc_threshold > 0.0 && !frozen_sweep) {
-                // Consecutive zero-step unc_halt confirmation applies with or
-                // without CI (pre-activation freezes are real).
-                freeze_unc_plateau = detail::isUncHaltFreezePlateau(
-                    /*entry_energy_variance=*/0.0, inner_unc_threshold,
-                    prev_outer_zero_step_unc_halt,
-                    consecutive_zero_step_unc_halts);
-                if (ci_active) {
-                    std::vector<double> entry_per_image_energy_var;
-                    const auto entry_energy_variance_probe =
-                        probeChainEnergyVariance(&entry_per_image_energy_var,
-                                                 /*force_global_only=*/true);
-                    const int plateau_ci_idx =
-                        detail::selectOieClimbingImageIndex(ci_active, path);
-                    double plateau_ci_force =
-                        std::numeric_limits<double>::infinity();
-                    double plateau_max_force = 0.0;
-                    bool any_force = false;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        const double fi = path.nebForce(i).norm();
-                        if (!std::isfinite(fi)) continue;
-                        any_force = true;
-                        plateau_max_force = std::max(plateau_max_force, fi);
-                        if (i == plateau_ci_idx) plateau_ci_force = fi;
-                    }
-                    if (!any_force)
-                        plateau_max_force =
-                            std::numeric_limits<double>::infinity();
-                    late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
-                        ci_active, entry_energy_variance_probe.first,
-                        inner_unc_threshold, plateau_ci_force,
-                        plateau_max_force);
-                    freeze_unc_plateau =
-                        freeze_unc_plateau ||
-                        detail::isUncHaltFreezePlateau(
-                            entry_energy_variance_probe.first,
-                            inner_unc_threshold, prev_outer_zero_step_unc_halt,
-                            consecutive_zero_step_unc_halts);
-                }
-            }
+            // The inner halt is the force-signal criterion inside the loop
+            // below; it needs no per-outer threshold. The plateau waivers
+            // (late-ridge, freeze) existed to break energy-variance halt
+            // freezes; the signal halt routes an oracle row into the
+            // violating region on every halt, so information grows
+            // monotonically and no waiver machinery is needed.
+            //
             // Do not early-exit on non-improving force: the NEB force
             // (spring + tangent projection) is non-conservative, so ||F||
             // is not a merit function. Inner budget remains the configured
@@ -4868,30 +4845,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // x lbfgs_max_move per probe interval.
                 //
                 // Late-ridge: skip iter==0 only. Freeze: no probes this outer.
+                // Force-signal halt (replaces the CatLearn energy-variance
+                // halt): advance on the GP while every image's predictive
+                // gradient std keeps sigma_F <= max(||F_gp||, conv_tol);
+                // surrender to the oracle at the first image where the
+                // force prediction loses signal. Each halt routes an oracle
+                // row into exactly the region that failed, so halts add
+                // information monotonically and cannot freeze the band the
+                // way the energy-variance criterion did (a fitted amplitude
+                // covering wall rows held that halt true at zero inner
+                // steps for entire runs).
                 if ((config.inner_unc_relative > 0.0 ||
                      config.max_inner_chain_uncertainty > 0.0) &&
                     detail::shouldProbeInnerUncHalt(
-                        inner, config.unc_probe_stride, late_ridge_unc_plateau,
-                        freeze_unc_plateau)) {
-                    std::vector<double> proposal_per_image_energy_var;
-                    const auto proposal_energy_variance_probe =
-                        probeChainEnergyVariance(&proposal_per_image_energy_var,
-                                                 /*force_global_only=*/true);
-                    const double max_var = proposal_energy_variance_probe.first;
-                    bool demand_halt = false;
-                    if (config.inner_unc_relative > 0.0) {
-                        demand_halt =
-                            detail::chainVarianceDemandsUncertaintyHalt(
-                                max_var, fitted_magn_sigma2, robust_mad_only,
-                                config.inner_unc_relative);
-                    }
-                    if (!demand_halt &&
-                        config.max_inner_chain_uncertainty > 0.0 &&
-                        std::isfinite(max_var) &&
-                        max_var > config.max_inner_chain_uncertainty) {
-                        demand_halt = true;
-                    }
-                    if (demand_halt) {
+                        inner, config.unc_probe_stride,
+                        /*late_ridge_unc_plateau=*/false,
+                        /*freeze_unc_plateau=*/false)) {
+                    std::vector<double> proposal_per_image_grad_var;
+                    probeChainGradientVariance(&proposal_per_image_grad_var,
+                                               /*force_global_only=*/true);
+                    const int signal_image = detail::forceSignalOracleImage(
+                        proposal_per_image_grad_var, path, config.conv_tol);
+                    if (signal_image >= 0) {
                         inner_exit = "unc_halt";
                         break;
                     }
