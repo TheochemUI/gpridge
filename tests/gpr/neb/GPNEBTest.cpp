@@ -4680,6 +4680,7 @@ TEST(OCINEBControllerTest,
          /*displacement=*/0.12, /*saddle_energy=*/0.220535,
          /*saddle_certified=*/false},
     };
+    gpr::neb::detail::MmfRecoverySelectionStats stats;
 
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/3.4997,
@@ -4687,18 +4688,28 @@ TEST(OCINEBControllerTest,
                   /*acceptance_force_threshold=*/1.33508,
                   /*keep_force_improving_burst=*/true,
                   /*reference_saddle_energy=*/0.339,
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
+                  &stats),
               -1);
+    EXPECT_EQ(stats.negative_curvature_candidates, 1);
+    EXPECT_EQ(stats.force_improving_candidates, 0);
+    EXPECT_EQ(stats.certified_lower_energy_candidates, 0);
+    EXPECT_EQ(stats.uncertified_lower_energy_candidates, 1);
+    EXPECT_EQ(stats.accepted_candidates, 0);
 
     candidates.front().saddle_certified = true;
+    stats = {};
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/3.4997,
                   /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/1.33508,
                   /*keep_force_improving_burst=*/true,
                   /*reference_saddle_energy=*/0.339,
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
+                  &stats),
               0);
+    EXPECT_EQ(stats.certified_lower_energy_candidates, 1);
+    EXPECT_EQ(stats.accepted_candidates, 1);
 
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/3.4997,
