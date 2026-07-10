@@ -3498,6 +3498,25 @@ TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
         gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
+TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
+{
+    gpr::neb::detail::OieInnerHandoffPrecheck state;
+    state.oie_acquisition_quiet = true;
+    state.current_chain_certificate = true;
+    state.planned_current_chain_or_ci = true;
+    state.trusted_recovery_active = true;
+    state.oie_quiet_handoff_stalled = true;
+    state.ci_force = 2.53433;
+    state.handoff_force_threshold = 0.894799;
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+
+    state.ci_force = 0.812;
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 {
     const gpr::neb::AdaptiveSo3Policy raw_endpoint_policy(false);
