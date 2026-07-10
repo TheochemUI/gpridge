@@ -93,6 +93,10 @@ def run_guide_argv(
         str(model),
         "--device",
         device,
+        "--metatomic-rotations",
+        "8",
+        "--metatomic-so3-policy",
+        "adaptive",
         "--spring-constant",
         "9.72",
         "--spring-constant-min",
@@ -107,13 +111,19 @@ def run_guide_argv(
         "true",
         "--gp-no-output-norm",
         "true",
-        # Leave inner_unc_relative at gprn default 0.0 (disabled). Explicit
-        # 0.5 forced exit=unc_halt thrash on 15_hocl / 19_hnccs (force never
-        # certified despite classical barrier); CLI deliberately defaults off.
+        # RunGuide production table uses 0.5. Terra without this flag (CLI
+        # default 0.0) correlated with 01_hcn multi-minute exit=drift thrash
+        # (bar~9–21 eV). Prefer RunGuide; 15/19 may still fail force cert.
+        "--inner-unc-relative",
+        "0.5",
         "--endpoint-assign",
         "false",
         "--ls-prior",
         "true",
+        # The Baker campaign pins the acquisition instead of relying on the
+        # driver default so FireWorks records carry the selected policy.
+        "--acquisition",
+        "tpe",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
