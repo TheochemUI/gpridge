@@ -588,6 +588,20 @@ bool shouldRecordRejectedSeedForRecoveryGate(
     return preserve_trusted_recovery_gate && !preserve_fi_recovery_gate;
 }
 
+double trustedRetryRejectForceAfterRetry(
+    bool preserve_trusted_recovery_gate,
+    double existing_trusted_retry_reject_force, double retry_reject_force)
+{
+    if (!preserve_trusted_recovery_gate) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (std::isfinite(existing_trusted_retry_reject_force) &&
+        existing_trusted_retry_reject_force > 0.0) {
+        return existing_trusted_retry_reject_force;
+    }
+    return retry_reject_force;
+}
+
 bool shouldHarvestAcceptedRecoveryObservation(bool trusted_recovery_advanced)
 {
     return trusted_recovery_advanced;
@@ -2285,9 +2299,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             trusted_recovery_active_ = preserve_trusted_recovery_gate;
             pure_reject_lock_ = preserve_fi_recovery_gate;
             trusted_retry_reject_force_ =
-                preserve_trusted_recovery_gate
-                    ? threshold_pre_force
-                    : std::numeric_limits<double>::quiet_NaN();
+                detail::trustedRetryRejectForceAfterRetry(
+                    preserve_trusted_recovery_gate,
+                    trusted_retry_reject_force_, threshold_pre_force);
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
             trusted_recovery_active_ = false;

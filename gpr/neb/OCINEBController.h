@@ -275,6 +275,10 @@ struct PureLockHopState {
 [[nodiscard]] bool shouldRecordRejectedSeedForRecoveryGate(
     bool preserve_fi_recovery_gate, bool preserve_trusted_recovery_gate);
 
+[[nodiscard]] double trustedRetryRejectForceAfterRetry(
+    bool preserve_trusted_recovery_gate,
+    double existing_trusted_retry_reject_force, double retry_reject_force);
+
 [[nodiscard]] bool shouldHarvestAcceptedRecoveryObservation(
     bool trusted_recovery_advanced);
 
