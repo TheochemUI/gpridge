@@ -4964,56 +4964,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_drift_image = i;
                     }
                 }
-                // Kernel-support bound (image-count invariant): an image
-                // may relax only while it remains within one kernel
-                // correlation length of SOME training row. The SExpAt
-                // correlation is exp(-r^2/2) in the ARD metric
-                // r^2 = sum_ij ((1/r_ij - 1/r_ij')/l_ij)^2, so r = 1 is
-                // the model's own validity radius -- no free constant, no
-                // dependence on the band discretization. Beyond it the
-                // posterior reverts to the prior and further relaxation
-                // rides artifacts (fast01 Baker 05 tore its band inside
-                // one outer riding exactly such an excursion).
-                int kernel_support_break_image = -1;
-                if (training_obs.R.rows() > 0) {
-                    const gpr::FieldMatrixd& ls_ref =
-                        gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-                    if (ls_ref.size() > 0) {
-                        aux::Distance kernel_distance;
-                        gpr::Coord probe_row;
-                        gpr::FieldMatrixd kd;
-                        for (int i = 1; i < path.numImages() - 1; ++i) {
-                            probe_row.resize(
-                                1, path.image(i).positions.size());
-                            probe_row.row(0) =
-                                path.image(i).positions.transpose();
-                            kernel_distance.dist_at(probe_row,
-                                                    training_obs.R,
-                                                    atoms_config, ls_ref, kd);
-                            double kmin =
-                                std::numeric_limits<double>::infinity();
-                            for (Eigen::Index c = 0; c < kd.cols(); ++c) {
-                                if (std::isfinite(kd(0, c)))
-                                    kmin = std::min(kmin, kd(0, c));
-                            }
-                            if (!(kmin <= 1.0)) {
-                                kernel_support_break_image = i;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (kernel_support_break_image > 0 &&
-                    max_drift_image <= 0) {
-                    max_drift_image = kernel_support_break_image;
-                    max_cumulative_drift = trust_threshold;
-                }
+                // No kernel-metric support leash: bounding relaxation to
+                // one ARD correlation length of a training row couples the
+                // leash to the FITTED lengthscales, and SCG on a freshly
+                // seeded band (rows collinear along the path) fits tiny
+                // perpendicular lengthscales -- the band then cannot take
+                // even one relaxation step before "leaving support"
+                // (asteps=0 with exit=drift from outer 0, 02_hcch seeded)
+                // and the run starves at the wall. Excursion control is
+                // the EMD trust radius to the training set (the per-step
+                // certifier below) plus the per-outer drift throttle
+                // measured here -- both real-distance metrics independent
+                // of the current hyperparameter fit.
                 const bool drift_break =
-                    !config.eon_inner_mode &&
-                    ((trust_threshold > 0.0 &&
-                      max_cumulative_drift > trust_threshold &&
-                      max_drift_image > 0) ||
-                     kernel_support_break_image > 0);
+                    !config.eon_inner_mode && trust_threshold > 0.0 &&
+                    max_cumulative_drift > trust_threshold &&
+                    max_drift_image > 0;
                 // No variance-based inner halt: the posterior variance says
                 // nothing about force-direction error, and every halt
                 // criterion tried on it froze the band at zero inner steps
