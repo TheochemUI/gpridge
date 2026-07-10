@@ -7898,16 +7898,23 @@ TEST(GPNEBDetailTest, SignalVarianceForUncertaintyHaltCapsRunawayMagnSigma2)
     ASSERT_GT(robust, 0.0);
     ASSERT_LT(robust, 10.0);
 
-    // Runaway fitted-signal case: max_var >> data scale, fit inflated.
+    // Full extrapolation: max_var saturates toward the fitted amplitude and
+    // crosses the relative bound; halt.
     EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
-        /*max_var=*/500.0, /*fit=*/4000.0, /*robust=*/1.0, /*rel=*/0.5));
+        /*max_var=*/2500.0, /*fit=*/4000.0, /*robust=*/1.0, /*rel=*/0.5));
+    // Partial extrapolation with an inflated fit: variance is well under the
+    // relative bound, so the band keeps relaxing. The MAD-robust comparison
+    // that used to halt here froze bands permanently (MAD discards the wall
+    // rows the amplitude legitimately explains).
+    EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
+        500.0, 4000.0, 1.0, 0.5));
     // Mild well-trained cell: low max_var, large fit; no halt.
     EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
         0.0009, 199.0, 0.33, 0.5));
     // Standard CatLearn: max_var > relative * fit.
     EXPECT_TRUE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
         60.0, 100.0, 80.0, 0.5));
-    // Fit slightly above robust but chain var still below robust; no halt.
+    // Fit slightly above robust; chain var below the relative bound; no halt.
     EXPECT_FALSE(gpr::neb::detail::chainVarianceDemandsUncertaintyHalt(
         1.07, 88.0, 8.0, 0.5));
 }
