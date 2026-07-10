@@ -336,6 +336,10 @@ struct PureLockHopState {
     double trusted_retry_reject_force, double conv_force,
     double current_threshold);
 
+[[nodiscard]] bool shouldRetireTrustedRetryAfterProgress(
+    bool trusted_recovery_active, double trusted_retry_reject_force,
+    double conv_force, double current_threshold);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
@@ -725,6 +729,7 @@ private:
 
     void saveAdaptiveState(long climbingImage);
     void loadAdaptiveState(long climbingImage);
+    void retireTrustedRetryIfProgressed(double handoff_force);
     void updateThresholdSuccess(double convForce, double newForce);
     void updateThresholdBackoff(double convForce);
 };
