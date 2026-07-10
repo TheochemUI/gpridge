@@ -6413,6 +6413,29 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     CurrentChainCertificateObeysBackoffAfterExhaustedRecoveryReject)
+{
+    using gpr::neb::detail::isCurrentChainCertifiedHandoff;
+
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/false,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*exhausted_recovery_reject_active=*/true));
+    EXPECT_TRUE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/false,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*exhausted_recovery_reject_active=*/false));
+}
+
+TEST(OCINEBControllerTest,
      CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
 {
     gpr::neb::OCINEBConfig cfg;
