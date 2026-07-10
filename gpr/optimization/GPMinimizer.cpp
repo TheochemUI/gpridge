@@ -113,7 +113,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         Observation query;
         query.R.resize(1, d);
         query.R.row(0) = x_curr.transpose();
-        gp.calculatePotential(query);
+        gp.calculatePotentialDispatched(query);
 
         Eigen::VectorXd g_pred = query.G.row(0).transpose();
         double g_norm = g_pred.norm();
@@ -159,7 +159,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             Observation accepted_query;
             accepted_query.R.resize(1, d);
             accepted_query.R.row(0) = x_curr.transpose();
-            gp.calculatePotential(accepted_query);
+            gp.calculatePotentialDispatched(accepted_query);
             if (std::isfinite(accepted_query.E(0, 0)) &&
                 accepted_query.E(0, 0) < result.e_final) {
                 result.x_final = x_curr;
