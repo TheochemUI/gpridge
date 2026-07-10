@@ -110,11 +110,38 @@ struct MmfRecoveryCandidate {
 
 struct MmfRecoverySelectionStats {
     int negative_curvature_candidates = 0;
+    int invalid_candidates = 0;
     int force_improving_candidates = 0;
+    int out_of_trust_candidates = 0;
+    int threshold_rejected_candidates = 0;
+    int no_trust_threshold_rejected_candidates = 0;
     int certified_lower_energy_candidates = 0;
     int uncertified_lower_energy_candidates = 0;
     int accepted_candidates = 0;
 };
+
+struct MmfRecoveryAcceptanceDecision {
+    bool accepted = false;
+    bool finite_input = false;
+    bool force_improves = false;
+    bool has_displacement_trust = false;
+    bool within_displacement_trust = false;
+    bool lower_valid_saddle_energy = false;
+    bool threshold_limited = false;
+    bool threshold_passed = false;
+};
+
+[[nodiscard]] MmfRecoveryAcceptanceDecision classifyMmfRecovery(
+    double pre_force, double recovery_force, double recovery_displacement,
+    double max_displacement, double acceptance_force_threshold,
+    bool keep_force_improving_burst,
+    double reference_saddle_energy =
+        std::numeric_limits<double>::quiet_NaN(),
+    double candidate_saddle_energy =
+        std::numeric_limits<double>::quiet_NaN(),
+    double reactant_energy = std::numeric_limits<double>::quiet_NaN(),
+    double product_energy = std::numeric_limits<double>::quiet_NaN(),
+    bool candidate_saddle_certified = false);
 
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
                                            double recovery_force,
