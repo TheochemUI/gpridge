@@ -683,15 +683,14 @@ bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
                                       bool oie_quiet_handoff_stalled,
                                       bool oie_acquisition_quiet)
 {
+    (void)current_threshold;
     return trusted_recovery_active && ci_posterior_confident &&
            ci_is_energy_maximum && !rejected_seed_replay &&
            current_chain_certificate && oie_quiet_handoff_stalled &&
            oie_acquisition_quiet &&
            std::isfinite(trusted_retry_reject_force) &&
            trusted_retry_reject_force > 0.0 && std::isfinite(conv_force) &&
-           conv_force > 0.0 && conv_force < trusted_retry_reject_force &&
-           std::isfinite(current_threshold) && current_threshold > 0.0 &&
-           conv_force <= current_threshold;
+           conv_force > 0.0 && conv_force < trusted_retry_reject_force;
 }
 
 bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
