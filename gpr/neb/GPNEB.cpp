@@ -3593,6 +3593,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         if (all_evaluated) connecting_path_energy_ceiling = band_max;
     }
+    // The witness band behind the ceiling: rethreading target when an
+    // acceptance is rejected as above-ceiling. It lies on the correct
+    // channel by construction (it is the evaluated connecting path whose
+    // maximum defines the ceiling).
+    std::vector<Eigen::VectorXd> ceiling_witness_positions;
+    if (std::isfinite(connecting_path_energy_ceiling)) {
+        ceiling_witness_positions.reserve(path.numImages());
+        for (int i = 0; i < path.numImages(); ++i) {
+            ceiling_witness_positions.push_back(path.image(i).positions);
+        }
+    }
 
     // Compute initial NEB forces
     path.computeNEBForces();
@@ -7010,12 +7021,51 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // scale.
                 const bool hook_below_path_ceiling =
                     belowPathCeiling(hook_ci_idx);
+                const bool hook_would_certify =
+                    hook_chemistry_quiet ||
+                    detail::shouldAcceptOieHookConvergence(
+                        hook_converged, path, hook_ci_idx, config.conv_tol,
+                        detail::effectiveModelNoiseTolerance(config));
                 const bool hook_certified =
-                    hook_below_path_ceiling &&
-                    (hook_chemistry_quiet ||
-                     detail::shouldAcceptOieHookConvergence(
-                         hook_converged, path, hook_ci_idx, config.conv_tol,
-                         detail::effectiveModelNoiseTolerance(config)));
+                    hook_below_path_ceiling && hook_would_certify;
+                // Above-ceiling rejection reroutes rather than refuses:
+                // the certified-but-too-high saddle proves the search left
+                // the channel, and the witness band that DEFINES the
+                // ceiling is a correct-channel restart. Rethread the whole
+                // band onto the witness (all accumulated rows retained),
+                // so the climb resumes where a lower crossing is known to
+                // exist instead of re-deriving the same wrong saddle until
+                // the wall expires.
+                bool ceiling_rerouted = false;
+                if (hook_would_certify && !hook_below_path_ceiling &&
+                    !ceiling_witness_positions.empty()) {
+                    ceiling_rerouted = true;
+                    if (config.verbose) {
+                        std::cout << "[gp_oie] outer=" << outer
+                                  << " ceiling_reject: E="
+                                  << path.image(hook_ci_idx).energy
+                                  << " ceiling="
+                                  << connecting_path_energy_ceiling
+                                  << "; rethreading onto witness band"
+                                  << std::endl;
+                    }
+                    if (detail::restoreOiePathPositions(
+                            path, ceiling_witness_positions,
+                            /*preserve_climbing_marker=*/false)) {
+                        (void)refreshAllGpPath();
+                        path.computeNEBForces();
+                        band_optimizer.reset();
+                        frozen_sweep = false;
+                        hook_moved_chain = true;
+                        recordLatestClimbRestartSnapshot(
+                            path.highestEnergyImageIndex(),
+                            /*from_drift=*/false);
+                    }
+                    if (config.outer_iter_hook_reject) {
+                        config.outer_iter_hook_reject(path, hook_ci_idx,
+                                                      outer, *session);
+                    }
+                }
                 if (hook_certified) {
                     result.converged = true;
                     result.convergence_status =
@@ -7030,7 +7080,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     push_composition_trace();
                     break;
                 }
-                if (detail::shouldRestoreRejectedOieHookConvergence(
+                if (!ceiling_rerouted &&
+                    detail::shouldRestoreRejectedOieHookConvergence(
                         hook_converged, hook_certified)) {
                     int hook_log_rank = 0;
 #ifdef GPR_HAVE_MPI
