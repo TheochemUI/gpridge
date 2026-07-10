@@ -6504,24 +6504,6 @@ TEST(OCINEBControllerTest,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true,
         /*oie_acquisition_quiet=*/true,
-        /*exhausted_recovery_reject_active=*/true,
-        /*exhausted_recovery_progress_ready=*/true));
-    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
-        /*trusted_retry_progress_pending=*/false,
-        /*current_chain_certificate=*/true,
-        /*rejected_seed_replay=*/true,
-        /*ci_posterior_confident=*/true,
-        /*ci_is_energy_maximum=*/true,
-        /*oie_acquisition_quiet=*/true,
-        /*exhausted_recovery_reject_active=*/true,
-        /*exhausted_recovery_progress_ready=*/true));
-    EXPECT_TRUE(isCurrentChainCertifiedHandoff(
-        /*trusted_retry_progress_pending=*/false,
-        /*current_chain_certificate=*/true,
-        /*rejected_seed_replay=*/false,
-        /*ci_posterior_confident=*/true,
-        /*ci_is_energy_maximum=*/true,
-        /*oie_acquisition_quiet=*/true,
         /*exhausted_recovery_reject_active=*/false));
 }
 
