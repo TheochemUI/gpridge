@@ -3624,6 +3624,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             anchor_positions.push_back(path.image(i).positions);
         }
     }
+    // TRUE max NEB force of the anchor band. The anchor is only ever
+    // replaced by a band whose forces are ORACLE-measured at every
+    // interior image and strictly lower -- surrogate claims never move
+    // the anchor.
+    double anchor_true_max_force = std::numeric_limits<double>::infinity();
+    {
+        bool all_true = path.numImages() > 2;
+        for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
+            all_true = path.image(i).evaluated;
+        }
+        if (all_true) {
+            path.computeNEBForces();
+            double tmax = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double f = path.nebForce(i).norm();
+                if (std::isfinite(f)) tmax = std::max(tmax, f);
+            }
+            anchor_true_max_force = tmax;
+        }
+    }
 
     // Compute initial NEB forces
     path.computeNEBForces();
@@ -5119,14 +5139,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 ++accepted_inner_steps;
             }
-            // The anchor is the seeded witness band, never replaced: a
-            // GP-converged fixed point is no quality guarantee (fast01
-            // Baker 01: one early converged exit on a garbage surface
-            // installed a collapsed 0.41 eV band as the anchor and 199
-            // outers restored to it). Every outer relaxes the witness on
-            // an ever-better model; the relaxed band is the acquisition
-            // proposal and the dimer target, and all progress lives in
-            // the training rows.
+            // True-force anchor update: the anchor moves ONLY to a band
+            // whose forces are oracle-measured at every interior image
+            // and whose true max NEB force strictly beats the anchor's.
+            // Surrogate claims never move it -- a GP-converged fixed
+            // point on a wrong surface installed a collapsed band as the
+            // anchor once (fast01 Baker 01), and GP-force reverts before
+            // that anchored torn states. The frozen sweeps and full-band
+            // confirmations produce exactly the fully-true states this
+            // update consumes.
+            {
+                bool all_true = path.numImages() > 2;
+                for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
+                    all_true = path.image(i).evaluated;
+                }
+                if (all_true) {
+                    path.computeNEBForces();
+                    double tmax = 0.0;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double f = path.nebForce(i).norm();
+                        if (std::isfinite(f)) tmax = std::max(tmax, f);
+                    }
+                    if (tmax < anchor_true_max_force) {
+                        anchor_true_max_force = tmax;
+                        anchor_positions.clear();
+                        anchor_positions.reserve(path.numImages());
+                        for (int i = 0; i < path.numImages(); ++i) {
+                            anchor_positions.push_back(
+                                path.image(i).positions);
+                        }
+                    }
+                }
+            }
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze
