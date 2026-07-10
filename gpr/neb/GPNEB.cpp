@@ -832,10 +832,16 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+bool shouldScheduleOiePathMotionReparam(const GPNEBConfig& config,
+                                        bool path_moved)
+{
+    return config.oie_hook_reparam && path_moved;
+}
+
 bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
                                   bool hook_moved_chain)
 {
-    return config.oie_hook_reparam && hook_moved_chain;
+    return shouldScheduleOiePathMotionReparam(config, hook_moved_chain);
 }
 
 int configuredGpInnerLimit(int max_inner_iter_gp)
@@ -6665,8 +6671,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_max_step)) {
                     recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                      /*from_drift=*/false);
-                    hook_reparam_pending = true;
-                    hook_reparam_anchor_idx = conv_ci_idx;
+                    if (detail::shouldScheduleOiePathMotionReparam(config,
+                                                                    true)) {
+                        hook_reparam_pending = true;
+                        hook_reparam_anchor_idx = conv_ci_idx;
+                    }
                     frozen_sweep = false;
                     band_optimizer.reset();
                 }
@@ -6917,8 +6926,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             config.conv_tol, band_max_step)) {
                         recordLatestClimbRestartSnapshot(
                             hook_ci_idx, /*from_drift=*/false);
-                        if (detail::shouldScheduleOieHookReparam(config,
-                                                                  true)) {
+                        if (detail::shouldScheduleOiePathMotionReparam(config,
+                                                                        true)) {
                             hook_reparam_pending = true;
                             hook_reparam_anchor_idx = hook_ci_idx;
                         }
