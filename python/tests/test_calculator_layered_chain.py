@@ -163,6 +163,8 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.hyperparameter_objective = HyperparameterObjectiveMode.LOO
     cfg.gp_warm_start_max_iter = 8
     cfg.max_inner_iter_gp = 123
+    cfg.oie_fixed_point_reparam = False
+    cfg.oie_hook_reparam = False
     cfg.lbfgs_max_move = 0.07
     cfg.lbfgs_memory = 9
     cfg.reparam_period = 4
@@ -203,6 +205,8 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.hyperparameter_objective == HyperparameterObjectiveMode.LOO
     assert cfg.gp_warm_start_max_iter == 8
     assert cfg.max_inner_iter_gp == 123
+    assert cfg.oie_fixed_point_reparam is False
+    assert cfg.oie_hook_reparam is False
     assert cfg.lbfgs_max_move == 0.07
     assert cfg.lbfgs_memory == 9
     assert cfg.reparam_period == 4

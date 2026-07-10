@@ -152,6 +152,7 @@ struct CliArgs {
         gpr::neb::kDefaultGpOieInnerIterations;  // --neb-max-inner-iter
     bool oie_fixed_point_reparam =
         true;  // --oie-fixed-point-reparam true|false
+    bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
     double lbfgs_max_move = 0.1;  // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;        // --neb-lbfgs-memory
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
@@ -380,6 +381,8 @@ CliArgs parseCli(int argc, char** argv)
             a.neb_max_inner_iter = std::atoi(next("--neb-max-inner-iter"));
         else if (std::strcmp(argv[i], "--oie-fixed-point-reparam") == 0)
             a.oie_fixed_point_reparam = bopt(next("--oie-fixed-point-reparam"));
+        else if (std::strcmp(argv[i], "--oie-hook-reparam") == 0)
+            a.oie_hook_reparam = bopt(next("--oie-hook-reparam"));
         else if (std::strcmp(argv[i], "--neb-lbfgs-max-move") == 0)
             a.lbfgs_max_move = std::atof(next("--neb-lbfgs-max-move"));
         else if (std::strcmp(argv[i], "--neb-lbfgs-memory") == 0)
@@ -622,6 +625,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-reparam true|false] "
+               "[--oie-hook-reparam true|false] "
                "[--output gpr_neb_out.h5] [--write-con neb.con] "
                "[--acquisition priorityCascade|tpe|psbax|ucb|imspe|ei|"
                "max_variance|thompson] [--trace-band-history true] "
@@ -1455,6 +1459,7 @@ int main(int argc, char** argv)
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
     config.oie_fixed_point_reparam = cli.oie_fixed_point_reparam;
+    config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
     config.lbfgs_memory = cli.lbfgs_memory;
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
