@@ -25,6 +25,7 @@
 #include <numeric>
 #include <random>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -1353,6 +1354,69 @@ bool hasOieHookConvergenceCertificate(const NEBPath& path, int saddle_index,
             ? mep_force_tol
             : energy_force_tol;
     return ciAdjacentPerpendicularForceConverged(path, saddle_index, force_tol);
+}
+
+std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
+                                                  int saddle_index,
+                                                  double energy_force_tol,
+                                                  double mep_force_tol)
+{
+    struct Residual {
+        bool present = false;
+        double value = std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const bool saddle_energy_ok = hasTruePesSaddleEnergyCertificate(
+        path, saddle_index, energy_force_tol,
+        /*force_quiet_adjacent=*/true);
+    const double force_tol =
+        (std::isfinite(mep_force_tol) && mep_force_tol > 0.0)
+            ? mep_force_tol
+            : energy_force_tol;
+    auto residual_at = [&](int image_idx) {
+        Residual residual;
+        if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+            return residual;
+        }
+        const auto& img = path.image(image_idx);
+        if (!img.evaluated || img.gradient.size() == 0) {
+            return residual;
+        }
+        Eigen::VectorXd tau = path.tangentAt(image_idx);
+        const double tn = tau.norm();
+        Eigen::VectorXd f_perp = -img.gradient;
+        if (tn > 0.0) {
+            tau /= tn;
+            f_perp -= f_perp.dot(tau) * tau;
+        }
+        residual.present = true;
+        residual.value = f_perp.lpNorm<Eigen::Infinity>();
+        return residual;
+    };
+    const Residual left = residual_at(saddle_index - 1);
+    const Residual right = residual_at(saddle_index + 1);
+    bool adj_perp_ok = true;
+    for (const Residual& residual: {left, right}) {
+        if (residual.present && !(residual.value < force_tol)) {
+            adj_perp_ok = false;
+        }
+    }
+    std::ostringstream os;
+    os << "saddle_index=" << saddle_index
+       << " saddle_energy_ok=" << (saddle_energy_ok ? 1 : 0)
+       << " adj_perp_ok=" << (adj_perp_ok ? 1 : 0)
+       << " energy_tol=" << energy_force_tol << " mep_tol=" << force_tol;
+    auto write_residual = [&](const char* label, const Residual& residual) {
+        os << ' ' << label << '=';
+        if (residual.present) {
+            os << residual.value;
+        } else {
+            os << "missing";
+        }
+    };
+    write_residual("left_perp_linf", left);
+    write_residual("right_perp_linf", right);
+    return os.str();
 }
 
 bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
@@ -6890,6 +6954,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (detail::shouldRestoreRejectedOieHookConvergence(
                         hook_converged, hook_certified)) {
+                    int hook_log_rank = 0;
+#ifdef GPR_HAVE_MPI
+                    int hook_log_mpi_up = 0;
+                    MPI_Initialized(&hook_log_mpi_up);
+                    if (hook_log_mpi_up)
+                        MPI_Comm_rank(MPI_COMM_WORLD, &hook_log_rank);
+#endif
+                    if (config.verbose && hook_log_rank == 0) {
+                        std::cout
+                            << "[gp_oie] outer=" << outer
+                            << " hook_reject: "
+                            << detail::oieHookConvergenceRejectionDiagnostic(
+                                   path, hook_ci_idx, config.conv_tol,
+                                   detail::effectiveModelNoiseTolerance(config))
+                            << std::endl;
+                    }
                     if (detail::restoreOiePathPositions(
                             path, pre_hook_positions,
                             /*preserve_climbing_marker=*/ci_active)) {
