@@ -2395,6 +2395,36 @@ TEST(GPNEBTest, ForceSignalOracleImageUsesConvTolFloorNearConvergence)
               1);
 }
 
+TEST(GPNEBTest, ForceSignalOracleImageSubtractsLikelihoodNoiseFloor)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.computeNEBForces();
+
+    // A fully-observed quiet band: the variance trace sits at the
+    // dof * sigma_n^2 likelihood floor (dof = 2 here). The floor is
+    // irreducible by acquisition, so it must not trigger a halt even
+    // when it exceeds conv_tol -- demanding resolution below the model's
+    // own noise floor livelocks the inner loop at iteration zero.
+    const double sigma_n2 = 0.02;  // sigma_floor = 0.2 >> conv_tol
+    std::vector<double> grad_var(path.numImages(), 2.0 * sigma_n2);
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(
+                  grad_var, path, /*conv_tol=*/0.05, sigma_n2),
+              -1);
+
+    // Epistemic variance above the floor at a quiet image: flagged.
+    grad_var[2] = 2.0 * sigma_n2 + 0.01;  // sigma_epi = 0.1 > conv_tol
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(
+                  grad_var, path, /*conv_tol=*/0.05, sigma_n2),
+              2);
+}
+
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldInvalidateOieClimbRestartSnapshot(
