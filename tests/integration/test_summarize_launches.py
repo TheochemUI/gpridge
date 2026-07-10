@@ -42,3 +42,15 @@ def test_higher_converged_barrier_is_wrong_saddle():
         summarize = _load_summarize_launches(script)
 
         assert summarize.class_ok("20_hconh3_cation", 0.60, "yes") == "WRONG"
+
+
+def test_baker_rotation_labels_have_known_barrier_classes():
+    cases = [
+        ("19_hnccs", 0.4525),
+        ("21_acrolein_rot", 0.333),
+        ("25_hcnh2", 2.657),
+    ]
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        for label, barrier in cases:
+            assert summarize.class_ok(label, barrier, "yes") == "OK"
