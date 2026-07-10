@@ -2571,6 +2571,25 @@ TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
         /*hook_converged=*/false, /*hook_certified=*/true));
 }
 
+TEST(GPNEBTest, EnergyCertifiedHookRejectCanRethreadPath)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainRejectedOieHookSaddleForRethread(
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*saddle_energy_ok=*/true, /*adjacent_mep_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainRejectedOieHookSaddleForRethread(
+        /*hook_converged=*/true, /*hook_certified=*/true,
+        /*saddle_energy_ok=*/true, /*adjacent_mep_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainRejectedOieHookSaddleForRethread(
+        /*hook_converged=*/false, /*hook_certified=*/false,
+        /*saddle_energy_ok=*/true, /*adjacent_mep_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainRejectedOieHookSaddleForRethread(
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*saddle_energy_ok=*/false, /*adjacent_mep_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainRejectedOieHookSaddleForRethread(
+        /*hook_converged=*/true, /*hook_certified=*/false,
+        /*saddle_energy_ok=*/true, /*adjacent_mep_ok=*/true));
+}
+
 TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
