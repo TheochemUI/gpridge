@@ -740,6 +740,10 @@ struct OieInnerHandoffPrecheck {
 [[nodiscard]] bool shouldRestoreRejectedOieHookConvergence(
     bool hook_converged, bool hook_certified);
 
+[[nodiscard]] bool shouldRetainRejectedOieHookSaddleForRethread(
+    bool hook_converged, bool hook_certified, bool saddle_energy_ok,
+    bool adjacent_mep_ok);
+
 [[nodiscard]] bool shouldSkipOieInnerAfterRejectedHookConvergence(
     bool hook_converged, bool hook_certified);
 
