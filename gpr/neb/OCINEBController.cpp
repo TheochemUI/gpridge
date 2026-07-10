@@ -712,11 +712,25 @@ bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     double current_threshold)
 {
     if (!trap_surface_updated) return false;
+    if (!trusted_recovery_active) return true;
     const bool trusted_retry_progress_pending =
-        trusted_recovery_active && std::isfinite(trusted_retry_reject_force) &&
+        std::isfinite(trusted_retry_reject_force) &&
         trusted_retry_reject_force > 0.0;
-    if (!trusted_retry_progress_pending) return true;
+    if (!trusted_retry_progress_pending) return false;
     return std::isfinite(conv_force) && conv_force > 0.0 &&
+           std::isfinite(current_threshold) && current_threshold > 0.0 &&
+           conv_force <= current_threshold;
+}
+
+bool shouldRetireTrustedRetryAfterProgress(bool trusted_recovery_active,
+                                           double trusted_retry_reject_force,
+                                           double conv_force,
+                                           double current_threshold)
+{
+    return trusted_recovery_active &&
+           std::isfinite(trusted_retry_reject_force) &&
+           trusted_retry_reject_force > 0.0 && std::isfinite(conv_force) &&
+           conv_force > 0.0 && conv_force < trusted_retry_reject_force &&
            std::isfinite(current_threshold) && current_threshold > 0.0 &&
            conv_force <= current_threshold;
 }
@@ -1147,6 +1161,7 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
     }
+    retireTrustedRetryIfProgressed(handoff_force);
     if (baselineSet()) {
         // eOn adaptive: baseline is fixed at first seed until a burst updates
         // the threshold via success/backoff. Do not chase every lower residual.
@@ -1171,6 +1186,18 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         }
     }
     initBaseline(handoff_force);
+}
+
+void OCINEBController::retireTrustedRetryIfProgressed(double handoff_force)
+{
+    if (!detail::shouldRetireTrustedRetryAfterProgress(
+            trusted_recovery_active_, trusted_retry_reject_force_,
+            handoff_force, current_threshold_)) {
+        return;
+    }
+    trusted_retry_reject_force_ =
+        std::numeric_limits<double>::quiet_NaN();
+    trap_surface_updated_ = false;
 }
 
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
