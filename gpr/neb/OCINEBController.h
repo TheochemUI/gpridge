@@ -321,7 +321,7 @@ struct PureLockHopState {
 
 [[nodiscard]] bool isTrustedRecoveryProgressHandoff(
     bool trusted_recovery_active, double trusted_retry_reject_force,
-    double conv_force, bool ci_posterior_confident,
+    double conv_force, double current_threshold, bool ci_posterior_confident,
     bool ci_is_energy_maximum, bool rejected_seed_replay,
     bool current_chain_certificate, bool oie_quiet_handoff_stalled,
     bool oie_acquisition_quiet);
