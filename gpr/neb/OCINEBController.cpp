@@ -759,8 +759,10 @@ bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
                                     bool rejected_seed_replay,
                                     bool ci_posterior_confident,
                                     bool ci_is_energy_maximum,
-                                    bool oie_acquisition_quiet)
+                                    bool oie_acquisition_quiet,
+                                    bool exhausted_recovery_reject_active)
 {
+    if (exhausted_recovery_reject_active) return false;
     return !trusted_retry_progress_pending && current_chain_certificate &&
            !rejected_seed_replay && ci_posterior_confident &&
            ci_is_energy_maximum && oie_acquisition_quiet;
@@ -1152,6 +1154,8 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.soft_quiet_blocked_after_reject = soft_quiet_blocked_after_reject_;
     state.uncertified_hook_reject_active = uncertified_hook_reject_active_;
     state.oie_quiet_handoff_stalled = oie_quiet_handoff_stalled_;
+    state.exhausted_recovery_reject_active =
+        exhausted_recovery_reject_active_;
     state.best_oie_quiet_handoff_force = best_oie_quiet_handoff_force_;
     state.trusted_retry_reject_force = trusted_retry_reject_force_;
     state.cached_mode = cached_mode_;
@@ -1168,6 +1172,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         soft_quiet_blocked_after_reject_ = false;
         uncertified_hook_reject_active_ = false;
         oie_quiet_handoff_stalled_ = false;
+        exhausted_recovery_reject_active_ = false;
         best_oie_quiet_handoff_force_ =
             std::numeric_limits<double>::quiet_NaN();
         trusted_retry_reject_force_ =
@@ -1186,6 +1191,8 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     uncertified_hook_reject_active_ =
         it->second.uncertified_hook_reject_active;
     oie_quiet_handoff_stalled_ = it->second.oie_quiet_handoff_stalled;
+    exhausted_recovery_reject_active_ =
+        it->second.exhausted_recovery_reject_active;
     best_oie_quiet_handoff_force_ =
         it->second.best_oie_quiet_handoff_force;
     trusted_retry_reject_force_ = it->second.trusted_retry_reject_force;
@@ -1320,6 +1327,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             rejected_seed_replay, current_chain_certificate,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet);
     const bool stale_rejected_seed_handoff =
+        !exhausted_recovery_reject_active_ &&
         !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
         !rejected_seed_replay && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
@@ -1328,7 +1336,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::isCurrentChainCertifiedHandoff(
             trusted_retry_progress_pending, current_chain_certificate,
             rejected_seed_replay, ci_posterior_confident,
-            ci_is_energy_maximum, oie_acquisition_quiet);
+            ci_is_energy_maximum, oie_acquisition_quiet,
+            exhausted_recovery_reject_active_);
     const bool current_chain_under_threshold_handoff =
         !trusted_retry_progress_pending && current_chain_certificate &&
         !rejected_seed_replay && oie_acquisition_quiet &&
@@ -1514,6 +1523,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     pure_reject_lock_ = false;
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
+    exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -1532,6 +1542,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
     force_improving_recovery_active_ = false;
+    exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -2337,6 +2348,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         trusted_recovery_active_ =
             detail::shouldKeepTrustedRecoveryGateAfterAdvance(
                 result.trusted_recovery_advanced, force_improved);
+        exhausted_recovery_reject_active_ = false;
         trusted_retry_reject_force_ =
             std::numeric_limits<double>::quiet_NaN();
         if (force_improved && adaptive_threshold_seeded &&
@@ -2360,6 +2372,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 result.recovery_selection_exhausted);
         if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
             updateThresholdBackoff(threshold_pre_force);
+            exhausted_recovery_reject_active_ =
+                result.recovery_selection_exhausted;
         }
         // Snapshot PRE-burst training size: rejected bursts may still stage
         // dimer rows; the information gate must wait for OIE (or a later
@@ -2379,6 +2393,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             soft_quiet_blocked_after_reject_ = true;
             force_improving_recovery_active_ = preserve_fi_recovery_gate;
             trusted_recovery_active_ = preserve_trusted_recovery_gate;
+            exhausted_recovery_reject_active_ = false;
             pure_reject_lock_ = preserve_fi_recovery_gate;
             trusted_retry_reject_force_ =
                 detail::trustedRetryRejectForceAfterRetry(
@@ -2387,6 +2402,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
             trusted_recovery_active_ = false;
+            exhausted_recovery_reject_active_ =
+                result.recovery_selection_exhausted;
             trusted_retry_reject_force_ =
                 std::numeric_limits<double>::quiet_NaN();
             pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
@@ -2670,6 +2687,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.force_improving_recovery_active
                               << " trusted_recovery="
                               << diagnostics.trusted_recovery_active
+                              << " exhausted_recovery_reject="
+                              << diagnostics
+                                     .exhausted_recovery_reject_active
                               << " trusted_retry_force="
                               << diagnostics.trusted_retry_reject_force
                               << " uncert_hook="
@@ -2723,6 +2743,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.force_improving_recovery_active
                           << " trusted_recovery="
                           << diagnostics.trusted_recovery_active
+                          << " exhausted_recovery_reject="
+                          << diagnostics.exhausted_recovery_reject_active
                           << " trusted_retry_force="
                           << diagnostics.trusted_retry_reject_force
                           << " uncert_hook="
