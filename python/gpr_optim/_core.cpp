@@ -1004,10 +1004,7 @@ NB_MODULE(_core, m) {
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
       .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
-      .def_rw("max_inner_chain_uncertainty",
-              &gpr::neb::GPNEBConfig::max_inner_chain_uncertainty)
       .def_rw("inner_unc_relative", &gpr::neb::GPNEBConfig::inner_unc_relative)
-      .def_rw("unc_probe_stride", &gpr::neb::GPNEBConfig::unc_probe_stride)
       .def_rw("best_path_restart_factor",
               &gpr::neb::GPNEBConfig::best_path_restart_factor)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)

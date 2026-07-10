@@ -170,9 +170,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.reparam_period = 4
     cfg.reparam_tol = 0.3
     cfg.gp_tol_divisor = 4.0
-    cfg.max_inner_chain_uncertainty = 0.2
     cfg.inner_unc_relative = 0.6
-    cfg.unc_probe_stride = 3
     cfg.best_path_restart_factor = 1.5
 
     assert cfg.climbing_image_converged_only is False
@@ -212,9 +210,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.reparam_period == 4
     assert cfg.reparam_tol == 0.3
     assert cfg.gp_tol_divisor == 4.0
-    assert cfg.max_inner_chain_uncertainty == 0.2
     assert cfg.inner_unc_relative == 0.6
-    assert cfg.unc_probe_stride == 3
     assert cfg.best_path_restart_factor == 1.5
 
 
