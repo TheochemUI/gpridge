@@ -365,7 +365,8 @@ struct PureLockHopState {
 [[nodiscard]] bool isCurrentChainCertifiedHandoff(
     bool trusted_retry_progress_pending, bool current_chain_certificate,
     bool rejected_seed_replay, bool ci_posterior_confident,
-    bool ci_is_energy_maximum, bool oie_acquisition_quiet);
+    bool ci_is_energy_maximum, bool oie_acquisition_quiet,
+    bool exhausted_recovery_reject_active = false);
 
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
@@ -539,6 +540,7 @@ struct OCINEBDiagnostics {
     bool oie_quiet_handoff_stalled = false;
     bool force_improving_recovery_active = false;
     bool trusted_recovery_active = false;
+    bool exhausted_recovery_reject_active = false;
     double trusted_retry_reject_force =
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
@@ -687,6 +689,7 @@ public:
                 oie_quiet_handoff_stalled_,
                 force_improving_recovery_active_,
                 trusted_recovery_active_,
+                exhausted_recovery_reject_active_,
                 trusted_retry_reject_force_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
@@ -704,6 +707,7 @@ private:
         bool soft_quiet_blocked_after_reject = false;
         bool uncertified_hook_reject_active = false;
         bool oie_quiet_handoff_stalled = false;
+        bool exhausted_recovery_reject_active = false;
         double best_oie_quiet_handoff_force =
             std::numeric_limits<double>::quiet_NaN();
         double trusted_retry_reject_force =
@@ -747,6 +751,7 @@ private:
     bool oie_quiet_handoff_stalled_ = false;
     bool force_improving_recovery_active_ = false;
     bool trusted_recovery_active_ = false;
+    bool exhausted_recovery_reject_active_ = false;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =
