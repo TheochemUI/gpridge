@@ -1711,12 +1711,16 @@ int main(int argc, char** argv)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
 
-    // Independent restarts within the wall budget: the search dynamics
-    // are chaotic, so per-attempt success is a Bernoulli draw; k
-    // independent attempts within the same budget raise the success
-    // probability to 1 - (1-p)^k. Each attempt gets a fresh session and
-    // GP and a shifted deterministic acquisition seed, so a single
-    // attempt stays bitwise reproducible while attempts differ.
+    // Restarts within the wall budget are Bayesian continuations: the
+    // band resets to the deterministic interpolated chain and the
+    // controller state (locks, thresholds, reject latches) is rebuilt,
+    // while the session keeps every oracle row -- the posterior only
+    // gains information across attempts. Discarding the training set
+    // would re-pay the initial design and re-explore regions the GP
+    // already resolves; with the data retained the restored band costs
+    // zero oracle calls (restoreObservedImageIfPresent) and the shifted
+    // deterministic acquisition seed still decorrelates the attempt's
+    // search trajectory.
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
@@ -1741,9 +1745,6 @@ int main(int argc, char** argv)
                       << elapsed_now << "s of " << cli.max_wall_seconds
                       << "s)" << std::endl;
             const auto attempt_t0 = std::chrono::steady_clock::now();
-            session_owner =
-                std::make_unique<gpr::neb::ActiveLearningSession>();
-            session_owner->gp_setup = config.gp_setup;
             config.acquisition_seed_offset =
                 restart_attempt * (config.max_outer_iter + 1);
             config.attempt_wall_seconds =
