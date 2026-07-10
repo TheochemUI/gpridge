@@ -1743,18 +1743,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
-    // The OCI burst always runs a FRESH local surrogate (the standalone gprd
-    // path: AtomicDimer fits its own theta on the oracle rows it gathers around
-    // the CI). Leasing the session/band GP re-uses its band-wide length scale,
-    // whose smoothed local curvature gives the dimer a spurious min-mode at the
-    // CI -- the burst then rotates onto a non-reaction mode and every recovery
-    // phase is rejected, so a high-DOF CI never reaches its saddle. The fresh
-    // fit resolves the local saddle curvature from true forces (as classical
-    // OCI-NEB does on the true PES); harvested rows stage back to sharpen the
-    // band GP. ~trap_detected~ still flags the GP-over-confident-but-inaccurate
-    // case used below to relax the band-tangent leash.
-    const bool lease_session_gp = false;
-    (void)per_image_ready;
+    // The burst leases the SESSION GP by default: it is warm on the band's
+    // accumulated rows around the CI, so the dimer runs on the surrogate and
+    // pays the oracle only for validation. Bootstrapping a fresh local
+    // surrogate re-learns the neighbourhood from new oracle rows on EVERY
+    // burst (~28 calls each; Baker 01 spent 449 of its 642 calls inside 16
+    // bursts, 70 percent of the budget, versus the ~35-call budget of a
+    // whole standalone GP-dimer search). The fresh fit remains the escape
+    // for the trapped case: trap_detected marks the session GP as
+    // over-confident-but-inaccurate at the CI (its smoothed curvature
+    // produced a spurious GP-quiet min-mode), where re-using it would send
+    // the dimer down the same wrong mode.
+    const bool lease_session_gp = has_gp && !trap_detected;
     if (lease_session_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
