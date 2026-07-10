@@ -2603,7 +2603,7 @@ Eigen::VectorXd NEBBandObjective::force() const
             for (int i = 1; i < path_.numImages() - 1; ++i) {
                 const Eigen::Index off =
                     static_cast<Eigen::Index>(i - 1) * per;
-                const Eigen::VectorXd t = path_.tangent(i);
+                const Eigen::VectorXd t = path_.tangentAt(i);
                 if (t.size() != per) continue;
                 const Eigen::VectorXd f_i = f.segment(off, per);
                 const Eigen::VectorXd f_par = t * t.dot(f_i);
