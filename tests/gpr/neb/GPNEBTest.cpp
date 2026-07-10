@@ -2292,6 +2292,71 @@ TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
         5, 5, false, /*freeze_plateau=*/true));
 }
 
+TEST(GPNEBTest, ForceSignalOracleImageFlagsWorstSigmaToForceRatio)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    // Strong perpendicular force on every interior image: ||F_gp|| = 1.
+    for (int i = 1; i <= 3; ++i) path.image(i).gradient << 0.0, -1.0;
+    path.computeNEBForces();
+
+    // sigma_F below every ||F_gp||: the surrogate step is more likely right
+    // than wrong everywhere (Phi(||F||/sigma) > Phi(1)); no oracle demand.
+    std::vector<double> grad_var(path.numImages(), 0.01);
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path,
+                                                       /*conv_tol=*/0.05),
+              -1);
+
+    // One image loses force signal (sigma = 2 > ||F|| = 1): flagged.
+    grad_var[2] = 4.0;
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
+              2);
+
+    // Two violators: the worst sigma / max(||F||, conv_tol) ratio wins.
+    grad_var[1] = 9.0;
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
+              1);
+}
+
+TEST(GPNEBTest, ForceSignalOracleImageUsesConvTolFloorNearConvergence)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    // Quiet band: ||F_gp|| = 0 everywhere, so conv_tol is the denominator.
+    path.computeNEBForces();
+
+    // sigma_F below conv_tol: the surrogate resolves forces at the accept
+    // tier even on a quiet band; no demand.
+    std::vector<double> grad_var(path.numImages(), 0.0016);
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path,
+                                                       /*conv_tol=*/0.05),
+              -1);
+
+    // sigma_F above conv_tol at a quiet image: a GP-converged claim there
+    // is unresolvable; demand the oracle.
+    grad_var[3] = 0.01;
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
+              3);
+
+    // Non-finite variance carries no usable force prediction: flagged.
+    grad_var[3] = 0.0016;
+    grad_var[1] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr::neb::detail::forceSignalOracleImage(grad_var, path, 0.05),
+              1);
+}
+
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldInvalidateOieClimbRestartSnapshot(

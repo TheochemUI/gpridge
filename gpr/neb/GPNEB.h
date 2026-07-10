@@ -867,6 +867,13 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     double max_chain_energy_variance, double fitted_magn_sigma2,
     double robust_training_energy_variance, double inner_unc_relative);
 
+// Force-signal oracle demand: the interior image with the worst
+// sigma_F / max(||F_gp||, conv_tol) ratio when any image's predictive
+// gradient std exceeds that one-sigma descent-correctness bound, else -1.
+[[nodiscard]] int forceSignalOracleImage(
+    const std::vector<double>& per_image_grad_var, const NEBPath& path,
+    double conv_tol);
+
 // MAD-only robust energy variance (clash-resistant; for runaway halt).
 [[nodiscard]] double robustEnergyVarianceMadOnly(
     const gpr::Observation& training_obs);
