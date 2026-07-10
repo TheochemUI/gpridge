@@ -7081,6 +7081,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (!recurring) {
+                        if (!config.oie_fixed_point_reparam) {
+                            if (config.verbose && log_rank == 0) {
+                                std::cout
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: reparam disabled; "
+                                       "stopping unconverged"
+                                    << std::endl;
+                            }
+                            break;
+                        }
                         // A fixed point is a discretization the outer map
                         // cannot improve: a kinked image stuck in a wall
                         // blocks both relaxation (trust-bounded) and

@@ -322,6 +322,9 @@ struct GPNEBConfig {
                                        // relaxation budget. The loop also
                                        // stops on GP-force, uncertainty,
                                        // drift, and trust certificates.
+    bool oie_fixed_point_reparam =
+        true;  // Reparametrize the band once when the OIE outer map reaches a
+               // fixed point without a CI certificate.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
                                      // nebmmf reference config:
