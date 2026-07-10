@@ -6131,12 +6131,19 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
-     CurrentChainCertificateOverridesTrustedRetryPending)
+     CurrentChainCertificateWaitsDuringTrustedRetryPending)
 {
     using gpr::neb::detail::isCurrentChainCertifiedHandoff;
 
-    EXPECT_TRUE(isCurrentChainCertifiedHandoff(
+    EXPECT_FALSE(isCurrentChainCertifiedHandoff(
         /*trusted_retry_progress_pending=*/true,
+        /*current_chain_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true,
+        /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(isCurrentChainCertifiedHandoff(
+        /*trusted_retry_progress_pending=*/false,
         /*current_chain_certificate=*/true,
         /*rejected_seed_replay=*/false,
         /*ci_posterior_confident=*/true,
