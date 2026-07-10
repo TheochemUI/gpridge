@@ -675,6 +675,7 @@ bool isTrustedRecoveryStalledHandoff(bool trusted_recovery_active,
 bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
                                       double trusted_retry_reject_force,
                                       double conv_force,
+                                      double current_threshold,
                                       bool ci_posterior_confident,
                                       bool ci_is_energy_maximum,
                                       bool rejected_seed_replay,
@@ -688,7 +689,9 @@ bool isTrustedRecoveryProgressHandoff(bool trusted_recovery_active,
            oie_acquisition_quiet &&
            std::isfinite(trusted_retry_reject_force) &&
            trusted_retry_reject_force > 0.0 && std::isfinite(conv_force) &&
-           conv_force > 0.0 && conv_force < trusted_retry_reject_force;
+           conv_force > 0.0 && conv_force < trusted_retry_reject_force &&
+           std::isfinite(current_threshold) && current_threshold > 0.0 &&
+           conv_force <= current_threshold;
 }
 
 bool isCurrentChainCertifiedHandoff(bool trusted_retry_progress_pending,
@@ -1210,7 +1213,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool trusted_recovery_progress_handoff =
         detail::isTrustedRecoveryProgressHandoff(
             trusted_recovery_active_, trusted_retry_reject_force_, convForce,
-            ci_posterior_confident, ci_is_energy_maximum,
+            current_threshold_, ci_posterior_confident, ci_is_energy_maximum,
             rejected_seed_replay, current_chain_certificate,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet);
     const bool stale_rejected_seed_handoff =
