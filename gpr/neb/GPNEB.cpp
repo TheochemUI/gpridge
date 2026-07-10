@@ -3572,6 +3572,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
 
+    // Connecting-path energy ceiling: a fully evaluated band IS a
+    // discretized path from reactant to product, so its true-PES maximum
+    // bounds the MEP saddle from above -- any certified saddle above the
+    // ceiling provably is not the minimal crossing, because this band
+    // already witnesses a lower one. Available for free when the phase-1
+    // chain seed evaluated every image.
+    double connecting_path_energy_ceiling =
+        std::numeric_limits<double>::infinity();
+    {
+        bool all_evaluated = path.numImages() > 2;
+        double band_max = -std::numeric_limits<double>::infinity();
+        for (int i = 0; i < path.numImages(); ++i) {
+            if (!path.image(i).evaluated ||
+                !std::isfinite(path.image(i).energy)) {
+                all_evaluated = false;
+                break;
+            }
+            band_max = std::max(band_max, path.image(i).energy);
+        }
+        if (all_evaluated) connecting_path_energy_ceiling = band_max;
+    }
+
     // Compute initial NEB forces
     path.computeNEBForces();
 
@@ -4203,6 +4225,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_reparam_anchor_idx = -1;
                 }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
+                        // Connecting-path ceiling test shared by every acceptance
+            // branch: the seeded initial band bounds the MEP saddle from
+            // above; a certified saddle above it is a stationary point of
+            // the wrong channel.
+            const auto belowPathCeiling = [&](int saddle_idx) {
+                if (!std::isfinite(connecting_path_energy_ceiling)) {
+                    return true;
+                }
+                if (saddle_idx <= 0 || saddle_idx >= path.numImages() - 1 ||
+                    !std::isfinite(path.image(saddle_idx).energy)) {
+                    return false;
+                }
+                const double slack =
+                    (config.oracle_energy_noise_rms &&
+                     std::isfinite(*config.oracle_energy_noise_rms) &&
+                     *config.oracle_energy_noise_rms > 0.0)
+                        ? *config.oracle_energy_noise_rms
+                        : 0.0;
+                return path.image(saddle_idx).energy <=
+                       connecting_path_energy_ceiling + slack;
+            };
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
             if (training_obs.R.rows() > 0) {
@@ -6626,6 +6669,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 detail::ciAdjacentPerpendicularForceConverged(
                                     path, best_climb_ci_idx, model_noise_tol);
                             if (rest_energy_ok && rest_adj_ok &&
+                                belowPathCeiling(best_climb_ci_idx) &&
                                 std::isfinite(rest_ci_f) &&
                                 rest_ci_f < model_noise_tol) {
                                 result.converged = true;
@@ -6646,7 +6690,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             }
                         }
                     }
-                } else if (adj_perp_ok) {
+                } else if (adj_perp_ok && belowPathCeiling(conv_ci_idx)) {
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
@@ -6667,7 +6711,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const bool mep_ok = max_oracle_force < model_noise_tol;
                 const bool ci_ok =
                     !ci_active || ci_force_now < model_noise_tol;
-                if (mep_ok && ci_ok &&
+                if (mep_ok && ci_ok && belowPathCeiling(conv_ci_idx) &&
                     (!ci_active || ci_true_saddle_energy_ok)) {
                     result.converged = true;
                     result.convergence_status =
@@ -6956,11 +7000,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::isfinite(hook_ci_force_linf) &&
                     std::isfinite(config.conv_tol) &&
                     hook_ci_force_linf < config.conv_tol;
+                // Connecting-path ceiling: the seeded initial band is a
+                // true-PES path from reactant to product, so its maximum
+                // bounds the MEP saddle from above. A dimer-certified
+                // saddle above the ceiling is a genuine stationary point
+                // of the WRONG channel (board24q accepted Baker 01 at a
+                // 14.2 eV "barrier" against a 2.3 eV seeded-band maximum).
+                // Oracle energy noise widens the bound by its own measured
+                // scale.
+                const bool hook_below_path_ceiling =
+                    belowPathCeiling(hook_ci_idx);
                 const bool hook_certified =
-                    hook_chemistry_quiet ||
-                    detail::shouldAcceptOieHookConvergence(
-                        hook_converged, path, hook_ci_idx, config.conv_tol,
-                        detail::effectiveModelNoiseTolerance(config));
+                    hook_below_path_ceiling &&
+                    (hook_chemistry_quiet ||
+                     detail::shouldAcceptOieHookConvergence(
+                         hook_converged, path, hook_ci_idx, config.conv_tol,
+                         detail::effectiveModelNoiseTolerance(config)));
                 if (hook_certified) {
                     result.converged = true;
                     result.convergence_status =
