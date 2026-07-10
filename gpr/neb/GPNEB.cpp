@@ -2678,7 +2678,13 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         (internal_trust > 0.0 || derived_trust) &&
         geodesic_.internal_coordinates != nullptr;
 
-    if (!geodesic_.enabled && !constrained_step) return positions + step;
+    const bool min_distance_capped =
+        geodesic_.min_distance_ratio_limit > 0.0 &&
+        geodesic_.min_distance_ratio_limit < 1.0 && geodesic_.n_atoms > 1;
+
+    if (!geodesic_.enabled && !constrained_step && !min_distance_capped) {
+        return positions + step;
+    }
     if (positions.size() != step.size()) return positions + step;
     const Eigen::Index per = imageDof();
     if (per <= 0 || per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
@@ -2692,6 +2698,35 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
              offset += per) {
             const Eigen::VectorXd p = positions.segment(offset, per);
             Eigen::VectorXd s = step.segment(offset, per);
+            if (min_distance_capped) {
+                // Minimum-distance step limit (Eq. 5.3): cap every atom's
+                // displacement at 0.5 * (1 - r_limit) * d_min so one step
+                // cannot close any interatomic contact below
+                // r_limit * d_min. This is the anti-clash brake the
+                // feature-space trust radius cannot provide: a wall
+                // geometry oracled once poisons the amplitude fit for the
+                // rest of the run.
+                double d_min2 = std::numeric_limits<double>::infinity();
+                for (int a = 0; a + 1 < geodesic_.n_atoms; ++a) {
+                    for (int b = a + 1; b < geodesic_.n_atoms; ++b) {
+                        const double d2 =
+                            (p.segment(3 * a, 3) - p.segment(3 * b, 3))
+                                .squaredNorm();
+                        d_min2 = std::min(d_min2, d2);
+                    }
+                }
+                if (std::isfinite(d_min2) && d_min2 > 0.0) {
+                    const double cap =
+                        0.5 * (1.0 - geodesic_.min_distance_ratio_limit) *
+                        std::sqrt(d_min2);
+                    double max_disp = 0.0;
+                    for (int a = 0; a < geodesic_.n_atoms; ++a) {
+                        max_disp = std::max(max_disp,
+                                            s.segment(3 * a, 3).norm());
+                    }
+                    if (max_disp > cap && cap > 0.0) s *= cap / max_disp;
+                }
+            }
             if (constrained_step) {
                 // MaxInternalStep trust region: scale the Cartesian step so
                 // no linearised internal-coordinate change exceeds its trust
@@ -2720,7 +2755,11 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                     if (worst_ratio > 1.0) s /= worst_ratio;
                 }
             }
-            if (geodesic_.internal_coordinates) {
+            if (!geodesic_.enabled && !constrained_step) {
+                // Min-distance cap only: plain Cartesian step, no
+                // geodesic retraction semantics were requested.
+                trial.segment(offset, per) = p + s;
+            } else if (geodesic_.internal_coordinates) {
                 trial.segment(offset, per) =
                     geodesic_.internal_coordinates->retractLinearized(p, s);
             } else {
@@ -4350,6 +4389,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::internalTrustFromPathSpacing(
                         path, *geodesic_options.internal_coordinates);
             }
+            geodesic_options.min_distance_ratio_limit =
+                config.trust_ratio_at_limit;
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;

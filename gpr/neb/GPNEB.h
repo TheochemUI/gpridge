@@ -1142,6 +1142,13 @@ struct NEBBandObjectiveGeodesicOptions {
     std::vector<char> moving_atoms;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
+    // Minimum-interatomic-distance step limit (Goswami 2026 Eq. 5.3, r_limit
+    // in [0, 1)): each atom's displacement is capped at
+    // 0.5 * (1 - r_limit) * d_min, so a single step cannot close any contact
+    // below r_limit * d_min. The trust radius catches feature-space
+    // extrapolation; this catches the physically unacceptable geometry the
+    // feature-space metric can miss. <= 0 disables.
+    double min_distance_ratio_limit = 0.0;
     // Per-primitive internal trust radii derived from the band's own
     // discretization (internalTrustFromPathSpacing): a relaxation step may
     // change each internal by about one inter-image spacing before it jumps
