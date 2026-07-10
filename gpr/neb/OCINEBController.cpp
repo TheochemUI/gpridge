@@ -2399,6 +2399,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 diagnostics.oie_quiet_handoff_stalled;
             state.rejected_seed_replay = rejected_seed_replay;
             state.planned_current_chain_or_ci = planned_current_chain_or_ci;
+            state.ci_force = ci_force;
+            state.handoff_force_threshold = diagnostics.current_threshold;
             (void)kappa;
             return detail::shouldBypassOieInnerForHandoff(
                 state, /*accepted_inner_steps=*/0);
