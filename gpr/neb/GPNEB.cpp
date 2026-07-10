@@ -4669,6 +4669,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
             int accepted_inner_steps = 0;
+            // GP band force at relaxation entry, for the post-relaxation
+            // revert comparison (Koistinen path-quality gate).
+            double pre_relax_gp_force = std::numeric_limits<double>::infinity();
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
@@ -4724,6 +4727,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = "refresh_fail";
                     break;
                 }
+                if (inner == 0) pre_relax_gp_force = max_inner;
                 if (relaxation_inner < effective_inner_conv_tol &&
                     max_inner < chain_inner_conv_tol) {
                     inner_exit = "converged";
@@ -4998,6 +5002,40 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     break;
                 }
                 ++accepted_inner_steps;
+            }
+            // Post-relaxation quality gate (ChemGP neb_oie.rs, Koistinen
+            // 2019): a relaxation that ENDS with a worse GP band force than
+            // it started damaged the path -- the surrogate walked the band
+            // toward its own artifacts, and accepting the excursion
+            // re-anchors the next outer there, compounding outer over outer
+            // (Baker 01: quiet CI at outer 102 wrecked to a torn 10.9 eV
+            // band by outer 103). Revert to 10 percent of the displacement:
+            // full revert deadlocks (no new positions -> no new data), the
+            // partial acceptance keeps fresh geometry flowing while capping
+            // the damage of a bad surrogate at a tenth of one
+            // trust-bounded excursion.
+            if (!frozen_sweep && accepted_inner_steps > 0 &&
+                std::isfinite(pre_relax_gp_force) &&
+                std::isfinite(max_inner) && max_inner > pre_relax_gp_force) {
+                bool reverted = false;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (i < static_cast<int>(
+                                outer_start_image_positions.size()) &&
+                        outer_start_image_positions[i].size() ==
+                            path.image(i).positions.size()) {
+                        path.image(i).positions =
+                            outer_start_image_positions[i] +
+                            0.1 * (path.image(i).positions -
+                                   outer_start_image_positions[i]);
+                        path.image(i).evaluated = false;
+                        reverted = true;
+                    }
+                }
+                if (reverted) {
+                    (void)refreshAllGpPath();
+                    band_optimizer.reset();
+                    inner_exit = "revert";
+                }
             }
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
