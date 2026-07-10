@@ -604,10 +604,16 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // test fixture; it just isn't on the production hot path.
             if (rff_features_ > 0 && rff_model_.isBuilt() &&
                 !zblPriorMeanActive()) {
+                // The RFF model trains on the raw observation and centers
+                // internally on its own e_ref_, so its predict already
+                // returns PHYSICAL energies. Return before the y_mean_ /
+                // y_scale_ un-normalization below, matching the
+                // rff_replaces_exact_ arm above; falling through applies
+                // the output transform a second time.
                 calculatePotentialRFF(image1);
-            } else {
-                calculatePotential(image1);
+                return;
             }
+            calculatePotential(image1);
             break;
         case UncertaintyMode::SVGD:
             calculatePotentialSVGD(image1);

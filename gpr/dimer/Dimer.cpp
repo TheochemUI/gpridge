@@ -441,7 +441,12 @@ void Dimer::calculatePotential(const uint8_t potential,
         case POTENTIAL_GP:
             gpr::assertMsg(gpr_model != nullptr,
                            "Error! NULL pointer is passed!");
-            gpr_model->calculatePotential(image1);
+            // Dispatched predict: the inner calculatePotential returns the
+            // standardized residual E~ = (E - y_mean_)/y_scale_; only the
+            // dispatched wrapper restores physical units and the prior
+            // mean. The dimer's energies meet raw oracle energies in the
+            // saddle certificates, so they must be physical.
+            gpr_model->calculatePotentialDispatched(image1);
             break;
 
         // This case is used in unit tests
