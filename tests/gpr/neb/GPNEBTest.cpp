@@ -4587,9 +4587,38 @@ TEST(OCINEBControllerTest, RecoverySelectionStatsExplainRejectedImprovers)
     EXPECT_EQ(stats.negative_curvature_candidates, 3);
     EXPECT_EQ(stats.force_improving_candidates, 2);
     EXPECT_EQ(stats.out_of_trust_candidates, 1);
+    EXPECT_EQ(stats.directional_out_of_trust_candidates, 0);
     EXPECT_EQ(stats.threshold_rejected_candidates, 1);
     EXPECT_EQ(stats.uncertified_lower_energy_candidates, 1);
     EXPECT_EQ(stats.accepted_candidates, 0);
+}
+
+TEST(OCINEBControllerTest,
+     RecoveryPhaseSelectorCanUseOutOfTrustDirectionalProgress)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-0.8, /*recovery_force=*/0.4,
+         /*displacement=*/0.7},
+        {/*phase=*/1, /*curvature=*/-0.4, /*recovery_force=*/1.2,
+         /*displacement=*/0.1},
+    };
+    gpr::neb::detail::MmfRecoverySelectionStats stats;
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.2,
+                  /*keep_force_improving_burst=*/false,
+                  /*reference_saddle_energy=*/
+                  std::numeric_limits<double>::quiet_NaN(),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
+                  &stats,
+                  /*allow_directional_out_of_trust_recovery=*/true),
+              0);
+    EXPECT_EQ(stats.negative_curvature_candidates, 2);
+    EXPECT_EQ(stats.force_improving_candidates, 1);
+    EXPECT_EQ(stats.out_of_trust_candidates, 1);
+    EXPECT_EQ(stats.directional_out_of_trust_candidates, 1);
+    EXPECT_EQ(stats.accepted_candidates, 1);
 }
 
 TEST(OCINEBControllerTest, RecoveryUsesLocalPathSpacingAsTrustRadius)
