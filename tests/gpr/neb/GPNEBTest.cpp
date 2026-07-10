@@ -5288,6 +5288,23 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
         /*rejected_helped_handback=*/true, MMFRejectKind::UncertifiedPath));
 }
 
+TEST(OCINEBControllerTest,
+     TrustedRecoveryRetryBacksOffWhenSelectionExhausted)
+{
+    using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
+
+    EXPECT_FALSE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false, gpr::neb::MMFRejectKind::None,
+        /*recovery_selection_exhausted=*/true));
+    EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
+        /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
+        /*force_improved=*/false, /*trusted_recovery_advanced=*/false,
+        /*rejected_helped_handback=*/false, gpr::neb::MMFRejectKind::None,
+        /*recovery_selection_exhausted=*/false));
+}
+
 TEST(OCINEBControllerTest, TrustedRetryRejectRecordsSeedGeometry)
 {
     using gpr::neb::detail::shouldRecordRejectedSeedForRecoveryGate;
