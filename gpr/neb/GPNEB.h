@@ -592,6 +592,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] double oieSaddleForceConfirmationDeficit(
     int saddle_candidate_idx, const NEBPath& path, double conv_tol);
 
+[[nodiscard]] bool shouldRequestOieSaddleForceConfirmation(
+    double predicted_force, double convergence_force_tolerance);
+
 [[nodiscard]] double oieSaddleNeighborhoodCertificateDeficit(
     int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,

@@ -584,6 +584,15 @@ double oieSaddleForceConfirmationDeficit(int saddle_candidate_idx,
     return force / conv_tol;
 }
 
+bool shouldRequestOieSaddleForceConfirmation(
+    const double predicted_force, const double convergence_force_tolerance)
+{
+    return predicted_force >= 0.0 && std::isfinite(predicted_force) &&
+           convergence_force_tolerance > 0.0 &&
+           std::isfinite(convergence_force_tolerance) &&
+           predicted_force <= convergence_force_tolerance;
+}
+
 double oieSaddleNeighborhoodCertificateDeficit(
     int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
@@ -5598,11 +5607,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::oieSaddleCertificateDeficit(
                     ci_candidate_idx, path, per_image_var, config.conv_tol,
                     uncertainty_threshold);
-            if (ci_active) {
-                ci_certificate_deficit = std::max(
-                    ci_certificate_deficit,
-                    detail::oieSaddleForceConfirmationDeficit(
-                        ci_candidate_idx, path, config.conv_tol));
+            if (ci_active && ci_candidate_idx > 0 &&
+                ci_candidate_idx < path.numImages() - 1) {
+                const double candidate_force =
+                    path.nebForce(ci_candidate_idx).norm();
+                const double force_confirmation_tol =
+                    detail::effectiveModelNoiseTolerance(config);
+                if (detail::shouldRequestOieSaddleForceConfirmation(
+                        candidate_force, force_confirmation_tol)) {
+                    ci_certificate_deficit = std::max(
+                        ci_certificate_deficit,
+                        detail::oieSaddleForceConfirmationDeficit(
+                            ci_candidate_idx, path, force_confirmation_tol));
+                }
             }
             const double current_chain_certificate_deficit = [&]() -> double {
                 if (saddle_handoff_needs_ci_oracle) {
