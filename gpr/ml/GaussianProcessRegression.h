@@ -508,6 +508,10 @@ public:
         const PreparedHssvdHessianVector& prepared,
         const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
+    [[nodiscard]] bool applyMeanHessianBlockHssvd(
+        const PreparedHssvdHessianVector& prepared,
+        const Eigen::MatrixXd& directions,
+        Eigen::MatrixXd& hessian_block) const;
 
     /**
      * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).
@@ -2411,6 +2415,10 @@ private:
         const Eigen::VectorXd& predict_weights,
         const Eigen::MatrixXd& force_jacobian_weights,
         PreparedHssvdHessianVector& prepared) const;
+    [[nodiscard]] bool applyMeanHessianBlockHssvdImpl(
+        const PreparedHssvdHessianVector& prepared,
+        const Eigen::MatrixXd& directions,
+        Eigen::MatrixXd& hessian_block) const;
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
     // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
     // compute inverse-distance descriptors q + Jacobian dq/dx per config, map
