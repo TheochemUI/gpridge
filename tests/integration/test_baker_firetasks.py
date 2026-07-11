@@ -1,5 +1,6 @@
-import importlib.util
 import hashlib
+import importlib.util
+import json
 import sys
 import types
 from pathlib import Path
@@ -135,6 +136,8 @@ def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_pa
         gprn = root / "build/gprn"
         gprn.parent.mkdir(parents=True)
         gprn.write_bytes(b"gprn-test-binary")
+        core_library = gprn.parent / "libgpr_optim.so"
+        core_library.write_bytes(b"gpr-optim-test-library")
 
         def fake_revision(repo, paths=()):
             if Path(repo) == rgpot:
@@ -158,6 +161,16 @@ def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_pa
         ).hexdigest()
         assert provenance["gprn_size"] == len(b"gprn-test-binary")
         assert provenance["gprn_mtime_ns"] == gprn.stat().st_mtime_ns
+        assert provenance["runtime_artifacts"]["libgpr_optim.so"][
+            "sha256"
+        ] == hashlib.sha256(b"gpr-optim-test-library").hexdigest()
+        assert provenance["runtime_manifest_sha256"] == hashlib.sha256(
+            json.dumps(
+                provenance["runtime_artifacts"],
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
 
 
 def test_validate_run_id_accepts_unique_slug_and_rejects_path_escape(monkeypatch):
