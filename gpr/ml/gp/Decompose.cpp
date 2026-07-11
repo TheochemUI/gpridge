@@ -144,6 +144,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
     hssvd_dual_kernel_ = false;
+    hssvd_variance_calibration_factor_ = 1.0;
     hssvd_mean_feat_.resize(0);
     hssvd_l_feat_.resize(0);
     hssvd_feature_basis_.resize(0, 0);
@@ -1575,7 +1576,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
 
                 const double s2 = y_scale_ * y_scale_;
-                VarEG_R *= s2;
+                // LOO calibration factor rescales the REPORTED variance only
+                // (see hssvd_variance_calibration_factor_); the threshold
+                // that gates against it must stay in the model's own units.
+                VarEG_R *= s2 * hssvd_variance_calibration_factor_;
                 image1.E.resize(1, N_im);
                 image1.E =
                     Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
@@ -1642,7 +1646,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     }
 
     const double s2 = y_scale_ * y_scale_;
-    VarEG_R *= s2;
+    // LOO calibration factor rescales the REPORTED variance only (see
+    // hssvd_variance_calibration_factor_); the threshold that gates against
+    // it must stay in the model's own units.
+    VarEG_R *= s2 * hssvd_variance_calibration_factor_;
 
     image1.E.resize(1, N_im);
     if (energy_variance_valid) {
@@ -1712,10 +1719,14 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvd(
     clampPosteriorVarianceDiagonal(varE, prior_diag);
 
     const double s2 = y_scale_ * y_scale_;
+    // LOO calibration factor rescales the REPORTED variance only (see
+    // hssvd_variance_calibration_factor_); the threshold that gates against
+    // it must stay in the model's own units.
+    const double s2c = s2 * hssvd_variance_calibration_factor_;
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i) {
         image1.E(0, i) = std::isfinite(varE(i))
-                             ? std::max(0.0, s2 * varE(i))
+                             ? std::max(0.0, s2c * varE(i))
                              : std::numeric_limits<double>::infinity();
     }
     image1.G.resize(N_im, D);
@@ -1933,10 +1944,14 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvdDual(
     clampPosteriorVarianceDiagonal(varE, prior_diag);
 
     const double s2 = y_scale_ * y_scale_;
+    // LOO calibration factor rescales the REPORTED variance only (see
+    // hssvd_variance_calibration_factor_); the threshold that gates against
+    // it must stay in the model's own units.
+    const double s2c = s2 * hssvd_variance_calibration_factor_;
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i) {
         image1.E(0, i) = std::isfinite(varE(i))
-                             ? std::max(0.0, s2 * varE(i))
+                             ? std::max(0.0, s2c * varE(i))
                              : std::numeric_limits<double>::infinity();
     }
     image1.G.resize(N_im, D);

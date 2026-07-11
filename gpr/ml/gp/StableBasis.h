@@ -325,6 +325,19 @@ public:
     //   -log p(y_i|y_-i)=0.5*(log(2*pi)-log(q_i)+alpha_i^2/q_i).
     double leaveOneOutNegativeLogPredictiveDensity(const Eigen::VectorXd& y,
                                                    double sigma2) const;
+    // Leave-one-out variance calibration factor c >= 1 (Bastos & O'Hagan
+    // 2009, "Diagnostics for Gaussian Process Emulators", Technometrics
+    // 51(4)): for a calibrated model the standardized LOO residuals
+    // z_i = alpha_i/sqrt(q_i) satisfy z_i^2 ~ chi-square(1), so
+    // median(z_i^2) should equal the chi-square(1) population median. c is
+    // the ratio of the observed median to that reference, floored at 1 (an
+    // under-confident or calibrated model is left untouched; only measured
+    // overconfidence is corrected). Multiply REPORTED posterior variance by
+    // c; never the fitted amplitude or the variance gates compared against
+    // it. Returns 1.0 when the basis or inputs cannot support the estimate
+    // (fewer than 2 rows, size mismatch, or a non-finite/non-positive q_i).
+    double computeVarianceCalibrationFactor(const Eigen::VectorXd& y,
+                                            double sigma2) const;
     // Diagonal of A dK A, A=(K+sigma2 I)^-1, using the HS-SVD inverse
     // representation. This is the trace-local term needed for analytic
     // directional derivatives of the Gaussian LOO score.

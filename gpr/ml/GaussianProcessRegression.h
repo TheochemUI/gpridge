@@ -2267,6 +2267,15 @@ private:
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha
     // formed).
     Eigen::VectorXd hssvd_p_;
+    // Leave-one-out variance calibration factor (>= 1.0), recomputed in
+    // refreshPosteriorWeights alongside hssvd_p_ so it never goes stale
+    // relative to the current basis/training targets. Multiplies the
+    // REPORTED HS-SVD posterior variance (calculateEnergyVarianceHssvd,
+    // calculateVarianceHssvd) to correct for a fitted amplitude that
+    // understates the model's own leave-one-out prediction error; variance
+    // TOLERANCES compared against that reported variance are never scaled by
+    // it. See StableBasisND::computeVarianceCalibrationFactor.
+    double hssvd_variance_calibration_factor_ = 1.0;
     EigenMatrix hssvd_append_x_;
     Eigen::VectorXd hssvd_append_x_ind_;
     Eigen::VectorXd hssvd_append_signature_;
