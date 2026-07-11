@@ -1143,6 +1143,21 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
         return std::numeric_limits<double>::quiet_NaN();
     }
 
+    // Unlike the neighborhood solves below (which gather their own
+    // row subsets and never touch training_permutation_), downstream
+    // consumers called with this SAME x/x_ind right after the SCG
+    // objective converges -- evaluateDirectionalCurvature chief among
+    // them -- trust training_permutation_/has_training_permutation_ as a
+    // class-level cache and index into it with zero bounds checking
+    // (permuteSymmetricMatrix in PermutationUtils.h). The LOO sibling
+    // (evaluateLeaveOneOutEnergyAndGradientFromGeometry) refreshes that
+    // cache on every call; without the same refresh here the cache can
+    // still hold a permutation sized for an EARLIER, smaller training set,
+    // and permuteSymmetricMatrix then reads/writes past the current
+    // matrix's bounds -- a silent heap corruption that aborts later on an
+    // unrelated free.
+    prepareTrainingPermutation(x_ind);
+
     const Eigen::Index n_blocks =
         static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1;
     if (n_blocks <= 0 || x.rows() % n_blocks != 0) {
