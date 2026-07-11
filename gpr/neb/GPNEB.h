@@ -973,6 +973,9 @@ class GlobalLBFGSObjective;
 [[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
                                                        bool drift_break);
 
+[[nodiscard]] bool shouldLatchRejectedProposalAcquisition(
+    bool step_certified, bool drift_break);
+
 [[nodiscard]] int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
