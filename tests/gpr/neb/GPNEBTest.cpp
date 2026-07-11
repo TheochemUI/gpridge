@@ -2563,6 +2563,40 @@ TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
         /*latest_climb_from_drift=*/true));
 }
 
+TEST(GPNEBTest, RetainedClimbRestartPreemptsMeasuredAnchor)
+{
+    using gpr::neb::detail::OieRelaxationRestartSource;
+    using gpr::neb::detail::selectOieRelaxationRestartSource;
+
+    EXPECT_EQ(selectOieRelaxationRestartSource(
+                  /*frozen_sweep=*/false,
+                  /*use_best_climb=*/false,
+                  /*use_best_path=*/false,
+                  /*use_latest_climb=*/true,
+                  /*use_latest_equal=*/false,
+                  /*have_best_path=*/true,
+                  /*have_measured_anchor=*/true),
+              OieRelaxationRestartSource::LatestClimb);
+    EXPECT_EQ(selectOieRelaxationRestartSource(
+                  /*frozen_sweep=*/true,
+                  /*use_best_climb=*/true,
+                  /*use_best_path=*/false,
+                  /*use_latest_climb=*/true,
+                  /*use_latest_equal=*/true,
+                  /*have_best_path=*/true,
+                  /*have_measured_anchor=*/true),
+              OieRelaxationRestartSource::CurrentPath);
+    EXPECT_EQ(selectOieRelaxationRestartSource(
+                  /*frozen_sweep=*/false,
+                  /*use_best_climb=*/false,
+                  /*use_best_path=*/false,
+                  /*use_latest_climb=*/false,
+                  /*use_latest_equal=*/false,
+                  /*have_best_path=*/false,
+                  /*have_measured_anchor=*/true),
+              OieRelaxationRestartSource::MeasuredAnchor);
+}
+
 TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
