@@ -108,6 +108,11 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // exact for the kernel; the effective nugget is sigma2 + jitter_sigma2.
     // Passing only jitter_sigma2 under-regularizes by orders of magnitude
     // (sigma2 >> jitter) and blows alpha up.
+    //
+    // Reset here (not just in clearHssvdBasisState): a caller that falls
+    // through to the non-HS-SVD path below on this call must not keep a
+    // calibration factor fit to a previous, now-stale basis.
+    hssvd_variance_calibration_factor_ = 1.0;
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
         const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
@@ -119,6 +124,11 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         // path (predictPotentialHssvd): p = S^2/(S^2+sigma2) (Psi^T y), in the
         // natural [E ; G] order, never forming the large alpha.
         hssvd_p_ = weights.reduced;
+        // Recomputed alongside hssvd_p_ so the calibration factor tracks the
+        // basis/training targets it was fit from; see StableBasisND::
+        // computeVarianceCalibrationFactor for the LOO derivation.
+        hssvd_variance_calibration_factor_ =
+            hssvd_basis_.computeVarianceCalibrationFactor(y, total_sigma2);
         if (hssvd_dual_kernel_) {
             hssvd_dual_predict_weights_ =
                 hssvd_basis_.leftSingularVectors() *

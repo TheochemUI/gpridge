@@ -2407,6 +2407,49 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
+double StableBasisND::computeVarianceCalibrationFactor(
+    const Eigen::VectorXd& y, double sigma2) const
+{
+    // Same z_i^2 = alpha_i^2/q_i the LOO score (above) sums; see that
+    // function for the derivation of alpha and q. A calibrated posterior has
+    // z_i marginally standard normal, so z_i^2 ~ chi-square(1) and
+    // E[z_i^2] = 1. c rescales the REPORTED variance by how far the observed
+    // spread sits above that reference; guard rails below leave calibrated
+    // or under-confident models (c would come out <= 1) untouched.
+    if (y.size() < 2 || y.size() != Psi_.rows()) return 1.0;
+
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::VectorXd q = noisyInverseDiagonal(sigma2);
+    if (alpha.size() != y.size() || q.size() != y.size()) return 1.0;
+
+    std::vector<double> z2;
+    z2.reserve(static_cast<std::size_t>(y.size()));
+    for (Eigen::Index i = 0; i < y.size(); ++i) {
+        if (!(q(i) > 0.0) || !std::isfinite(q(i)) || !std::isfinite(alpha(i)))
+            return 1.0;
+        z2.push_back(alpha(i) * alpha(i) / q(i));
+    }
+
+    // Median, not mean: a handful of catastrophically underfit rows (the
+    // defect this factor targets) would let a mean run away while the bulk
+    // of well-fit rows stays near z_i^2=1, and conversely a mean over mostly
+    // well-fit rows could mask a few very badly fit ones -- the median
+    // reports the TYPICAL row's miscalibration either way.
+    std::sort(z2.begin(), z2.end());
+    const std::size_t n = z2.size();
+    const double median_z2 = (n % 2 == 1)
+                                 ? z2[n / 2]
+                                 : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
+
+    // chi-square(1) population median: for standard normal Z, Z^2's median m
+    // solves P(|Z|<=sqrt(m))=1/2, i.e. Phi(sqrt(m))=0.75, so
+    // m = Phi^-1(0.75)^2 = 0.6744897501960817^2 (standard normal 0.75
+    // quantile, a fixed distributional constant, not a tuned threshold).
+    constexpr double kChiSquare1Median = 0.4549364231195727;
+    const double c = median_z2 / kChiSquare1Median;
+    return (std::isfinite(c) && c > 1.0) ? c : 1.0;
+}
+
 Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
     const Eigen::MatrixXd& dK, double sigma2) const
 {
