@@ -140,12 +140,45 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]]:
+    build = gprn.parent
+    candidates = {
+        gprn.name: gprn,
+        "libgpr_optim.so": build / "libgpr_optim.so",
+        "libcapnp_fileloader.so": build / "libcapnp_fileloader.so",
+        "schema/libparam_capnp.so": build / "schema/libparam_capnp.so",
+        "rgpot/MetatomicPot/libmetatomicpot.so": build
+        / "subprojects/rgpot/CppCore/rgpot/MetatomicPot/libmetatomicpot.so",
+        "rgpot/CuH2/libcuh2.so": build
+        / "subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so",
+        "rgpot/LennardJones/liblennard_jones.so": build
+        / "subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
+        "subprojects/ira/lib/libira.so": root / "subprojects/ira/lib/libira.so",
+    }
+    artifacts: dict[str, dict[str, int | str]] = {}
+    for name, path in candidates.items():
+        if not path.is_file():
+            continue
+        stat = path.stat()
+        artifacts[name] = {
+            "path": str(path.resolve()),
+            "sha256": _sha256(path),
+            "size": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+        }
+    return artifacts
+
+
 def collect_run_provenance(root: Path, gprn: Path) -> dict[str, Any]:
     """Identify the source tree, algorithm revision, and executable artifact."""
     root = root.resolve()
     gprn = gprn.resolve()
     rgpot = root / "subprojects/rgpot"
     stat = gprn.stat()
+    runtime_artifacts = _runtime_artifacts(root, gprn)
+    runtime_manifest = json.dumps(
+        runtime_artifacts, sort_keys=True, separators=(",", ":")
+    ).encode()
     return {
         "source_root": str(root),
         "source_sha": _git_revision(root),
@@ -159,6 +192,8 @@ def collect_run_provenance(root: Path, gprn: Path) -> dict[str, Any]:
         "gprn_sha256": _sha256(gprn),
         "gprn_size": stat.st_size,
         "gprn_mtime_ns": stat.st_mtime_ns,
+        "runtime_artifacts": runtime_artifacts,
+        "runtime_manifest_sha256": hashlib.sha256(runtime_manifest).hexdigest(),
     }
 
 
