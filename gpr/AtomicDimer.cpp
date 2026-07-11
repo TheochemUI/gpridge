@@ -1208,6 +1208,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
+    if (!hdf5_trace_enabled_) return;
 #ifdef GPR_LINALG_SCALAPACK
     // Rank-gate so concurrent ranks do not race on the shared H5 file.
     int mpi_up = 0;
@@ -2366,8 +2367,10 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
 #ifdef WITH_HDF5
     // Rank-gate the H5 trace: only rank 0 writes; other ranks keep `file`
     // null and skip the dump calls below. Avoids concurrent ranks racing
-    // on H5Fcreate / H5Gopen2 against the same on-disk file.
-    bool h5_writer = true;
+    // on H5Fcreate / H5Gopen2 against the same on-disk file. The trace is
+    // also OFF unless explicitly enabled -- benchmark/production runs never
+    // want the debug dump and its shared-path collisions.
+    bool h5_writer = hdf5_trace_enabled_;
 #ifdef GPR_LINALG_SCALAPACK
     {
         int mpi_up = 0;
