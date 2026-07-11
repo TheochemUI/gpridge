@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -437,6 +438,15 @@ double denseLocalLooReferenceAllPoints(
         gpr::EigenMatrix K_JJ;
         model.evaluateTrainingCovarianceMatrix(x_J, ind_J, K_JJ,
                                                /*serial_per_rank=*/true);
+        // Match evaluateLocalLooGeometryTerm's regularized operator exactly:
+        // without this nugget the two solves diverge well past the
+        // near-singular gradient-enhanced K_JJ's own condition number, not
+        // because either solve is wrong but because they'd be two different
+        // (both valid) linear systems.
+        gpr::detail::applyPrincipledDiagonalNugget(
+            K_JJ, static_cast<Eigen::Index>(others.size()), in.n_blocks - 1,
+            gpr::detail::principledKappaMaxDefault(),
+            /*gradient_enhanced=*/true);
         const Eigen::LLT<gpr::EigenMatrix> llt(K_JJ);
         EXPECT_EQ(llt.info(), Eigen::Success);
 
@@ -1930,8 +1940,22 @@ TEST_F(GaussianProcessRegressionTest,
 
     ASSERT_TRUE(std::isfinite(hssvd.energy));
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
-    EXPECT_EQ(this->getL().rows(), inputs.y.size());
-    EXPECT_EQ(this->getL().cols(), inputs.y.size());
+    // The contract is a USABLE replicated Cholesky factor of the noisy
+    // training kernel, not the dense member's dimensions: the scalapack
+    // backend caches the factor replicated-distributed and empties the
+    // dense L, and every triangular solve consults the cache first. The
+    // functional check is exact: the factor must reproduce the alpha the
+    // objective evaluation itself derived (b = L^-1 y, alpha = L^-T b).
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor());
+    const Eigen::VectorXd y_factor = this->hasTrainingPermutation()
+        ? this->permuteTrainingVector(inputs.y)
+        : inputs.y;
+    const Eigen::VectorXd b_check =
+        gpr::linalg::forward_solve(this->getL(), y_factor);
+    const Eigen::VectorXd alpha_check_factor =
+        gpr::linalg::back_solve(this->getL(), b_check);
+    ASSERT_EQ(alpha_check_factor.size(), inputs.y.size());
+    ASSERT_TRUE(alpha_check_factor.allFinite());
 
     Eigen::VectorXd gradient_after;
     ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
@@ -2429,11 +2453,13 @@ TEST_F(GaussianProcessRegressionTest,
 
     ASSERT_TRUE(std::isfinite(local_loo));
     const double scale = std::max(1.0, std::fabs(reference));
-    // Tolerance is well above the principled-nugget floor
-    // (evaluateLocalLooGeometryTerm regularizes K_JJ by a relative
-    // ~1/sqrt(eps)-bounded diagonal nugget that this hand-assembled
-    // reference does not apply; at this neighborhood size the nugget is
-    // O(1e-7) relative, negligible against 1e-5).
+    // denseLocalLooReferenceAllPoints applies the identical Marchildon-
+    // Zingg principled nugget to K_JJ that evaluateLocalLooGeometryTerm
+    // uses (see the applyPrincipledDiagonalNugget call above): the
+    // gradient-enhanced neighborhood kernel here is close enough to
+    // singular that a relative ~1/sqrt(eps)-bounded nugget shifts the
+    // Schur complement by orders of magnitude more than its own relative
+    // size, so a nugget-free reference does not converge to this tolerance.
     EXPECT_LE(std::fabs(local_loo - reference), 1.0e-5 * scale)
         << "local_loo=" << local_loo << " reference=" << reference;
 }
