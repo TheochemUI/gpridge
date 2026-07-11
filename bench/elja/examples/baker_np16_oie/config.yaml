@@ -28,7 +28,7 @@ configs:
 paths:
   results: results/baker_np16_oie_nowall
 
-ranks: [16]
+ranks: [4]
 trials: 1
 
 restrict_configs: [map_scg_hssvd_nonorm]
