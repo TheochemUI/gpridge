@@ -1036,8 +1036,21 @@ public:
     {
         return hdf5_trace_path_;
     }
+    // The per-iteration dimer trace is a debug artifact; OFF by default so
+    // benchmark/production runs never write a shared gpr_optim_out.h5 that
+    // concurrent ranks or successive runs collide on. Setting a path via
+    // the CLI enables it.
+    void setHdf5TraceEnabled(bool enabled)
+    {
+        hdf5_trace_enabled_ = enabled;
+    }
+    [[nodiscard]] bool hdf5TraceEnabled() const noexcept
+    {
+        return hdf5_trace_enabled_;
+    }
 
 private:
+    bool hdf5_trace_enabled_ = false;
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
