@@ -1493,24 +1493,25 @@ TEST(GPNEBTest, OieActivationTripletOracleTargetsCompleteCandidateStencil)
                     .empty());
 }
 
-TEST(GPNEBTest, OieActivationTripletOracleTargetsRequireInteriorCenter)
+TEST(GPNEBTest, OieActivationTripletUsesInformativeCenterForEdgeCandidate)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
     std::vector<char> observed_current = evaluated;
     std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
 
-    EXPECT_TRUE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
-                    /*ci_candidate_idx=*/1, /*n_images=*/6, evaluated,
-                    observed_current, variance)
-                    .empty());
-    EXPECT_TRUE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
-                    /*ci_candidate_idx=*/4, /*n_images=*/6, evaluated,
-                    observed_current, variance)
-                    .empty());
-    EXPECT_FALSE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
-                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
-                     observed_current, variance)
-                     .empty());
+    const std::vector<int> expected = {2, 1, 3};
+    EXPECT_EQ(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                  /*ci_candidate_idx=*/1, /*n_images=*/6, evaluated,
+                  observed_current, variance),
+              expected);
+    EXPECT_EQ(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                  /*ci_candidate_idx=*/4, /*n_images=*/6, evaluated,
+                  observed_current, variance),
+              expected);
+    EXPECT_EQ(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                  /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
+                  observed_current, variance),
+              expected);
 }
 
 TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
