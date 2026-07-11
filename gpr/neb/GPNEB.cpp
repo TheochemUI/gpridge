@@ -2397,16 +2397,16 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                         OieOracleSelectionArm::ActivationPriority);
     }
 
-    if (rejected_proposal_acquisition &&
-        isInterior(rejected_proposal_acquisition.image_index)) {
-        return decision(rejected_proposal_acquisition.image_index,
-                        OieOracleSelectionArm::RejectedProposal);
-    }
-
     if (isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CurrentChainPriority);
+    }
+
+    if (rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index)) {
+        return decision(rejected_proposal_acquisition.image_index,
+                        OieOracleSelectionArm::RejectedProposal);
     }
 
     if (frozen_sweep_) {
