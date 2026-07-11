@@ -1663,6 +1663,19 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
     return chain_force;
 }
 
+bool isImageWithinTrainingTrust(const Eigen::VectorXd& positions,
+                                const gpr::Observation& training_obs,
+                                const gpr::TrustRadius& trust,
+                                double trust_threshold)
+{
+    if (!(trust_threshold >= 0.0) || training_obs.R.rows() == 0 ||
+        training_obs.R.cols() != positions.size()) {
+        return false;
+    }
+    const double distance = trust.distanceToTraining(positions);
+    return std::isfinite(distance) && distance <= trust_threshold;
+}
+
 bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                            const gpr::Observation& training_obs,
                            const gpr::TrustRadius& trust,
@@ -4563,13 +4576,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
-            // Outer-start anchors for the certifier's cold-start escape;
-            // set where the per-outer snapshot is taken below.
-            const std::vector<Eigen::VectorXd>* certifier_start_positions =
-                nullptr;
-            TrustRadius certifier_anchor_trust;
-            certifier_anchor_trust.setAtomsConfiguration(atoms_config);
-            certifier_anchor_trust.setDistanceMetric(config.trust_metric);
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -4585,41 +4591,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (trust_obs->R.rows() == 0) return false;
-                    const double distance = trust_model->distanceToTraining(
-                        path.image(i).positions);
-                    const bool covered = std::isfinite(distance) &&
-                                         distance <= trust_threshold;
-                    if (!covered) {
-                        // Cold-start escape: an image whose START position
-                        // sits outside the trusted region (no data near it
-                        // yet) cannot be frozen in place -- with a handful
-                        // of rows most of the band is uncovered and an
-                        // absolute distance-to-training gate rejects every
-                        // step from iteration zero (elja instrumentation:
-                        // exit=trust_cert asteps=0 from outer 0 at
-                        // ntrain=3). Such an image may move up to the
-                        // trust radius from its outer-start anchor; the
-                        // acquisition covers it within a few outers and
-                        // the absolute gate takes over.
-                        if (certifier_start_positions == nullptr ||
-                            i >= static_cast<int>(
-                                     certifier_start_positions->size()) ||
-                            (*certifier_start_positions)[i].size() !=
-                                path.image(i).positions.size()) {
-                            return false;
-                        }
-                        EigenMatrix start_anchor(
-                            1, (*certifier_start_positions)[i].size());
-                        start_anchor.row(0) =
-                            (*certifier_start_positions)[i].transpose();
-                        certifier_anchor_trust.setTrainingData(start_anchor);
-                        const double moved =
-                            certifier_anchor_trust.distanceToTraining(
-                                path.image(i).positions);
-                        if (!std::isfinite(moved) ||
-                            moved > trust_threshold) {
-                            return false;
-                        }
+                    if (!detail::isImageWithinTrainingTrust(
+                            path.image(i).positions, *trust_obs, *trust_model,
+                            trust_threshold)) {
+                        return false;
                     }
                 }
                 return true;
@@ -4778,7 +4753,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     return v;
                 }();
-            certifier_start_positions = &outer_start_image_positions;
             const Eigen::Index outer_start_ntrain = training_obs.R.rows();
             gpr::TrustRadius drift_metric;
             drift_metric.setAtomsConfiguration(atoms_config);

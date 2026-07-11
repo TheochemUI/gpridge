@@ -916,6 +916,12 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
+[[nodiscard]] bool isImageWithinTrainingTrust(
+    const Eigen::VectorXd& positions,
+    const gpr::Observation& training_obs,
+    const gpr::TrustRadius& trust,
+    double trust_threshold);
+
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
                                          const gpr::TrustRadius& trust,
