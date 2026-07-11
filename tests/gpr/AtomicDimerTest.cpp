@@ -606,6 +606,14 @@ void AtomicDimerTest::clearDimerForTest()
     dimer.clear();
 }
 
+TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
+{
+    EXPECT_FALSE(atmd::shouldLogDimerFinalState(DEBUG_L0));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L1));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L2));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L3));
+}
+
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 {
     gpr::Observation middle_point;
