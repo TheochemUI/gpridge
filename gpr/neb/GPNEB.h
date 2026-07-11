@@ -976,6 +976,10 @@ class GlobalLBFGSObjective;
 [[nodiscard]] bool shouldLatchRejectedProposalAcquisition(
     bool step_certified, bool drift_break);
 
+[[nodiscard]] bool cumulativeTrustTravelExceeded(
+    const std::vector<double>& accumulated_travel,
+    const std::vector<double>& proposed_step_travel, double trust_threshold);
+
 [[nodiscard]] int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
