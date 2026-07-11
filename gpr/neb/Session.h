@@ -126,6 +126,14 @@ inline int findPositionIndex(const gpr::Observation& obs,
 ///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
 ///     falls back to the global GP.
 struct ActiveLearningSession {
+    struct IndexedObservation {
+        int image_index = -1;
+        Eigen::VectorXd positions;
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        bool certificate_row = false;
+    };
+
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
@@ -874,6 +882,31 @@ struct ActiveLearningSession {
         gp_model_ready_ = false;
         markActiveModel(-1);
         return true;
+    }
+
+    void appendIndexedObservations(
+        const std::vector<IndexedObservation>& observations)
+    {
+        for (const auto& observation: observations) {
+            appendObservation(
+                observation.image_index, observation.positions,
+                observation.energy, observation.gradient,
+                observation.certificate_row);
+        }
+        if (!observations.empty()) refreshCovarianceCache();
+    }
+
+    bool rollbackTrainingObservationsRetaining(
+        Eigen::Index row_count,
+        const std::vector<IndexedObservation>& retained_observations)
+    {
+        const bool rolled_back = rollbackTrainingObservations(row_count);
+        if (!retained_observations.empty()) {
+            appendIndexedObservations(retained_observations);
+        } else if (rolled_back) {
+            refreshCovarianceCache();
+        }
+        return rolled_back;
     }
 
     /// Convenience: refit hyperparameters then optimize.
