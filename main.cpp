@@ -784,6 +784,9 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
     if (objective == "loo" || objective == "loocv" || objective == "loo_cv") {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
+    if (objective == "local-loo" || objective == "local_loo") {
+        return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    }
     return gpr::HyperparameterObjectiveMode::NLML;
 }
 
