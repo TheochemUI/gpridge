@@ -21,6 +21,7 @@ struct RayleighRitzOptions {
     Eigen::Index max_subspace = 0;
     double relative_residual_tolerance =
         std::sqrt(std::numeric_limits<double>::epsilon());
+    double eigenvalue_relative_residual_tolerance = 0.0;
     double eigenvector_angle_tolerance = 0.0;
     double separation_lower_bound = 0.0;
     bool allow_full_subspace_fallback = true;
@@ -192,6 +193,14 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
             options.relative_residual_tolerance > 0.0) {
             residual_tol = options.relative_residual_tolerance *
                            std::max(1.0, std::abs(result.eigenvalue));
+        }
+        if (std::isfinite(
+                options.eigenvalue_relative_residual_tolerance) &&
+            options.eigenvalue_relative_residual_tolerance > 0.0) {
+            residual_tol = std::max(
+                residual_tol,
+                options.eigenvalue_relative_residual_tolerance *
+                    std::abs(result.eigenvalue));
         }
         if (std::isfinite(options.separation_lower_bound) &&
             options.separation_lower_bound > 0.0 &&
