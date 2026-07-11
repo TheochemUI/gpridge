@@ -161,7 +161,7 @@ class GPNEB:
         fmax: float = 0.05,
         steps: int = 500,
         *,
-        max_inner_iter_gp: int = 10000,
+        max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
         lbfgs_max_move: float = 0.2,
         lbfgs_memory: int = 20,
@@ -173,7 +173,12 @@ class GPNEB:
         reparam_period: int = 0,
         reparam_tol: float = -1.0,
     ) -> bool:
-        """Run the GP-NEB outer loop. Returns True if ``fmax`` was hit."""
+        """Run the GP-NEB outer loop and return whether ``fmax`` was reached.
+
+        A nonpositive ``max_inner_iter_gp`` leaves the inner relaxation under
+        its convergence, uncertainty, drift, and trust certificates. Positive
+        values impose an explicit per-outer-iteration cap.
+        """
         from gpr_optim._core import (
             AtomsConfiguration,
             GPNEBConfig,

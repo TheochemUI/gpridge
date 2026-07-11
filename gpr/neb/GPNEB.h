@@ -47,8 +47,6 @@ class TrustRadius;
 
 namespace neb {
 
-inline constexpr int kDefaultGpOieInnerIterations = 300;
-
 /**
  * @brief NEB evaluation mode.
  */
@@ -317,12 +315,9 @@ struct GPNEBConfig {
         gpr::HyperparameterObjectiveMode::NLML;
     int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
                                      // 0 disables the capped step.
-    int max_inner_iter_gp =
-        kDefaultGpOieInnerIterations;  // GP-OIE inner relaxation steps:
-                                       // explicit global L-BFGS band
-                                       // relaxation budget. The loop also
-                                       // stops on GP-force, uncertainty,
-                                       // drift, and trust certificates.
+    int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
+                                // selects condition-driven stopping; positive
+                                // values impose an explicit iteration cap.
     bool oie_fixed_point_reparam =
         true;  // Reparametrize the band once when the OIE outer map reaches a
                // fixed point without a CI certificate.
@@ -628,7 +623,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
                                                 bool hook_moved_chain);
 
-[[nodiscard]] int configuredGpInnerLimit(int max_inner_iter_gp);
+[[nodiscard]] bool gpInnerIterationAllowed(int inner_iteration,
+                                           int configured_limit);
 
 struct OieInnerHandoffPrecheck {
     bool oie_acquisition_quiet = false;
