@@ -1529,13 +1529,20 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     };
 
     auto full_subspace_solve = [&]() -> std::pair<gpr::Coord, double> {
-        Eigen::MatrixXd HQ(dof, Q.cols());
-        for (Eigen::Index c = 0; c < Q.cols(); ++c) {
-            Eigen::VectorXd hv;
-            if (!apply_hssvd_hessian(Q.col(c), hv) || hv.size() != dof ||
-                !hv.allFinite())
-                return empty_mode();
-            HQ.col(c) = hv;
+        Eigen::MatrixXd HQ;
+        const bool have_hessian_block =
+            have_prepared_hssvd &&
+            gpr_model->applyMeanHessianBlockHssvd(prepared_hssvd, Q, HQ) &&
+            HQ.rows() == dof && HQ.cols() == Q.cols() && HQ.allFinite();
+        if (!have_hessian_block) {
+            HQ.resize(dof, Q.cols());
+            for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+                Eigen::VectorXd hv;
+                if (!apply_hssvd_hessian(Q.col(c), hv) || hv.size() != dof ||
+                    !hv.allFinite())
+                    return empty_mode();
+                HQ.col(c) = hv;
+            }
         }
 
         Eigen::MatrixXd Hsub = Q.transpose() * HQ;
@@ -1618,6 +1625,12 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     if (max_iter_relax_rot.inner > 0)
         configured_subspace +=
             static_cast<Eigen::Index>(max_iter_relax_rot.inner);
+
+    // A physical angle target and a budget spanning the projected space admit
+    // an exact mode certificate with one batched HSSVD kernel contraction.
+    if (eigenvalue_relative_residual_tol > 0.0 && have_prepared_hssvd &&
+        configured_subspace >= sub_dim)
+        return full_subspace_solve();
 
     gpr::linalg::RayleighRitzOptions rr_options;
     rr_options.max_subspace = std::min(sub_dim, configured_subspace);
