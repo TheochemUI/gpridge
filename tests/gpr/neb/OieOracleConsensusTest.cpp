@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -77,6 +79,29 @@ TEST(OieOracleConsensusTest, BroadcastsRootSelectedImageAndCoordinates)
     EXPECT_DOUBLE_EQ(consensus.positions(1), 0.25);
     EXPECT_DOUBLE_EQ(consensus.positions(2), 0.5);
     EXPECT_DOUBLE_EQ(consensus.positions(3), 1.0);
+}
+
+TEST(OieOracleConsensusTest, ReducesRankLocalNoiseFloorToOneValue)
+{
+    initializeMpiIfAvailable();
+    const int rank = mpiRank();
+    const double local_floor =
+        rank == 0 ? 0.0004
+                  : (rank == 1 ? 0.0025
+                               : std::numeric_limits<double>::quiet_NaN());
+
+    const double consensus =
+        gpr::neb::detail::allreduceFinitePositiveMaximum(local_floor);
+
+    EXPECT_DOUBLE_EQ(consensus, mpiSize() > 1 ? 0.0025 : 0.0004);
+}
+
+TEST(OieOracleConsensusTest, NoiseFloorConsensusPreservesDisabledState)
+{
+    initializeMpiIfAvailable();
+    const double consensus = gpr::neb::detail::allreduceFinitePositiveMaximum(
+        std::numeric_limits<double>::quiet_NaN());
+    EXPECT_TRUE(std::isnan(consensus));
 }
 
 TEST(OieOracleConsensusTest, BroadcastsRootNoOracleDecision)
