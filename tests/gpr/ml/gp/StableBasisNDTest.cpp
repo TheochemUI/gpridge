@@ -231,6 +231,14 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
 }
 }  // namespace
 
+TEST_CASE("StableBasisND: GPU eigensolver is single-process only",
+          "[hssvd][mpi][cusolver]")
+{
+    CHECK(gpr::detail::useGpuEigensolverForProcessCount(1));
+    CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(2));
+    CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(4));
+}
+
 TEST_CASE("StableBasisND: cond collapse + off-node interpolation + noisy GP",
           "[hssvd][nd]")
 {
