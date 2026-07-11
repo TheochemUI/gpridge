@@ -103,3 +103,36 @@ TEST(RayleighRitzTest, GapCertificateAcceptsAngleBound)
     EXPECT_LE(result.residual_norm,
               opts.eigenvector_angle_tolerance * opts.separation_lower_bound);
 }
+
+TEST(RayleighRitzTest, EigenvalueRelativeResidualAcceptsRotationBound)
+{
+    Eigen::MatrixXd A = Eigen::MatrixXd::Zero(3, 3);
+    A.diagonal() << -2.0, 1.0, 6.0;
+
+    Eigen::VectorXd seed(3);
+    seed << 1.0, 0.1, 0.0;
+    seed.normalize();
+
+    constexpr double angle_tolerance = 0.2;
+    gpr::linalg::RayleighRitzOptions opts;
+    opts.max_subspace = 1;
+    opts.relative_residual_tolerance = 0.0;
+    opts.eigenvector_angle_tolerance = 0.0;
+    opts.eigenvalue_relative_residual_tolerance =
+        std::tan(2.0 * angle_tolerance);
+    opts.allow_full_subspace_fallback = false;
+
+    const auto result = gpr::linalg::lowestEigenpairRayleighRitz(
+        A.rows(),
+        [&](const Eigen::VectorXd& x, Eigen::VectorXd& y) {
+            y = A * x;
+            return true;
+        },
+        seed, opts);
+
+    ASSERT_TRUE(result.converged);
+    ASSERT_LT(result.eigenvalue, 0.0);
+    EXPECT_LE(0.5 * std::atan(result.residual_norm /
+                              std::abs(result.eigenvalue)),
+              angle_tolerance);
+}
