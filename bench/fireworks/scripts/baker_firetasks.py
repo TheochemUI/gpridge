@@ -6,11 +6,13 @@ https://materialsproject.github.io/fireworks/
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,97 @@ BAKER_LABELS = [
     "24_h2cnh",
     "25_hcnh2",
 ]
+
+ALGORITHM_PATHS = (
+    "backend",
+    "gpr",
+    "main_neb.cpp",
+    "managers",
+    "meson.build",
+    "schema",
+    "subprojects/rgpot.wrap",
+)
+
+
+def validate_run_id(value: str) -> str:
+    """Return a filesystem-safe campaign identifier."""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", value) is None:
+        raise ValueError(
+            "run ID must start with an ASCII letter or digit and contain only "
+            "letters, digits, '.', '_', or '-'"
+        )
+    return value
+
+
+def _git_revision(repo: Path, paths: tuple[str, ...] = ()) -> str | None:
+    command = ["git", "-C", str(repo)]
+    if paths:
+        command.extend(["rev-list", "-1", "HEAD", "--", *paths])
+    else:
+        command.extend(["rev-parse", "HEAD"])
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    revision = result.stdout.strip()
+    return revision if result.returncode == 0 and revision else None
+
+
+def _tracked_tree_clean(repo: Path) -> bool | None:
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=no",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return not result.stdout.strip()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def collect_run_provenance(root: Path, gprn: Path) -> dict[str, Any]:
+    """Identify the source tree, algorithm revision, and executable artifact."""
+    root = root.resolve()
+    gprn = gprn.resolve()
+    rgpot = root / "subprojects/rgpot"
+    stat = gprn.stat()
+    return {
+        "source_root": str(root),
+        "source_sha": _git_revision(root),
+        "algorithm_sha": _git_revision(root, ALGORITHM_PATHS),
+        "source_tracked_clean": _tracked_tree_clean(root),
+        "rgpot_sha": _git_revision(rgpot) if rgpot.is_dir() else None,
+        "rgpot_tracked_clean": (
+            _tracked_tree_clean(rgpot) if rgpot.is_dir() else None
+        ),
+        "gprn_path": str(gprn),
+        "gprn_sha256": _sha256(gprn),
+        "gprn_size": stat.st_size,
+        "gprn_mtime_ns": stat.st_mtime_ns,
+    }
 
 
 def _env(name: str, default: str | None = None) -> str:
@@ -152,7 +245,7 @@ class GprnBakerNebTask(FiretaskBase):
 
     def run_task(self, fw_spec: dict) -> FWAction:
         label: str = self["label"]
-        pass_id: str = self["pass_id"]
+        pass_id = validate_run_id(str(self["pass_id"]))
         device = self.get("device", "cuda")
         nimages = int(self.get("nimages", 18))
         np_ranks = int(self.get("np", 1))
@@ -195,6 +288,8 @@ class GprnBakerNebTask(FiretaskBase):
         for p in (gprn, reactant, product, model):
             if not p.exists():
                 raise FileNotFoundError(p)
+
+        provenance = collect_run_provenance(root, gprn)
 
         argv = run_guide_argv(
             gprn=gprn,
@@ -242,8 +337,10 @@ class GprnBakerNebTask(FiretaskBase):
         timeout_bin = "/usr/bin/timeout"
         if not Path(timeout_bin).is_file():
             timeout_bin = "timeout"
-        t0 = time.time()
+        started_at = datetime.now(timezone.utc).isoformat()
+        t0 = time.monotonic()
         with log_path.open("w", encoding="utf-8", errors="replace") as logf:
+            logf.write("PROVENANCE: " + json.dumps(provenance, sort_keys=True) + "\n")
             logf.write("CMD: " + " ".join(argv) + "\n")
             logf.write("LD_LIBRARY_PATH=" + env["LD_LIBRARY_PATH"][:500] + "\n")
             logf.flush()
@@ -255,7 +352,8 @@ class GprnBakerNebTask(FiretaskBase):
                 stderr=subprocess.STDOUT,
                 check=False,
             )
-        wall_s = int(time.time() - t0)
+        wall_s = int(time.monotonic() - t0)
+        finished_at = datetime.now(timezone.utc).isoformat()
         text = log_path.read_text(encoding="utf-8", errors="replace")
         parsed = parse_gprn_log(text)
         if proc.returncode == 124 and parsed["conv"] == "TO":
@@ -273,6 +371,9 @@ class GprnBakerNebTask(FiretaskBase):
             "returncode": proc.returncode,
             "work": str(work),
             "argv": argv,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            **provenance,
         }
         summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         line = (
@@ -288,6 +389,7 @@ class GprnBakerNebTask(FiretaskBase):
 def build_baker_firework(label: str, pass_id: str, **kwargs: Any):
     from fireworks import Firework
 
+    pass_id = validate_run_id(pass_id)
     return Firework(
         GprnBakerNebTask(label=label, pass_id=pass_id, **kwargs),
         name=f"baker_{pass_id}_{label}",
@@ -298,5 +400,6 @@ def build_baker_firework(label: str, pass_id: str, **kwargs: Any):
 def build_baker24_workflow(pass_id: str = "pass1", **kwargs: Any):
     from fireworks import Workflow
 
+    pass_id = validate_run_id(pass_id)
     fws = [build_baker_firework(lab, pass_id, **kwargs) for lab in BAKER_LABELS]
     return Workflow(fws, name=f"baker24_gpocione_{pass_id}")
