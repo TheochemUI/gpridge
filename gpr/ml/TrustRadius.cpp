@@ -229,6 +229,23 @@ bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
         return false;
     }
 
+    auto project_by_bisection = [&](const double upper_alpha) {
+        double lo = 0.0;
+        double hi = upper_alpha;
+        for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
+            const double alpha = 0.5 * (lo + hi);
+            const Eigen::VectorXd candidate = x_current + alpha * step;
+            const double candidate_distance = distanceToTraining(candidate);
+            if (std::isfinite(candidate_distance) &&
+                candidate_distance <= radius) {
+                lo = alpha;
+            } else {
+                hi = alpha;
+            }
+        }
+        x_projected = x_current + lo * step;
+    };
+
     const bool rate_established =
         !use_atomic_metric_ ||
         (has_atoms_config_ && metric_ == DistanceMetricType::EMD);
@@ -236,6 +253,11 @@ bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
         double alpha = certifiedLineStep(x_current, x_trial, radius);
         if (alpha > 0.0) alpha = std::nextafter(alpha, 0.0);
         x_projected = x_current + alpha * step;
+        const double projected_distance = distanceToTraining(x_projected);
+        if (!std::isfinite(projected_distance) ||
+            projected_distance > radius) {
+            project_by_bisection(alpha);
+        }
         return true;
     }
 
@@ -243,20 +265,7 @@ bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
     // these metrics, so fall back to bisection. The count is tied to the
     // mantissa width of double precision and is therefore deterministic
     // without a tunable tolerance.
-    double lo = 0.0;
-    double hi = 1.0;
-    for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
-        const double alpha = 0.5 * (lo + hi);
-        const Eigen::VectorXd candidate = x_current + alpha * step;
-        const double candidate_distance = distanceToTraining(candidate);
-        if (std::isfinite(candidate_distance) && candidate_distance <= radius) {
-            lo = alpha;
-        } else {
-            hi = alpha;
-        }
-    }
-
-    x_projected = x_current + lo * step;
+    project_by_bisection(1.0);
     return true;
 }
 
