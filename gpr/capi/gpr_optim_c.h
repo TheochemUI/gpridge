@@ -433,7 +433,8 @@ typedef struct {
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
     gpr_hyperparameter_objective_t
         hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
-    int max_inner_iter_gp;        /**< GP-only inner steps. Default: 50 */
+    int max_inner_iter_gp; /**< GP-only inner steps. Nonpositive selects
+                               condition-driven stopping. Default: 0 */
     double inner_conv_tol;        /**< Inner GP-force tol. Default: 1e-3 */
 
     /* GPRD/ChemGP-style atomic trust region for GP inner steps. */

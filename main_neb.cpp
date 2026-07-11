@@ -162,8 +162,8 @@ struct CliArgs {
                                         // (k_min for variable spring;
                                         //  < 0 = derive 0.1 * k_max -> 0.972,
                                         //  matching eOn ew_ksp_min)
-    int neb_max_inner_iter =
-        gpr::neb::kDefaultGpOieInnerIterations;  // --neb-max-inner-iter
+    int neb_max_inner_iter = 0;  // --neb-max-inner-iter; nonpositive uses
+                                 // condition-driven GP relaxation
     bool oie_fixed_point_reparam =
         true;  // --oie-fixed-point-reparam true|false
     bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
