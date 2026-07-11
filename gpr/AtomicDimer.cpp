@@ -1569,10 +1569,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     if (std::isfinite(stop_citeria_gpr.angle_rotation) &&
         stop_citeria_gpr.angle_rotation > 0.0) {
         const double right_angle = 0.5 * std::acos(-1.0);
-        const double projected_rms_scale =
-            std::sqrt(static_cast<double>(std::max<Eigen::Index>(sub_dim, 1)));
-        double mode_angle_budget =
-            stop_citeria_gpr.angle_rotation / projected_rms_scale;
+        double mode_angle_budget = stop_citeria_gpr.angle_rotation;
         if (max_iter_relax_rot.inner > 0) {
             const double rotation_iterations =
                 static_cast<double>(max_iter_relax_rot.inner);
