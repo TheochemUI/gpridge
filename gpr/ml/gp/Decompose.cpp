@@ -140,6 +140,20 @@ bool assembleHssvdDualKernelEntries(const Eigen::MatrixXd& qtil,
 }
 }  // namespace
 
+bool GaussianProcessRegression::hasTrainingCholeskyFactor() const noexcept
+{
+    const Eigen::Index n = R_matrix.rows();
+    if (n <= 0) return false;
+    if (L.rows() == n && L.cols() == n) return true;
+#ifdef GPR_LINALG_SCALAPACK
+    if (training_cholesky_is_distributed_) {
+        const auto& st = gpr::linalg::DistributedState::instance();
+        return st.has_cached_L() && st.cached_n() == static_cast<int>(n);
+    }
+#endif
+    return false;
+}
+
 void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
