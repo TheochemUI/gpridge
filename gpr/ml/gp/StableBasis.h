@@ -35,6 +35,12 @@
 
 namespace gpr {
 
+namespace detail {
+
+bool useGpuEigensolverForProcessCount(int process_count);
+
+}  // namespace detail
+
 struct StableBasisPosteriorWeights {
     Eigen::VectorXd alpha;
     Eigen::VectorXd reduced;
