@@ -94,6 +94,38 @@ def test_run_guide_argv_pins_inner_uncertainty_halt(monkeypatch):
         assert argv[inner_unc_flag + 1] == "0.5"
 
 
+def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/petmad.pt"),
+            fixed_point_reparam=False,
+            hook_reparam=True,
+        )
+
+        fixed_flag = argv.index("--oie-fixed-point-reparam")
+        hook_flag = argv.index("--oie-hook-reparam")
+        assert argv[fixed_flag + 1] == "false"
+        assert argv[hook_flag + 1] == "true"
+
+
+def test_select_baker_labels_validates_focused_campaign(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        assert baker.select_baker_labels(None) == baker.BAKER_LABELS
+        assert baker.select_baker_labels(["02_hcch", "03_h2co"]) == [
+            "02_hcch",
+            "03_h2co",
+        ]
+        with pytest.raises(ValueError):
+            baker.select_baker_labels(["not_a_baker_system"])
+
+
 def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_path):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
