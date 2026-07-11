@@ -3394,9 +3394,9 @@ TEST(GPNEBTest, OieOracleTargetUsesCurrentChainPriorityBeforeVariance)
 TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
 {
     // The climbing image (2) is simultaneously the drift image carried
-    // by the rejected-proposal arm. The rejected arm still owns the
-    // selection because its proposal position is the corrective
-    // observation for a failed surrogate trial.
+    // by the rejected-proposal arm. The current-chain certificate owns the
+    // selection so the oracle evaluates the chain position, not the rejected
+    // proposal position at the same image index.
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
@@ -3413,7 +3413,7 @@ TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2, &from_rejected_arm),
               2);
-    EXPECT_TRUE(from_rejected_arm);
+    EXPECT_FALSE(from_rejected_arm);
 
     from_rejected_arm = true;
     rejected.image_index = -1;
@@ -3466,7 +3466,7 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeBindingVariance)
               1);
 }
 
-TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentChainPriority)
+TEST(GPNEBTest, OieOracleTargetServesCurrentChainBeforeRejectedProposal)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -3482,13 +3482,13 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforeCurrentChainPriority)
                   /*variance_exceeded=*/true,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2),
-              1);
+              2);
 }
 
 TEST(GPNEBTest, OieRejectedProposalRequestsForceQuality)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
     std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     gpr::neb::detail::ProposalAcquisitionTarget rejected;
@@ -3527,7 +3527,7 @@ TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
                                         /*max_var_idx=*/3,
                                         /*current_chain_priority_idx=*/2)
                   .arm,
-              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 
     rejected.clear();
     const auto decision = planner.selectPriorityTarget(
