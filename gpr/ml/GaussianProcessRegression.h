@@ -310,6 +310,42 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
+    // Neighborhood-local leave-one-out negative log predictive density
+    // (HyperparameterObjectiveMode::LOCAL_LOO). Unlike
+    // evaluateLeaveOneOutEnergyAndGradientFromGeometry (one joint HS-SVD
+    // factorization of the FULL training kernel with every row held out
+    // against the other n-1 via the Woodbury shortcut), each held-out
+    // training geometry i is conditioned on ONLY its own kernel-metric
+    // neighborhood (see auxiliary/Distance.h dist_at, R_support = 1 = the
+    // SExpAt correlation length): a small dense Eigen LLT solve per
+    // geometry, embarrassingly parallel across ranks, no HS-SVD dependency.
+    // @p geom is accepted for call-site parity with the other
+    // *FromGeometry entrypoints but unused: the small per-neighborhood
+    // kernels are built directly from x / x_ind, not the full-training
+    // geometry cache.
+    void evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
+
+    // Energy-only entrypoint for LOCAL_LOO (also the primitive the
+    // gradient is built from via central finite differences -- see the
+    // .cpp for why an analytic dK contraction was not used here).
+    [[nodiscard]] double evaluateLocalNeighborhoodLooEnergy(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y);
+
+    // Single held-out geometry's local-LOO NLPD term, with no MPI
+    // partitioning / reduction and no summation over the other
+    // geometries. Exposed for testing: it lets a test compare ONE
+    // geometry's term across two training sets that differ only by a
+    // geometry outside that point's neighborhood (locality), or against
+    // a hand-assembled dense reference (correctness).
+    [[nodiscard]] double evaluateLocalNeighborhoodLooGeometryTermForTesting(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        Eigen::Index geometry_index);
+
     double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
@@ -1133,6 +1169,15 @@ public:
     {
         return leave_one_out_objective_evaluations_for_testing_;
     }
+    void resetLocalLooObjectiveEvaluationsForTesting() const noexcept
+    {
+        local_loo_objective_evaluations_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t localLooObjectiveEvaluationsForTesting()
+        const noexcept
+    {
+        return local_loo_objective_evaluations_for_testing_;
+    }
     [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
         const noexcept
     {
@@ -1617,6 +1662,20 @@ public:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& direction, EigenMatrix& first,
         EigenMatrix& second, bool serial_per_rank = false) const;
+
+    // Single held-out geometry's LOCAL_LOO NLPD term: builds the small
+    // dense neighborhood kernel (K_JJ), the cross block (K_iJ), and the
+    // raw prior block (K_ii), solves via Eigen::LLT, and returns the
+    // diagonal-Gaussian NLPD of geometry i's own rows given the
+    // neighborhood posterior. @p geom_dist is the n_geom x n_geom
+    // kernel-metric distance matrix between ALL training geometries
+    // (shared across every held-out i in one outer call, so it is built
+    // once by the caller, not recomputed per i).
+    [[nodiscard]] double evaluateLocalLooGeometryTerm(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
+        Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
+        double total_sigma2);
 
 public:
     /// True after the most recent optimize() / optimizeFactorized() call
@@ -2203,6 +2262,7 @@ private:
     // ill-conditioned C.
     bool hssvd_objective_trace_via_cholesky_ = false;
     mutable std::size_t leave_one_out_objective_evaluations_for_testing_ = 0;
+    mutable std::size_t local_loo_objective_evaluations_for_testing_ = 0;
     const EigenMatrix* hssvd_trace_basis_ = nullptr;
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;
     double hssvd_trace_inv_noise_ = 0.0;

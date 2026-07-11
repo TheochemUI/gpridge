@@ -47,6 +47,12 @@ struct TrainingGeometryObjective {
                 w, geometry, x, x_ind, y, energy_and_gradient);
             return;
         }
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+            gp.evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, energy_and_gradient);
+            return;
+        }
         gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
                                                  energy_and_gradient);
     }
@@ -64,6 +70,10 @@ struct TrainingGeometryObjective {
                 w, geometry, x, x_ind, y, energy_and_gradient);
             return energy_and_gradient.energy;
         }
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+            return gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
+        }
         return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
     }
 
@@ -74,7 +84,9 @@ struct TrainingGeometryObjective {
                                      Eigen::VectorXd& gradient)
     {
         if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+                HyperparameterObjectiveMode::LOO ||
+            gp.getHyperparameterObjectiveMode() ==
+                HyperparameterObjectiveMode::LOCAL_LOO) {
             return false;
         }
         return gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x, x_ind,
@@ -113,6 +125,15 @@ struct CanonicalDistributedMapObjective {
             HyperparameterObjectiveMode::LOO) {
             gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
                 w, geometry, x, x_ind, y, local);
+        } else if (gp.getHyperparameterObjectiveMode() ==
+                   HyperparameterObjectiveMode::LOCAL_LOO) {
+            // Already an MPI collective internally (round-robin geometry
+            // partition + ordered_sum_bcast), so every rank already holds
+            // the identical energy/gradient here; the Bcast below is a
+            // harmless no-op that keeps this branch uniform with the
+            // other two objectives.
+            gp.evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, local);
         } else {
             gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
                                                      local);
@@ -146,6 +167,9 @@ struct CanonicalDistributedMapObjective {
             gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
                 w, geometry, x, x_ind, y, local);
             energy = local.energy;
+        } else if (gp.getHyperparameterObjectiveMode() ==
+                   HyperparameterObjectiveMode::LOCAL_LOO) {
+            energy = gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
         } else {
             energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
         }
@@ -160,7 +184,9 @@ struct CanonicalDistributedMapObjective {
                                      Eigen::VectorXd& gradient)
     {
         if (gp.getHyperparameterObjectiveMode() ==
-            HyperparameterObjectiveMode::LOO) {
+                HyperparameterObjectiveMode::LOO ||
+            gp.getHyperparameterObjectiveMode() ==
+                HyperparameterObjectiveMode::LOCAL_LOO) {
             return false;
         }
 
@@ -848,6 +874,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                       training_geom);
     const bool using_loo_objective =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+    // Unlike LOO, LOCAL_LOO does not need the training geometry handle
+    // (every held-out geometry gets its own small dense solve), so it is
+    // deliberately NOT part of the training_geom_ready hard-failure guard
+    // below. It still needs to be excluded from the stationarity-skip
+    // secant cache further down: that branch calls
+    // evaluateEnergyAndGradientFromGeometry / evaluateEnergyAndGradient
+    // directly rather than through this dispatch struct, and (for the
+    // training_geom_ready path) the *FromGeometry variant is the NLML
+    // one -- routing LOCAL_LOO through it there would silently cache a
+    // secant built from the WRONG objective.
+    const bool using_local_loo_objective =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOCAL_LOO;
     if (using_loo_objective && !training_geom_ready) {
         if (report_level >= 1) {
             log_man << "LOO hyperparameter objective requires the training "
@@ -938,7 +976,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     const double skip_scg_threshold =
         objectiveStationaritySkipThreshold(parameters_cf);
-    if (!failedOptimizer && !using_loo_objective && skip_scg_threshold > 0.0) {
+    if (!failedOptimizer && !using_loo_objective && !using_local_loo_objective &&
+        skip_scg_threshold > 0.0) {
         double bb_energy = 0.0;
         Eigen::VectorXd bb_gradient =
             Eigen::VectorXd::Zero(parameters_cf.size());
