@@ -476,7 +476,7 @@ struct NebParams {
   # Convergence / iteration budget.
   convergedForce @3 :Float64 = 0.05;     # --converged-force (eV/A)
   maxIterations @4 :Int32 = 200;         # --max-iterations (outer)
-  maxInnerIter @5 :Int32 = 10000;        # --neb-max-inner-iter
+  maxInnerIter @5 :Int32 = 0;            # Nonpositive uses condition-driven GP relaxation.
 
   # Spring constants (eOn energy-weighted taper).
   springConstant @6 :Float64 = 0.1;      # --spring-constant (k_max)

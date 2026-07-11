@@ -436,7 +436,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.scalapack_nprow = 0;
     c.hyperparameter_mode = GPR_HOPT_SCG;
     c.hyperparameter_objective = GPR_HOBJ_NLML;
-    c.max_inner_iter_gp = 50;
+    c.max_inner_iter_gp = 0;
     c.inner_conv_tol = 1e-3;
     c.trust_metric = GPR_DIST_EMD;
     c.use_adaptive_trust = 1;
