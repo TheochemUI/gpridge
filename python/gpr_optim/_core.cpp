@@ -929,7 +929,6 @@ NB_MODULE(_core, m) {
       .def_rw("ci_activation_factor",
               &gpr::neb::GPNEBConfig::ci_activation_factor)
       .def_rw("unc_convergence", &gpr::neb::GPNEBConfig::unc_convergence)
-      .def_rw("phase1_min_iter", &gpr::neb::GPNEBConfig::phase1_min_iter)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
@@ -1198,7 +1197,8 @@ NB_MODULE(_core, m) {
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
-      .def_rw("angle_tol", &gpr::neb::OCINEBConfig::angle_tol)
+      .def_rw("alignment_cos_tol",
+              &gpr::neb::OCINEBConfig::alignment_cos_tol)
       .def_rw("force_tolerance", &gpr::neb::OCINEBConfig::force_tolerance)
       .def_rw("dimer_max_phases", &gpr::neb::OCINEBConfig::dimer_max_phases)
       .def_rw("dimer_max_inner_iter",

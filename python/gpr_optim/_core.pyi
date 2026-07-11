@@ -234,7 +234,6 @@ class GPNEBConfig:
     ci_activation_tol: float
     ci_activation_factor: float
     unc_convergence: float
-    phase1_min_iter: int
     n_atoms: int
     use_idpp: bool
     use_sidpp: bool
@@ -310,7 +309,7 @@ class OCINEBConfig:
     trigger_force: float
     trigger_factor: float
     max_steps: int
-    angle_tol: float
+    alignment_cos_tol: float
     force_tolerance: float
     dimer_max_phases: int
     dimer_max_inner_iter: int
