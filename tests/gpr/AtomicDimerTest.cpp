@@ -1962,6 +1962,20 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
         prepared, direction2.transpose(), hv2_prepared));
     EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
+
+    Eigen::MatrixXd directions(reference.cols(), 2);
+    directions.col(0) = direction.transpose();
+    directions.col(1) = direction2.transpose();
+    Eigen::MatrixXd hessian_block;
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianBlockHssvd(
+        prepared, directions, hessian_block));
+    ASSERT_EQ(hessian_block.rows(), reference.cols());
+    ASSERT_EQ(hessian_block.cols(), directions.cols());
+    EXPECT_NEAR((hessian_block.col(0) - hv_prepared).norm(), 0.0, 1e-10);
+    EXPECT_NEAR((hessian_block.col(1) - hv2_prepared).norm(), 0.0, 1e-10);
+    EXPECT_EQ(
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 1u);
 }
 
 TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
