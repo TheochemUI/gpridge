@@ -276,11 +276,36 @@ private:
 // MRRR, then the Eigen caller-side fallback. All three return the same
 // ascending all-eigenpairs decomposition; eigenvector signs are arbitrary and
 // cancel in the K = Psi diag Psi^T reconstruction downstream.
+
+namespace {
+// The dlopen'd cuSOLVER eigensolve is a single-process optimization: the
+// dual-kernel eigendecomposition is REPLICATED on every rank, so under
+// MPI with more than one rank the same solve runs once per rank on the
+// one visible GPU -- pure contention with no parallel benefit, and the
+// concurrent CUDA contexts have wedged np=4 runs at the first solve
+// (Baker 01 at np4 froze after four cond(Psi) prints). Multi-rank runs
+// take the CPU eigensolvers; single-rank runs keep the GPU path.
+bool gpuEighUsableUnderMpi()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs > 1) return false;
+    }
+#endif
+    return true;
+}
+}  // namespace
+
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
     auto& cusolver = linalg::CusolverEighLib::instance();
-    if (cusolver.available() && cusolver.allEigenpairs(sym, evals, evecs))
+    if (gpuEighUsableUnderMpi() && cusolver.available() &&
+        cusolver.allEigenpairs(sym, evals, evecs))
         return true;
     return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
 }
@@ -293,7 +318,7 @@ bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
 {
     auto& cusolver = linalg::CusolverEighLib::instance();
-    if (cusolver.available()) {
+    if (gpuEighUsableUnderMpi() && cusolver.available()) {
         Eigen::VectorXd all_evals;
         Eigen::MatrixXd all_evecs;
         if (cusolver.allEigenpairs(sym, all_evals, all_evecs)) {
