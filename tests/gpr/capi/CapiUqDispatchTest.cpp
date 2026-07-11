@@ -111,6 +111,7 @@ TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)
     const gpr_neb_config_t c = gpr_neb_config_defaults();
     const gpr::neb::GPNEBConfig native;
     EXPECT_DOUBLE_EQ(c.ci_activation_tol, native.ci_activation_tol);
+    EXPECT_EQ(c.max_inner_iter_gp, native.max_inner_iter_gp);
 }
 
 }  // namespace
