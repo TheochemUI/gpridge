@@ -308,18 +308,36 @@ struct ActiveLearningSession {
         }
 
         [[nodiscard]] bool materializedFor(
-            const Eigen::VectorXd& theta_global) const
+            const Eigen::VectorXd& theta_global,
+            double likelihood_noise_floor_sigma2) const
         {
             if (materialized_revision_ != observation_revision_) return false;
             if (materialized_theta_.size() != theta_global.size()) return false;
-            if (theta_global.size() == 0) return true;
-            return materialized_theta_.isApprox(theta_global);
+            const bool materialized_floor_enabled =
+                std::isfinite(materialized_noise_floor_sigma2_) &&
+                materialized_noise_floor_sigma2_ > 0.0;
+            const bool requested_floor_enabled =
+                std::isfinite(likelihood_noise_floor_sigma2) &&
+                likelihood_noise_floor_sigma2 > 0.0;
+            if (materialized_floor_enabled != requested_floor_enabled) {
+                return false;
+            }
+            if (materialized_floor_enabled &&
+                materialized_noise_floor_sigma2_ !=
+                    likelihood_noise_floor_sigma2) {
+                return false;
+            }
+            return theta_global.size() == 0 ||
+                   materialized_theta_.isApprox(theta_global);
         }
 
-        void recordMaterialized(const Eigen::VectorXd& theta_global)
+        void recordMaterialized(const Eigen::VectorXd& theta_global,
+                                double likelihood_noise_floor_sigma2)
         {
             materialized_revision_ = observation_revision_;
             materialized_theta_ = theta_global;
+            materialized_noise_floor_sigma2_ =
+                likelihood_noise_floor_sigma2;
         }
 
     private:
@@ -328,6 +346,8 @@ struct ActiveLearningSession {
             ++observation_revision_;
             materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
+            materialized_noise_floor_sigma2_ =
+                std::numeric_limits<double>::quiet_NaN();
         }
 
         gpr::Observation observations_;
@@ -339,6 +359,8 @@ struct ActiveLearningSession {
         std::uint64_t materialized_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
+        double materialized_noise_floor_sigma2_ =
+            std::numeric_limits<double>::quiet_NaN();
     };
 
     /// Per-image local GPs. One slot per path image; endpoints are
@@ -664,10 +686,11 @@ struct ActiveLearningSession {
         // keeps the local and global predictions consistent at the
         // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
-        local_gp->updateModelWithFullData(local_obs);
-        model.recordMaterialized(theta_global);
+        materializeWithNoiseFloor(*local_gp, local_obs, noise_floor_sigma2);
+        model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
     }
 
@@ -677,9 +700,14 @@ struct ActiveLearningSession {
     /// or any ~gp~ predict that needs the cached factor.
     void ensureSingletonForGlobal()
     {
-        if (activeModelIs(-1)) return;
         if (training_obs.R.rows() == 0) return;
-        gp.updateModelWithFullData(training_obs);
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        if (activeModelIs(-1)) {
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
+            return;
+        }
+        materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
         markActiveModel(-1);
     }
 
@@ -696,7 +724,8 @@ struct ActiveLearningSession {
         const gpr::Observation& local_obs = model.observations();
         if (local_obs.R.rows() == 0) return;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
-        if (model.materializedFor(theta_global)) {
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        if (model.materializedFor(theta_global, noise_floor_sigma2)) {
             if (activeModelIs(i)) return;
             if (local_gp->hasReusableHssvdPosterior()) {
                 markActiveModel(i);
@@ -711,8 +740,17 @@ struct ActiveLearningSession {
 
     void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
     {
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
-            image_models[owner].recordMaterialized(theta);
+            ImageModel& model = image_models[owner];
+            if (model.gp() && model.observations().R.rows() > 0) {
+                (void)model.gp()->applyLikelihoodNoiseVarianceFloor(
+                    noise_floor_sigma2, model.observations());
+            }
+            model.recordMaterialized(theta, noise_floor_sigma2);
+        } else if (owner < 0 && training_obs.R.rows() > 0) {
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
         }
         markActiveModel(owner);
     }
@@ -918,9 +956,12 @@ struct ActiveLearningSession {
         if (!initialised) initialise();
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                   training_obs);
         gp.optimize(training_obs);
-        gp.applyLikelihoodNoiseVarianceFloor(likelihoodNoiseFloorSigma2(),
-                                             training_obs);
+        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                   training_obs);
         gp_model_ready_ = true;
         markActiveModel(-1);
     }
@@ -943,7 +984,8 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
-        gp.updateModelWithFullData(training_obs);
+        materializeWithNoiseFloor(gp, training_obs,
+                                  likelihoodNoiseFloorSigma2());
         gp_model_ready_ = true;
         markActiveModel(-1);
     }
@@ -951,6 +993,16 @@ struct ActiveLearningSession {
 private:
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
+
+    static void materializeWithNoiseFloor(
+        gpr::GaussianProcessRegression& model,
+        const gpr::Observation& observations, double noise_floor_sigma2)
+    {
+        if (!model.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                     observations)) {
+            model.updateModelWithFullData(observations);
+        }
+    }
 
     [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
     {
