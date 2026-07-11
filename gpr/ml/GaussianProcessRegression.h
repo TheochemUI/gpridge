@@ -1403,6 +1403,16 @@ public:
     {
         return L;
     }
+    /// A usable training Cholesky factor exists for the
+    /// linalg::forward_solve / back_solve consumers: either the dense
+    /// member L matches the training rows, or (ScaLAPACK backend) the
+    /// factor lives replicated-distributed in the DistributedState cache.
+    /// The scalapack cholesky() caches the factor and empties the dense
+    /// member, and every triangular solve consults the cache first, so an
+    /// empty dense L with a matching cache is fully functional; guards
+    /// that compare getL().rows() against the training size bail on
+    /// exactly that valid state.
+    [[nodiscard]] bool hasTrainingCholeskyFactor() const noexcept;
     [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
     {
         return a;
