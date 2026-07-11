@@ -680,6 +680,24 @@ struct OieInnerHandoffPrecheck {
     bool ci_active, bool have_latest_climb_positions,
     bool latest_climb_from_drift);
 
+enum class OieRelaxationRestartSource {
+    CurrentPath,
+    MeasuredAnchor,
+    BestPath,
+    LatestEqual,
+    LatestClimb,
+    BestClimb,
+};
+
+/// Select exactly one relaxation-start geometry. Retained climb/path
+/// snapshots carry trust-bounded outer progress; the fully measured anchor is
+/// the fallback when no retained path exists. A frozen sweep keeps its current
+/// geometry so accumulated true-PES certificates remain valid.
+[[nodiscard]] OieRelaxationRestartSource selectOieRelaxationRestartSource(
+    bool frozen_sweep, bool use_best_climb, bool use_best_path,
+    bool use_latest_climb, bool use_latest_equal, bool have_best_path,
+    bool have_measured_anchor);
+
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
                                               double best_path_force,
