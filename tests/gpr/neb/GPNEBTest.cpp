@@ -1017,9 +1017,14 @@ TEST(GPNEBTest, SessionCovarianceRefreshAppliesLiveNoiseFloor)
     session.setLikelihoodNoiseFloorRms(&noise_rms);
     session.initialise();
 
-    const Eigen::VectorXd pos = makeTwoAtomGPConfig().positions.row(0);
-    const Eigen::VectorXd grad = 0.1 * pos;
-    session.appendObservation(pos, 0.5 * pos.squaredNorm(), grad);
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        const Eigen::VectorXd grad = 0.1 * pos;
+        session.appendObservation(pos, 0.5 * pos.squaredNorm(), grad);
+    }
     session.refreshCovarianceCache();
 
     EXPECT_DOUBLE_EQ(session.gp.getSigma2(), noise_rms * noise_rms);
