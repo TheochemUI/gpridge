@@ -59,58 +59,29 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
     // variance, in-distribution cases keep the original ceiling.
     const bool use_magn_ceiling = y.size() > 0;
-    double y_var = 0.0;
+    double signal_variance = 1.0;
     if (use_magn_ceiling) {
-        // Anchor the magnSigma2 prior/ceiling to the ENERGY signal variance,
-        // not Var([E ; G]). y concatenates the energies (one per configuration,
-        // contiguous head) with the Cartesian gradients; x is N_cfg*(D+1) x
-        // (D+1), so the energy block is the leading y.size()/x.cols() entries.
-        // The gradients are far larger and far more numerous, so a single
-        // Var(y) is force-dominated: it inflates the ceiling and lets
-        // magnSigma2 chase the gradient scale, over-smoothing the energy until
-        // the predicted interior band goes flat. Peel the energy block when the
-        // [E;G] split is exact; fall back to the whole vector otherwise.
+        // Split y into its energy and gradient blocks, not Var([E; G]). y
+        // concatenates the energies (one per configuration, contiguous head)
+        // with the Cartesian gradients; x is N_cfg*(D+1) x (D+1), so the
+        // energy block is the leading y.size()/x.cols() entries. Peel the
+        // energy block when the [E;G] split is exact; fall back to the whole
+        // vector otherwise (mapRobustSignalVarianceAnchor then degrades to a
+        // plain energy-only robust variance, matching the un-split case).
         const Eigen::Index dcol = x.cols();
         Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
         if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
             n_e = y.size();
-        // ROBUST energy signal variance via the median absolute deviation:
-        // sigma_robust = 1.4826 * median(|E - median(E)|), var =
-        // sigma_robust^2. The active-learning band transiently samples clash
-        // geometries (tens of eV above the reaction path); a plain Var(E) is
-        // dominated by those outliers, which inflates the magnSigma2 ceiling
-        // (100 * signal_variance) so SCG ratchets magnSigma2 to ~1e5, the
-        // posterior variance (bounded by magnSigma2) blows up, the trust region
-        // explodes, and the band oscillates without ever converging (Baker 01).
-        // The MAD tracks the physical barrier-scale spread of the reaction path
-        // and ignores the clash tail. 1.4826 is the standard consistency
-        // constant for a normal; no problem tunable. Falls back to the plain
-        // variance if the MAD is degenerate (all energies equal).
-        std::vector<double> e_sorted(n_e);
-        for (Eigen::Index i = 0; i < n_e; ++i)
-            e_sorted[i] = y(i);
-        std::sort(e_sorted.begin(), e_sorted.end());
-        const auto median_of = [](std::vector<double>& v) {
-            const std::size_t m = v.size();
-            if (m == 0) return 0.0;
-            return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
-        };
-        const double e_median = median_of(e_sorted);
-        std::vector<double> abs_dev(n_e);
-        for (Eigen::Index i = 0; i < n_e; ++i)
-            abs_dev[i] = std::abs(y(i) - e_median);
-        std::sort(abs_dev.begin(), abs_dev.end());
-        const double mad = median_of(abs_dev);
-        const double robust_var = (1.4826 * mad) * (1.4826 * mad);
-        if (std::isfinite(robust_var) && robust_var > 0.0) {
-            y_var = robust_var;
-        } else {
-            const double y_mean = y.head(n_e).mean();
-            y_var = (y.head(n_e).array() - y_mean).square().mean();
-        }
+        // Anchor to the larger of the energy-block MAD variance and the
+        // gradient-implied amplitude floor (mapRobustSignalVarianceAnchor,
+        // gpr/ml/MapObjective.h): the GP fits energies AND gradients under
+        // one shared amplitude, so an energy-only anchor can pin magnSigma2
+        // (and thus the posterior variance, which is bounded by it) below
+        // what the observed force residuals need to be representable as
+        // uncertainty (Baker 21). The MAD (both blocks) tracks the physical
+        // spread and ignores the active-learning band's clash tail.
+        signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
     }
-    const double signal_variance =
-        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     MapObjectiveConfig map_cfg;

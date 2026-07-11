@@ -6,10 +6,13 @@
 #define GPR_ML_MAP_OBJECTIVE_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
+#include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
 #include "../prior/PriorBase.h"
 #include "../prior/PriorGaussian.h"
@@ -55,6 +58,136 @@ inline double mapHalfCauchyASq(double signal_variance) noexcept
 inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
 {
     return std::max(std::log(2.0), std::log(100.0 * signal_variance));
+}
+
+/// Standard-normal consistency constant for the median absolute deviation:
+/// sigma_hat = kMadConsistencyConstant * median(|v - median(v)|) is a
+/// consistent estimator of the standard deviation of an underlying normal
+/// (Ruppert, "Statistics and Finance", 2004, sec 3.2).
+inline constexpr double kMadConsistencyConstant = 1.4826;
+
+/// Median of a vector, sorting in place (even-length: mean of the two
+/// middle elements).
+inline double mapMedianInPlace(std::vector<double>& v) noexcept
+{
+    if (v.empty()) return 0.0;
+    std::sort(v.begin(), v.end());
+    const std::size_t m = v.size();
+    return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+}
+
+/// Robust (MAD-based) variance of a data block: sigma_robust =
+/// kMadConsistencyConstant * median(|v - median(v)|), var = sigma_robust^2.
+/// Falls back to the plain sample variance when the MAD is degenerate (block
+/// constant or empty), matching the un-robust estimator in that limit.
+inline double mapRobustMadVariance(const Eigen::VectorXd& block)
+{
+    const Eigen::Index n = block.size();
+    if (n == 0) return 0.0;
+
+    std::vector<double> sorted(block.data(), block.data() + n);
+    const double med = mapMedianInPlace(sorted);
+
+    std::vector<double> abs_dev(static_cast<std::size_t>(n));
+    for (Eigen::Index i = 0; i < n; ++i)
+        abs_dev[static_cast<std::size_t>(i)] = std::abs(block(i) - med);
+    const double mad = mapMedianInPlace(abs_dev);
+
+    const double sigma_robust = kMadConsistencyConstant * mad;
+    const double robust_var = sigma_robust * sigma_robust;
+    if (std::isfinite(robust_var) && robust_var > 0.0) return robust_var;
+
+    const double mean = block.mean();
+    return (block.array() - mean).square().mean();
+}
+
+/// Force-implied signal-variance floor from the SExpAt kernel Hessian
+/// identity Var[dE/dc] = sf2 * sum_p (dd_p/dc)^2 / l_p^2 for descriptors
+/// d_p = 1/r_p (verified symbolically in
+/// tests/symbolic/test_sexpat_force_variance.py). The exact chain rule gives
+/// dd_p/dc = -Delta_c / r_p^3 for a single Cartesian coordinate c of one of
+/// the pair's two atoms (Delta_c the corresponding coordinate difference),
+/// so |dd_p/dc| <= 1/r_p^2, tight when the pair lies along c.
+///
+/// SCG anchor time has the training Cartesian coordinates (the energy block
+/// of x, rows [0, n_e), columns [0, x.cols()-1) once the trailing
+/// block-index column is dropped -- see
+/// AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates) and the
+/// current lengthscales (w(i) = log(l_i), i = 1..P), but not the
+/// pairtype-to-atom-pair map (that lives in AtomsConfiguration, only
+/// available at the covariance-function layer), so the true l_p for each
+/// atom pair is unknown here. J_med decouples the sum into two robust
+/// medians instead: the median inverse-lengthscale-squared over the current
+/// pairtypes, times the squared median of the tight per-pair bound 1/r_p^2
+/// over every atom pair and every training row in the energy block.
+inline double mapForceImpliedSignalVariance(const gpr::EigenMatrix& x,
+                                            Eigen::Index n_e,
+                                            const Eigen::VectorXd& y,
+                                            const Eigen::VectorXd& w)
+{
+    if (w.size() < 2 || x.cols() < 2) return 0.0;
+    if (n_e <= 0 || n_e >= y.size() || n_e > x.rows()) return 0.0;
+
+    const Eigen::Index dof =
+        x.cols() - 1;  // Cartesian dims; last col = block index
+    const Eigen::Index n_atoms = dof / 3;
+    if (n_atoms < 2 || dof % 3 != 0) return 0.0;
+
+    std::vector<double> inv_l2;
+    inv_l2.reserve(static_cast<std::size_t>(w.size() - 1));
+    for (Eigen::Index i = 1; i < w.size(); ++i) {
+        const double l = std::exp(w(i));
+        if (l > 0.0 && std::isfinite(l)) inv_l2.push_back(1.0 / (l * l));
+    }
+    if (inv_l2.empty()) return 0.0;
+
+    std::vector<double> inv_r2;
+    inv_r2.reserve(static_cast<std::size_t>(n_e) *
+                   static_cast<std::size_t>(n_atoms) *
+                   static_cast<std::size_t>(n_atoms - 1) / 2);
+    for (Eigen::Index row = 0; row < n_e; ++row) {
+        for (Eigen::Index i = 0; i < n_atoms - 1; ++i) {
+            for (Eigen::Index j = i + 1; j < n_atoms; ++j) {
+                double r2 = 0.0;
+                for (Eigen::Index c = 0; c < 3; ++c) {
+                    const double delta = x(row, 3 * i + c) - x(row, 3 * j + c);
+                    r2 += delta * delta;
+                }
+                if (r2 > 0.0 && std::isfinite(r2)) inv_r2.push_back(1.0 / r2);
+            }
+        }
+    }
+    if (inv_r2.empty()) return 0.0;
+
+    const double med_inv_l2 = mapMedianInPlace(inv_l2);
+    const double med_inv_r2 = mapMedianInPlace(inv_r2);
+    const double j_med = med_inv_l2 * med_inv_r2 * med_inv_r2;
+    if (!(j_med > 0.0) || !std::isfinite(j_med)) return 0.0;
+
+    const double grad_mad_var = mapRobustMadVariance(y.tail(y.size() - n_e));
+    if (!std::isfinite(grad_mad_var) || grad_mad_var <= 0.0) return 0.0;
+
+    return grad_mad_var / j_med;
+}
+
+/// Force-aware signal-variance anchor for the magnSigma2 prior and ceiling.
+/// The GP trains on energies AND gradients under one shared amplitude; an
+/// energy-only robust variance is blind to the force scale the kernel must
+/// also represent, so the half-Cauchy prior scale and the ceiling built from
+/// it (mapMaxLogMagnSigma2) can pin magnSigma2 below what the observed force
+/// residuals need to be representable as posterior uncertainty. The anchor
+/// takes the larger of the energy-block MAD variance and the force-implied
+/// floor (mapForceImpliedSignalVariance), then floors at 1e-6 so a
+/// degenerate (all-equal) target block never yields a zero or negative
+/// ceiling.
+inline double mapRobustSignalVarianceAnchor(const gpr::EigenMatrix& x,
+                                            Eigen::Index n_e,
+                                            const Eigen::VectorXd& y,
+                                            const Eigen::VectorXd& w)
+{
+    const double energy_var = mapRobustMadVariance(y.head(n_e));
+    const double force_var = mapForceImpliedSignalVariance(x, n_e, y, w);
+    return std::max(std::max(energy_var, force_var), 1e-6);
 }
 
 /// Prior weight for the bayesian prior terms. Barrier terms always use
