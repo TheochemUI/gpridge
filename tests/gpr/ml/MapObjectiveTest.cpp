@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/prior/PriorSqrtt.h"
@@ -19,10 +20,13 @@ using funcmin::applyMapPenalty;
 using funcmin::applyMapPenaltyGradient;
 using funcmin::mapBayesPriorWeight;
 using funcmin::mapConfigFromSettings;
+using funcmin::mapForceImpliedSignalVariance;
 using funcmin::mapHalfCauchyASq;
 using funcmin::mapMaxLogMagnSigma2;
 using funcmin::MapObjectiveConfig;
 using funcmin::mapPenaltyDirectionalCurvature;
+using funcmin::mapRobustMadVariance;
+using funcmin::mapRobustSignalVarianceAnchor;
 
 // Fixed fixture used for annealed bit-identical checks and mode contrasts.
 MapObjectiveConfig makeFixtureConfig(gpr::MapPriorWeightMode mode)
@@ -89,6 +93,55 @@ void defaultPenaltyReference(const Eigen::VectorXd& w, double signal_variance,
             energy = std::numeric_limits<double>::infinity();
         }
     }
+}
+
+// A two-moving-atom training block laid out exactly like
+// AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates /
+// assembleVectorFromEnergyAndGradient build the real SCG::optimize inputs:
+// x has (D+1)*N_im rows and D+1 columns (D=6 Cartesian dims for 2 atoms plus
+// a trailing 0..D block-index column); y packs N_im energies followed by
+// N_im*D gradient components in column-major block order (block d = the
+// gradient component d across all configurations).
+struct GeometryFixture {
+    gpr::EigenMatrix x;
+    Eigen::VectorXd y;
+    Eigen::Index n_e;
+};
+
+// bond_lengths[m] places atom 2 at (bond_lengths[m], 0, 0) with atom 1 fixed
+// at the origin for configuration m; grad_col_major must hold N_im*6 entries
+// in column-major block order (dim-major, then config).
+GeometryFixture makeTwoAtomFixture(const std::vector<double>& bond_lengths,
+                                   const std::vector<double>& energies,
+                                   const std::vector<double>& grad_col_major)
+{
+    const Eigen::Index n_im = static_cast<Eigen::Index>(bond_lengths.size());
+    const Eigen::Index d = 6;
+
+    GeometryFixture fx;
+    fx.n_e = n_im;
+    fx.x.resize(n_im * (d + 1), d + 1);
+    fx.y.resize(n_im + n_im * d);
+
+    gpr::EigenMatrix coord(n_im, d);
+    for (Eigen::Index m = 0; m < n_im; ++m) {
+        coord(m, 0) = 0.0;
+        coord(m, 1) = 0.0;
+        coord(m, 2) = 0.0;
+        coord(m, 3) = bond_lengths[static_cast<std::size_t>(m)];
+        coord(m, 4) = 0.0;
+        coord(m, 5) = 0.0;
+    }
+    for (Eigen::Index blk = 0; blk <= d; ++blk) {
+        fx.x.block(blk * n_im, 0, n_im, d) = coord;
+        fx.x.block(blk * n_im, d, n_im, 1)
+            .setConstant(static_cast<double>(blk));
+    }
+
+    fx.y.head(n_im) = Eigen::Map<const Eigen::VectorXd>(energies.data(), n_im);
+    fx.y.tail(n_im * d) =
+        Eigen::Map<const Eigen::VectorXd>(grad_col_major.data(), n_im * d);
+    return fx;
 }
 
 }  // namespace
@@ -272,4 +325,122 @@ TEST(MapObjectiveTest, DirectionalCurvatureMatchesDefaultPriorFormulas)
         cfg.max_log_magnSigma2 - w(0), -p(0), cfg.barrier_strength);
 
     EXPECT_DOUBLE_EQ(curv, expected);
+}
+
+TEST(MapObjectiveTest,
+     ForceAwareAnchorEscapesEnergyOnlyCollapseOnFlatEnergySurface)
+{
+    // Rotation-like fixture: the energy is essentially flat (spread ~1e-4)
+    // but the gradients carry a large, physical force scale (order
+    // 1.3-1.5 eV/Angstrom, matching the Baker 21 residuals that motivated
+    // this fix). An energy-only anchor collapses to ~1e-8; the force-implied
+    // floor must keep the anchor near the force scale instead.
+    const std::vector<double> bond_lengths = {1.00, 1.01, 0.99,
+                                              1.02, 0.98, 1.005};
+    const std::vector<double> energies = {-76.0000, -76.0001, -75.9999,
+                                          -76.0002, -75.9998, -76.00005};
+    std::vector<double> grad_col_major(bond_lengths.size() * 6);
+    for (std::size_t k = 0; k < grad_col_major.size(); ++k) {
+        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
+        grad_col_major[k] = sign * (1.3 + 0.05 * static_cast<double>(k % 5));
+    }
+    const GeometryFixture fx =
+        makeTwoAtomFixture(bond_lengths, energies, grad_col_major);
+
+    Eigen::VectorXd w(2);
+    w << 0.0, std::log(1.0);  // magnSigma2 unused here; lengthscale l = 1 A
+
+    const double energy_only_var = mapRobustMadVariance(fx.y.head(fx.n_e));
+    const double force_var =
+        mapForceImpliedSignalVariance(fx.x, fx.n_e, fx.y, w);
+    const double anchor = mapRobustSignalVarianceAnchor(fx.x, fx.n_e, fx.y, w);
+
+    EXPECT_LT(energy_only_var, 1e-3)
+        << "fixture must have a near-flat energy surface";
+    EXPECT_GT(force_var, 1.0)
+        << "the SExpAt Hessian identity must recover an O(1) force-implied "
+           "amplitude from eV/Angstrom-scale gradients";
+    EXPECT_DOUBLE_EQ(anchor, force_var)
+        << "anchor must not collapse to the energy-only MAD variance when "
+           "the force-implied floor dominates";
+}
+
+TEST(MapObjectiveTest, ForceImpliedSignalVarianceIsMedianRobustToClashRows)
+{
+    // Baseline: 8 configurations with a moderate reaction-path-like energy
+    // spread and small gradients (force term stays subdominant, isolating
+    // the energy-block MAD robustness this test targets).
+    const std::vector<double> baseline_bonds = {1.00, 1.02, 1.05, 1.08,
+                                                1.05, 1.02, 1.00, 1.03};
+    const std::vector<double> baseline_energies = {
+        -76.00, -75.98, -75.95, -75.93, -75.95, -75.98, -76.00, -75.97};
+    std::vector<double> baseline_grad(baseline_bonds.size() * 6);
+    for (std::size_t k = 0; k < baseline_grad.size(); ++k) {
+        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
+        baseline_grad[k] =
+            sign * 0.01 * (1.0 + 0.1 * static_cast<double>(k % 7));
+    }
+    const GeometryFixture baseline =
+        makeTwoAtomFixture(baseline_bonds, baseline_energies, baseline_grad);
+
+    // Clash version: two additional configurations with energies +1e3 above
+    // the reaction path (an active-learning batch sampling a repulsive
+    // geometry), same bond-length/gradient scale otherwise.
+    std::vector<double> clash_bonds = baseline_bonds;
+    clash_bonds.push_back(1.01);
+    clash_bonds.push_back(1.04);
+    std::vector<double> clash_energies = baseline_energies;
+    clash_energies.push_back(999.5);
+    clash_energies.push_back(1000.5);
+    std::vector<double> clash_grad(clash_bonds.size() * 6);
+    for (std::size_t k = 0; k < clash_grad.size(); ++k) {
+        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
+        clash_grad[k] = sign * 0.01 * (1.0 + 0.1 * static_cast<double>(k % 7));
+    }
+    const GeometryFixture clash =
+        makeTwoAtomFixture(clash_bonds, clash_energies, clash_grad);
+
+    Eigen::VectorXd w(2);
+    w << 0.0, std::log(1.0);
+
+    const double anchor_baseline =
+        mapRobustSignalVarianceAnchor(baseline.x, baseline.n_e, baseline.y, w);
+    const double anchor_clash =
+        mapRobustSignalVarianceAnchor(clash.x, clash.n_e, clash.y, w);
+
+    ASSERT_GT(anchor_baseline, 0.0);
+    const double ratio = anchor_clash / anchor_baseline;
+    EXPECT_LT(ratio, 4.0) << "anchor_baseline=" << anchor_baseline
+                          << " anchor_clash=" << anchor_clash;
+    EXPECT_GT(ratio, 0.25) << "anchor_baseline=" << anchor_baseline
+                           << " anchor_clash=" << anchor_clash;
+}
+
+TEST(MapObjectiveTest, AnchorPreservesEnergyOnlyBehaviorWhenForcesAreNegligible)
+{
+    // Same energy-block spread as the clash-robustness fixture but with
+    // gradients too small to move the amplitude floor: the force-aware
+    // anchor must reduce to the plain energy-block MAD variance, matching
+    // the pre-existing energy-dominated behavior exactly.
+    const std::vector<double> bonds = {1.00, 1.02, 1.05, 1.08,
+                                       1.05, 1.02, 1.00, 1.03};
+    const std::vector<double> energies = {-76.00, -75.98, -75.95, -75.93,
+                                          -75.95, -75.98, -76.00, -75.97};
+    std::vector<double> grad_col_major(bonds.size() * 6);
+    for (std::size_t k = 0; k < grad_col_major.size(); ++k) {
+        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
+        grad_col_major[k] = sign * 1e-6;
+    }
+    const GeometryFixture fx =
+        makeTwoAtomFixture(bonds, energies, grad_col_major);
+
+    Eigen::VectorXd w(2);
+    w << 0.0, std::log(1.0);
+
+    const double energy_only_var = mapRobustMadVariance(fx.y.head(fx.n_e));
+    const double anchor = mapRobustSignalVarianceAnchor(fx.x, fx.n_e, fx.y, w);
+
+    ASSERT_GT(energy_only_var, 1e-6)
+        << "fixture must clear the anchor floor so the comparison is exact";
+    EXPECT_DOUBLE_EQ(anchor, energy_only_var);
 }
