@@ -7109,6 +7109,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // Re-oracle the CI-adjacent stencil after a converged burst so
                 // the energy local-max and adj-perp certificates see current
                 // true-PES neighbors rather than pre-burst ridge energies.
+                std::vector<ActiveLearningSession::IndexedObservation>
+                    hook_stencil_observations;
+                bool hook_stencil_committed = false;
+                const auto commitHookStencil = [&]() {
+                    if (!session || hook_stencil_committed ||
+                        hook_stencil_observations.empty()) {
+                        return;
+                    }
+                    session->appendIndexedObservations(
+                        hook_stencil_observations);
+                    hook_stencil_committed = true;
+                };
                 if (hook_converged) {
                     std::vector<char> hook_image_evaluated(
                         static_cast<std::size_t>(path.numImages()), 0);
@@ -7159,7 +7171,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             static_cast<int>(hook_missing_stencil.size());
                         result.oracle_calls_outer +=
                             static_cast<int>(hook_missing_stencil.size());
-                        int stencil_appended = 0;
                         for (std::size_t k = 0;
                              k < hook_missing_stencil.size(); ++k) {
                             const int image_idx = hook_missing_stencil[k];
@@ -7169,16 +7180,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 stencil_results[k].gradient;
                             path.image(image_idx).evaluated = true;
                             if (session) {
-                                session->appendObservation(
-                                    image_idx, path.image(image_idx).positions,
-                                    stencil_results[k].energy,
-                                    stencil_results[k].gradient,
-                                    /*certificate_row=*/true);
-                                ++stencil_appended;
+                                hook_stencil_observations.push_back(
+                                    {image_idx,
+                                     path.image(image_idx).positions,
+                                     stencil_results[k].energy,
+                                     stencil_results[k].gradient,
+                                     true});
                             }
-                        }
-                        if (session && stencil_appended > 0) {
-                            session->refreshCovarianceCache();
                         }
                         path.computeNEBForces();
                     }
@@ -7230,6 +7238,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (hook_would_certify && !hook_below_path_ceiling &&
                     !ceiling_witness_positions.empty()) {
                     ceiling_rerouted = true;
+                    commitHookStencil();
                     if (config.verbose) {
                         std::cout << "[gp_oie] outer=" << outer
                                   << " ceiling_reject: E="
@@ -7257,6 +7266,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
                 if (hook_certified) {
+                    commitHookStencil();
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
@@ -7295,10 +7305,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.computeNEBForces();
                         hook_moved_chain = false;
                     }
-                    if (hook_added_training &&
-                        session->rollbackTrainingObservations(
-                            pre_hook_training_rows)) {
-                        session->refreshCovarianceCache();
+                    if (hook_added_training) {
+                        session->rollbackTrainingObservationsRetaining(
+                            pre_hook_training_rows,
+                            hook_stencil_observations);
+                        hook_stencil_committed = true;
+                    } else {
+                        commitHookStencil();
                     }
                     if (config.outer_iter_hook_reject) {
                         config.outer_iter_hook_reject(path, hook_ci_idx, outer,
