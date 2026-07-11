@@ -4887,6 +4887,45 @@ TEST(OCINEBControllerTest,
               -1);
 }
 
+TEST(OCINEBControllerTest, RecoveryRejectsForceImprovingBelowEndpoint)
+{
+    // A force-improving, in-trust, threshold-passing candidate whose energy
+    // is below the reactant is off the MEP (Baker 02 at np16: recovery
+    // advanced the CI to -22.11 below the reactant, negative barrier). With
+    // known endpoints it must be rejected; the identical candidate above the
+    // endpoints is accepted.
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> below = {
+        {/*phase=*/0, /*curvature=*/-10.0, /*recovery_force=*/0.2,
+         /*displacement=*/0.1, /*saddle_energy=*/-0.5,
+         /*saddle_certified=*/false},
+    };
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  below, /*pre_force=*/3.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/1.0,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.3,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              -1);
+
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> above = below;
+    above.front().saddle_energy = 0.25;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  above, /*pre_force=*/3.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/1.0,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.3,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              0);
+
+    // Unknown endpoints (NaN): the floor cannot apply, force/trust gates
+    // decide -- the prior behavior is preserved.
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  below, /*pre_force=*/3.0, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/1.0,
+                  /*keep_force_improving_burst=*/true),
+              0);
+}
+
 TEST(OCINEBControllerTest, RecoveryRejectsOutOfTrustConvergenceScaleHandback)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedMmfRecoveryHandback(
