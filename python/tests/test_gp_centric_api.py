@@ -944,6 +944,15 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     )
 
 
+def test_gpneb_run_defaults_to_condition_driven_inner_relaxation():
+    import inspect
+
+    from gpr_optim.neb import GPNEB
+
+    parameter = inspect.signature(GPNEB.run).parameters["max_inner_iter_gp"]
+    assert parameter.default == 0
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
     from ase import Atoms
