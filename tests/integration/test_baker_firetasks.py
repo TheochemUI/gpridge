@@ -1,8 +1,11 @@
 import importlib.util
+import hashlib
 import sys
 import types
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -89,3 +92,42 @@ def test_run_guide_argv_pins_inner_uncertainty_halt(monkeypatch):
 
         inner_unc_flag = argv.index("--inner-unc-relative")
         assert argv[inner_unc_flag + 1] == "0.5"
+
+
+def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_path):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+        root = tmp_path / script.parent.name
+        rgpot = root / "subprojects/rgpot"
+        rgpot.mkdir(parents=True)
+        gprn = root / "build/gprn"
+        gprn.parent.mkdir(parents=True)
+        gprn.write_bytes(b"gprn-test-binary")
+
+        def fake_revision(repo, paths=()):
+            if Path(repo) == rgpot:
+                return "rgpot-sha"
+            return "algorithm-sha" if paths else "source-sha"
+
+        monkeypatch.setattr(baker, "_git_revision", fake_revision)
+        monkeypatch.setattr(baker, "_tracked_tree_clean", lambda _: True)
+
+        provenance = baker.collect_run_provenance(root, gprn)
+
+        assert provenance["source_sha"] == "source-sha"
+        assert provenance["algorithm_sha"] == "algorithm-sha"
+        assert provenance["rgpot_sha"] == "rgpot-sha"
+        assert provenance["source_tracked_clean"] is True
+        assert provenance["gprn_sha256"] == hashlib.sha256(
+            b"gprn-test-binary"
+        ).hexdigest()
+        assert provenance["gprn_size"] == len(b"gprn-test-binary")
+        assert provenance["gprn_mtime_ns"] == gprn.stat().st_mtime_ns
+
+
+def test_validate_run_id_accepts_unique_slug_and_rejects_path_escape(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+        assert baker.validate_run_id("head709c_np1_120") == "head709c_np1_120"
+        with pytest.raises(ValueError):
+            baker.validate_run_id("../pass1")
