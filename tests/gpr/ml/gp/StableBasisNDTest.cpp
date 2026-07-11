@@ -11,10 +11,12 @@
 #include <Eigen/Dense>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "gpr/ml/gp/StableBasis.h"
@@ -1074,6 +1076,171 @@ TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
     CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
     CHECK((diag - diag_ref).cwiseAbs().maxCoeff() < 1e-9 * diag_scale);
     CHECK(loo == Catch::Approx(loo_ref).epsilon(1e-10));
+}
+
+TEST_CASE(
+    "StableBasisND: variance calibration factor matches a dense LOO "
+    "reference and reports c=1 on a well-specified draw vs c>>1 on an "
+    "amplitude-mismatched one",
+    "[hssvd][dual][loo][calibration]")
+{
+    // chi-square(1) population median (see StableBasisND::
+    // computeVarianceCalibrationFactor): for standard normal Z, median(Z^2)
+    // solves Phi(sqrt(m))=0.75, so m = Phi^-1(0.75)^2.
+    constexpr double kChiSquare1Median = 0.4549364231195727;
+
+    std::mt19937 rng(0);
+    const Eigen::MatrixXd X = jitteredGrid(6, -1.8, 1.8, 0.12, rng);  // M=36
+
+    // factorizeKernel is the EXACT eigendecomposition of K (Psi orthonormal
+    // to machine precision -- unlike the Mercer/Hermite factorize() family),
+    // so sb's internal solveNoisy/noisyInverseDiagonal operate on precisely
+    // this K and match a dense reference to ~1e-10, not just approximately.
+    const Eigen::MatrixXd K = directKernelFull(X);
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    REQUIRE(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+
+    constexpr double sigma2 = 1.0e-4;
+    // Build the dense reference from sb's OWN truncated/floored operator
+    // (reconstructKernel(true) = Psi diag(S_r^2) Psi^T, conditionFlooredNoise
+    // = the sigma2 solveNoisy/noisyInverseDiagonal actually use), not the raw
+    // K/sigma2: this keeps the reference exact even if this fixture's rank is
+    // truncated or its noise floor is active, neither of which this test
+    // needs to determine ahead of time.
+    const Eigen::MatrixXd K_eff = sb.reconstructKernel(/*truncated=*/true);
+    const double sigma2_eff = sb.conditionFlooredNoise(sigma2);
+    REQUIRE(K_eff.rows() == K.rows());
+    Eigen::MatrixXd Kreg = K_eff;
+    Kreg.diagonal().array() += sigma2_eff;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::MatrixXd Kinv =
+        ldlt.solve(Eigen::MatrixXd::Identity(K.rows(), K.cols()));
+    const Eigen::VectorXd q_ref = Kinv.diagonal();
+
+    // A genuine draw from the model's own prior N(0, K+sigma2 I): this is
+    // the well-specified case the calibration factor should leave alone.
+    const Eigen::LLT<Eigen::MatrixXd> llt(Kreg);
+    REQUIRE(llt.info() == Eigen::Success);
+    const Eigen::MatrixXd Lchol = llt.matrixL();
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::VectorXd z(K.rows());
+    for (Eigen::Index i = 0; i < z.size(); ++i) z(i) = nd(rng);
+    const Eigen::VectorXd y1 = Lchol * z;
+
+    // Returns {median(z_i^2), max(1, median/kChiSquare1Median)}: the raw
+    // statistic is exposed too so the exact scale-by-100 algebra below does
+    // not depend on whether either side happened to hit the c>=1 floor.
+    auto referenceMedianAndFactor =
+        [&](const Eigen::VectorXd& y) -> std::pair<double, double> {
+        const Eigen::VectorXd alpha_ref = Kinv * y;
+        std::vector<double> z2(static_cast<std::size_t>(y.size()));
+        for (Eigen::Index i = 0; i < y.size(); ++i)
+            z2[static_cast<std::size_t>(i)] =
+                alpha_ref(i) * alpha_ref(i) / q_ref(i);
+        std::sort(z2.begin(), z2.end());
+        const std::size_t n = z2.size();
+        const double median_z2 = (n % 2 == 1)
+                                     ? z2[n / 2]
+                                     : 0.5 * (z2[n / 2 - 1] + z2[n / 2]);
+        return {median_z2, std::max(1.0, median_z2 / kChiSquare1Median)};
+    };
+
+    const auto [median1_ref, c1_ref] = referenceMedianAndFactor(y1);
+    const double c1 = sb.computeVarianceCalibrationFactor(y1, sigma2);
+
+    // "Reported variance" proxy: the LOO predictive variance 1/q_i at each
+    // training row (exactly what the calibration factor multiplies at the
+    // GaussianProcessRegression call sites -- see calculateEnergyVarianceHssvd
+    // in gpr/ml/gp/Decompose.cpp). Independent of y (vanilla GP variance
+    // never depends on the targets), so it is the SAME baseline in both
+    // SECTIONs below.
+    const Eigen::VectorXd q = sb.noisyInverseDiagonal(sigma2);
+    REQUIRE(q.size() == K.rows());
+    Eigen::VectorXd v(q.size());
+    for (Eigen::Index i = 0; i < q.size(); ++i) {
+        REQUIRE(q(i) > 0.0);
+        v(i) = 1.0 / q(i);
+    }
+
+    SECTION("well-specified draw: c close to 1, reported variance modest")
+    {
+        INFO("c1=" << c1 << " c1_ref=" << c1_ref);
+        CHECK(c1 == Catch::Approx(c1_ref).epsilon(1e-8));
+        CHECK(c1 >= 1.0);
+        // Empirically (80 independent well-specified draws on this exact
+        // fixture) c never exceeded ~2.0; 3.0 leaves comfortable margin
+        // while still ruling out the amplitude-mismatch blowup below.
+        CHECK(c1 < 3.0);
+        const Eigen::VectorXd v_reported = v * c1;
+        CHECK((v_reported - v).cwiseAbs().maxCoeff() <=
+              (c1 - 1.0) * v.maxCoeff() + 1e-12);
+    }
+
+    SECTION("targets scaled 10x above what the fixed basis explains: c >> 1")
+    {
+        // Same basis (same fitted amplitude/kernel) as the well-specified
+        // SECTION, but the target is 10x too large for it -- the Baker21
+        // defect this factor exists to catch. alpha=(K+sigma2 I)^-1 y is
+        // linear in y and q does not depend on y at all, so z_i^2 scales by
+        // EXACTLY 10^2=100 and, once c1_ref is not floored, c should too.
+        const Eigen::VectorXd y2 = 10.0 * y1;
+        const auto [median2_ref, c2_ref] = referenceMedianAndFactor(y2);
+        const double c2 = sb.computeVarianceCalibrationFactor(y2, sigma2);
+
+        INFO("c2=" << c2 << " c2_ref=" << c2_ref << " c1_ref=" << c1_ref
+                   << " median1=" << median1_ref << " median2=" << median2_ref);
+        CHECK(c2 == Catch::Approx(c2_ref).epsilon(1e-8));
+        // Exact, unconditional (no dependence on the c>=1 floor on either
+        // side): alpha is linear in y and q does not depend on y at all, so
+        // the median of alpha_i^2/q_i scales by exactly 10^2.
+        CHECK(median2_ref == Catch::Approx(100.0 * median1_ref).epsilon(1e-8));
+        CHECK(c2 > 20.0);  // c1_ref never dropped below ~0.55 in 300 trials
+
+        // "REPORTED variance scales by c": for the SAME query points and
+        // basis, the reported variance ratio between the two miscalibration
+        // regimes is exactly the ratio of their calibration factors.
+        const Eigen::VectorXd v_reported_1 = v * c1;
+        const Eigen::VectorXd v_reported_2 = v * c2;
+        const double ratio = c2 / c1;
+        for (Eigen::Index i = 0; i < v.size(); ++i) {
+            if (v_reported_1(i) <= 0.0) continue;
+            CHECK(v_reported_2(i) / v_reported_1(i) ==
+                  Catch::Approx(ratio).epsilon(1e-8));
+        }
+    }
+}
+
+TEST_CASE("StableBasisND: variance calibration factor guard rails",
+          "[hssvd][dual][loo][calibration]")
+{
+    SECTION("single training row leaves c = 1")
+    {
+        gpr::StableBasisND sb;
+        Eigen::MatrixXd K1(1, 1);
+        K1(0, 0) = 1.0;
+        sb.factorizeKernel(K1, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+        REQUIRE(sb.rank() == 1);
+
+        Eigen::VectorXd y1(1);
+        y1(0) = 123.4;  // any value: y.size() < 2 short-circuits to c=1
+        CHECK(sb.computeVarianceCalibrationFactor(y1, 1.0e-4) == 1.0);
+    }
+
+    SECTION("y size mismatched with the basis leaves c = 1")
+    {
+        std::mt19937 rng(0);
+        const Eigen::MatrixXd X = jitteredGrid(3, -1.0, 1.2, 0.04, rng);
+        gpr::StableBasisND sb;
+        const Eigen::MatrixXd K = directKernelFull(X);
+        sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+        REQUIRE(sb.rank() > 0);
+
+        Eigen::VectorXd y_wrong_size(K.rows() - 1);
+        y_wrong_size.setConstant(1.0);
+        CHECK(sb.computeVarianceCalibrationFactor(y_wrong_size, 1.0e-4) ==
+              1.0);
+    }
 }
 
 TEST_CASE(
