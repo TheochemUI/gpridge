@@ -1412,7 +1412,8 @@ public:
     /// empty dense L with a matching cache is fully functional; guards
     /// that compare getL().rows() against the training size bail on
     /// exactly that valid state.
-    [[nodiscard]] bool hasTrainingCholeskyFactor() const noexcept;
+    [[nodiscard]] bool hasTrainingCholeskyFactor(
+        Eigen::Index expected_rows) const noexcept;
     [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
     {
         return a;
