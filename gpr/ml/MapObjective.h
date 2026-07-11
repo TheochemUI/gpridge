@@ -43,6 +43,19 @@ struct MapObjectiveConfig {
     gpr::PriorBase magn_prior;
     bool use_configured_lengthscale_prior = false;
     gpr::PriorBase lengthscale_prior;
+
+    /// Per-pairtype descriptor spread rho0_k (index k aligns with w(k+1),
+    /// i.e. lengthscale_rho0(0) anchors w(1), etc.), the data's own natural
+    /// scale in descriptor units. Anchors the DEFAULT (weakly-informative,
+    /// not use_configured_lengthscale_prior) Student-t lengthscale prior so
+    /// it penalizes deviation of the DIMENSIONLESS ratio ell_k/rho0_k from 1,
+    /// instead of the raw ell_k against an implicit unit-Angstrom scale.
+    /// Empty (the default) falls back to the pre-anchor behaviour: every
+    /// entry effectively uses rho0_k = 1, exactly reproducing the historical
+    /// formula. A given index also falls back individually when its rho0_k
+    /// entry is missing, non-finite, or non-positive (degenerate descriptor
+    /// spread for that pairtype only).
+    Eigen::VectorXd lengthscale_rho0;
 };
 
 /// Weakly-informative Student-t hyperparameters on lengthscales.
@@ -57,7 +70,34 @@ inline double mapHalfCauchyASq(double signal_variance) noexcept
 
 inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
 {
-    return std::max(std::log(2.0), std::log(100.0 * signal_variance));
+    // Pure data-scale ceiling: proportional to the target's own variance
+    // (c=100, see the SCG.inl call site for the Rasmussen-Williams sec.
+    // 5.4.1 rationale), no absolute unit-carrying floor. Callers gate
+    // whether the ceiling barrier is active at all on whether
+    // signal_variance is itself data-derived (see MapObjectiveConfig::
+    // use_magn_ceiling / the have_signal_variance guards in SCG.inl and
+    // MapLBFGS.inl); a non-positive signal_variance here is never read by
+    // applyMapPenalty because use_magn_ceiling is false in that case.
+    return std::log(100.0 * signal_variance);
+}
+
+/// rho0_k lookup for w(i), i = 1..w.size()-1 (lengthscale block). Returns
+/// cfg.lengthscale_rho0(i - 1) when that entry is finite and positive;
+/// otherwise returns 1.0, exactly reproducing the pre-anchor Student-t prior
+/// (raw ell_i in implicit unit-Angstrom-equivalent descriptor units) for
+/// that index. No global on/off switch: an empty or short lengthscale_rho0
+/// vector falls back index-by-index, so a partially-degenerate descriptor
+/// spread (one pairtype with too few observations) only loses scale-freedom
+/// for that one pairtype.
+inline double mapLengthscaleRho0(const MapObjectiveConfig& cfg,
+                                 Eigen::Index i) noexcept
+{
+    const Eigen::Index k = i - 1;
+    if (k >= 0 && k < cfg.lengthscale_rho0.size()) {
+        const double rho0 = cfg.lengthscale_rho0(k);
+        if (std::isfinite(rho0) && rho0 > 0.0) return rho0;
+    }
+    return 1.0;
 }
 
 /// Standard-normal consistency constant for the median absolute deviation:
@@ -309,22 +349,33 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             }
         }
     } else {
-        // Default: Student-t(nu=4, sigma_t^2=1) on ell^2 = exp(2*w),
-        // log-space Jacobian -w.
+        // Default: half-Student-t(nu=4, sigma_t^2=1) on the DIMENSIONLESS
+        // ratio r = ell/rho0, r^2 = exp(2*w) / rho0^2. rho0 (mapLengthscaleRho0)
+        // is the per-pairtype descriptor spread -- a chemistry scale, not an
+        // arbitrary unit -- so "sigma_t^2=1" is now a legitimate unit scale on
+        // a dimensionless quantity instead of an implicit 1-Angstrom-equivalent
+        // constant. Energy also carries the log|dr/dw| - log|d(ell)/dw|
+        // correction +log(rho0): treating the natural variable as r (not ell)
+        // while parameterizing in w=log(ell) shifts the reparameterization
+        // Jacobian by log(rho0), which is what keeps the whole prior
+        // contribution invariant when ell and rho0 are rescaled by the same
+        // constant (descriptor units are arbitrary; the ratio and this prior
+        // are not). rho0=1 (the no-descriptor-scale fallback) makes
+        // log(rho0)=0 and r=ell, reproducing the historical formula exactly.
         for (Eigen::Index i = 1; i < w.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w(i));
-            const double denom_ls =
-                kMapStudentTNu * kMapStudentTSigmaSq + ell_sq;
+            const double rho0 = mapLengthscaleRho0(cfg, i);
+            const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
+            const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             if (denom_ls > 0.0) {
                 energy += bayes_prior_weight *
                           (kMapStudentTNorm *
-                               std::log1p(ell_sq / (kMapStudentTNu *
-                                                    kMapStudentTSigmaSq)) -
-                           w(i));
+                               std::log1p(r_sq / (kMapStudentTNu *
+                                                  kMapStudentTSigmaSq)) -
+                           w(i) + std::log(rho0));
                 if (gradient != nullptr) {
                     (*gradient)(i) +=
                         bayes_prior_weight *
-                        ((2.0 * kMapStudentTNorm) * ell_sq / denom_ls - 1.0);
+                        ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
                 }
             }
         }
@@ -405,14 +456,17 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             gradient(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
         }
     } else {
+        // Mirrors the applyMapPenalty default branch: r = ell/rho0, the
+        // +log(rho0) energy term is a constant in w(i) so the gradient is
+        // unaffected by it (see applyMapPenalty for the full derivation).
         for (Eigen::Index i = 1; i < w.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w(i));
-            const double denom_ls =
-                kMapStudentTNu * kMapStudentTSigmaSq + ell_sq;
+            const double rho0 = mapLengthscaleRho0(cfg, i);
+            const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
+            const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             if (denom_ls > 0.0) {
                 gradient(i) +=
                     bayes_prior_weight *
-                    ((2.0 * kMapStudentTNorm) * ell_sq / denom_ls - 1.0);
+                    ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
             }
         }
     }
@@ -469,13 +523,16 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
     }
 
     if (!mapLengthscalePriorActive(cfg)) {
+        // r = ell/rho0 in place of ell (see applyMapPenalty); the constant
+        // +log(rho0) energy term has zero second derivative so it drops out
+        // of the curvature entirely.
         for (Eigen::Index i = 1; i < w.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w(i));
-            const double denom_ls =
-                kMapStudentTNu * kMapStudentTSigmaSq + ell_sq;
+            const double rho0 = mapLengthscaleRho0(cfg, i);
+            const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
+            const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             if (denom_ls > 0.0) {
                 const double ls_curv = 4.0 * kMapStudentTNu * kMapStudentTNorm *
-                                       kMapStudentTSigmaSq * ell_sq /
+                                       kMapStudentTSigmaSq * r_sq /
                                        (denom_ls * denom_ls);
                 barrier_curvature +=
                     bayes_prior_weight * ls_curv * direction(i) * direction(i);

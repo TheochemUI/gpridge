@@ -30,10 +30,14 @@ public:
     bool failedOptim;
     virtual ~MapLBFGS();
 
+    // lengthscale_rho0: per-pairtype descriptor spread (rho0_k), the
+    // scale-free anchor for the default lengthscale prior in MapObjective.h.
+    // Empty (the default) falls back to the raw-unit Student-t prior.
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                  FuncName func_to_min, ClassName& holder, double);
+                  FuncName func_to_min, ClassName& holder, double,
+                  const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd());
 
     inline void setAlgorithmSettings(
         const gpr::ScgOptimizationSettings& _settings);

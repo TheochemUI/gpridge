@@ -710,7 +710,25 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(
             opt_energy_and_gradient, opt_observation.E.size(), &parameters_cf);
-    const double max_log_magnsigma2 = std::log(2.0);
+    // Defensive projection of a possibly-stale warm-started magnSigma2 into
+    // the SAME data-scale ceiling SCG/MapLBFGS will enforce below
+    // (mapMaxLogMagnSigma2, MapObjective.h): 100*signal_variance, seeded
+    // here from the (already frame-standardized) energy block's own
+    // variance, no absolute eV-scale constant. Falls back to
+    // signal_variance=1 (matching the SCG.inl/MapLBFGS.inl "no evidence"
+    // convention) when the energy block is degenerate; the real MAP ceiling
+    // is switched off entirely for degenerate data (see SCG.inl), so this
+    // seed only has to be a reasonable pre-clamp, not the enforced barrier.
+    const Eigen::Index energy_count = opt_observation.E.size();
+    double signal_variance_seed = 1.0;
+    if (energy_count > 1 && opt_energy_and_gradient.size() >= energy_count) {
+        const auto e_block = opt_energy_and_gradient.head(energy_count);
+        const double e_mean = e_block.mean();
+        const double e_var = (e_block.array() - e_mean).square().mean();
+        if (std::isfinite(e_var) && e_var > 0.0) signal_variance_seed = e_var;
+    }
+    const double max_log_magnsigma2 =
+        funcmin::mapMaxLogMagnSigma2(signal_variance_seed);
 
     if (parameters_cf.size() > 0) {
         parameters_cf(0) =
@@ -743,6 +761,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     };
     project_lengthscales_to_domain(parameters_cf);
     Eigen::VectorXd old_parameters_cf = parameters_cf;
+
+    // Scale-free MAP lengthscale-prior anchor: rho0_k = per-pairtype
+    // descriptor std, the same data-derived scale setHyperparameters uses to
+    // seed the length scales (see computePairtypeDescriptorScale). Computed
+    // once per hyperparameter-optimization call (not per SCG/MapLBFGS
+    // probe). Left empty when the descriptor spread is degenerate (no
+    // positions, or a pairtype has fewer than two observations); the shared
+    // MAP objective then falls back to its raw-unit Student-t prior
+    // (MapObjective.h), matching the pre-fix behaviour exactly.
+    Eigen::VectorXd lengthscale_rho0;
+    computePairtypeDescriptorScale(opt_observation.R, atoms_config,
+                                   lengthscale_rho0);
 
     // The feasible log-lengthscale domain matches the INLA mode box.
     // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
@@ -846,7 +876,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                        &CanonicalDistributedMapObjective::
                                            evaluateEnergyAndGradient,
                                        distributed_objective,
-                                       current_barrier_strength);
+                                       current_barrier_strength,
+                                       lengthscale_rho0);
                         failedOptimizer = _popt.failedOptim;
                     }
                 },
@@ -857,11 +888,25 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             TrainingGeometryObjective geometry_objective{*this, training_geom};
             std::visit(
                 [&](auto& _popt) {
-                    _popt.optimize(
-                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                        parameters_cf,
-                        &TrainingGeometryObjective::evaluateEnergyAndGradient,
-                        geometry_objective, current_barrier_strength);
+                    using OptType = std::decay_t<decltype(_popt)>;
+                    // Ceres::optimize has no rho0 parameter (it does not
+                    // route through the shared MapObjective lengthscale
+                    // prior); only SCG/MapLBFGS take the scale-free anchor.
+                    if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
+                                  std::is_same_v<OptType, funcmin::MapLBFGS>) {
+                        _popt.optimize(
+                            opt_R_matrix, opt_R_indices,
+                            opt_energy_and_gradient, parameters_cf,
+                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
+                            geometry_objective, current_barrier_strength,
+                            lengthscale_rho0);
+                    } else {
+                        _popt.optimize(
+                            opt_R_matrix, opt_R_indices,
+                            opt_energy_and_gradient, parameters_cf,
+                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
+                            geometry_objective, current_barrier_strength);
+                    }
                     failedOptimizer = _popt.failedOptim;
                 },
                 popt);
@@ -869,11 +914,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     } else {
         std::visit(
             [&](auto& _popt) {
-                _popt.optimize(
-                    opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                    parameters_cf,
-                    &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                    *this, current_barrier_strength);
+                using OptType = std::decay_t<decltype(_popt)>;
+                if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
+                              std::is_same_v<OptType, funcmin::MapLBFGS>) {
+                    _popt.optimize(
+                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                        parameters_cf,
+                        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                        *this, current_barrier_strength, lengthscale_rho0);
+                } else {
+                    _popt.optimize(
+                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                        parameters_cf,
+                        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                        *this, current_barrier_strength);
+                }
                 failedOptimizer = _popt.failedOptim;
             },
             popt);

@@ -474,6 +474,51 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_posterior_.reset();
 }
 
+// Per-pairtype descriptor spread (see the declaration in
+// GaussianProcessRegression.h for the physical meaning). Shared by
+// setHyperparameters (length-scale seeding) and
+// performHyperparameterOptimization (scale-free MAP lengthscale-prior
+// anchor rho0, see MapObjective.h) so there is one computation, not two
+// that could silently drift apart.
+bool GaussianProcessRegression::computePairtypeDescriptorScale(
+    const Coord& R, const AtomsConfiguration& conf_info, Eigen::VectorXd& ls_k)
+{
+    if (conf_info.n_pt <= 0 || R.rows() <= 0 || R.cols() <= 0) return false;
+
+    const std::vector<int> fpt =
+        InverseDistanceDescriptor::featurePairtypes(conf_info);
+    const int d_feat = static_cast<int>(fpt.size());
+    Eigen::VectorXd sum = Eigen::VectorXd::Zero(conf_info.n_pt);
+    Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
+    Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
+    Eigen::VectorXd phi;
+    for (Eigen::Index r = 0; r < R.rows(); ++r) {
+        Coord xr = R.row(r);
+        InverseDistanceDescriptor::compute(xr, conf_info, phi);
+        for (int f = 0; f < d_feat && f < phi.size(); ++f) {
+            const int k = fpt[f];
+            if (k < 0 || k >= static_cast<int>(conf_info.n_pt)) continue;
+            sum(k) += phi(f);
+            sumsq(k) += phi(f) * phi(f);
+            cnt(k) += 1;
+        }
+    }
+
+    ls_k.resize(conf_info.n_pt);
+    bool have_descriptor_scale = true;
+    for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+        double s = 0.0;
+        if (cnt(k) > 1) {
+            const double mk = sum(k) / cnt(k);
+            const double vk = sumsq(k) / cnt(k) - mk * mk;
+            s = vk > 0.0 ? std::sqrt(vk) : 0.0;
+        }
+        ls_k(k) = s;
+        if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
+    }
+    return have_descriptor_scale;
+}
+
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
     const Observation& all_obs, const AtomsConfiguration& conf_info,
@@ -571,20 +616,18 @@ void GaussianProcessRegression::setHyperparameters(
         // units for a descriptor-space kernel). The descriptor spread depends
         // on the sampled geometries, NOT the NEB image count, so l_k is
         // image-count-free and carries no Cartesian range divisor.
-        Eigen::VectorXd ls_k(conf_info.n_pt);
-        bool have_descriptor_scale = false;
+        // rho0_k anchor (per-pairtype descriptor std): shared with
+        // performHyperparameterOptimization's scale-free MAP lengthscale
+        // prior via computePairtypeDescriptorScale (see MapObjective.h).
+        Eigen::VectorXd ls_k;
+        bool have_descriptor_scale =
+            computePairtypeDescriptorScale(all_obs.R, conf_info, ls_k);
         // Data-derived width of the two-sided length-scale prior
         // (use_ls_prior_): the mean squared coefficient of variation of the
         // descriptors, i.e. the data's own relative log-scale spread. No magic
         // number.
         double ls_prior_s2_log = 0.0;
         if (has_positions && all_obs.R.rows() > 0) {
-            const std::vector<int> fpt =
-                InverseDistanceDescriptor::featurePairtypes(conf_info);
-            const int d_feat = static_cast<int>(fpt.size());
-            Eigen::VectorXd sum = Eigen::VectorXd::Zero(conf_info.n_pt);
-            Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
-            Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
             Eigen::VectorXd phi;
             std::vector<Eigen::VectorXd> phi_rows;
             phi_rows.reserve(static_cast<size_t>(all_obs.R.rows()));
@@ -592,26 +635,6 @@ void GaussianProcessRegression::setHyperparameters(
                 Coord xr = all_obs.R.row(r);
                 InverseDistanceDescriptor::compute(xr, conf_info, phi);
                 phi_rows.push_back(phi);
-                for (int f = 0; f < d_feat && f < phi.size(); ++f) {
-                    const int k = fpt[f];
-                    if (k < 0 || k >= static_cast<int>(conf_info.n_pt))
-                        continue;
-                    sum(k) += phi(f);
-                    sumsq(k) += phi(f) * phi(f);
-                    cnt(k) += 1;
-                }
-            }
-            have_descriptor_scale = true;
-            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                double s = 0.0;
-                if (cnt(k) > 1) {
-                    const double mk = sum(k) / cnt(k);
-                    const double vk = sumsq(k) / cnt(k) - mk * mk;
-                    s = vk > 0.0 ? std::sqrt(vk) : 0.0;
-                }
-                ls_k(k) = s;
-                if (!(std::isfinite(s) && s > 0.0))
-                    have_descriptor_scale = false;
             }
             // Prior width = var(log pairwise descriptor distance): the actual
             // spread of length scales present in the band, NOT the per-pairtype

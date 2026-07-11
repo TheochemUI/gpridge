@@ -444,3 +444,183 @@ TEST(MapObjectiveTest, AnchorPreservesEnergyOnlyBehaviorWhenForcesAreNegligible)
         << "fixture must clear the anchor floor so the comparison is exact";
     EXPECT_DOUBLE_EQ(anchor, energy_only_var);
 }
+
+// --- rho0-anchored lengthscale prior (scale-free MAP objective) ---
+
+TEST(MapObjectiveTest, MaxLogMagnSigma2HasNoAbsoluteFloor)
+{
+    // Old formula: max(log(2), log(100*sv)). At sv = 1e-6 that floor was
+    // ACTIVE (log(1e-4) < log(2)), silently substituting an eV-scale
+    // constant for the data scale. The fixed formula is pure data scale:
+    // log(100*sv) unconditionally, so it tracks sv all the way down.
+    EXPECT_DOUBLE_EQ(mapMaxLogMagnSigma2(1e-6), std::log(100.0 * 1e-6));
+    EXPECT_LT(mapMaxLogMagnSigma2(1e-6), std::log(2.0));
+
+    // At sv large enough that 100*sv > 2 the two formulas coincide, so this
+    // is not a change in that (common) regime.
+    EXPECT_DOUBLE_EQ(mapMaxLogMagnSigma2(1.0), std::log(100.0));
+    EXPECT_DOUBLE_EQ(mapMaxLogMagnSigma2(0.25), std::log(25.0));
+}
+
+// Multiplying every descriptor value (hence rho0) and every lengthscale by
+// the same constant c is a pure unit change (e.g. Angstrom -> Bohr); the
+// dimensionless ratio ell_k/rho0_k, and therefore the lengthscale-prior
+// energy, must be exactly invariant. w(0) (log magnSigma2) is held fixed
+// across the two calls so any residual energy difference is attributable
+// entirely to the lengthscale term.
+TEST(MapObjectiveTest, LengthscalePriorRho0ScaleInvariance)
+{
+    MapObjectiveConfig cfg;
+    cfg.barrier_strength = 1.0;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.use_magn_ceiling = false;
+    cfg.use_tail_lower_barrier = false;
+    cfg.lengthscale_rho0.resize(2);
+    cfg.lengthscale_rho0 << 0.7, 1.3;
+
+    Eigen::VectorXd w(3);
+    w << std::log(2.0), std::log(0.9), std::log(2.1);
+
+    double energy_base = 0.0;
+    Eigen::VectorXd grad_base = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg, energy_base, &grad_base);
+
+    for (const double c: {0.01, 5.0, 1000.0}) {
+        MapObjectiveConfig cfg_scaled = cfg;
+        cfg_scaled.lengthscale_rho0 *= c;
+        Eigen::VectorXd w_scaled = w;
+        w_scaled(1) += std::log(c);
+        w_scaled(2) += std::log(c);
+
+        double energy_scaled = 0.0;
+        Eigen::VectorXd grad_scaled = Eigen::VectorXd::Zero(w.size());
+        applyMapPenalty(w_scaled, cfg_scaled, energy_scaled, &grad_scaled);
+
+        EXPECT_NEAR(energy_scaled, energy_base, 1e-9)
+            << "c=" << c;
+        // The gradient wrt w(i) is also scale-invariant: it is a function of
+        // r_sq = (ell/rho0)^2 alone, and r is unchanged by the joint rescale.
+        EXPECT_NEAR(grad_scaled(1), grad_base(1), 1e-9) << "c=" << c;
+        EXPECT_NEAR(grad_scaled(2), grad_base(2), 1e-9) << "c=" << c;
+        // w(0) untouched, cfg identical for the magnitude term -> exact match.
+        EXPECT_DOUBLE_EQ(grad_scaled(0), grad_base(0));
+    }
+}
+
+// No lengthscale_rho0 (or, per-index, a non-finite/non-positive entry) must
+// reproduce the historical unit-scale Student-t prior exactly: rho0 == 1.
+TEST(MapObjectiveTest, LengthscalePriorFallsBackToUnitScaleWithoutRho0)
+{
+    const auto w = fixtureW();
+    auto cfg_no_rho0 = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+    cfg_no_rho0.use_magn_ceiling = false;
+    ASSERT_EQ(cfg_no_rho0.lengthscale_rho0.size(), 0);
+
+    auto cfg_unit_rho0 = cfg_no_rho0;
+    cfg_unit_rho0.lengthscale_rho0 = Eigen::VectorXd::Ones(w.size() - 1);
+
+    double e_no_rho0 = 0.0, e_unit_rho0 = 0.0;
+    Eigen::VectorXd g_no_rho0 = Eigen::VectorXd::Zero(w.size());
+    Eigen::VectorXd g_unit_rho0 = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg_no_rho0, e_no_rho0, &g_no_rho0);
+    applyMapPenalty(w, cfg_unit_rho0, e_unit_rho0, &g_unit_rho0);
+
+    EXPECT_DOUBLE_EQ(e_no_rho0, e_unit_rho0);
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        EXPECT_DOUBLE_EQ(g_no_rho0(i), g_unit_rho0(i));
+    }
+
+    // Also matches the plain (pre-anchor) ell_sq formula directly.
+    double e_reference = 0.0;
+    Eigen::VectorXd g_reference = Eigen::VectorXd::Zero(w.size());
+    defaultPenaltyReference(w, cfg_no_rho0.signal_variance,
+                            cfg_no_rho0.barrier_strength, false, 0.0,
+                            e_reference, &g_reference);
+    EXPECT_DOUBLE_EQ(e_no_rho0, e_reference);
+
+    // A degenerate single entry (e.g. a pairtype with <2 observations) falls
+    // back to rho0=1 for THAT index only, leaving the others anchored.
+    Eigen::VectorXd rho0_partial(w.size() - 1);
+    rho0_partial << 0.8, -1.0;  // second entry non-positive -> degenerate
+    auto cfg_partial = cfg_no_rho0;
+    cfg_partial.lengthscale_rho0 = rho0_partial;
+    double e_partial = 0.0;
+    Eigen::VectorXd g_partial = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg_partial, e_partial, &g_partial);
+    EXPECT_FALSE(std::abs(e_partial - e_no_rho0) < 1e-14)
+        << "index 1's valid rho0=0.8 must change the prior energy relative "
+           "to the all-unit-scale fallback";
+    // Index 2 (rho0 non-positive -> falls back to 1) contributes identically
+    // to the no-rho0 case.
+    EXPECT_DOUBLE_EQ(g_partial(2), g_no_rho0(2));
+}
+
+TEST(MapObjectiveTest, LengthscaleGradientMatchesFiniteDifference)
+{
+    MapObjectiveConfig cfg;
+    cfg.signal_variance = 0.4;
+    cfg.barrier_strength = 0.3;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.use_magn_ceiling = false;
+    cfg.use_tail_lower_barrier = false;
+    cfg.lengthscale_rho0.resize(3);
+    cfg.lengthscale_rho0 << 0.5, 1.2, 2.7;
+
+    Eigen::VectorXd w(4);
+    w << 0.3, -0.9, 0.4, 1.1;
+
+    Eigen::VectorXd grad_analytic = Eigen::VectorXd::Zero(w.size());
+    double energy0 = 0.0;
+    applyMapPenalty(w, cfg, energy0, &grad_analytic);
+
+    const double h = 1e-6;
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        Eigen::VectorXd w_plus = w;
+        Eigen::VectorXd w_minus = w;
+        w_plus(i) += h;
+        w_minus(i) -= h;
+        double e_plus = 0.0, e_minus = 0.0;
+        applyMapPenalty(w_plus, cfg, e_plus, nullptr);
+        applyMapPenalty(w_minus, cfg, e_minus, nullptr);
+        const double fd = (e_plus - e_minus) / (2.0 * h);
+        EXPECT_NEAR(grad_analytic(i), fd, 1e-6) << "index " << i;
+    }
+
+    // Gradient-only path must agree too.
+    Eigen::VectorXd grad_only = Eigen::VectorXd::Zero(w.size());
+    ASSERT_TRUE(applyMapPenaltyGradient(w, cfg, grad_only));
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        EXPECT_DOUBLE_EQ(grad_only(i), grad_analytic(i));
+    }
+}
+
+TEST(MapObjectiveTest, DirectionalCurvatureMatchesFiniteDifferenceWithRho0)
+{
+    MapObjectiveConfig cfg;
+    cfg.signal_variance = 0.4;
+    cfg.barrier_strength = 0.3;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.use_magn_ceiling = false;
+    cfg.use_tail_lower_barrier = false;
+    cfg.lengthscale_rho0.resize(2);
+    cfg.lengthscale_rho0 << 0.6, 1.8;
+
+    Eigen::VectorXd w(3);
+    w << 0.2, -0.4, 0.7;
+    Eigen::VectorXd p(3);
+    p << 0.3, -0.2, 0.15;
+
+    const double curv = mapPenaltyDirectionalCurvature(w, p, cfg);
+
+    // Central finite difference of the gradient along p, projected onto p:
+    // d/dh [grad(w + h p) . p] at h=0.
+    const double h = 1e-5;
+    Eigen::VectorXd g_plus = Eigen::VectorXd::Zero(w.size());
+    Eigen::VectorXd g_minus = Eigen::VectorXd::Zero(w.size());
+    double e_plus = 0.0, e_minus = 0.0;
+    applyMapPenalty(w + h * p, cfg, e_plus, &g_plus);
+    applyMapPenalty(w - h * p, cfg, e_minus, &g_minus);
+    const double fd_curv = (g_plus - g_minus).dot(p) / (2.0 * h);
+
+    EXPECT_NEAR(curv, fd_curv, 1e-4);
+}
