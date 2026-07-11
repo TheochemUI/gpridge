@@ -23,7 +23,8 @@ template <typename ClassName, typename FuncName>
 void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder,
-                   double current_barrier_strength)
+                   double current_barrier_strength,
+                   const Eigen::VectorXd& lengthscale_rho0)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
@@ -55,9 +56,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // Data-driven ceiling on log(magnSigma2): tie the barrier to the
     // empirical target variance so it scales with the actual signal
     // (Rasmussen-Williams sec. 5.4.1). c=100 leaves headroom for
-    // damped-Newton steps while still preventing kernel-rank collapse
-    // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
-    // variance, in-distribution cases keep the original ceiling.
+    // damped-Newton steps while still preventing kernel-rank collapse at
+    // magnSigma2 ~ 1e3 * Var(y). No absolute floor: an eV-scale constant
+    // like log(2.0) is unit-carrying and wrong whenever the target scale is
+    // not eV (standardized targets, other units, or a genuinely tiny-signal
+    // system). The ceiling is 100*signal_variance alone; see
+    // have_signal_variance below for the degenerate case.
     const bool use_magn_ceiling = y.size() > 0;
     double signal_variance = 1.0;
     if (use_magn_ceiling) {
@@ -82,17 +86,29 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // spread and ignores the active-learning band's clash tail.
         signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
     }
+    // have_signal_variance is true only when the anchor carries a real,
+    // data-derived scale. mapRobustSignalVarianceAnchor floors at 1e-6, and
+    // a fully degenerate observation (identical energies AND negligible
+    // gradients) returns exactly that floor: there is then no data-derived
+    // scale to bound magnSigma2 against, so the ceiling barrier switches
+    // off rather than pinning to an arbitrary constant. The floor value
+    // itself still serves the half-Cauchy magnitude-prior scale, which is
+    // unconditional on the ceiling.
+    const bool have_signal_variance =
+        use_magn_ceiling && std::isfinite(signal_variance) &&
+        signal_variance > 1e-6;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     MapObjectiveConfig map_cfg;
     map_cfg.signal_variance = signal_variance;
     map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = use_magn_ceiling;
+    map_cfg.use_magn_ceiling = have_signal_variance;
     map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
+    map_cfg.lengthscale_rho0 = lengthscale_rho0;
     mapConfigFromSettings(settings, map_cfg);
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (settings.common.report_level >= 1 && use_magn_ceiling)
+    if (settings.common.report_level >= 1 && have_signal_variance)
         log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the smooth
@@ -127,7 +143,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
 
-        if (use_magn_ceiling &&
+        if (map_cfg.use_magn_ceiling &&
             !detail::isLogBarrierInterior(max_log_magnSigma2 - trial(0))) {
             log_man << " Warning! Proposed SCG step crossed the "
                        "log(magnSigma2) barrier; increasing lambda and "

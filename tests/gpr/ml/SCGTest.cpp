@@ -892,6 +892,44 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
 }
 
+// A zero-spread (degenerate) energy target must not anchor the magnSigma2
+// ceiling to an absolute constant. Before the scale-free fix,
+// mapMaxLogMagnSigma2 floored at log(2.0) unconditionally, so a warm start
+// like w(0)=10 (far above log(2)~0.693) hit a hard barrier violation
+// (addLogBarrierPenalty always fails outside the interior, regardless of
+// barrier_strength) and MAP-LBFGS failed on the very first evaluation. The
+// fix gates the ceiling on have_signal_variance (y actually carries spread);
+// with degenerate y the ceiling is inactive, so this stationary base
+// objective (zero gradient, energy=1.0, same fixture as
+// mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch) converges immediately
+// instead of failing.
+TEST_F(SCGTest, mapLbfgsDegenerateSignalVarianceDisablesCeiling)
+{
+    StationaryInitialMapHolder holder;
+    Eigen::VectorXd w(1);
+    w << 10.0;
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 1.0, 1.0).finished();
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 4;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &StationaryInitialMapHolder::evaluateEnergyAndGradient,
+                       holder,
+                       /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_EQ(holder.energy_gradient_calls, 1);
+    EXPECT_NEAR(w(0), 10.0, 1.0e-12);
+}
+
 TEST_F(SCGTest, mapLbfgsTreatsPositiveLogBarrierGapAsInterior)
 {
     BarrierInteriorMapHolder holder;

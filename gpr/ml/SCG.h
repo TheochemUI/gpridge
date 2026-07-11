@@ -48,11 +48,15 @@ public:
      * function that will be used during the minimization process (e.g.
      * ClassName::FunctionName)
      * @param holder Object of the class that owns the function \e func_to_min
+     * @param lengthscale_rho0 Per-pairtype descriptor spread (rho0_k), the
+     * scale-free anchor for the default lengthscale prior in MapObjective.h.
+     * Empty (the default) falls back to the raw-unit Student-t prior.
      */
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                  FuncName func_to_min, ClassName& holder, double);
+                  FuncName func_to_min, ClassName& holder, double,
+                  const Eigen::VectorXd& lengthscale_rho0 = Eigen::VectorXd());
 
     /**
      * @brief Set parameters of the optimization algorithm.

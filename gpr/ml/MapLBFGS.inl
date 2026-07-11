@@ -149,7 +149,8 @@ template <typename ClassName, typename FuncName>
 void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
-                        double current_barrier_strength)
+                        double current_barrier_strength,
+                        const Eigen::VectorXd& lengthscale_rho0)
 {
     this->failedOptim = false;
     clearInverseHessianApproximation();
@@ -166,6 +167,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const double y_mean = y.mean();
         y_var = (y.array() - y_mean).square().mean();
     }
+    // See SCG.inl for the have_signal_variance rationale: the ceiling is
+    // 100*signal_variance with no absolute floor, switched off (not pinned
+    // to a unit-carrying constant) when the target has no real spread.
+    const bool have_signal_variance =
+        use_magn_ceiling && std::isfinite(y_var) && y_var > 0.0;
     const double signal_variance =
         use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
@@ -173,8 +179,9 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     MapObjectiveConfig map_cfg;
     map_cfg.signal_variance = signal_variance;
     map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = use_magn_ceiling;
+    map_cfg.use_magn_ceiling = have_signal_variance;
     map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
+    map_cfg.lengthscale_rho0 = lengthscale_rho0;
     mapConfigFromSettings(settings, map_cfg);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
