@@ -1218,14 +1218,25 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
         if (rank != 0) return;
     }
 #endif
-    gpr::io::H5Dumper file(hdf5_trace_path_,
-                           gpr::io::H5Dumper::Mode::OpenOrCreate);
-    const std::string base = "/" + addl_group + "/" + std::to_string(idx);
-    file.dump(base + "/positions", middle_point.R.data(),
-              middle_point.R.size());
-    file.dump(base + "/gradients", middle_point.G.data(),
-              middle_point.G.size());
-    file.dump(base + "/energy", middle_point.E.data(), middle_point.E.size());
+    // The dimer trace is a debug artifact. An I/O failure on it -- a stale
+    // truncated gpr_optim_out.h5 left by an earlier crashed run, a locked
+    // file, a full disk -- must never abort the optimization: the burst
+    // result is valid whether or not the trace was recorded. (Baker 02 at
+    // np16 aborted on 'H5Dump: failed to open/create gpr_optim_out.h5,
+    // File has been truncated'.)
+    try {
+        gpr::io::H5Dumper file(hdf5_trace_path_,
+                               gpr::io::H5Dumper::Mode::OpenOrCreate);
+        const std::string base = "/" + addl_group + "/" + std::to_string(idx);
+        file.dump(base + "/positions", middle_point.R.data(),
+                  middle_point.R.size());
+        file.dump(base + "/gradients", middle_point.G.data(),
+                  middle_point.G.size());
+        file.dump(base + "/energy", middle_point.E.data(),
+                  middle_point.E.size());
+    } catch (const std::exception& e) {
+        std::cerr << "[dimer] HDF5 trace write skipped: " << e.what() << "\n";
+    }
 }
 #endif
 
@@ -2370,8 +2381,15 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
 #endif
     std::unique_ptr<gpr::io::H5Dumper> file;
     if (h5_writer) {
-        file = std::make_unique<gpr::io::H5Dumper>(
-            hdf5_trace_path_, gpr::io::H5Dumper::Mode::Overwrite);
+        // A trace-file open failure must not abort the dimer search.
+        try {
+            file = std::make_unique<gpr::io::H5Dumper>(
+                hdf5_trace_path_, gpr::io::H5Dumper::Mode::Overwrite);
+        } catch (const std::exception& e) {
+            std::cerr << "[dimer] HDF5 trace open skipped: " << e.what()
+                      << "\n";
+            file.reset();
+        }
     }
 #endif
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
