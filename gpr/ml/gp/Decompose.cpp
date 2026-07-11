@@ -1421,9 +1421,34 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
+    Eigen::MatrixXd directions(direction.size(), 1);
+    directions.col(0) = direction;
+    Eigen::MatrixXd hessian_block;
+    if (!applyMeanHessianBlockHssvdImpl(prepared, directions,
+                                        hessian_block)) {
+        return false;
+    }
+    hessian_vector = hessian_block.col(0);
+    return hessian_vector.allFinite();
+}
+
+bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
+    const PreparedHssvdHessianVector& prepared,
+    const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
+{
+    ++hssvd_hessian_vector_calls_for_testing_;
+    return applyMeanHessianBlockHssvdImpl(prepared, directions,
+                                          hessian_block);
+}
+
+bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
+    const PreparedHssvdHessianVector& prepared,
+    const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
+{
     if (!prepared.valid || prepared.R.rows() != 1 ||
-        direction.size() != prepared.R.cols() ||
-        prepared.Jtil.cols() != direction.size() ||
+        directions.rows() != prepared.R.cols() || directions.cols() == 0 ||
+        !directions.allFinite() ||
+        prepared.Jtil.cols() != directions.rows() ||
         prepared.desc_grad.size() != prepared.Jtil.rows() ||
         prepared.residuals.cols() != prepared.Jtil.rows() ||
         prepared.energy_kernel_weights.size() != prepared.residuals.rows() ||
@@ -1434,39 +1459,50 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
         prepared.length_scales.size() != prepared.Jtil.rows())
         return false;
 
-    EigenMatrix HJ_direction;
-    InverseDistanceDescriptor::computeDirectionalHessian(
-        prepared.R.row(0), atoms_config, direction, HJ_direction);
-    if (HJ_direction.rows() != prepared.Jtil.rows() ||
-        HJ_direction.cols() != direction.size())
-        return false;
-    for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
-        HJ_direction.row(k) /= prepared.length_scales(k);
+    const Eigen::MatrixXd vq = prepared.Jtil * directions;
+    const Eigen::MatrixXd rv = prepared.residuals * vq;
+    Eigen::MatrixXd desc_hv =
+        -2.0 * prepared.energy_kernel_weight_sum * vq;
+    const Eigen::VectorXd energy_coeff =
+        4.0 * prepared.energy_kernel_weights;
+    const Eigen::MatrixXd weighted_rv =
+        (rv.array().colwise() * energy_coeff.array()).matrix();
+    desc_hv.noalias() += prepared.residuals.transpose() * weighted_rv;
 
-    const Eigen::VectorXd vq = prepared.Jtil * direction;
-    Eigen::VectorXd desc_hv = -2.0 * prepared.energy_kernel_weight_sum * vq;
-    const Eigen::VectorXd rv = prepared.residuals * vq;
-    desc_hv.noalias() +=
-        4.0 * prepared.residuals.transpose() *
-        (prepared.energy_kernel_weights.array() * rv.array()).matrix();
-
-    const Eigen::VectorXd gv = prepared.force_jacobian_weights * vq;
-    const Eigen::VectorXd force_g_coeff =
-        (-4.0 * prepared.force_kernel_weights.array() * rv.array()).matrix();
-    const Eigen::VectorXd force_r_coeff =
-        (-4.0 * prepared.force_kernel_weights.array() * gv.array() +
-         8.0 * prepared.force_kernel_weights.array() *
-             prepared.force_residual_dots.array() * rv.array())
+    const Eigen::MatrixXd gv = prepared.force_jacobian_weights * vq;
+    const Eigen::VectorXd force_g_scale =
+        -4.0 * prepared.force_kernel_weights;
+    const Eigen::VectorXd force_rv_scale =
+        8.0 * prepared.force_kernel_weights.array() *
+        prepared.force_residual_dots.array();
+    const Eigen::MatrixXd force_g_coeff =
+        (rv.array().colwise() * force_g_scale.array()).matrix();
+    const Eigen::MatrixXd force_r_coeff =
+        (gv.array().colwise() * force_g_scale.array() +
+         rv.array().colwise() * force_rv_scale.array())
             .matrix();
     desc_hv.noalias() +=
         prepared.force_jacobian_weights.transpose() * force_g_coeff;
     desc_hv.noalias() += prepared.residuals.transpose() * force_r_coeff;
     desc_hv.noalias() += -4.0 * prepared.force_kernel_residual_dot_sum * vq;
 
-    hessian_vector = prepared.Jtil.transpose() * desc_hv +
-                     HJ_direction.transpose() * prepared.desc_grad.transpose();
-    hessian_vector *= prepared.y_scale;
-    return hessian_vector.allFinite();
+    hessian_block = prepared.Jtil.transpose() * desc_hv;
+    for (Eigen::Index column = 0; column < directions.cols(); ++column) {
+        EigenMatrix HJ_direction;
+        const Eigen::VectorXd direction = directions.col(column);
+        InverseDistanceDescriptor::computeDirectionalHessian(
+            prepared.R.row(0), atoms_config, direction, HJ_direction);
+        if (HJ_direction.rows() != prepared.Jtil.rows() ||
+            HJ_direction.cols() != directions.rows()) {
+            return false;
+        }
+        for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
+            HJ_direction.row(k) /= prepared.length_scales(k);
+        hessian_block.col(column).noalias() +=
+            HJ_direction.transpose() * prepared.desc_grad.transpose();
+    }
+    hessian_block *= prepared.y_scale;
+    return hessian_block.allFinite();
 }
 
 bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
