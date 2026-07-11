@@ -4009,23 +4009,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         image_trust.setAtomsConfiguration(atoms_config);
         image_trust.setDistanceMetric(config.trust_metric);
 
-        // Interatomic-ratio gate alongside the EMD radius: a configuration
-        // is trusted only if some training geometry has every interatomic
-        // distance within a factor of 1/trust_ratio_at_limit
-        // (max-1d-log distance <= |ln r_limit|). EMD closeness to a wall
-        // row is still a wall; the ratio gate is anchored to the training
-        // set so a relaxation cannot ratchet contacts shut step by step
-        // the way any per-step displacement cap permits (board evidence:
-        // 05 walked to 50-100 eV/A oracle rows through per-step caps).
-        TrustRadius ratio_trust;
-        ratio_trust.setAtomsConfiguration(atoms_config);
-        ratio_trust.setDistanceMetric(DistanceMetricType::MAX_1D_LOG);
-        const double ratio_gate_threshold =
-            (config.trust_ratio_at_limit > 0.0 &&
-             config.trust_ratio_at_limit < 1.0)
-                ? std::abs(std::log(config.trust_ratio_at_limit))
-                : std::numeric_limits<double>::infinity();
-
         // Scale-free trust region (TuRBO/LABCAT fraction-of-spread), behind
         // config.scalefree_trust (default OFF -> no regression). The radius is
         // anchored to tau * median EMD pairwise spread of the training set,
@@ -4311,9 +4294,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
-            if (training_obs.R.rows() > 0) {
-                ratio_trust.setTrainingData(training_obs.R);
-            }
             double trust_threshold =
                 config.rho_trust
                     ? rho_trust_radius
@@ -4638,16 +4618,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 path.image(i).positions);
                         if (!std::isfinite(moved) ||
                             moved > trust_threshold) {
-                            return false;
-                        }
-                    }
-                    if (std::isfinite(ratio_gate_threshold) &&
-                        training_obs.R.rows() > 0) {
-                        const double ratio_distance =
-                            ratio_trust.distanceToTraining(
-                                path.image(i).positions);
-                        if (!std::isfinite(ratio_distance) ||
-                            ratio_distance > ratio_gate_threshold) {
                             return false;
                         }
                     }
@@ -5052,46 +5022,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // model (lengthscales at the bound, posterior ==
                     // prior) and the outer loop spins without information gain.
                     (void)projectProposalToOuterTrust(acquisition_positions);
-                    // Ratio-gate the acquisition the same way the certifier
-                    // gates band motion: the EMD-boundary projection can
-                    // still land on a wall (close contacts the EMD metric is
-                    // insensitive to), and a single wall row poisons the
-                    // amplitude fit for the rest of the run. Bisect toward
-                    // the nearest training row -- which passes the gate by
-                    // definition -- until the interatomic-ratio gate holds.
-                    if (std::isfinite(ratio_gate_threshold) &&
-                        training_obs.R.rows() > 0) {
-                        const Eigen::Index rg_dof = band_objective.imageDof();
-                        for (int i = 1;
-                             rg_dof > 0 && i < path.numImages() - 1; ++i) {
-                            const Eigen::Index off =
-                                static_cast<Eigen::Index>(i - 1) * rg_dof;
-                            if (off + rg_dof > acquisition_positions.size())
-                                break;
-                            Eigen::VectorXd pos =
-                                acquisition_positions.segment(off, rg_dof);
-                            double rd = ratio_trust.distanceToTraining(pos);
-                            if (std::isfinite(rd) &&
-                                rd <= ratio_gate_threshold) {
-                                continue;
-                            }
-                            const std::vector<int> nn =
-                                ratio_trust.kNearestIndices(pos, 1);
-                            if (nn.empty()) continue;
-                            const Eigen::VectorXd anchor =
-                                training_obs.R.row(nn.front()).transpose();
-                            if (anchor.size() != pos.size()) continue;
-                            for (int it = 0; it < 30; ++it) {
-                                pos = 0.5 * (pos + anchor);
-                                rd = ratio_trust.distanceToTraining(pos);
-                                if (std::isfinite(rd) &&
-                                    rd <= ratio_gate_threshold) {
-                                    break;
-                                }
-                            }
-                            acquisition_positions.segment(off, rg_dof) = pos;
-                        }
-                    }
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
                     std::vector<double> acquisition_energy_var(path.numImages(),
