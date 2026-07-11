@@ -1706,6 +1706,19 @@ TEST(GPNEBTest, OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandid
               candidate_idx);
 }
 
+TEST(GPNEBTest, OieSaddleForceConfirmationWaitsForConvergenceScale)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
+        /*predicted_force=*/10.0, /*conv_tol=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
+        /*predicted_force=*/0.04, /*conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
+        /*predicted_force=*/std::numeric_limits<double>::infinity(),
+        /*conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldRequestOieSaddleForceConfirmation(
+        /*predicted_force=*/0.04, /*conv_tol=*/0.0));
+}
+
 TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
 {
     Eigen::VectorXd init(2), final_state(2);
