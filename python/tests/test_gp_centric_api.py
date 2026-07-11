@@ -527,6 +527,12 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
         def set_use_delta_method(self, enabled):
             self.calls.append(("delta", enabled))
 
+        def set_delta_uh_min_diag(self, value):
+            self.calls.append(("delta_uh_min_diag", value))
+
+        def set_delta_max_ratio(self, value):
+            self.calls.append(("delta_max_ratio", value))
+
         def set_rff_features_requested(self, count):
             self.calls.append(("rff", count))
 
@@ -571,6 +577,8 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
         "psis",
         "psis_grid",
         "delta",
+        "delta_uh_min_diag",
+        "delta_max_ratio",
         "rff",
         "hssvd",
         "no_output_norm",
@@ -579,6 +587,8 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
     ]
     assert ("rff", 7) in created[0].calls
     assert ("delta", True) in created[0].calls
+    assert ("delta_uh_min_diag", chain.delta_uh_min_diag) in created[0].calls
+    assert ("delta_max_ratio", chain.delta_max_ratio) in created[0].calls
 
 
 def test_gp_repr_reports_chain_observation_count_and_fit_state():
@@ -793,23 +803,40 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
         def image_energies(self):
             return [0.0, 0.1, 0.0]
 
-    def _fake_gp_neb(
-        oracle, initial, final_state, n_images, cfg, gp_params, atoms_config
+    class _FakeOCINEBResult:
+        dimer_oracle_calls = 0
+        mmf_bursts = 0
+
+        def __init__(self, neb_result):
+            self.neb_result = neb_result
+
+    def _fake_run_ocineb(
+        oracle,
+        initial,
+        final_state,
+        n_images,
+        cfg,
+        oci_cfg,
+        gp_params,
+        atoms_config,
     ):
         del initial, final_state, n_images, cfg, gp_params, atoms_config
+        assert oci_cfg.use_mmf is False
         positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
         energy, gradient = oracle(positions)
         assert energy == pytest.approx(3.25)
         np.testing.assert_allclose(gradient, [-0.5, 1.0, -1.5, 2.0, -2.5, 3.0])
-        return _FakeNEBResult(
-            [
-                positions,
-                positions + 0.1,
-                positions + 0.2,
-            ]
+        return _FakeOCINEBResult(
+            _FakeNEBResult(
+                [
+                    positions,
+                    positions + 0.1,
+                    positions + 0.2,
+                ]
+            )
         )
 
-    monkeypatch.setattr(core, "gp_neb", _fake_gp_neb)
+    monkeypatch.setattr(core, "run_ocineb", _fake_run_ocineb)
 
     images = [
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10]),
@@ -1303,6 +1330,12 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
         def set_use_delta_method(self, value):
             internal_calls.append(("delta", value))
 
+        def set_delta_uh_min_diag(self, value):
+            internal_calls.append(("delta_uh_min_diag", value))
+
+        def set_delta_max_ratio(self, value):
+            internal_calls.append(("delta_max_ratio", value))
+
         def set_rff_features_requested(self, value):
             internal_calls.append(("rff", value))
 
@@ -1363,6 +1396,8 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
 
     assert dimer.run(fmax=0.1, steps=1) is False
     assert ("delta", True) in internal_calls
+    assert ("delta_uh_min_diag", gp.chain.delta_uh_min_diag) in internal_calls
+    assert ("delta_max_ratio", gp.chain.delta_max_ratio) in internal_calls
     assert ("rff", 3) in internal_calls
     assert ("hssvd", True) in internal_calls
     assert ("no_output_norm", True) in internal_calls
