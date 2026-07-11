@@ -656,8 +656,21 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     const std::vector<double>& posterior_energy_variance)
 {
     std::vector<int> targets;
-    if (ci_candidate_idx <= 1 || ci_candidate_idx >= n_images - 2) {
-        return targets;
+    int triplet_center_idx = ci_candidate_idx;
+    if (triplet_center_idx <= 1 || triplet_center_idx >= n_images - 2) {
+        triplet_center_idx = -1;
+        double best_variance = -std::numeric_limits<double>::infinity();
+        for (int i = 2; i < n_images - 2; ++i) {
+            const double variance =
+                i < static_cast<int>(posterior_energy_variance.size())
+                    ? sanitizePosteriorVariance(posterior_energy_variance[i])
+                    : 0.0;
+            if (triplet_center_idx < 0 || variance > best_variance) {
+                triplet_center_idx = i;
+                best_variance = variance;
+            }
+        }
+        if (triplet_center_idx < 0) return targets;
     }
     auto has_true_current_data = [&](int idx) {
         const bool evaluated = idx >= 0 &&
@@ -668,12 +681,12 @@ std::vector<int> selectOieActivationTripletOracleTargets(
             image_observed_current[idx] != 0;
         return evaluated || observed;
     };
-    if (!has_true_current_data(ci_candidate_idx)) {
-        targets.push_back(ci_candidate_idx);
+    if (!has_true_current_data(triplet_center_idx)) {
+        targets.push_back(triplet_center_idx);
     }
 
-    const int neighbor_indices[2] = {ci_candidate_idx - 1,
-                                     ci_candidate_idx + 1};
+    const int neighbor_indices[2] = {triplet_center_idx - 1,
+                                     triplet_center_idx + 1};
     std::vector<std::pair<int, double>> missing_neighbors;
     for (const int idx: neighbor_indices) {
         if (idx <= 0 || idx >= n_images - 1) continue;
