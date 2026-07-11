@@ -69,6 +69,28 @@ def validate_run_id(value: str) -> str:
     return value
 
 
+def parse_bool(value: bool | str) -> bool:
+    if isinstance(value, bool):
+        return value
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"expected a boolean value, got {value!r}")
+
+
+def select_baker_labels(labels: list[str] | None) -> list[str]:
+    if labels is None:
+        return list(BAKER_LABELS)
+    unknown = [label for label in labels if label not in BAKER_LABELS]
+    if unknown:
+        raise ValueError(f"unknown Baker labels: {', '.join(unknown)}")
+    if len(set(labels)) != len(labels):
+        raise ValueError("Baker labels must be unique within a campaign")
+    return list(labels)
+
+
 def _git_revision(repo: Path, paths: tuple[str, ...] = ()) -> str | None:
     command = ["git", "-C", str(repo)]
     if paths:
@@ -156,6 +178,8 @@ def run_guide_argv(
     device: str = "cuda",
     nimages: int = 18,
     np: int = 1,
+    fixed_point_reparam: bool = True,
+    hook_reparam: bool = True,
 ) -> list[str]:
     """Canonical RunGuide production argv (nimages=18, GPU metatomic)."""
     cmd = [
@@ -219,6 +243,10 @@ def run_guide_argv(
         # driver default so FireWorks records carry the selected policy.
         "--acquisition",
         "tpe",
+        "--oie-fixed-point-reparam",
+        "true" if fixed_point_reparam else "false",
+        "--oie-hook-reparam",
+        "true" if hook_reparam else "false",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
@@ -243,7 +271,14 @@ class GprnBakerNebTask(FiretaskBase):
 
     _fw_name = "GprnBakerNebTask"
     required_params = ["label", "pass_id"]
-    optional_params = ["device", "nimages", "np", "wall_seconds"]
+    optional_params = [
+        "device",
+        "nimages",
+        "np",
+        "wall_seconds",
+        "fixed_point_reparam",
+        "hook_reparam",
+    ]
 
     def run_task(self, fw_spec: dict) -> FWAction:
         label: str = self["label"]
@@ -252,6 +287,8 @@ class GprnBakerNebTask(FiretaskBase):
         nimages = int(self.get("nimages", 18))
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
+        fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
+        hook_reparam = parse_bool(self.get("hook_reparam", True))
 
         fw_env = dict(fw_spec.get("_fw_env") or {})
         # Fallbacks when FWorker.env was not injected (manual rlaunch tests).
@@ -301,6 +338,8 @@ class GprnBakerNebTask(FiretaskBase):
             device=device,
             nimages=nimages,
             np=np_ranks,
+            fixed_point_reparam=fixed_point_reparam,
+            hook_reparam=hook_reparam,
         )
         env = os.environ.copy()
         for k, v in fw_env.items():
@@ -370,6 +409,8 @@ class GprnBakerNebTask(FiretaskBase):
             "np": np_ranks,
             "device": device,
             "nimages": nimages,
+            "fixed_point_reparam": fixed_point_reparam,
+            "hook_reparam": hook_reparam,
             "returncode": proc.returncode,
             "work": str(work),
             "argv": argv,
@@ -399,9 +440,14 @@ def build_baker_firework(label: str, pass_id: str, **kwargs: Any):
     )
 
 
-def build_baker24_workflow(pass_id: str = "pass1", **kwargs: Any):
+def build_baker24_workflow(
+    pass_id: str = "pass1",
+    labels: list[str] | None = None,
+    **kwargs: Any,
+):
     from fireworks import Workflow
 
     pass_id = validate_run_id(pass_id)
-    fws = [build_baker_firework(lab, pass_id, **kwargs) for lab in BAKER_LABELS]
-    return Workflow(fws, name=f"baker24_gpocione_{pass_id}")
+    selected = select_baker_labels(labels)
+    fws = [build_baker_firework(lab, pass_id, **kwargs) for lab in selected]
+    return Workflow(fws, name=f"baker{len(selected)}_gpocione_{pass_id}")
