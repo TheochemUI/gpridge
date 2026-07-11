@@ -7876,6 +7876,44 @@ TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
+TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
+{
+    gpr::EigenMatrix image_positions(3, 9);
+    image_positions << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.3,
+        0.1, -0.1, 0.0, 1.25, 0.15, 0.1, 0.25, 1.0, 0.35,
+        0.2, 0.0, 0.1, 1.3, 0.2, 0.0, 0.3, 0.9, 0.4;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i == 1 ? 0.8 : 0.1 * i;
+        path.image(i).gradient = Eigen::VectorXd::Zero(9);
+        path.image(i).evaluated = true;
+    }
+    path.image(1).gradient << 0.4, -0.3, 0.2, -0.1, 0.5, -0.4, 0.3, -0.2,
+        0.1;
+    path.computeNEBForces();
+    const Eigen::VectorXd expected = path.nebForce(1);
+    ASSERT_GT(expected.norm(), 1.0e-8);
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{1, 1, 1},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1),
+            gpr::geometry::PrimitiveInternal::bond(1, 2),
+            gpr::geometry::PrimitiveInternal::angle(0, 1, 2)});
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 3;
+    options.moving_atoms = {1, 1, 1};
+    options.internal_coordinates = std::move(internals);
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, std::move(options));
+
+    const Eigen::VectorXd actual = objective.force();
+    ASSERT_EQ(actual.size(), expected.size());
+    EXPECT_TRUE(actual.isApprox(expected, 1.0e-12))
+        << "internal-coordinate step retraction changed the NEB force";
+}
+
 TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
 {
     gpr::EigenMatrix image_positions(3, 9);
