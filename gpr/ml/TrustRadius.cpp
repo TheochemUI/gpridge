@@ -233,7 +233,8 @@ bool TrustRadius::projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
         !use_atomic_metric_ ||
         (has_atoms_config_ && metric_ == DistanceMetricType::EMD);
     if (rate_established) {
-        const double alpha = certifiedLineStep(x_current, x_trial, radius);
+        double alpha = certifiedLineStep(x_current, x_trial, radius);
+        if (alpha > 0.0) alpha = std::nextafter(alpha, 0.0);
         x_projected = x_current + alpha * step;
         return true;
     }
