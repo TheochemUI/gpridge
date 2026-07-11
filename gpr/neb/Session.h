@@ -984,6 +984,9 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
+        if (!gp_model_ready_) {
+            gp.setHyperparameters(training_obs, atoms_config, true, true, true);
+        }
         materializeWithNoiseFloor(gp, training_obs,
                                   likelihoodNoiseFloorSigma2());
         gp_model_ready_ = true;
