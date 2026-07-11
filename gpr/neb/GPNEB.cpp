@@ -1983,6 +1983,11 @@ bool shouldProbeRejectedProposalVariance(bool step_certified, bool drift_break)
     return !step_certified && !drift_break;
 }
 
+bool shouldLatchRejectedProposalAcquisition(bool step_certified, bool)
+{
+    return !step_certified;
+}
+
 int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
@@ -5011,6 +5016,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (keep_certified_drift_advance) {
                     certified_drift_positions = band_objective.positions();
                 }
+                if (keep_certified_drift_advance &&
+                    !detail::shouldLatchRejectedProposalAcquisition(
+                        certified, drift_break)) {
+                    band_objective.setPositions(certified_drift_positions);
+                    (void)band_objective.refresh(false);
+                    band_optimizer.reset();
+                    inner_exit = "drift";
+                    break;
+                }
                 if (!certified || drift_break) {
                     // drift_break: oracle the high-drift chain image
                     // directly (the bisected certifier output is only
@@ -5133,12 +5147,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs, acquisition_var_idx);
-                    // Keep the bounded certified advance on a drift break;
-                    // otherwise revert to the outer-start accepted band (the
-                    // non-advancing trust-cert rejection path).
-                    band_objective.setPositions(keep_certified_drift_advance
-                                                    ? certified_drift_positions
-                                                    : accepted_positions);
+                    // A failed proposal remains outside the accepted band.
+                    band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
                     inner_exit = drift_break ? "drift" : "trust_cert";
