@@ -234,6 +234,8 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
 TEST_CASE("StableBasisND: GPU eigensolver is single-process only",
           "[hssvd][mpi][cusolver]")
 {
+    CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(-1));
+    CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(0));
     CHECK(gpr::detail::useGpuEigensolverForProcessCount(1));
     CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(2));
     CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(4));

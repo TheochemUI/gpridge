@@ -29,6 +29,15 @@
 
 namespace gpr {
 
+namespace detail {
+
+bool useGpuEigensolverForProcessCount(int process_count) noexcept
+{
+    return process_count == 1;
+}
+
+}  // namespace detail
+
 namespace {
 
 double singularCutoff(const Eigen::VectorXd& S, double sv_rtol,
@@ -278,34 +287,38 @@ private:
 // cancel in the K = Psi diag Psi^T reconstruction downstream.
 
 namespace {
-// The dlopen'd cuSOLVER eigensolve is a single-process optimization: the
-// dual-kernel eigendecomposition is REPLICATED on every rank, so under
-// MPI with more than one rank the same solve runs once per rank on the
-// one visible GPU -- pure contention with no parallel benefit, and the
-// concurrent CUDA contexts have wedged np=4 runs at the first solve
-// (Baker 01 at np4 froze after four cond(Psi) prints). Multi-rank runs
-// take the CPU eigensolvers; single-rank runs keep the GPU path.
-bool gpuEighUsableUnderMpi()
+// Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
+// across ranks adds CUDA-context contention without distributing the work.
+bool gpuEighUsableInProcess() noexcept
 {
+    int process_count = 1;
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
-        int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        if (nprocs > 1) return false;
+        int mpi_down = 0;
+        MPI_Finalized(&mpi_down);
+        if (mpi_down ||
+            MPI_Comm_size(MPI_COMM_WORLD, &process_count) != MPI_SUCCESS)
+            return false;
     }
 #endif
-    return true;
+    return detail::useGpuEigensolverForProcessCount(process_count);
+}
+
+linalg::CusolverEighLib* availableGpuEigensolver()
+{
+    if (!gpuEighUsableInProcess()) return nullptr;
+    auto& cusolver = linalg::CusolverEighLib::instance();
+    return cusolver.available() ? &cusolver : nullptr;
 }
 }  // namespace
 
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
-    auto& cusolver = linalg::CusolverEighLib::instance();
-    if (gpuEighUsableUnderMpi() && cusolver.available() &&
-        cusolver.allEigenpairs(sym, evals, evecs))
+    auto* cusolver = availableGpuEigensolver();
+    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs))
         return true;
     return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
 }
@@ -317,11 +330,11 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
 bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
 {
-    auto& cusolver = linalg::CusolverEighLib::instance();
-    if (gpuEighUsableUnderMpi() && cusolver.available()) {
+    auto* cusolver = availableGpuEigensolver();
+    if (cusolver) {
         Eigen::VectorXd all_evals;
         Eigen::MatrixXd all_evecs;
-        if (cusolver.allEigenpairs(sym, all_evals, all_evecs)) {
+        if (cusolver->allEigenpairs(sym, all_evals, all_evecs)) {
             Eigen::Index keep = 0;
             for (Eigen::Index i = 0; i < all_evals.size(); ++i)
                 if (all_evals(i) > min_eval) ++keep;
@@ -973,11 +986,10 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
     // SelfAdjointEigenSolver -- so it is the faithful accelerator for this
     // (non-RRR) path. The flag's MRRR algorithm choice is preserved on the
     // CPU fallback below.
-    auto& cusolver = linalg::CusolverEighLib::instance();
+    auto* cusolver = availableGpuEigensolver();
     Eigen::VectorXd evals_gpu;
     Eigen::MatrixXd evecs_gpu;
-    if (cusolver.available() &&
-        cusolver.allEigenpairs(sym, evals_gpu, evecs_gpu) &&
+    if (cusolver && cusolver->allEigenpairs(sym, evals_gpu, evecs_gpu) &&
         evals_gpu.size() > 0) {
         finalizeNoisyKernel(evals_gpu, evecs_gpu, sigma2, rank_, Psi_, Sr_,
                             noisy_eigvals_, condition_number_);
