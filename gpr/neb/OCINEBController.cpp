@@ -104,6 +104,8 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         // burst acceptance already applies; an unevaluated candidate
         // energy (non-finite) is left to the force/trust gates.
         if (std::isfinite(candidate_saddle_energy) &&
+            std::isfinite(reactant_energy) &&
+            std::isfinite(product_energy) &&
             !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
                                             reactant_energy, product_energy)) {
             decision.accepted = false;
@@ -126,6 +128,7 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     // Same endpoint floor as the trust-bounded branch: a below-endpoint
     // candidate is off the MEP, not a transition state.
     if (std::isfinite(candidate_saddle_energy) &&
+        std::isfinite(reactant_energy) && std::isfinite(product_energy) &&
         !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
                                         reactant_energy, product_energy)) {
         return decision;
