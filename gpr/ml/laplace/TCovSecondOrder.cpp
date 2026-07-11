@@ -218,7 +218,7 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
     // The triangular solves below consult the ScaLAPACK factor cache when
     // the dense L member is empty, so require a USABLE factor rather than
     // dense dimensions (hasTrainingCholeskyFactor covers both states).
-    if (!gpr.hasTrainingCholeskyFactor()) return false;
+    if (!gpr.hasTrainingCholeskyFactor(gpr.getRMatrix().rows())) return false;
 
     // Partial scope: log_sn is not touched (A2 gives all (log_sn, *) pairs
     // zero, A3 gives cross-cov log_sn derivs zero). We only need K_d for
