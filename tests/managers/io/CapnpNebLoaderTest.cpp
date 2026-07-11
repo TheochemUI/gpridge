@@ -75,6 +75,7 @@ TEST(CapnpNebLoader, RoundTripNebParams)
     EXPECT_EQ(config.acquisition, gpr::neb::AcquisitionType::PSBAX);
     EXPECT_DOUBLE_EQ(config.conv_tol, 0.0514221);
     EXPECT_EQ(config.max_outer_iter, 123);
+    EXPECT_EQ(config.max_inner_iter_gp, 0);
     EXPECT_DOUBLE_EQ(config.spring_constant, 9.72);
     EXPECT_DOUBLE_EQ(config.spring_constant_min, 0.972);
     EXPECT_TRUE(config.climbing_image);
