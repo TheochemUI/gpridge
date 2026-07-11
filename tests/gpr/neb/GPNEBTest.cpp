@@ -1763,7 +1763,7 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
                     .empty());
 }
 
-TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
+TEST(GPNEBTest, ActiveCiCertificatePreemptsRejectedProposal)
 {
     const int n_images = 5;
     const int ci_idx = 2;
@@ -1784,15 +1784,15 @@ TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
                   rejected, /*variance_exceeded=*/true,
                   /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
                   &from_rejected_arm),
-              3);
-    EXPECT_TRUE(from_rejected_arm);
+              ci_idx);
+    EXPECT_FALSE(from_rejected_arm);
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   n_images, /*frozen_sweep=*/false, /*ci_active=*/true, ci_idx,
                   evaluated, observed_current, posterior_certified, variance,
                   rejected, /*variance_exceeded=*/true,
                   /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx),
-              3);
+              ci_idx);
 
     evaluated[ci_idx] = 1;
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
