@@ -7772,6 +7772,18 @@ TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
         /*step_certified=*/false, /*drift_break=*/false));
 }
 
+TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
+{
+    const std::vector<double> accumulated{0.0, 0.6, 0.0};
+
+    EXPECT_FALSE(gpr::neb::detail::cumulativeTrustTravelExceeded(
+        accumulated, {0.0, 0.4, 0.0}, 1.0));
+    EXPECT_TRUE(gpr::neb::detail::cumulativeTrustTravelExceeded(
+        accumulated, {0.0, 0.6, 0.0}, 1.0));
+    EXPECT_FALSE(gpr::neb::detail::cumulativeTrustTravelExceeded(
+        accumulated, {0.0, 0.6, 0.0}, 0.0));
+}
+
 TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
