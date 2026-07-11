@@ -318,6 +318,154 @@ void expectTrainingGeometryMatchesLivePath(
     EXPECT_GT(model.trainingGeometryApplyCallsForTesting(), 0U);
 }
 
+// A harmonic-in-distance H2 training point: E(d) = 0.5 k (d - d0)^2, with
+// atom 1 fixed at the origin (h2ZblPositions), so dE/d(atom2.x) = k(d-d0),
+// dE/d(atom1.x) = -k(d-d0), and every other Cartesian component is zero.
+// Used only as a smooth, easy-to-hand-differentiate target function for the
+// LOCAL_LOO tests below; unrelated to the ZBL prior mean.
+gpr::Observation makeH2HarmonicObservation(
+    const std::vector<double>& distances_angstrom, double spring_constant,
+    double equilibrium_distance)
+{
+    gpr::Observation obs;
+    const auto n = static_cast<Eigen::Index>(distances_angstrom.size());
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const double d = distances_angstrom[static_cast<std::size_t>(row)];
+        obs.R.row(row) = h2ZblPositions(d);
+        const double delta = d - equilibrium_distance;
+        obs.E(row, 0) = 0.5 * spring_constant * delta * delta;
+        const double dEdd = spring_constant * delta;
+        obs.G.row(row).setZero();
+        obs.G(row, 0) = -dEdd;
+        obs.G(row, 3) = dEdd;
+    }
+    return obs;
+}
+
+// Packed inputs for the LOCAL_LOO tests: x / x_ind / y in the natural
+// block-major layout (see assembleMatrixOfRepetitiveCoordinates), the
+// packed log-parameter theta, and the shape (n_geom training geometries,
+// n_blocks = D + 1 derivative blocks).
+struct LocalLooModelInputs {
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    Eigen::VectorXd w;
+    Eigen::Index n_geom = 0;
+    Eigen::Index n_blocks = 0;
+};
+
+// H2 (single pairtype, no ARD split), magnSigma2 = lengthscale = 1.0
+// (w = [0, 0] in the packed log-parameter space) and a small observation
+// noise. lengthscale = 1 makes the R_support = 1 cutoff line up with the
+// distances chosen by each test below (documented at each call site).
+LocalLooModelInputs configureLocalLooModel(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const std::vector<double>& distances_angstrom)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::InputParameters params;
+    model.initialize(params, cfg);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    model.getLikGaussian().setSigma2(1.0e-3);
+
+    const gpr::Observation obs = makeH2HarmonicObservation(
+        distances_angstrom, /*spring_constant=*/5.0,
+        /*equilibrium_distance=*/0.74);
+
+    LocalLooModelInputs inputs;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(obs.R, inputs.x,
+                                                    inputs.x_ind);
+    aux_func.assembleVectorFromEnergyAndGradient(obs, inputs.y);
+    inputs.n_geom = static_cast<Eigen::Index>(distances_angstrom.size());
+    inputs.n_blocks = obs.R.cols() + 1;  // 6 Cartesian dims + energy block
+    inputs.w.resize(2);
+    inputs.w(0) = 0.0;  // log(magnSigma2 = 1.0)
+    inputs.w(1) = 0.0;  // log(lengthscale = 1.0)
+    return inputs;
+}
+
+// Independent dense reference for LocalLooMatchesDenseReferenceWhenRadius-
+// CoversEverything: for every held-out geometry i, train on ALL OTHER
+// geometries (not the LOCAL_LOO neighborhood machinery -- a direct,
+// separately-written "leave the others in, predict i" GP posterior) and
+// sum the diagonal-Gaussian NLPD of i's own rows. When the test distances
+// keep every pairwise kernel-metric distance under R_support = 1, the
+// LOCAL_LOO neighborhood of every i is exactly "every other geometry", so
+// the two must agree.
+double denseLocalLooReferenceAllPoints(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const LocalLooModelInputs& in)
+{
+    model.setParameters(in.w);
+    const double total_sigma2 = model.getLikGaussian().getSigma2();
+    double total = 0.0;
+    const double log_two_pi = std::log(2.0 * M_PI);
+
+    const auto gather = [&](const std::vector<Eigen::Index>& ids,
+                            gpr::EigenMatrix& x_out, Eigen::VectorXd& ind_out,
+                            Eigen::VectorXd& y_out) {
+        std::vector<Eigen::Index> rows;
+        for (Eigen::Index b = 0; b < in.n_blocks; ++b)
+            for (const Eigen::Index g: ids) rows.push_back(b * in.n_geom + g);
+        const auto n = static_cast<Eigen::Index>(rows.size());
+        x_out.resize(n, in.x.cols());
+        ind_out.resize(n);
+        y_out.resize(n);
+        for (Eigen::Index r = 0; r < n; ++r) {
+            const Eigen::Index src = rows[static_cast<std::size_t>(r)];
+            x_out.row(r) = in.x.row(src);
+            ind_out(r) = in.x_ind(src);
+            y_out(r) = in.y(src);
+        }
+    };
+
+    for (Eigen::Index i = 0; i < in.n_geom; ++i) {
+        std::vector<Eigen::Index> others;
+        for (Eigen::Index j = 0; j < in.n_geom; ++j)
+            if (j != i) others.push_back(j);
+
+        gpr::EigenMatrix x_i, x_J;
+        Eigen::VectorXd ind_i, ind_J, y_i, y_J;
+        gather({i}, x_i, ind_i, y_i);
+        gather(others, x_J, ind_J, y_J);
+
+        gpr::EigenMatrix K_JJ;
+        model.evaluateTrainingCovarianceMatrix(x_J, ind_J, K_JJ,
+                                               /*serial_per_rank=*/true);
+        const Eigen::LLT<gpr::EigenMatrix> llt(K_JJ);
+        EXPECT_EQ(llt.info(), Eigen::Success);
+
+        gpr::EigenMatrix K_iJ, K_ii;
+        model.evaluateCovarianceMatrix(x_i, x_J, ind_i, ind_J, K_iJ,
+                                       /*serial_per_rank=*/true);
+        model.evaluateCovarianceMatrix(x_i, x_i, ind_i, ind_i, K_ii,
+                                       /*serial_per_rank=*/true);
+
+        const Eigen::VectorXd alpha = llt.solve(y_J);
+        const gpr::EigenMatrix W = llt.solve(K_iJ.transpose());
+        const Eigen::VectorXd mu = K_iJ * alpha;
+        gpr::EigenMatrix Sigma = K_ii - K_iJ * W;
+        Sigma.diagonal().array() += total_sigma2;
+
+        for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+            const double v = Sigma(r, r);
+            const double resid = y_i(r) - mu(r);
+            total += 0.5 * (log_two_pi + std::log(v) + resid * resid / v);
+        }
+    }
+
+    const double eprior =
+        -model.getSexpAtCovarianceFunction().calculateLogPrior() -
+        model.getConstantCovarianceFunction().calculateLogPrior() -
+        model.getLikGaussian().evaluateLogPrior();
+    return total + eprior;
+}
+
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -2256,6 +2404,170 @@ TEST_F(GaussianProcessRegressionTest,
         << "hssvd=" << hssvd.gradient.transpose()
         << " reference=" << reference_gradient.transpose()
         << " diff=" << gradient_diff.transpose();
+}
+
+// HyperparameterObjectiveMode::LOCAL_LOO: each held-out training geometry
+// is conditioned ONLY on its own kernel-metric neighborhood (r <= 1), not
+// the full training set. See evaluateLocalNeighborhoodLooEnergy /
+// evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry in
+// gpr/ml/gp/EnergyGradient.cpp.
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooMatchesDenseReferenceWhenRadiusCoversEverything)
+{
+    // Distances 0.65..0.85 A keep every pairwise kernel-metric distance
+    // under R_support = 1 at lengthscale = 1 (max pairwise r ~= 0.51), so
+    // the radius rule includes every OTHER geometry in each neighborhood --
+    // the neighborhood LOO term must then equal an ordinary "train on the
+    // other n-1, predict the held-out one" dense GP computation.
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.65, 0.70, 0.75, 0.80, 0.85});
+
+    const double reference = denseLocalLooReferenceAllPoints(*this, in);
+    const double local_loo =
+        this->evaluateLocalNeighborhoodLooEnergy(in.w, in.x, in.x_ind, in.y);
+
+    ASSERT_TRUE(std::isfinite(local_loo));
+    const double scale = std::max(1.0, std::fabs(reference));
+    // Tolerance is well above the principled-nugget floor
+    // (evaluateLocalLooGeometryTerm regularizes K_JJ by a relative
+    // ~1/sqrt(eps)-bounded diagonal nugget that this hand-assembled
+    // reference does not apply; at this neighborhood size the nugget is
+    // O(1e-7) relative, negligible against 1e-5).
+    EXPECT_LE(std::fabs(local_loo - reference), 1.0e-5 * scale)
+        << "local_loo=" << local_loo << " reference=" << reference;
+}
+
+TEST_F(GaussianProcessRegressionTest, LocalLooIsInvariantToAFarAwayGeometry)
+{
+    // Same tight cluster as above, plus one geometry at 30 A. The
+    // inverse-distance descriptor saturates as separation grows (invr ->
+    // 0), so the achievable kernel-metric distance from any cluster point
+    // to the far point is bounded near r ~= 1.6-2.0 at lengthscale = 1 --
+    // comfortably past R_support = 1 for every cluster member. The far
+    // point therefore never enters any cluster geometry's neighborhood, so
+    // that geometry's OWN local-LOO term must be identical whether or not
+    // the far point is present in the training set.
+    const std::vector<double> cluster = {0.65, 0.70, 0.75, 0.80, 0.85};
+    std::vector<double> with_far = cluster;
+    with_far.push_back(30.0);
+
+    const LocalLooModelInputs cluster_only =
+        configureLocalLooModel(*this, cluster);
+    const LocalLooModelInputs cluster_plus_far =
+        configureLocalLooModel(*this, with_far);
+
+    const Eigen::Index probe = 2;  // a cluster geometry, not the far one
+    const double term_cluster_only =
+        this->evaluateLocalNeighborhoodLooGeometryTermForTesting(
+            cluster_only.w, cluster_only.x, cluster_only.x_ind,
+            cluster_only.y, probe);
+    const double term_with_far =
+        this->evaluateLocalNeighborhoodLooGeometryTermForTesting(
+            cluster_plus_far.w, cluster_plus_far.x, cluster_plus_far.x_ind,
+            cluster_plus_far.y, probe);
+
+    ASSERT_TRUE(std::isfinite(term_cluster_only));
+    ASSERT_TRUE(std::isfinite(term_with_far));
+    EXPECT_DOUBLE_EQ(term_cluster_only, term_with_far);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooWidensToNearestTwoWhenRadiusIsEmpty)
+{
+    // Three geometries spread so every pairwise kernel-metric distance
+    // exceeds R_support = 1 (invr(0.3)=3.33, invr(0.9)=1.11, invr(5.0)=0.2;
+    // every pairwise |invr_a - invr_b| > 1/sqrt(2), so r = sqrt(2)*diff > 1
+    // for all three pairs). Every geometry's radius-only neighborhood is
+    // therefore empty, so every held-out term must go through the "widen
+    // to the nearest 2" degenerate guard rather than fail (with n_geom=3
+    // that fallback happens to use both other points either way).
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.3, 0.9, 5.0});
+
+    const double energy =
+        this->evaluateLocalNeighborhoodLooEnergy(in.w, in.x, in.x_ind, in.y);
+    EXPECT_TRUE(std::isfinite(energy));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooGradientMatchesIndependentFiniteDifference)
+{
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.65, 0.70, 0.75, 0.80, 0.85});
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    gpr::TrainingKernelGeometry unused_geom;
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg);
+
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), in.w.size());
+
+    // Independent finite-difference cross-check with a step DIFFERENT from
+    // (coarser than) the relative cbrt(eps) step the production gradient
+    // uses internally (see localLooFiniteDifferenceStep in
+    // EnergyGradient.cpp), computed here directly against the public
+    // energy-only entrypoint. This does not re-derive an analytic formula
+    // -- LOCAL_LOO's own gradient is itself a finite difference, by
+    // deliberate choice (see the comment on
+    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) -- but it
+    // DOES independently exercise the wiring: index mapping into
+    // gradient(j), sign, and that a step/index/state bug would show up as
+    // a visibly wrong number here.
+    const double step = 1.0e-4;
+    for (Eigen::Index j = 0; j < in.w.size(); ++j) {
+        Eigen::VectorXd w_plus = in.w;
+        Eigen::VectorXd w_minus = in.w;
+        w_plus(j) += step;
+        w_minus(j) -= step;
+        const double e_plus = this->evaluateLocalNeighborhoodLooEnergy(
+            w_plus, in.x, in.x_ind, in.y);
+        const double e_minus = this->evaluateLocalNeighborhoodLooEnergy(
+            w_minus, in.x, in.x_ind, in.y);
+        ASSERT_TRUE(std::isfinite(e_plus));
+        ASSERT_TRUE(std::isfinite(e_minus));
+        const double fd = (e_plus - e_minus) / (2.0 * step);
+        const double scale = std::max(1.0, std::fabs(fd));
+        EXPECT_LE(std::fabs(gradient(j) - fd), 1.0e-4 * scale)
+            << "component " << j << " production=" << gradient(j)
+            << " independent_fd=" << fd;
+    }
+
+    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry perturbs
+    // theta internally while sweeping the finite-difference stencil; the
+    // hyperparameter state it leaves behind must be AT w, not at the last
+    // perturbed point.
+    EXPECT_DOUBLE_EQ(this->getSexpAtCovarianceFunction().getMagnSigma2(),
+                    std::exp(in.w(0)));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooEnergyIsBitDeterministicAcrossRepeatedCalls)
+{
+    const LocalLooModelInputs in = configureLocalLooModel(
+        *this, {0.65, 0.70, 0.75, 0.80, 0.85, 30.0});
+
+    double energy1 = 0.0;
+    double energy2 = 0.0;
+    Eigen::VectorXd gradient1;
+    Eigen::VectorXd gradient2;
+    gpr::EnergyAndGradient eg1(energy1, gradient1);
+    gpr::EnergyAndGradient eg2(energy2, gradient2);
+    gpr::TrainingKernelGeometry unused_geom;
+
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg1);
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg2);
+
+    ASSERT_TRUE(std::isfinite(energy1));
+    EXPECT_EQ(energy1, energy2);
+    ASSERT_EQ(gradient1.size(), gradient2.size());
+    for (Eigen::Index j = 0; j < gradient1.size(); ++j)
+        EXPECT_EQ(gradient1(j), gradient2(j));
 }
 
 // The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must

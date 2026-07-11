@@ -50,7 +50,14 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 namespace gpr {
 
 enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS };
-enum class HyperparameterObjectiveMode { NLML, LOO };
+// NLML: global marginal likelihood over the full training kernel.
+// LOO: global leave-one-out predictive density (HS-SVD Woodbury shortcut,
+//      one joint factorization of the full (K+sigma2 I)).
+// LOCAL_LOO: leave-one-out predictive density where each held-out
+//      geometry is conditioned ONLY on its own kernel-metric neighborhood
+//      (see evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) --
+//      embarrassingly parallel small dense solves, no HS-SVD dependency.
+enum class HyperparameterObjectiveMode { NLML, LOO, LOCAL_LOO };
 
 }  // namespace gpr
 

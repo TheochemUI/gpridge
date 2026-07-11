@@ -801,6 +801,10 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(const char* s)
          std::strcmp(s, "loo_cv") == 0)) {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
+    if (s != nullptr &&
+        (std::strcmp(s, "local-loo") == 0 || std::strcmp(s, "local_loo") == 0)) {
+        return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    }
     return gpr::HyperparameterObjectiveMode::NLML;
 }
 

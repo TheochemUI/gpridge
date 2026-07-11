@@ -9,6 +9,7 @@
 // them without deadlocking the global Cholesky.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/Distance.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
@@ -32,7 +33,9 @@
 namespace gpr {
 
 using detail::addConstantCovarianceBlock;
+using detail::applyPrincipledDiagonalNugget;
 using detail::priorParametersVector;
+using detail::principledKappaMaxDefault;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
 
 // Conditioning diagnostics: running max of cond(K) (from the local Cholesky
@@ -48,6 +51,18 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (hyperparameter_objective_mode_ ==
+        HyperparameterObjectiveMode::LOCAL_LOO) {
+        // Neighborhood LOO needs neither the full-training geometry cache
+        // nor the HS-SVD backend (each held-out geometry gets its own
+        // small dense solve), so it bypasses the geometry auto-build
+        // below entirely. The geometry argument is unused (see the
+        // declaration in GaussianProcessRegression.h).
+        const TrainingKernelGeometry unused_geometry;
+        evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+            w, unused_geometry, x, x_ind, y, energy_and_gradient);
+        return;
+    }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         TrainingKernelGeometry geom;
@@ -237,6 +252,10 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    if (hyperparameter_objective_mode_ ==
+        HyperparameterObjectiveMode::LOCAL_LOO) {
+        return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
+    }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
         TrainingKernelGeometry geom;
@@ -664,7 +683,9 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergyFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, Eigen::VectorXd& gradient)
 {
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO) {
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
     }
     gradient.resize(w.size());
@@ -900,6 +921,342 @@ void GaussianProcessRegression::
                                          1) += -gprior_lik(0, 0);
         }
     }
+}
+
+namespace {
+
+// Row indices, in the natural block-major layout produced by
+// aux::AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates (block
+// b holds rows [b*n_geom, (b+1)*n_geom), row offset within the block ==
+// geometry id), for a given set of geometry ids across every derivative
+// block 0..n_blocks-1 (block 0 = energy row, block k = dE/dx_k row).
+std::vector<Eigen::Index> localLooGeometryBlockRows(
+    const std::vector<Eigen::Index>& geometry_ids, Eigen::Index n_geom,
+    Eigen::Index n_blocks)
+{
+    std::vector<Eigen::Index> rows;
+    rows.reserve(geometry_ids.size() * static_cast<std::size_t>(n_blocks));
+    for (Eigen::Index b = 0; b < n_blocks; ++b) {
+        for (const Eigen::Index g: geometry_ids) rows.push_back(b * n_geom + g);
+    }
+    return rows;
+}
+
+void localLooGatherRows(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+                        const Eigen::VectorXd& y,
+                        const std::vector<Eigen::Index>& rows,
+                        EigenMatrix& x_out, Eigen::VectorXd& x_ind_out,
+                        Eigen::VectorXd& y_out)
+{
+    const Eigen::Index n = static_cast<Eigen::Index>(rows.size());
+    x_out.resize(n, x.cols());
+    x_ind_out.resize(n);
+    y_out.resize(n);
+    for (Eigen::Index r = 0; r < n; ++r) {
+        const Eigen::Index src = rows[static_cast<std::size_t>(r)];
+        x_out.row(r) = x.row(src);
+        x_ind_out(r) = x_ind(src);
+        y_out(r) = y(src);
+    }
+}
+
+// Neighborhood of held-out geometry i: every other geometry within one
+// SExpAt correlation length (r <= 1, corr = exp(-r^2/2), the model's own
+// validity radius -- see the GPNEB kernel-support-bound comment this
+// mirrors). Degenerate guard: fewer than 2 geometries inside that radius
+// is not a well-posed local solve (one point gives no handle on
+// curvature vs. noise), so the neighborhood widens to the nearest 2
+// geometries by r regardless of the radius; if fewer than 2 OTHER
+// geometries exist at all, every one of them is used (there is no way to
+// reach 2).
+std::vector<Eigen::Index> localLooNeighborIndices(
+    const gpr::FieldMatrixd& geom_dist, Eigen::Index i, Eigen::Index n_geom)
+{
+    std::vector<Eigen::Index> radius;
+    radius.reserve(static_cast<std::size_t>(n_geom - 1));
+    for (Eigen::Index j = 0; j < n_geom; ++j) {
+        if (j == i) continue;
+        if (std::isfinite(geom_dist(i, j)) && geom_dist(i, j) <= 1.0)
+            radius.push_back(j);
+    }
+    if (static_cast<Eigen::Index>(radius.size()) >= 2) return radius;
+
+    std::vector<Eigen::Index> nearest;
+    nearest.reserve(static_cast<std::size_t>(n_geom - 1));
+    for (Eigen::Index j = 0; j < n_geom; ++j)
+        if (j != i) nearest.push_back(j);
+    std::sort(nearest.begin(), nearest.end(),
+             [&](Eigen::Index a, Eigen::Index b) {
+                 return geom_dist(i, a) < geom_dist(i, b);
+             });
+    const std::size_t keep =
+        std::min<std::size_t>(2, nearest.size());
+    nearest.resize(keep);
+    return nearest;
+}
+
+// Centered-difference step for the LOCAL_LOO gradient: h ~ cbrt(eps)
+// balances truncation error (~h^2) against floating-point round-off
+// (~eps/h), the standard optimum for a two-point centered difference.
+// theta lives in the packed log-parameter space (log magnSigma2, log
+// lengthscale, ...), so |theta_j| is O(1) typically; scaling by
+// max(|theta_j|, 1.0) keeps the step relative to the parameter's own
+// magnitude (scale-free) instead of a fixed absolute constant, and the
+// floor avoids a degenerate zero step at theta_j == 0.
+double localLooFiniteDifferenceStep(double theta_j)
+{
+    static const double kCubeRootEps =
+        std::cbrt(std::numeric_limits<double>::epsilon());
+    return kCubeRootEps * std::max(std::abs(theta_j), 1.0);
+}
+
+}  // namespace
+
+double GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    Eigen::Index geometry_index)
+{
+    setParameters(w);
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
+        x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::Index n_blocks =
+        static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1;
+    if (n_blocks <= 0 || x.rows() % n_blocks != 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::Index n_geom = x.rows() / n_blocks;
+    if (n_geom < 2 || geometry_index < 0 || geometry_index >= n_geom) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const gpr::FieldMatrixd& ls_ref = sexpat_cov_func->getLengthScaleRef();
+    if (ls_ref.size() == 0) return std::numeric_limits<double>::quiet_NaN();
+
+    const gpr::Coord R_geom = x.block(0, 0, n_geom, n_blocks - 1);
+    aux::Distance kernel_distance;
+    gpr::FieldMatrixd geom_dist;
+    kernel_distance.dist_at(R_geom, R_geom, atoms_config, ls_ref, geom_dist);
+    if (geom_dist.rows() != n_geom || geom_dist.cols() != n_geom) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
+    if (!(total_sigma2 > 0.0)) return std::numeric_limits<double>::quiet_NaN();
+
+    return evaluateLocalLooGeometryTerm(x, x_ind, y, geom_dist, geometry_index,
+                                        n_geom, n_blocks, total_sigma2);
+}
+
+double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
+    Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
+    double total_sigma2)
+{
+    const std::vector<Eigen::Index> neighbors =
+        localLooNeighborIndices(geom_dist, i, n_geom);
+    if (neighbors.empty()) return std::numeric_limits<double>::quiet_NaN();
+
+    const std::vector<Eigen::Index> rows_i =
+        localLooGeometryBlockRows({i}, n_geom, n_blocks);
+    const std::vector<Eigen::Index> rows_J =
+        localLooGeometryBlockRows(neighbors, n_geom, n_blocks);
+
+    EigenMatrix x_i, x_J;
+    Eigen::VectorXd x_ind_i, x_ind_J, y_i, y_J;
+    localLooGatherRows(x, x_ind, y, rows_i, x_i, x_ind_i, y_i);
+    localLooGatherRows(x, x_ind, y, rows_J, x_J, x_ind_J, y_J);
+
+    // K_JJ is the ordinary NOISY training covariance of the neighborhood
+    // (evaluateTrainingCovarianceMatrix already adds lik_gaussian's sigma2
+    // diagonal); jitter_sigma2 is layered on top to match the global LOO
+    // path's total_sigma2 = getSigma2() + jitter_sigma2 convention.
+    EigenMatrix K_JJ;
+    evaluateTrainingCovarianceMatrix(x_J, x_ind_J, K_JJ,
+                                     /*serial_per_rank=*/true);
+    if (K_JJ.rows() != K_JJ.cols() || K_JJ.rows() != x_J.rows() ||
+        !K_JJ.allFinite()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (jitter_sigma2 > 0.0) K_JJ.diagonal().array() += jitter_sigma2;
+    // Marchildon-Zingg principled nugget (see Helpers.h): a data-driven
+    // condition-floor for the dense LLT solve, the local-block analogue of
+    // the HS-SVD path's conditionFlooredSigma2 (that helper floors the
+    // singular values of a StableBasisND factorization, which this plain
+    // dense block does not have). Small neighborhoods are exactly where
+    // this matters: the degenerate-guard widening above can pull in two
+    // near-duplicate geometries, and a handful of rows gives the LLT much
+    // less slack against near-singularity than the full training kernel.
+    applyPrincipledDiagonalNugget(K_JJ, static_cast<Eigen::Index>(neighbors.size()),
+                                  n_blocks - 1, principledKappaMaxDefault(),
+                                  /*gradient_enhanced=*/true);
+
+    const Eigen::LLT<EigenMatrix> llt(K_JJ);
+    if (llt.info() != Eigen::Success) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    EigenMatrix K_iJ, K_ii;
+    evaluateCovarianceMatrix(x_i, x_J, x_ind_i, x_ind_J, K_iJ,
+                             /*serial_per_rank=*/true);
+    evaluateCovarianceMatrix(x_i, x_i, x_ind_i, x_ind_i, K_ii,
+                             /*serial_per_rank=*/true);
+    if (K_iJ.rows() != y_i.size() || K_iJ.cols() != y_J.size() ||
+        !K_iJ.allFinite() || !K_ii.allFinite()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    // Standard GP posterior predictive of a NEW noisy observation at i
+    // given the neighborhood J: mu = K_iJ (K_JJ)^-1 y_J,
+    // Sigma = K_ii - K_iJ (K_JJ)^-1 K_Ji + total_sigma2 I (the "+ noise"
+    // term matches predicting y, not the latent f, the same convention the
+    // global LOO path uses for its C = K + sigma2 I).
+    const Eigen::VectorXd alpha_J = llt.solve(y_J);
+    const EigenMatrix W = llt.solve(K_iJ.transpose());
+    const Eigen::VectorXd mu_i = K_iJ * alpha_J;
+    EigenMatrix Sigma_i = K_ii - K_iJ * W;
+    Sigma_i.diagonal().array() += total_sigma2;
+
+    double nlp = 0.0;
+    const double log_two_pi = std::log(2.0 * std::acos(-1.0));
+    for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+        const double v = Sigma_i(r, r);
+        if (!(v > 0.0) || !std::isfinite(v)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const double resid = y_i(r) - mu_i(r);
+        nlp += 0.5 * (log_two_pi + std::log(v) + resid * resid / v);
+    }
+    return nlp;
+}
+
+double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    setParameters(w);
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
+        x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const Eigen::Index n_blocks =
+        static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1;
+    if (n_blocks <= 0 || x.rows() % n_blocks != 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::Index n_geom = x.rows() / n_blocks;
+    if (n_geom < 2) return std::numeric_limits<double>::quiet_NaN();
+
+    const gpr::FieldMatrixd& ls_ref = sexpat_cov_func->getLengthScaleRef();
+    if (ls_ref.size() == 0) return std::numeric_limits<double>::quiet_NaN();
+
+    // Geometry positions live in the first n_geom rows of x (block 0, the
+    // energy block): assembleMatrixOfRepetitiveCoordinates stacks
+    // [repmat(R, D+1, 1), block-index column], so x.block(0, 0, n_geom,
+    // n_blocks-1) recovers exactly the R that produced x.
+    const gpr::Coord R_geom = x.block(0, 0, n_geom, n_blocks - 1);
+    aux::Distance kernel_distance;
+    gpr::FieldMatrixd geom_dist;
+    kernel_distance.dist_at(R_geom, R_geom, atoms_config, ls_ref, geom_dist);
+    if (geom_dist.rows() != n_geom || geom_dist.cols() != n_geom) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
+    if (!(total_sigma2 > 0.0)) return std::numeric_limits<double>::quiet_NaN();
+
+    int rank = 0;
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+        rank = st.myrank();
+        nprocs = st.nprocs();
+    }
+#endif
+
+    // Round-robin partition of geometries across ranks: rank r owns every
+    // i with i % nprocs == rank. Each rank sums only its own terms; the
+    // Allreduce below is order-independent per rank COUNT (every rank
+    // contributes the SAME fixed-order partial sum for a given nprocs),
+    // and ordered_sum_bcast gathers to rank 0 in rank order and sums in
+    // long double before broadcasting, so the total is bit-identical
+    // across process counts (task requirement: determinism across np).
+    double local_sum = 0.0;
+    for (Eigen::Index i = 0; i < n_geom; ++i) {
+        if (static_cast<int>(i % nprocs) != rank) continue;
+        local_sum += evaluateLocalLooGeometryTerm(x, x_ind, y, geom_dist, i,
+                                                   n_geom, n_blocks,
+                                                   total_sigma2);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (nprocs > 1) {
+        linalg::ordered_sum_bcast(&local_sum, 1);
+    }
+#endif
+
+    double eprior = 0.0;
+    if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    return local_sum + eprior;
+}
+
+void GaussianProcessRegression::
+    evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& /*geom*/,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+{
+    ++local_loo_objective_evaluations_for_testing_;
+
+    energy_and_gradient.energy =
+        evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
+    energy_and_gradient.gradient.resize(w.size());
+    energy_and_gradient.gradient.setZero();
+    if (!std::isfinite(energy_and_gradient.energy)) {
+        setParameters(w);
+        return;
+    }
+
+    // Analytically differentiating the neighborhood posterior (mu_i, v_i)
+    // through K_JJ^-1 needs the same dK-contraction machinery as the
+    // global LOO path (assembleDirectionalCovarianceDerivativesFromGeometry
+    // above), but that machinery reads from the FULL training-kernel
+    // geometry cache; each held-out i here has its OWN K_JJ/K_iJ/K_ii on a
+    // DIFFERENT row subset, so an analytic path would mean rebuilding an
+    // equivalent geometry cache per neighborhood -- more code, and more
+    // surface for a block-layout bug, than the neighborhood solve itself.
+    // Central finite differences over the packed theta vector differentiate
+    // the already-verified energy path directly: a step/sign/indexing
+    // mistake shows up as a visibly wrong number against the reference in
+    // GaussianProcessRegressionTest, not a silently wrong closed-form
+    // formula. The step is scale-free (relative to |theta_j|, theta being
+    // in log-parameter space) per localLooFiniteDifferenceStep above.
+    for (Eigen::Index j = 0; j < w.size(); ++j) {
+        const double h = localLooFiniteDifferenceStep(w(j));
+        if (!(h > 0.0)) continue;
+        Eigen::VectorXd w_plus = w;
+        Eigen::VectorXd w_minus = w;
+        w_plus(j) += h;
+        w_minus(j) -= h;
+        const double e_plus =
+            evaluateLocalNeighborhoodLooEnergy(w_plus, x, x_ind, y);
+        const double e_minus =
+            evaluateLocalNeighborhoodLooEnergy(w_minus, x, x_ind, y);
+        energy_and_gradient.gradient(j) = (e_plus - e_minus) / (2.0 * h);
+    }
+    // Every evaluateLocalNeighborhoodLooEnergy call above mutates the
+    // covariance-function / likelihood state via setParameters; restore it
+    // at w so the caller's other state reads land on the point the
+    // returned energy/gradient are actually AT.
+    setParameters(w);
 }
 
 void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
