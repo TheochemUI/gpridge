@@ -947,13 +947,16 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     theta0 << 1.0, 2.0;
     Eigen::VectorXd theta1(2);
     theta1 << 1.0, 3.0;
+    const double floor0 = 0.04;
+    const double floor1 = 0.09;
 
-    EXPECT_FALSE(model.materializedFor(theta0));
+    EXPECT_FALSE(model.materializedFor(theta0, floor0));
 
-    model.recordMaterialized(theta0);
+    model.recordMaterialized(theta0, floor0);
 
-    EXPECT_TRUE(model.materializedFor(theta0));
-    EXPECT_FALSE(model.materializedFor(theta1));
+    EXPECT_TRUE(model.materializedFor(theta0, floor0));
+    EXPECT_FALSE(model.materializedFor(theta0, floor1));
+    EXPECT_FALSE(model.materializedFor(theta1, floor0));
 
     Eigen::VectorXd pos(2);
     Eigen::VectorXd grad(2);
@@ -961,10 +964,65 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     grad << 1.5, -2.0;
     model.appendObservation(pos, 3.0, grad, 2);
 
-    EXPECT_FALSE(model.materializedFor(theta0));
+    EXPECT_FALSE(model.materializedFor(theta0, floor0));
     EXPECT_EQ(model.observations().E.rows(), 3);
     ASSERT_EQ(model.selectedIndices().size(), 3U);
     EXPECT_EQ(model.selectedIndices()[2], 2);
+}
+
+TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    double noise_rms = 0.2;
+    session.setLikelihoodNoiseFloorRms(&noise_rms);
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        const Eigen::VectorXd grad = 0.1 * pos;
+        session.appendObservation(1, pos, 0.5 * pos.squaredNorm(), grad);
+    }
+
+    session.refitGP(true);
+    session.refitImageGP(1);
+    gpr::GaussianProcessRegression* local_gp = session.image_models[1].gp();
+    ASSERT_NE(local_gp, nullptr);
+    EXPECT_DOUBLE_EQ(session.gp.getSigma2(), noise_rms * noise_rms);
+    EXPECT_DOUBLE_EQ(local_gp->getSigma2(), noise_rms * noise_rms);
+
+    noise_rms = 0.3;
+    {
+        auto local = session.acquireImageModel(1);
+        EXPECT_DOUBLE_EQ(local.gp().getSigma2(), noise_rms * noise_rms);
+    }
+}
+
+TEST(GPNEBTest, SessionCovarianceRefreshAppliesLiveNoiseFloor)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    double noise_rms = 0.2;
+    session.setLikelihoodNoiseFloorRms(&noise_rms);
+    session.initialise();
+
+    const Eigen::VectorXd pos = makeTwoAtomGPConfig().positions.row(0);
+    const Eigen::VectorXd grad = 0.1 * pos;
+    session.appendObservation(pos, 0.5 * pos.squaredNorm(), grad);
+    session.refreshCovarianceCache();
+
+    EXPECT_DOUBLE_EQ(session.gp.getSigma2(), noise_rms * noise_rms);
 }
 
 TEST(GPNEBTest, NeighborhoodRowsMakeImageLocalUsable)
