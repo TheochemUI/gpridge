@@ -7760,6 +7760,18 @@ TEST(GPNEBTest, RejectedProposalVarianceProbeIsAcquisitionOnly)
         /*step_certified=*/false, /*drift_break=*/false));
 }
 
+TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
+        /*step_certified=*/true, /*drift_break=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
+        /*step_certified=*/true, /*drift_break=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
+        /*step_certified=*/false, /*drift_break=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldLatchRejectedProposalAcquisition(
+        /*step_certified=*/false, /*drift_break=*/false));
+}
+
 TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
