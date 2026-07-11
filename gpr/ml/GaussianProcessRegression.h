@@ -2527,6 +2527,22 @@ protected:
         Eigen::VectorXd* theta) noexcept;
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
+    /**
+     * @brief Per-pairtype descriptor spread rho0_k = std(InverseDistance
+     * descriptor value) over the training set, grouped by
+     * InverseDistanceDescriptor::featurePairtypes. This is the data's own
+     * natural length scale in descriptor units (dimensionless
+     * inverse-distance space), used both to seed the SExpAt length scales
+     * (setHyperparameters) and to anchor the scale-free lengthscale prior
+     * (MapObjectiveConfig::lengthscale_rho0, see MapObjective.h).
+     * @return false (ls_k left unresized) when R is empty or any pairtype's
+     * spread is non-finite/non-positive -- callers fall back to a
+     * chemistry-based estimate (CovalentBondPrior) or the raw-unit MAP
+     * prior default (rho0 == 1).
+     */
+    static bool computePairtypeDescriptorScale(
+        const Coord& R, const AtomsConfiguration& conf_info,
+        Eigen::VectorXd& ls_k);
     [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
