@@ -690,6 +690,17 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
 }
 
 #include "../../../gpr/ml/gp/StableBasis.h"
+
+TEST(ScalapackBackendTest, GpuEigensolverPolicyMatchesMpiWorldSize)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    int process_count = 0;
+    ASSERT_EQ(MPI_Comm_size(MPI_COMM_WORLD, &process_count), MPI_SUCCESS);
+    EXPECT_EQ(gpr::detail::useGpuEigensolverForProcessCount(process_count),
+              process_count == 1);
+}
+
 // The mode-distributed design build (factorizeGPCartesianDistributed, #89) must
 // produce the SAME gradient-enhanced GP as the serial factorizeGPCartesian.
 // The posterior mean A^T (K+sigma2 I)^{-1} y is basis-independent, so the
