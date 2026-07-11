@@ -7,7 +7,9 @@
 
 #include <Eigen/Dense>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -41,6 +43,29 @@ inline int ownerRankForImage(int image_index, int nprocs)
 {
     if (nprocs <= 1 || image_index < 0) return 0;
     return image_index % nprocs;
+}
+
+inline double allreduceFinitePositiveMaximum(double local_value) noexcept
+{
+    double consensus = std::isfinite(local_value) && local_value > 0.0
+                           ? local_value
+                           : 0.0;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int mpi_down = 0;
+        MPI_Finalized(&mpi_down);
+        if (!mpi_down) {
+            double global = 0.0;
+            MPI_Allreduce(&consensus, &global, 1, MPI_DOUBLE, MPI_MAX,
+                          MPI_COMM_WORLD);
+            consensus = global;
+        }
+    }
+#endif
+    return consensus > 0.0 ? consensus
+                           : std::numeric_limits<double>::quiet_NaN();
 }
 
 inline OwnedImageState allreduceOwnedImageState(
