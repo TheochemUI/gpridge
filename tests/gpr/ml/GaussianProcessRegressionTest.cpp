@@ -1946,7 +1946,7 @@ TEST_F(GaussianProcessRegressionTest,
     // dense L, and every triangular solve consults the cache first. The
     // functional check is exact: the factor must reproduce the alpha the
     // objective evaluation itself derived (b = L^-1 y, alpha = L^-T b).
-    ASSERT_TRUE(this->hasTrainingCholeskyFactor());
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
     const Eigen::VectorXd y_factor = this->hasTrainingPermutation()
         ? this->permuteTrainingVector(inputs.y)
         : inputs.y;

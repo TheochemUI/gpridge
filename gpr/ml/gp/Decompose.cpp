@@ -140,9 +140,10 @@ bool assembleHssvdDualKernelEntries(const Eigen::MatrixXd& qtil,
 }
 }  // namespace
 
-bool GaussianProcessRegression::hasTrainingCholeskyFactor() const noexcept
+bool GaussianProcessRegression::hasTrainingCholeskyFactor(
+    Eigen::Index expected_rows) const noexcept
 {
-    const Eigen::Index n = R_matrix.rows();
+    const Eigen::Index n = expected_rows;
     if (n <= 0) return false;
     if (L.rows() == n && L.cols() == n) return true;
 #ifdef GPR_LINALG_SCALAPACK
