@@ -230,6 +230,12 @@ gpr::Coord rowModeFromVector(const Eigen::VectorXd& mode)
 
 }  // namespace
 
+bool shouldLogDimerFinalState(const gpr::Index_t debug_level) noexcept
+{
+    return debug_level == DEBUG_L1 || debug_level == DEBUG_L2 ||
+           debug_level == DEBUG_L3;
+}
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -2876,9 +2882,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
     logPhaseTimingSummary(elp_time.count());
 
-    log_man << middle_point.R << '\n';
-    log_man << middle_point.E << '\n';
-    log_man << middle_point.G << '\n';
+    if (shouldLogDimerFinalState(debug_level)) {
+        log_man << "Final midpoint positions:\n" << middle_point.R << '\n';
+        log_man << "Final midpoint energy:\n" << middle_point.E << '\n';
+        log_man << "Final midpoint gradient:\n" << middle_point.G << '\n';
+    }
 }
 
 } /* namespace atmd */

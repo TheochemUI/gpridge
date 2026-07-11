@@ -40,6 +40,9 @@ class AtomicDimerTest;
 
 namespace atmd {
 
+[[nodiscard]] bool shouldLogDimerFinalState(
+    gpr::Index_t debug_level) noexcept;
+
 /**
  * @brief Atomic dimer
  */
