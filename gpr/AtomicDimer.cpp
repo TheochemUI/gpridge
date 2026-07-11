@@ -1566,6 +1566,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const double spectral_residual_floor =
         std::sqrt(std::numeric_limits<double>::epsilon());
     double eigenvector_angle_tol = spectral_residual_floor;
+    double eigenvalue_relative_residual_tol = 0.0;
     if (std::isfinite(stop_citeria_gpr.angle_rotation) &&
         stop_citeria_gpr.angle_rotation > 0.0) {
         const double right_angle = 0.5 * std::acos(-1.0);
@@ -1581,6 +1582,13 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         }
         eigenvector_angle_tol =
             std::sin(std::min(mode_angle_budget, right_angle));
+        // The dimer sees F_rot = 2r for Ritz residual r, so its convergence
+        // estimator is omega = 0.5 * atan(||r|| / |lambda|).
+        const double maximum_dimer_angle = 0.5 * right_angle;
+        eigenvalue_relative_residual_tol =
+            mode_angle_budget >= maximum_dimer_angle
+                ? std::numeric_limits<double>::max()
+                : std::tan(2.0 * mode_angle_budget);
     }
 
     auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
@@ -1614,6 +1622,8 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     gpr::linalg::RayleighRitzOptions rr_options;
     rr_options.max_subspace = std::min(sub_dim, configured_subspace);
     rr_options.relative_residual_tolerance = spectral_residual_floor;
+    rr_options.eigenvalue_relative_residual_tolerance =
+        eigenvalue_relative_residual_tol;
     rr_options.eigenvector_angle_tolerance = eigenvector_angle_tol;
     rr_options.allow_full_subspace_fallback = true;
 
