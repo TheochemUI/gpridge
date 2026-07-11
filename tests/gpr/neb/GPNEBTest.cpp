@@ -4186,6 +4186,25 @@ TEST(GPNEBTest, OuterTrustClipLeavesTrustedPointUnchanged)
     EXPECT_TRUE(positions.isApprox(before));
 }
 
+TEST(GPNEBTest, UncoveredOuterStartDoesNotGrantTrainingTrust)
+{
+    gpr::Observation training;
+    training.R.resize(1, 2);
+    training.R << 0.0, 0.0;
+
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+
+    Eigen::VectorXd outer_start(2), proposed(2);
+    outer_start << 10.0, 0.0;
+    proposed << 10.1, 0.0;
+    const double trust_threshold = 0.5;
+
+    ASSERT_LT((proposed - outer_start).norm(), trust_threshold);
+    EXPECT_FALSE(gpr::neb::detail::isImageWithinTrainingTrust(
+        proposed, training, trust, trust_threshold));
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
