@@ -107,6 +107,9 @@ def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_pa
         def fake_revision(repo, paths=()):
             if Path(repo) == rgpot:
                 return "rgpot-sha"
+            if paths:
+                assert ":(exclude,top)gpr/neb/baker_firetasks.py" in paths
+                assert ":(exclude,top)gpr/neb/summarize_launches.py" in paths
             return "algorithm-sha" if paths else "source-sha"
 
         monkeypatch.setattr(baker, "_git_revision", fake_revision)
