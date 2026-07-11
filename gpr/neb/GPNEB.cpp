@@ -4829,9 +4829,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const char* inner_exit =
                 config.max_inner_iter_gp > 0 ? "itercap" : "condition";
             int accepted_inner_steps = 0;
-            // GP band force at relaxation entry, for the post-relaxation
-            // revert comparison (Koistinen path-quality gate).
-            double pre_relax_gp_force = std::numeric_limits<double>::infinity();
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
@@ -4891,7 +4888,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = "refresh_fail";
                     break;
                 }
-                if (inner == 0) pre_relax_gp_force = max_inner;
                 if (relaxation_inner < effective_inner_conv_tol &&
                     max_inner < chain_inner_conv_tol) {
                     inner_exit = "converged";
