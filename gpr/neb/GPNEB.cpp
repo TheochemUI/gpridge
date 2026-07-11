@@ -1988,6 +1988,27 @@ bool shouldLatchRejectedProposalAcquisition(bool step_certified, bool)
     return !step_certified;
 }
 
+bool cumulativeTrustTravelExceeded(
+    const std::vector<double>& accumulated_travel,
+    const std::vector<double>& proposed_step_travel, double trust_threshold)
+{
+    if (!(trust_threshold > 0.0) || !std::isfinite(trust_threshold))
+        return false;
+    const std::size_t count =
+        std::min(accumulated_travel.size(), proposed_step_travel.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const double accumulated = accumulated_travel[i];
+        const double step = proposed_step_travel[i];
+        if (!(accumulated >= 0.0) || !std::isfinite(accumulated) ||
+            !(step >= 0.0) || !std::isfinite(step)) {
+            continue;
+        }
+        const double total = accumulated + step;
+        if (!std::isfinite(total) || total > trust_threshold) return true;
+    }
+    return false;
+}
+
 int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
@@ -4803,6 +4824,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             gpr::TrustRadius drift_metric;
             drift_metric.setAtomsConfiguration(atoms_config);
             drift_metric.setDistanceMetric(config.trust_metric);
+            std::vector<double> cumulative_inner_travel(path.numImages(),
+                                                        0.0);
             // SWEEP regime skips the band relaxation: the band is frozen
             // at the GP-converged geometry and we only confirm remaining
             // un-evaluated images on the true PES. The `!frozen_sweep`
@@ -4900,6 +4923,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the training data before another oracle call.
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
+                const Eigen::Index travel_image_dof =
+                    band_objective.imageDof();
+                auto imageStepTravel = [&](const Eigen::VectorXd& from,
+                                           const Eigen::VectorXd& to) {
+                    std::vector<double> travel(path.numImages(), 0.0);
+                    if (travel_image_dof <= 0 || from.size() != to.size() ||
+                        from.size() % travel_image_dof != 0) {
+                        return travel;
+                    }
+                    const Eigen::Index interior_count =
+                        from.size() / travel_image_dof;
+                    for (Eigen::Index j = 0; j < interior_count; ++j) {
+                        EigenMatrix R_anchor(1, travel_image_dof);
+                        R_anchor.row(0) =
+                            from.segment(j * travel_image_dof,
+                                         travel_image_dof)
+                                .transpose();
+                        drift_metric.setTrainingData(R_anchor);
+                        const Eigen::VectorXd probe = to.segment(
+                            j * travel_image_dof, travel_image_dof);
+                        const double distance =
+                            drift_metric.distanceToTraining(probe);
+                        if (std::isfinite(distance) && distance >= 0.0)
+                            travel[static_cast<std::size_t>(j + 1)] = distance;
+                    }
+                    return travel;
+                };
+                const std::vector<double> proposed_step_travel =
+                    imageStepTravel(accepted_positions, proposal_positions);
+                const bool cumulative_travel_break =
+                    detail::cumulativeTrustTravelExceeded(
+                        cumulative_inner_travel, proposed_step_travel,
+                        trust_threshold);
                 double max_cumulative_drift = 0.0;
                 int max_drift_image = -1;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -4913,6 +4969,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (std::isfinite(d_i) && d_i > max_cumulative_drift) {
                         max_cumulative_drift = d_i;
                         max_drift_image = i;
+                    }
+                }
+                if (cumulative_travel_break) {
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double travel = cumulative_inner_travel[i] +
+                                              proposed_step_travel[i];
+                        if (travel > max_cumulative_drift) {
+                            max_cumulative_drift = travel;
+                            max_drift_image = i;
+                        }
                     }
                 }
                 // Kernel-support bound (image-count invariant): an image
@@ -4964,6 +5030,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ((trust_threshold > 0.0 &&
                       max_cumulative_drift > trust_threshold &&
                       max_drift_image > 0) ||
+                     cumulative_travel_break ||
                      kernel_support_break_image > 0);
                 // No variance-based inner halt: the posterior variance says
                 // nothing about force-direction error, and every halt
@@ -4984,17 +5051,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // every outer instead of reverting to the outer-start
                 // geometry.
                 //
-                // The cumulative-drift signal (drift_break) is the same
-                // trust-envelope guard at whole-band granularity; letting it
-                // hard-break before the per-step certifier ran stalled the
-                // outer loop: a collapsed band that must travel more than
-                // trust_radius to relax reverted to its start every outer,
-                // re-drifted identically, and exhausted the iteration budget
-                // (08/20 ran the full 100 outers with exit=drift each time and
-                // never converged). The per-step certifier already keeps the
-                // band inside trust by construction, so drift_break routes the
-                // acquisition oracle to the high-drift image without
-                // suppressing the bounded advance.
+                // Net displacement and accumulated travel both use the live
+                // trust radius. The per-step certifier commits a bounded
+                // advance before either signal ends the relaxation burst, so a
+                // cycle cannot consume unbounded inner work and a drift stop
+                // cannot roll the band back to its outer-start geometry.
                 const bool certified =
                     config.eon_inner_mode ||
                     detail::acceptTrustCertifiedProposal(
@@ -5006,6 +5067,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return certifiedOuterTrustStep(accepted_positions,
                                                            proposal_positions);
                         });
+                if (certified && !drift_break) {
+                    const std::vector<double> accepted_step_travel =
+                        imageStepTravel(accepted_positions,
+                                        band_objective.positions());
+                    for (std::size_t i = 0;
+                         i < cumulative_inner_travel.size(); ++i) {
+                        cumulative_inner_travel[i] += accepted_step_travel[i];
+                    }
+                }
                 // Keep a bounded certified advance on a drift break so the next
                 // outer starts from a band that has moved toward relaxation;
                 // the advance is trust-certified by construction and cannot run
