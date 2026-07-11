@@ -136,7 +136,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.climbing_image_converged_only = False
     cfg.ci_activation_factor = 0.7
     cfg.unc_convergence = 0.02
-    cfg.phase1_min_iter = 6
     cfg.acquisition = AcquisitionType.IMSPE
     cfg.use_three_phase_picker = False
     cfg.imspe_refit_skip_relative_tol = 0.04
@@ -176,7 +175,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.climbing_image_converged_only is False
     assert cfg.ci_activation_factor == 0.7
     assert cfg.unc_convergence == 0.02
-    assert cfg.phase1_min_iter == 6
     assert cfg.acquisition == AcquisitionType.IMSPE
     assert cfg.use_three_phase_picker is False
     assert cfg.imspe_refit_skip_relative_tol == 0.04
@@ -214,6 +212,14 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.best_path_restart_factor == 1.5
 
 
+def test_gpneb_config_omits_removed_outer_count_activation_latch():
+    from gpr_optim import GPNEBConfig
+
+    cfg = GPNEBConfig()
+    with pytest.raises(AttributeError):
+        cfg.phase1_min_iter = 6
+
+
 def test_surrogate_hssvd_projects_to_gpneb_config():
     from gpr_optim import (
         GPNEBConfig,
@@ -237,7 +243,7 @@ def test_ocineb_config_dimer_knobs_roundtrip():
     cfg = OCINEBConfig()
     cfg.use_mmf = True
     cfg.max_steps = 321
-    cfg.angle_tol = 0.9
+    cfg.alignment_cos_tol = 0.9
     cfg.dimer_max_phases = 123
     cfg.dimer_max_inner_iter = 17
     cfg.dimer_max_rot_iter = 8
@@ -253,7 +259,7 @@ def test_ocineb_config_dimer_knobs_roundtrip():
 
     assert cfg.use_mmf is True
     assert cfg.max_steps == 321
-    assert cfg.angle_tol == 0.9
+    assert cfg.alignment_cos_tol == 0.9
     assert cfg.dimer_max_phases == 123
     assert cfg.dimer_max_inner_iter == 17
     assert cfg.dimer_max_rot_iter == 8
