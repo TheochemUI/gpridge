@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "OieOracleConsensus.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -920,14 +921,14 @@ private:
 
     [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
     {
-        if (likelihood_noise_floor_rms_ == nullptr) {
-            return std::numeric_limits<double>::quiet_NaN();
+        double local_floor = std::numeric_limits<double>::quiet_NaN();
+        if (likelihood_noise_floor_rms_ != nullptr) {
+            const double rms = *likelihood_noise_floor_rms_;
+            if (std::isfinite(rms) && rms > 0.0) local_floor = rms * rms;
         }
-        const double rms = *likelihood_noise_floor_rms_;
-        if (!std::isfinite(rms) || !(rms > 0.0)) {
-            return std::numeric_limits<double>::quiet_NaN();
-        }
-        return rms * rms;
+        // Oracle evaluations are rank-owned. Refit is collective, so every
+        // rank must enter the same posterior rebuild with one shared floor.
+        return detail::allreduceFinitePositiveMaximum(local_floor);
     }
 
     int active_model_owner_ = -1;
