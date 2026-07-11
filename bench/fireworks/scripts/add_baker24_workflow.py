@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fireworks import LaunchPad  # noqa: E402
 
 from baker_firetasks import (  # noqa: E402
+    BAKER_ACQUISITIONS,
+    METATOMIC_SO3_POLICIES,
     build_baker24_workflow,
     parse_bool,
     validate_run_id,
@@ -28,6 +30,12 @@ def main() -> int:
     ap.add_argument("--np", type=int, default=1)
     ap.add_argument("--wall-seconds", type=int, default=3600)
     ap.add_argument("--labels", nargs="+")
+    ap.add_argument(
+        "--metatomic-so3-policy",
+        choices=METATOMIC_SO3_POLICIES,
+        default="adaptive",
+    )
+    ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
     ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=True)
     ap.add_argument("--oie-hook-reparam", type=parse_bool, default=True)
     ap.add_argument("--launchpad", type=Path, default=None)
@@ -51,12 +59,16 @@ def main() -> int:
         np=args.np,
         wall_seconds=args.wall_seconds,
         labels=args.labels,
+        metatomic_so3_policy=args.metatomic_so3_policy,
+        acquisition=args.acquisition,
         fixed_point_reparam=args.oie_fixed_point_reparam,
         hook_reparam=args.oie_hook_reparam,
     )
     lp.add_wf(wf)
     print(
-        f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} nimages={args.nimages}"
+        f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} "
+        f"nimages={args.nimages} so3={args.metatomic_so3_policy} "
+        f"acquisition={args.acquisition}"
     )
     return 0
 

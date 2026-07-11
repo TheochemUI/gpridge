@@ -46,6 +46,18 @@ BAKER_LABELS = [
     "25_hcnh2",
 ]
 
+METATOMIC_SO3_POLICIES = ("raw", "adaptive", "always")
+BAKER_ACQUISITIONS = (
+    "priorityCascade",
+    "tpe",
+    "psbax",
+    "ucb",
+    "imspe",
+    "ei",
+    "max_variance",
+    "thompson",
+)
+
 ALGORITHM_PATHS = (
     "backend",
     "gpr",
@@ -213,6 +225,8 @@ def run_guide_argv(
     device: str = "cuda",
     nimages: int = 18,
     np: int = 1,
+    metatomic_so3_policy: str = "adaptive",
+    acquisition: str = "tpe",
     fixed_point_reparam: bool = True,
     hook_reparam: bool = True,
 ) -> list[str]:
@@ -250,7 +264,7 @@ def run_guide_argv(
         "--metatomic-rotations",
         "8",
         "--metatomic-so3-policy",
-        "adaptive",
+        metatomic_so3_policy,
         "--spring-constant",
         "9.72",
         "--spring-constant-min",
@@ -277,7 +291,7 @@ def run_guide_argv(
         # The Baker campaign pins the acquisition instead of relying on the
         # driver default so FireWorks records carry the selected policy.
         "--acquisition",
-        "tpe",
+        acquisition,
         "--oie-fixed-point-reparam",
         "true" if fixed_point_reparam else "false",
         "--oie-hook-reparam",
@@ -311,6 +325,8 @@ class GprnBakerNebTask(FiretaskBase):
         "nimages",
         "np",
         "wall_seconds",
+        "metatomic_so3_policy",
+        "acquisition",
         "fixed_point_reparam",
         "hook_reparam",
     ]
@@ -322,6 +338,10 @@ class GprnBakerNebTask(FiretaskBase):
         nimages = int(self.get("nimages", 18))
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
+        metatomic_so3_policy = str(
+            self.get("metatomic_so3_policy", "adaptive")
+        )
+        acquisition = str(self.get("acquisition", "tpe"))
         fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
         hook_reparam = parse_bool(self.get("hook_reparam", True))
 
@@ -373,6 +393,8 @@ class GprnBakerNebTask(FiretaskBase):
             device=device,
             nimages=nimages,
             np=np_ranks,
+            metatomic_so3_policy=metatomic_so3_policy,
+            acquisition=acquisition,
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
         )
@@ -435,6 +457,8 @@ class GprnBakerNebTask(FiretaskBase):
             "np": np_ranks,
             "device": device,
             "nimages": nimages,
+            "metatomic_so3_policy": metatomic_so3_policy,
+            "acquisition": acquisition,
             "fixed_point_reparam": fixed_point_reparam,
             "hook_reparam": hook_reparam,
             "returncode": proc.returncode,
