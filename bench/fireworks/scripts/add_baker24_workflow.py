@@ -13,7 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fireworks import LaunchPad  # noqa: E402
 
-from baker_firetasks import build_baker24_workflow, validate_run_id  # noqa: E402
+from baker_firetasks import (  # noqa: E402
+    build_baker24_workflow,
+    parse_bool,
+    validate_run_id,
+)
 
 
 def main() -> int:
@@ -23,6 +27,9 @@ def main() -> int:
     ap.add_argument("--nimages", type=int, default=18)
     ap.add_argument("--np", type=int, default=1)
     ap.add_argument("--wall-seconds", type=int, default=3600)
+    ap.add_argument("--labels", nargs="+")
+    ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=True)
+    ap.add_argument("--oie-hook-reparam", type=parse_bool, default=True)
     ap.add_argument("--launchpad", type=Path, default=None)
     args = ap.parse_args()
 
@@ -43,6 +50,9 @@ def main() -> int:
         nimages=args.nimages,
         np=args.np,
         wall_seconds=args.wall_seconds,
+        labels=args.labels,
+        fixed_point_reparam=args.oie_fixed_point_reparam,
+        hook_reparam=args.oie_hook_reparam,
     )
     lp.add_wf(wf)
     print(
