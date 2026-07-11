@@ -93,6 +93,22 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
             decision.accepted = decision.lower_valid_saddle_energy;
             return decision;
         }
+        // A saddle on the minimum energy path lies above both connected
+        // minima; a recovery candidate whose energy has fallen below an
+        // endpoint has walked the climbing image off the ridge into a
+        // basin, not toward a transition state. Force improvement alone
+        // was admitting it (Baker 02 at np16: the alignment-termination
+        // recovery advanced the CI to energy -22.11 below the reactant,
+        // reporting a negative barrier, and one MPI rank aborted inside
+        // the descent). The endpoint floor is the same true-PES test the
+        // burst acceptance already applies; an unevaluated candidate
+        // energy (non-finite) is left to the force/trust gates.
+        if (std::isfinite(candidate_saddle_energy) &&
+            !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
+                                            reactant_energy, product_energy)) {
+            decision.accepted = false;
+            return decision;
+        }
         decision.accepted = true;
         return decision;
     }
@@ -105,6 +121,13 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         return decision;
     }
     if (!decision.threshold_limited) {
+        return decision;
+    }
+    // Same endpoint floor as the trust-bounded branch: a below-endpoint
+    // candidate is off the MEP, not a transition state.
+    if (std::isfinite(candidate_saddle_energy) &&
+        !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
+                                        reactant_energy, product_energy)) {
         return decision;
     }
     decision.accepted = decision.threshold_passed;
