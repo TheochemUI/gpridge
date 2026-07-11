@@ -13,14 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fireworks import LaunchPad  # noqa: E402
 
-from baker_firetasks import build_baker24_workflow  # noqa: E402
+from baker_firetasks import build_baker24_workflow, validate_run_id  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--pass", dest="pass_id", default="pass1", choices=("pass1", "pass2")
-    )
+    ap.add_argument("--pass", dest="pass_id", required=True, type=validate_run_id)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--nimages", type=int, default=18)
     ap.add_argument("--np", type=int, default=1)
