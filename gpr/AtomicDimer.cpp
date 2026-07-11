@@ -1517,7 +1517,7 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     if (Q.cols() == 0) return empty_mode();
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
-    const bool have_prepared_hssvd =
+    bool have_prepared_hssvd =
         gpr_model->getHssvdLocalActiveSetSize() > 0 &&
         gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
     auto apply_hssvd_hessian = [&](const Eigen::VectorXd& q_cart,
@@ -1628,8 +1628,13 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
 
     // A physical angle target and a budget spanning the projected space admit
     // an exact mode certificate with one batched HSSVD kernel contraction.
-    if (eigenvalue_relative_residual_tol > 0.0 && have_prepared_hssvd &&
-        configured_subspace >= sub_dim)
+    const bool use_full_budget_block =
+        eigenvalue_relative_residual_tol > 0.0 &&
+        configured_subspace >= sub_dim;
+    if (use_full_budget_block && !have_prepared_hssvd)
+        have_prepared_hssvd =
+            gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
+    if (use_full_budget_block && have_prepared_hssvd)
         return full_subspace_solve();
 
     gpr::linalg::RayleighRitzOptions rr_options;
