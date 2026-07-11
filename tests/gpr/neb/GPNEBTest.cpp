@@ -896,6 +896,45 @@ TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
     EXPECT_FALSE(session.rollbackTrainingObservations(snapshot));
 }
 
+TEST(GPNEBTest, ActiveLearningSessionRollbackRetainsSelectedObservations)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(4);
+
+    Eigen::VectorXd gradient(2);
+    gradient << 1.5, -2.0;
+    auto position = [](double x) {
+        Eigen::VectorXd value(2);
+        value << x, -0.5;
+        return value;
+    };
+
+    session.appendObservation(1, position(0.0), 0.0, gradient);
+    const Eigen::Index snapshot = session.training_obs.R.rows();
+    session.appendObservation(2, position(1.0), 1.0, gradient);
+
+    std::vector<gpr::neb::ActiveLearningSession::IndexedObservation> retained;
+    retained.push_back({1, position(2.0), 2.0, gradient, true});
+    retained.push_back({3, position(3.0), 3.0, gradient, true});
+
+    EXPECT_TRUE(
+        session.rollbackTrainingObservationsRetaining(snapshot, retained));
+
+    ASSERT_EQ(session.training_obs.R.rows(), 3);
+    EXPECT_EQ(gpr::neb::detail::findPositionIndex(session.training_obs,
+                                                  position(1.0)),
+              -1);
+    EXPECT_GE(gpr::neb::detail::findPositionIndex(session.training_obs,
+                                                  position(2.0)),
+              0);
+    EXPECT_GE(gpr::neb::detail::findPositionIndex(session.training_obs,
+                                                  position(3.0)),
+              0);
+    EXPECT_EQ(session.image_models[1].directObservationCount(), 2);
+    EXPECT_EQ(session.image_models[2].directObservationCount(), 0);
+    EXPECT_EQ(session.image_models[3].directObservationCount(), 1);
+}
+
 TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
