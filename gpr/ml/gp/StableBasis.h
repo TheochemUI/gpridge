@@ -37,7 +37,7 @@ namespace gpr {
 
 namespace detail {
 
-bool useGpuEigensolverForProcessCount(int process_count);
+[[nodiscard]] bool useGpuEigensolverForProcessCount(int process_count) noexcept;
 
 }  // namespace detail
 
