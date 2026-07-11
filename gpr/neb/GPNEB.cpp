@@ -845,6 +845,23 @@ bool shouldPreferLatestOieClimbRestart(bool ci_active,
            latest_climb_from_drift;
 }
 
+OieRelaxationRestartSource selectOieRelaxationRestartSource(
+    bool frozen_sweep, bool use_best_climb, bool use_best_path,
+    bool use_latest_climb, bool use_latest_equal, bool have_best_path,
+    bool have_measured_anchor)
+{
+    if (frozen_sweep) return OieRelaxationRestartSource::CurrentPath;
+    if (use_best_climb) return OieRelaxationRestartSource::BestClimb;
+    if (use_best_path) return OieRelaxationRestartSource::BestPath;
+    if (use_latest_climb) return OieRelaxationRestartSource::LatestClimb;
+    if (use_latest_equal) return OieRelaxationRestartSource::LatestEqual;
+    if (have_best_path) return OieRelaxationRestartSource::BestPath;
+    if (have_measured_anchor) {
+        return OieRelaxationRestartSource::MeasuredAnchor;
+    }
+    return OieRelaxationRestartSource::CurrentPath;
+}
+
 double oieRestartReferenceForce(bool ci_active, bool have_best_climb_positions,
                                 double best_path_force, double best_climb_force)
 {
@@ -3637,16 +3654,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ceiling_witness_positions.push_back(path.image(i).positions);
         }
     }
-    // Koistinen 2019 anchor-restart: every outer iteration's relaxation
-    // starts from the ANCHOR band -- initially the seeded witness band,
-    // replaced only by a relaxation that genuinely converged on the GP.
-    // Progress lives in the training data, not in the band state, so a
-    // relaxation that walked into a torn or phantom configuration is
-    // simply discarded at the next outer instead of becoming the anchor
-    // for further ratcheting (fast01 Baker 01: the band ratcheted to a
-    // 15.4 eV phantom through drift advances and every later mechanism
-    // -- reverts, bursts, ceilings -- then operated around the torn
-    // state).
+    // Fully measured fallback anchor: initially the seeded witness band and
+    // replaced only by a lower-force band whose interior gradients all come
+    // from the oracle. The restart selector prefers retained trust-bounded
+    // path/climb snapshots and uses this anchor when none exists; an
+    // unconverged result also restores it so a surrogate-only excursion is
+    // never returned as the physical band.
     std::vector<Eigen::VectorXd> anchor_positions = ceiling_witness_positions;
     if (anchor_positions.empty()) {
         anchor_positions.reserve(path.numImages());
@@ -4275,16 +4288,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                have_latest_climb_positions);
                 const bool use_latest_equal = !use_latest_climb && ci_active &&
                                               have_latest_equal_positions;
-                if (use_best_climb_restart) {
-                    restorePathPositions(best_climb_positions);
-                } else if (use_best_restart) {
-                    restorePathPositions(best_path_positions);
-                } else if (use_latest_climb) {
-                    restorePathPositions(latest_climb_positions);
-                } else {
-                    restorePathPositions(use_latest_equal
-                                             ? latest_equal_positions
-                                             : best_path_positions);
+                const detail::OieRelaxationRestartSource restart_source =
+                    detail::selectOieRelaxationRestartSource(
+                        frozen_sweep, use_best_climb_restart, use_best_restart,
+                        use_latest_climb, use_latest_equal,
+                        !best_path_positions.empty(),
+                        !anchor_positions.empty());
+                switch (restart_source) {
+                    case detail::OieRelaxationRestartSource::BestClimb:
+                        restorePathPositions(best_climb_positions);
+                        break;
+                    case detail::OieRelaxationRestartSource::BestPath:
+                        restorePathPositions(best_path_positions);
+                        break;
+                    case detail::OieRelaxationRestartSource::LatestClimb:
+                        restorePathPositions(latest_climb_positions);
+                        break;
+                    case detail::OieRelaxationRestartSource::LatestEqual:
+                        restorePathPositions(latest_equal_positions);
+                        break;
+                    case detail::OieRelaxationRestartSource::MeasuredAnchor:
+                        (void)detail::restoreOiePathPositions(
+                            path, anchor_positions,
+                            /*preserve_climbing_marker=*/false);
+                        break;
+                    case detail::OieRelaxationRestartSource::CurrentPath:
+                        break;
                 }
                 // A retained hook motion changes a local climbing-image
                 // geometry without moving its neighbours. Redistributing the
@@ -4740,16 +4769,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 };
                 band_optimizer.rebuildSketchedH0(
                     hvp, static_cast<int>(x0_band.size()));
-            }
-            // Anchor-restart: the relaxation phase always starts from
-            // the anchor band. Frozen sweeps keep the current (GP-
-            // converged) band they are confirming.
-            if (!frozen_sweep && !anchor_positions.empty()) {
-                if (detail::restoreOiePathPositions(
-                        path, anchor_positions,
-                        /*preserve_climbing_marker=*/false)) {
-                    path.computeNEBForces();
-                }
             }
             // Snapshot the chain positions at outer start; per-image
             // EMD from this snapshot to the current chain is the
