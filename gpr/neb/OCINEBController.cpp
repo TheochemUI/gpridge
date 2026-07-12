@@ -1469,7 +1469,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !rejected_seed_replay && ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_quiet_handoff_stalled_;
+    // A first exact CI row seeds the adaptive scale but does not void it.
+    // Certificate-based bar bypass resolves a stalled or recovery handoff;
+    // ordinary first contact continues reducing the force residual.
+    const bool certificate_bar_bypass_state =
+        oie_quiet_handoff_stalled_ || pure_reject_lock_ ||
+        soft_quiet_blocked_after_reject_ ||
+        force_improving_recovery_active_ || trusted_recovery_active_;
     const bool current_chain_certified_handoff =
+        certificate_bar_bypass_state &&
         detail::isCurrentChainCertifiedHandoff(
             trusted_retry_progress_pending, current_chain_certificate,
             rejected_seed_replay, ci_posterior_confident,
