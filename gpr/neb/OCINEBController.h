@@ -371,6 +371,19 @@ struct PureLockHopState {
 [[nodiscard]] bool isOieAcquisitionQuietForMmf(
     double max_chain_energy_variance, double posterior_variance_threshold);
 
+/// Exact local force stencil consumed by an OCI dimer handoff. Certificates
+/// must match the live positions of the climbing image and its interior
+/// neighbors; uncertainty elsewhere in the band does not enter this proof.
+[[nodiscard]] bool hasCurrentOciSaddleStencilCertificate(
+    const ActiveLearningSession& session, const NEBPath& path, int ci_idx);
+
+/// OIE can hand control to MMF after either a whole-band uncertainty
+/// certificate or an exact local saddle-stencil certificate whose CI is both
+/// the posterior saddle and the current energy maximum.
+[[nodiscard]] bool isOciMmfHandoffAcquisitionQuiet(
+    bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
+    bool ci_posterior_confident, bool ci_is_energy_maximum);
+
 [[nodiscard]] bool isForceImprovingRecoveryStalledHandoff(
     bool force_improving_recovery_active, bool ci_posterior_confident,
     bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled);
