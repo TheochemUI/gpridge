@@ -1511,7 +1511,8 @@ int main(int argc, char** argv)
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
     config.oracle_evaluation_context =
         [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations,
-         metatomic_adaptive_so3_policy](
+         metatomic_adaptive_so3_policy, &oracle_force_noise_rms,
+         force_tolerance = cli.converged_force](
             const gpr::neb::NEBOracleEvaluationContext& context) {
             if (metatomic_rotations <= 0 ||
                 metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
@@ -1520,7 +1521,8 @@ int main(int argc, char** argv)
                 return;
             }
             metatomic_force_quality->store(
-                metatomic_adaptive_so3_policy.shouldUse(context),
+                metatomic_adaptive_so3_policy.shouldUse(
+                    context, oracle_force_noise_rms, force_tolerance),
                 std::memory_order_relaxed);
         };
     config.max_outer_iter = cli.max_iterations;

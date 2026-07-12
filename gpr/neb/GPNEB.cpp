@@ -145,6 +145,20 @@ bool AdaptiveSo3Policy::shouldUse(
     return context.current_chain_certificate || context.force_stencil;
 }
 
+bool AdaptiveSo3Policy::shouldUse(
+    const NEBOracleEvaluationContext& context, double force_noise_rms,
+    double force_tolerance) const
+{
+    if (shouldUse(context)) return true;
+    if (!context.force_quality ||
+        !(context.current_chain_certificate || context.force_stencil)) {
+        return false;
+    }
+    return std::isfinite(force_noise_rms) && force_noise_rms > 0.0 &&
+           std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+           force_noise_rms > force_tolerance;
+}
+
 bool AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions,
