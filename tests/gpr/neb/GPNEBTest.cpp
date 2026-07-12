@@ -1644,6 +1644,24 @@ TEST(GPNEBTest, OieActivationTripletRequiresInteriorCandidate)
                      .empty());
 }
 
+TEST(GPNEBTest, OieActivationTripletWaitsForForceGate)
+{
+    const std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
+    const std::vector<char> observed_current = evaluated;
+    const std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
+
+    EXPECT_TRUE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                    /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
+                    observed_current, variance,
+                    /*activation_force_ready=*/false)
+                    .empty());
+    EXPECT_FALSE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
+                     observed_current, variance,
+                     /*activation_force_ready=*/true)
+                     .empty());
+}
+
 TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
