@@ -4386,11 +4386,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         detail::ProposalAcquisitionTarget
             pending_fixed_point_reparam_acquisition;
         Eigen::VectorXd pending_fixed_point_reparam_source_signature;
-        Eigen::Index pending_fixed_point_reparam_ntrain = -1;
-        auto clearPendingFixedPointReparamAcquisition = [&]() {
+        std::vector<Eigen::VectorXd>
+            pending_fixed_point_reparam_candidate_positions;
+        auto clearPendingFixedPointReparamTarget = [&]() {
             pending_fixed_point_reparam_acquisition.clear();
+        };
+        auto clearPendingFixedPointReparamCampaign = [&]() {
+            clearPendingFixedPointReparamTarget();
             pending_fixed_point_reparam_source_signature.resize(0);
-            pending_fixed_point_reparam_ntrain = -1;
+            pending_fixed_point_reparam_candidate_positions.clear();
         };
         // Interior-position signatures of fixed points seen since the
         // training set last changed. A recurring signature after a completed
@@ -4528,15 +4532,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_reparam_source_signature.resize(0);
                 }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
-            if (pending_fixed_point_reparam_acquisition) {
+            if (!pending_fixed_point_reparam_candidate_positions.empty()) {
                 const Eigen::VectorXd current_signature =
                     interiorPositionSignature();
-                if (training_obs.R.rows() !=
-                        pending_fixed_point_reparam_ntrain ||
-                    !detail::positionsCoincide(
+                if (!detail::positionsCoincide(
                         current_signature,
                         pending_fixed_point_reparam_source_signature)) {
-                    clearPendingFixedPointReparamAcquisition();
+                    clearPendingFixedPointReparamCampaign();
+                } else {
+                    bool all_candidates_observed = true;
+                    for (std::size_t i = 1;
+                         i + 1 < pending_fixed_point_reparam_candidate_positions
+                                     .size();
+                         ++i) {
+                        all_candidates_observed =
+                            all_candidates_observed &&
+                            detail::hasPosition(
+                                training_obs,
+                                pending_fixed_point_reparam_candidate_positions
+                                    [i]);
+                    }
+                    if (all_candidates_observed) {
+                        restorePathPositions(
+                            pending_fixed_point_reparam_candidate_positions);
+                        clearPendingFixedPointReparamCampaign();
+                    }
                 }
             }
                         // Connecting-path ceiling test shared by every acceptance
@@ -5500,6 +5520,77 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config,
                     std::optional<double>{
                         gp.getSexpAtCovarianceFunction().getMagnSigma2()});
+            auto selectFixedPointReparametrizationTarget =
+                [&](const std::vector<Eigen::VectorXd>& proposed_positions) {
+                    auto imageLocalTrustDistance =
+                        [&](int image_idx,
+                            const Eigen::VectorXd& positions) {
+                            const gpr::Observation* trust_obs = &training_obs;
+                            const gpr::TrustRadius* trust_model = &trust;
+                            if (session && localEligible(image_idx) &&
+                                image_idx < static_cast<int>(
+                                                session->image_models.size())) {
+                                const auto& image_obs =
+                                    session->image_models[image_idx]
+                                        .observations();
+                                if (image_obs.R.rows() > 0) {
+                                    image_trust.setTrainingData(image_obs.R);
+                                    trust_obs = &image_obs;
+                                    trust_model = &image_trust;
+                                }
+                            }
+                            if (detail::hasPosition(*trust_obs, positions)) {
+                                return 0.0;
+                            }
+                            if (trust_obs->R.rows() == 0 ||
+                                trust_obs->R.cols() != positions.size()) {
+                                return std::numeric_limits<double>::infinity();
+                            }
+                            return trust_model->distanceToTraining(positions);
+                        };
+                    auto candidatePosteriorVariance =
+                        [&](int image_idx,
+                            const Eigen::VectorXd& positions) {
+                            gpr::Observation probe;
+                            probe.R.resize(1, positions.size());
+                            probe.R.row(0) = positions.transpose();
+                            if (session) {
+                                session->varianceAtImage(image_idx, probe);
+                            } else {
+                                gp.calculateEnergyVarianceDispatched(probe);
+                            }
+                            if (probe.E.rows() == 0 || probe.E.cols() == 0) {
+                                return std::numeric_limits<double>::infinity();
+                            }
+                            const double variance = probe.E(0, 0);
+                            return variance >= 0.0 && std::isfinite(variance)
+                                       ? variance
+                                       : std::numeric_limits<double>::
+                                             infinity();
+                        };
+                    std::vector<detail::ReparametrizationSupportMetric>
+                        support = {
+                            {trust_threshold, imageLocalTrustDistance},
+                        };
+                    if (uncertainty_threshold > 0.0 &&
+                        std::isfinite(uncertainty_threshold)) {
+                        support.push_back({uncertainty_threshold,
+                                           candidatePosteriorVariance});
+                    }
+                    return detail::selectUnobservedReparametrizationTarget(
+                        proposed_positions, support,
+                        [&](int, const Eigen::VectorXd& positions) {
+                            return detail::hasPosition(training_obs,
+                                                       positions);
+                        });
+                };
+            if (!pending_fixed_point_reparam_candidate_positions.empty()) {
+                pending_fixed_point_reparam_acquisition =
+                    selectFixedPointReparametrizationTarget(
+                        pending_fixed_point_reparam_candidate_positions);
+                rejected_proposal_acquisition =
+                    pending_fixed_point_reparam_acquisition;
+            }
             const bool variance_exceeded =
                 detail::posteriorVarianceExceedsTolerance(
                     max_chain_var, uncertainty_threshold);
@@ -6069,19 +6160,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int worst_idx = oracle_consensus.image_index;
             const bool oracle_uses_rejected_proposal =
                 oracle_consensus.from_rejected;
-            const bool oracle_resolves_fixed_point_reparam =
-                oracle_uses_rejected_proposal &&
-                pending_fixed_point_reparam_acquisition &&
-                worst_idx ==
-                    pending_fixed_point_reparam_acquisition.image_index &&
-                detail::positionsCoincide(
-                    oracle_consensus.positions,
-                    pending_fixed_point_reparam_acquisition.positions);
             if (oracle_uses_rejected_proposal) {
                 rejected_proposal_acquisition.clear();
-            }
-            if (oracle_resolves_fixed_point_reparam) {
-                clearPendingFixedPointReparamAcquisition();
             }
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
@@ -7762,16 +7842,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         fixed_point_signatures.clear();
                         fixed_point_signatures_ntrain = training_obs.R.rows();
                     }
-                    if (pending_fixed_point_reparam_acquisition &&
-                        pending_fixed_point_reparam_ntrain ==
-                            training_obs.R.rows() &&
+                    if (!pending_fixed_point_reparam_candidate_positions
+                             .empty() &&
                         detail::positionsCoincide(
                             signature,
                             pending_fixed_point_reparam_source_signature)) {
                         if (config.verbose && log_rank == 0) {
                             std::cout
                                 << "[gp_oie] outer=" << outer
-                                << " fixed-point: awaiting trust acquisition "
+                                << " fixed-point: awaiting reparametrization "
+                                   "acquisition "
                                    "at image "
                                 << pending_fixed_point_reparam_acquisition
                                        .image_index
@@ -7799,11 +7879,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             break;
                         }
                         // A fixed point is a discretization the outer map
-                        // cannot improve. Redistribution is admissible only
-                        // when every proposed image remains inside the
-                        // training-data trust region. Unsupported geometry is
-                        // sampled through the rejected-proposal oracle arm
-                        // while the live band remains unchanged.
+                        // cannot improve. Every proposed image is sampled
+                        // through the rejected-proposal oracle arm while the
+                        // live band remains unchanged. Geometry and posterior
+                        // support rank the next candidate; explicit oracle
+                        // rows authorize the redistribution.
                         NEBPath reparam_candidate = path;
                         const int reparam_anchor = ci_active ? fp_ci : -1;
                         reparametrizeBandForConfig(
@@ -7815,79 +7895,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             proposed_positions[i] =
                                 reparam_candidate.image(i).positions;
                         }
-                        auto imageLocalTrustDistance =
-                            [&](int image_idx,
-                                const Eigen::VectorXd& positions) {
-                                const gpr::Observation* trust_obs =
-                                    &training_obs;
-                                const gpr::TrustRadius* trust_model = &trust;
-                                if (session && localEligible(image_idx) &&
-                                    image_idx < static_cast<int>(
-                                                    session->image_models
-                                                        .size())) {
-                                    const auto& image_obs =
-                                        session->image_models[image_idx]
-                                            .observations();
-                                    if (image_obs.R.rows() > 0) {
-                                        image_trust.setTrainingData(
-                                            image_obs.R);
-                                        trust_obs = &image_obs;
-                                        trust_model = &image_trust;
-                                    }
-                                }
-                                if (detail::hasPosition(*trust_obs,
-                                                        positions)) {
-                                    return 0.0;
-                                }
-                                if (trust_obs->R.rows() == 0 ||
-                                    trust_obs->R.cols() != positions.size()) {
-                                    return std::numeric_limits<double>::infinity();
-                                }
-                                return trust_model->distanceToTraining(
-                                    positions);
-                            };
-                        auto candidatePosteriorVariance =
-                            [&](int image_idx,
-                                const Eigen::VectorXd& positions) {
-                                gpr::Observation probe;
-                                probe.R.resize(1, positions.size());
-                                probe.R.row(0) = positions.transpose();
-                                if (session) {
-                                    session->varianceAtImage(image_idx, probe);
-                                } else {
-                                    gp.calculateEnergyVarianceDispatched(
-                                        probe);
-                                }
-                                if (probe.E.rows() == 0 ||
-                                    probe.E.cols() == 0) {
-                                    return std::numeric_limits<double>::
-                                        infinity();
-                                }
-                                const double variance = probe.E(0, 0);
-                                return variance >= 0.0 &&
-                                               std::isfinite(variance)
-                                           ? variance
-                                           : std::numeric_limits<double>::
-                                                 infinity();
-                            };
-                        std::vector<detail::ReparametrizationSupportMetric>
-                            reparam_support = {
-                                {trust_threshold,
-                                 imageLocalTrustDistance},
-                            };
-                        if (uncertainty_threshold > 0.0 &&
-                            std::isfinite(uncertainty_threshold)) {
-                            reparam_support.push_back(
-                                {uncertainty_threshold,
-                                 candidatePosteriorVariance});
-                        }
                         detail::ProposalAcquisitionTarget unobserved_target =
-                            detail::selectUnobservedReparametrizationTarget(
-                                proposed_positions, reparam_support,
-                                [&](int, const Eigen::VectorXd& positions) {
-                                    return detail::hasPosition(training_obs,
-                                                               positions);
-                                });
+                            selectFixedPointReparametrizationTarget(
+                                proposed_positions);
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
                         if (unobserved_target) {
@@ -7895,8 +7905,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 std::move(unobserved_target);
                             pending_fixed_point_reparam_source_signature =
                                 signature;
-                            pending_fixed_point_reparam_ntrain =
-                                training_obs.R.rows();
+                            pending_fixed_point_reparam_candidate_positions =
+                                proposed_positions;
                             if (config.verbose && log_rank == 0) {
                                 std::cout
                                     << "[gp_oie] outer=" << outer
@@ -7916,7 +7926,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             if (config.verbose && log_rank == 0) {
                                 std::cout
                                     << "[gp_oie] outer=" << outer
-                                    << " fixed-point: applying trusted "
+                                    << " fixed-point: applying observed "
                                        "reparametrization (anchor="
                                     << reparam_anchor << ")" << std::endl;
                             }
