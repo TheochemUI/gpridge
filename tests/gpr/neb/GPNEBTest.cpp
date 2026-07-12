@@ -2527,6 +2527,38 @@ TEST(GPNEBTest, OieBbForceCorrectionRejectsInvalidCurvature)
             .has_value());
 }
 
+TEST(GPNEBTest, MeasuredSecantBacktrackFindsInteriorForceRoot)
+{
+    Eigen::VectorXd source_position(1), trial_position(1);
+    Eigen::VectorXd source_force(1), trial_force(1);
+    source_position << 0.0;
+    trial_position << 2.0;
+    source_force << 1.0;
+    trial_force << -3.0;
+
+    const auto fraction =
+        gpr::neb::detail::measuredSecantBacktrackFraction(
+            source_position, source_force, trial_position, trial_force);
+
+    ASSERT_TRUE(fraction.has_value());
+    EXPECT_DOUBLE_EQ(*fraction, 0.25);
+}
+
+TEST(GPNEBTest, MeasuredSecantBacktrackRequiresInteriorForceRoot)
+{
+    Eigen::VectorXd source_position(1), trial_position(1);
+    Eigen::VectorXd source_force(1), trial_force(1);
+    source_position << 0.0;
+    trial_position << 2.0;
+    source_force << 1.0;
+    trial_force << 0.5;
+
+    EXPECT_FALSE(gpr::neb::detail::measuredSecantBacktrackFraction(
+                     source_position, source_force, trial_position,
+                     trial_force)
+                     .has_value());
+}
+
 TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
 {
     Eigen::VectorXd initial(1), final_state(1);
