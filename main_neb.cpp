@@ -1419,17 +1419,11 @@ int main(int argc, char** argv)
             rgpot::MetatomicConfig so3_cfg = raw_cfg;
             so3_cfg.n_symmetry_rotations = metatomic_rotations;
             so3_cfg.random_rotation = metatomic_rotations > 0;
-            // The Adaptive policy gates SO(3) per oracle call, so an
-            // averaged steering force would mix two surfaces (rotated
-            // mean vs raw) inside one GP's training set and across the
-            // chain's images. Under Adaptive the raw pass therefore
-            // steers and the rotated passes only measure the orientation
-            // force scatter (probe mode); only the run-constant Always
-            // policy may rotate the steering force, which keeps every
-            // image of the chain on the same surface either way.
-            so3_cfg.so3_probe_scatter =
-                metatomic_so3_probe ||
-                metatomic_so3_policy == MetatomicSO3Policy::Adaptive;
+            // Adaptive calls use the orbit-averaged energy and force as one
+            // paired observation and report orientation force scatter. The
+            // explicit probe mode keeps raw steering and uses the rotations
+            // only to measure scatter.
+            so3_cfg.so3_probe_scatter = metatomic_so3_probe;
             so3_cfg.uncertainty_threshold = -1.0;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
