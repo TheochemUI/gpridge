@@ -126,6 +126,31 @@ public:
     }
 
     /**
+     * @brief Route a legacy scalar uncertainty into the force-noise channel.
+     *
+     * This adapts sources whose three-value interface reports a force-scale
+     * diagnostic through the legacy energy-uncertainty slot.
+     */
+    static PotentialWrapper routeEnergyUncertaintyToForceChannel(
+        PotentialWrapper source)
+    {
+        return from_force_with_uncertainty(
+            [source = std::move(source)](
+                long N, const double* R, const int* atomicNrs, double* F,
+                double* U, double* energy_noise_rms,
+                double* force_noise_rms, const double* box) mutable {
+                double routed_force_noise_rms = 0.0;
+                double discarded_force_noise_rms = 0.0;
+                source.forceWithUncertainty(
+                    N, R, atomicNrs, F, U, &routed_force_noise_rms,
+                    &discarded_force_noise_rms, box);
+                if (energy_noise_rms) *energy_noise_rms = 0.0;
+                if (force_noise_rms)
+                    *force_noise_rms = routed_force_noise_rms;
+            });
+    }
+
+    /**
      * @brief Factory: adapt an rgpot PotentialBase subclass.
      *
      * Bridges rgpot's operator()(AtomMatrix, vector<int>, box) -> (energy,
