@@ -7802,6 +7802,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Iterating a fixed point cannot converge; report the honest
             // non-convergence immediately.
             if (!result.converged && !frozen_sweep &&
+                !skip_inner_for_pending_acquisition &&
                 (worst_idx < 0 || !any_oracle_path_update) &&
                 training_obs.R.rows() == outer_start_ntrain) {
                 bool state_unchanged = true;
