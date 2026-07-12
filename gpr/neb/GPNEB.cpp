@@ -2086,6 +2086,42 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const gpr::Observation& training_obs, const gpr::TrustRadius& trust,
+    double trust_threshold)
+{
+    ProposalAcquisitionTarget target;
+    if (proposed_positions.size() <= 2) return target;
+
+    double farthest_distance = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 1; i + 1 < proposed_positions.size(); ++i) {
+        const Eigen::VectorXd& positions = proposed_positions[i];
+        if (positions.size() == 0 || hasPosition(training_obs, positions)) {
+            continue;
+        }
+
+        double distance = std::numeric_limits<double>::infinity();
+        if (trust_threshold >= 0.0 && std::isfinite(trust_threshold) &&
+            training_obs.R.rows() > 0 &&
+            training_obs.R.cols() == positions.size()) {
+            distance = trust.distanceToTraining(positions);
+            if (std::isfinite(distance) && distance <= trust_threshold) {
+                continue;
+            }
+        }
+
+        if (!target || !std::isfinite(distance) ||
+            distance > farthest_distance) {
+            target.image_index = static_cast<int>(i);
+            target.positions = positions;
+            farthest_distance = distance;
+            if (!std::isfinite(distance)) break;
+        }
+    }
+    return target;
+}
+
 int findRestorableObservationRow(const gpr::Observation& obs,
                                  const Image& image)
 {
@@ -4149,6 +4185,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool hook_reparam_pending = false;
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
+        Eigen::VectorXd hook_reparam_source_signature;
         int latest_climb_ci_idx = -1;
         int best_climb_ci_idx = -1;
         double latest_climb_barrier =
@@ -4233,11 +4270,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // reference's `uneval` mask.
         bool frozen_sweep = false;
 
+        auto interiorPositionSignature = [&]() {
+            if (path.numImages() <= 2) return Eigen::VectorXd();
+            const Eigen::Index image_dof = path.image(1).positions.size();
+            if (image_dof <= 0) return Eigen::VectorXd();
+            Eigen::VectorXd signature(
+                static_cast<Eigen::Index>(path.numImages() - 2) * image_dof);
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (path.image(i).positions.size() != image_dof) {
+                    return Eigen::VectorXd();
+                }
+                signature.segment(
+                    static_cast<Eigen::Index>(i - 1) * image_dof,
+                    image_dof) = path.image(i).positions;
+            }
+            return signature;
+        };
+        detail::ProposalAcquisitionTarget
+            pending_fixed_point_reparam_acquisition;
+        Eigen::VectorXd pending_fixed_point_reparam_source_signature;
+        Eigen::Index pending_fixed_point_reparam_ntrain = -1;
+        auto clearPendingFixedPointReparamAcquisition = [&]() {
+            pending_fixed_point_reparam_acquisition.clear();
+            pending_fixed_point_reparam_source_signature.resize(0);
+            pending_fixed_point_reparam_ntrain = -1;
+        };
         // Interior-position signatures of fixed points seen since the
-        // training set last changed; a fixed point recurring at any seen
-        // signature means redistribution cannot unstick the band (a
-        // two-state reparametrization ping-pong recurs at the second
-        // visit). New information (training growth) resets the set.
+        // training set last changed. A recurring signature after a completed
+        // acquisition or redistribution attempt means the outer map remains
+        // unchanged. New information resets the set.
         std::vector<Eigen::VectorXd> fixed_point_signatures;
         Eigen::Index fixed_point_signatures_ntrain = -1;
         // Conn-Gould-Toint agreement-controlled trust radius (config
@@ -4355,12 +4416,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // next relaxation start in the same metric as geodesic SIDPP
                 // keeps the band parametrization tied to molecular distances.
                 if (hook_reparam_pending) {
-                    reparametrizeBandForConfig(path, config,
-                                               hook_reparam_anchor_idx);
+                    const Eigen::VectorXd current_signature =
+                        interiorPositionSignature();
+                    const bool source_matches =
+                        hook_reparam_source_signature.size() == 0 ||
+                        detail::positionsCoincide(
+                            current_signature, hook_reparam_source_signature);
+                    if (source_matches) {
+                        reparametrizeBandForConfig(path, config,
+                                                   hook_reparam_anchor_idx);
+                    }
                     hook_reparam_pending = false;
                     hook_reparam_anchor_idx = -1;
+                    hook_reparam_source_signature.resize(0);
                 }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
+            if (pending_fixed_point_reparam_acquisition) {
+                const Eigen::VectorXd current_signature =
+                    interiorPositionSignature();
+                if (training_obs.R.rows() !=
+                        pending_fixed_point_reparam_ntrain ||
+                    !detail::positionsCoincide(
+                        current_signature,
+                        pending_fixed_point_reparam_source_signature)) {
+                    clearPendingFixedPointReparamAcquisition();
+                }
+            }
                         // Connecting-path ceiling test shared by every acceptance
             // branch: the seeded initial band bounds the MEP saddle from
             // above; a certified saddle above it is a stationary point of
@@ -4650,7 +4731,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.trust_ratio_at_limit;
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options));
-            detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
+            detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
+                pending_fixed_point_reparam_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -5207,11 +5289,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposal_acquisition_score[i] =
                             std::max(variance_margin, trust_margin);
                     }
-                    rejected_proposal_acquisition =
+                    detail::ProposalAcquisitionTarget inner_rejected_target =
                         detail::selectRejectedProposalAcquisitionTarget(
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs, acquisition_var_idx);
+                    if (!rejected_proposal_acquisition) {
+                        rejected_proposal_acquisition =
+                            std::move(inner_rejected_target);
+                    }
                     // A failed proposal remains outside the accepted band.
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
@@ -5877,8 +5963,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int worst_idx = oracle_consensus.image_index;
             const bool oracle_uses_rejected_proposal =
                 oracle_consensus.from_rejected;
+            const bool oracle_resolves_fixed_point_reparam =
+                oracle_uses_rejected_proposal &&
+                pending_fixed_point_reparam_acquisition &&
+                worst_idx ==
+                    pending_fixed_point_reparam_acquisition.image_index &&
+                detail::positionsCoincide(
+                    oracle_consensus.positions,
+                    pending_fixed_point_reparam_acquisition.positions);
             if (oracle_uses_rejected_proposal) {
                 rejected_proposal_acquisition.clear();
+            }
+            if (oracle_resolves_fixed_point_reparam) {
+                clearPendingFixedPointReparamAcquisition();
             }
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
@@ -7550,20 +7647,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         break;
                     }
-                    const Eigen::Index image_dof_fp =
-                        path.image(1).positions.size();
-                    Eigen::VectorXd signature(
-                        static_cast<Eigen::Index>(path.numImages() - 2) *
-                        image_dof_fp);
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        signature.segment(
-                            static_cast<Eigen::Index>(i - 1) * image_dof_fp,
-                            image_dof_fp) = path.image(i).positions;
-                    }
+                    const Eigen::VectorXd signature =
+                        interiorPositionSignature();
                     if (training_obs.R.rows() !=
                         fixed_point_signatures_ntrain) {
                         fixed_point_signatures.clear();
                         fixed_point_signatures_ntrain = training_obs.R.rows();
+                    }
+                    if (pending_fixed_point_reparam_acquisition &&
+                        pending_fixed_point_reparam_ntrain ==
+                            training_obs.R.rows() &&
+                        detail::positionsCoincide(
+                            signature,
+                            pending_fixed_point_reparam_source_signature)) {
+                        if (config.verbose && log_rank == 0) {
+                            std::cout
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point: awaiting trust acquisition "
+                                   "at image "
+                                << pending_fixed_point_reparam_acquisition
+                                       .image_index
+                                << std::endl;
+                        }
+                        continue;
                     }
                     bool recurring = false;
                     for (const Eigen::VectorXd& seen: fixed_point_signatures) {
@@ -7585,38 +7691,67 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             break;
                         }
                         // A fixed point is a discretization the outer map
-                        // cannot improve: a kinked image stuck in a wall
-                        // blocks both relaxation (trust-bounded) and
-                        // acquisition (its data is already held), e.g. a
-                        // certified saddle vetoed by one off-path image.
-                        // Arc-length/geodesic redistribution is the
-                        // canonical NEB remedy; anchor the climbing image
-                        // so a certified saddle survives. Stop only if the
-                        // identical fixed point recurs afterwards.
+                        // cannot improve. Redistribution is admissible only
+                        // when every proposed image remains inside the
+                        // training-data trust region. Unsupported geometry is
+                        // sampled through the rejected-proposal oracle arm
+                        // while the live band remains unchanged.
+                        NEBPath reparam_candidate = path;
+                        const int reparam_anchor = ci_active ? fp_ci : -1;
+                        reparametrizeBandForConfig(
+                            reparam_candidate, config, reparam_anchor);
+                        std::vector<Eigen::VectorXd> proposed_positions(
+                            reparam_candidate.numImages());
+                        for (int i = 0; i < reparam_candidate.numImages();
+                             ++i) {
+                            proposed_positions[i] =
+                                reparam_candidate.image(i).positions;
+                        }
+                        detail::ProposalAcquisitionTarget unsupported_target =
+                            detail::selectUnsupportedReparametrizationTarget(
+                                proposed_positions, training_obs, trust,
+                                trust_threshold);
                         fixed_point_signatures.push_back(signature);
-                        // The outer loop's snapshot restore runs at the top
-                        // of the next outer and would clobber an in-place
-                        // redistribution; route through the same pending
-                        // flag the hook uses so the reparametrization is
-                        // applied AFTER the restore.
-                        hook_reparam_pending = true;
-                        hook_reparam_anchor_idx = ci_active ? ci_idx : -1;
                         band_optimizer.reset();
-                        if (config.verbose && log_rank == 0) {
-                            std::cout << "[gp_oie] outer=" << outer
-                                      << " fixed-point: reparametrizing band "
-                                         "(anchor="
-                                      << (ci_active ? ci_idx : -1) << ")"
-                                      << std::endl;
+                        if (unsupported_target) {
+                            pending_fixed_point_reparam_acquisition =
+                                std::move(unsupported_target);
+                            pending_fixed_point_reparam_source_signature =
+                                signature;
+                            pending_fixed_point_reparam_ntrain =
+                                training_obs.R.rows();
+                            if (config.verbose && log_rank == 0) {
+                                std::cout
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: acquiring unsupported "
+                                       "reparametrization image "
+                                    << pending_fixed_point_reparam_acquisition
+                                           .image_index
+                                    << std::endl;
+                            }
+                        } else {
+                            // The restart snapshot is restored at the top of
+                            // the outer loop. Apply the certified candidate
+                            // from the same source geometry after that restore.
+                            hook_reparam_pending = true;
+                            hook_reparam_anchor_idx = reparam_anchor;
+                            hook_reparam_source_signature = signature;
+                            if (config.verbose && log_rank == 0) {
+                                std::cout
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: applying trusted "
+                                       "reparametrization (anchor="
+                                    << reparam_anchor << ")" << std::endl;
+                            }
                         }
                     } else {
-                        // Reparametrization already tried and the map is
-                        // unchanged without a CI certificate; stop.
+                        // A completed resolution attempt left the outer map
+                        // unchanged without a CI certificate.
                         if (config.verbose && log_rank == 0) {
                             std::cout
                                 << "[gp_oie] outer=" << outer
-                                << " fixed-point recurred after "
-                                   "reparametrization; stopping unconverged"
+                                << " fixed-point resolution recurred without "
+                                   "new information; stopping unconverged"
                                 << std::endl;
                         }
                         break;
