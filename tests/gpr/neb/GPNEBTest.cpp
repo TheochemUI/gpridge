@@ -8333,6 +8333,18 @@ TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)
         /*anchor_max_force=*/5.4));
 }
 
+TEST(GPNEBTest, FixedPointCandidateUsesLexicographicMeasuredForceProfile)
+{
+    const std::vector<double> anchor{5.4, 4.0, 2.0};
+
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_force_profile=*/{5.4, 3.9, 2.1}, anchor));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_force_profile=*/{5.4, 4.1, 1.0}, anchor));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_force_profile=*/anchor, anchor));
+}
+
 TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
 {
     auto path = makeHarmonicBand(3);
