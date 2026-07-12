@@ -105,6 +105,10 @@ def test_baker_task_accepts_so3_and_acquisition_controls(monkeypatch):
 
         assert "metatomic_so3_policy" in baker.GprnBakerNebTask.optional_params
         assert "acquisition" in baker.GprnBakerNebTask.optional_params
+        assert (
+            "fixed_point_measured_step"
+            in baker.GprnBakerNebTask.optional_params
+        )
 
 
 def test_run_guide_argv_pins_inner_uncertainty_halt(monkeypatch):
@@ -131,12 +135,15 @@ def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypa
             reactant=Path("/data/reactant.con"),
             product=Path("/data/product.con"),
             model=Path("/models/petmad.pt"),
+            fixed_point_measured_step=False,
             fixed_point_reparam=False,
             hook_reparam=True,
         )
 
+        measured_flag = argv.index("--oie-fixed-point-measured-step")
         fixed_flag = argv.index("--oie-fixed-point-reparam")
         hook_flag = argv.index("--oie-hook-reparam")
+        assert argv[measured_flag + 1] == "false"
         assert argv[fixed_flag + 1] == "false"
         assert argv[hook_flag + 1] == "true"
 
