@@ -5652,8 +5652,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config,
                     std::optional<double>{
                         gp.getSexpAtCovarianceFunction().getMagnSigma2()});
-            auto selectFixedPointReparametrizationTarget =
-                [&](const std::vector<Eigen::VectorXd>& proposed_positions) {
+            auto selectFixedPointProposalTarget =
+                [&](const std::vector<Eigen::VectorXd>& proposed_positions,
+                    int preferred_image) {
                     auto imageLocalTrustDistance =
                         [&](int image_idx,
                             const Eigen::VectorXd& positions) {
@@ -5709,8 +5710,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         support.push_back({uncertainty_threshold,
                                            candidatePosteriorVariance});
                     }
-                    return detail::selectUnobservedReparametrizationTarget(
-                        proposed_positions, support,
+                    return detail::selectUnobservedBandProposalTarget(
+                        proposed_positions, preferred_image, support,
                         [&](int, const Eigen::VectorXd& positions) {
                             return detail::hasPosition(training_obs,
                                                        positions);
@@ -5718,8 +5719,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 };
             if (!pending_fixed_point_candidate_positions.empty()) {
                 pending_fixed_point_acquisition =
-                    selectFixedPointReparametrizationTarget(
-                        pending_fixed_point_candidate_positions);
+                    selectFixedPointProposalTarget(
+                        pending_fixed_point_candidate_positions,
+                        /*preferred_image=*/-1);
                 rejected_proposal_acquisition =
                     pending_fixed_point_acquisition;
             }
@@ -7983,16 +7985,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         break;
                     }
-                    if (measured_reparam_restart_protected) {
-                        if (config.verbose && log_rank == 0) {
-                            std::cout
-                                << "[gp_oie] outer=" << outer
-                                << " fixed-point: measured reparametrization "
-                                   "anchor remains unconverged"
-                                << std::endl;
-                        }
-                        break;
-                    }
                     const Eigen::VectorXd signature =
                         interiorPositionSignature();
                     if (training_obs.R.rows() !=
@@ -8005,11 +7997,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             signature,
                             pending_fixed_point_source_signature)) {
                         if (config.verbose && log_rank == 0) {
+                            const char* proposal_name =
+                                pending_fixed_point_kind ==
+                                        FixedPointProposalKind::MeasuredNebStep
+                                    ? "measured NEB step"
+                                    : "reparameterization";
                             std::cout
                                 << "[gp_oie] outer=" << outer
-                                << " fixed-point: awaiting reparametrization "
-                                   "acquisition "
-                                   "at image "
+                                << " fixed-point: awaiting " << proposal_name
+                                << " acquisition at image "
                                 << pending_fixed_point_acquisition.image_index
                                 << std::endl;
                         }
@@ -8024,12 +8020,163 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (!recurring) {
+                        bool recovery_scheduled = false;
+                        if (config.oie_fixed_point_measured_step &&
+                            detail::allInteriorImagesObserved(path,
+                                                              training_obs)) {
+                            std::vector<Eigen::VectorXd> proposed_positions =
+                                detail::proposeMeasuredNebStep(path, config);
+                            const Eigen::Index image_dof =
+                                band_objective.imageDof();
+                            const Eigen::Index expected_size =
+                                static_cast<Eigen::Index>(path.numImages() - 2) *
+                                image_dof;
+                            if (image_dof > 0 &&
+                                proposed_positions.size() ==
+                                    static_cast<std::size_t>(path.numImages())) {
+                                Eigen::VectorXd flat_proposal(expected_size);
+                                bool valid_proposal = expected_size > 0;
+                                for (int i = 1;
+                                     i < path.numImages() - 1 && valid_proposal;
+                                     ++i) {
+                                    const Eigen::VectorXd& image_positions =
+                                        proposed_positions[static_cast<std::size_t>(
+                                            i)];
+                                    valid_proposal =
+                                        image_positions.size() == image_dof;
+                                    if (valid_proposal) {
+                                        flat_proposal.segment(
+                                            static_cast<Eigen::Index>(i - 1) *
+                                                image_dof,
+                                            image_dof) = image_positions;
+                                    }
+                                }
+                                if (valid_proposal) {
+                                    (void)projectProposalToOuterTrust(
+                                        flat_proposal);
+                                    for (int i = 1;
+                                         i < path.numImages() - 1; ++i) {
+                                        proposed_positions[static_cast<std::size_t>(
+                                            i)] = flat_proposal.segment(
+                                            static_cast<Eigen::Index>(i - 1) *
+                                                image_dof,
+                                            image_dof);
+                                    }
+
+                                    int preferred_image = -1;
+                                    if (config.acquisition ==
+                                        AcquisitionType::TPE) {
+                                        std::vector<double> energies(
+                                            path.numImages(), 0.0);
+                                        std::vector<double> force_norm(
+                                            path.numImages(), 0.0);
+                                        for (int i = 0;
+                                             i < path.numImages(); ++i) {
+                                            energies[static_cast<std::size_t>(i)] =
+                                                path.image(i).energy;
+                                            if (i > 0 &&
+                                                i < path.numImages() - 1) {
+                                                force_norm[static_cast<std::size_t>(
+                                                    i)] = path.nebForce(i).norm();
+                                            }
+                                        }
+                                        std::vector<double> force_variance(
+                                            path.numImages(), 0.0);
+                                        probeChainGradientVariance(
+                                            &force_variance);
+                                        preferred_image =
+                                            oie::selectTpeOracleTarget(
+                                                energies, per_image_var,
+                                                force_norm, force_variance,
+                                                outer + 1 +
+                                                    config.acquisition_seed_offset)
+                                                .image_index;
+                                    }
+
+                                    detail::ProposalAcquisitionTarget target =
+                                        selectFixedPointProposalTarget(
+                                            proposed_positions,
+                                            preferred_image);
+                                    if (target) {
+                                        std::vector<Eigen::VectorXd> candidate =
+                                            detail::isolateBandProposalImage(
+                                                path, proposed_positions,
+                                                target.image_index);
+                                        if (!candidate.empty()) {
+                                            pending_fixed_point_acquisition =
+                                                std::move(target);
+                                            pending_fixed_point_source_signature =
+                                                signature;
+                                            pending_fixed_point_candidate_positions =
+                                                std::move(candidate);
+                                            pending_fixed_point_kind =
+                                                FixedPointProposalKind::
+                                                    MeasuredNebStep;
+                                            recovery_scheduled = true;
+                                            if (config.verbose && log_rank == 0) {
+                                                std::cout
+                                                    << "[gp_oie] outer=" << outer
+                                                    << " fixed-point: acquiring "
+                                                       "measured NEB step at image "
+                                                    << pending_fixed_point_acquisition
+                                                           .image_index
+                                                    << std::endl;
+                                            }
+                                        }
+                                    } else {
+                                        bool proposal_moves_band = false;
+                                        for (int i = 1;
+                                             i < path.numImages() - 1; ++i) {
+                                            proposal_moves_band =
+                                                proposal_moves_band ||
+                                                !detail::positionsCoincide(
+                                                    proposed_positions
+                                                        [static_cast<std::size_t>(
+                                                            i)],
+                                                    path.image(i).positions);
+                                        }
+                                        if (proposal_moves_band) {
+                                            pending_fixed_point_source_signature =
+                                                signature;
+                                            pending_fixed_point_candidate_positions =
+                                                std::move(proposed_positions);
+                                            pending_fixed_point_kind =
+                                                FixedPointProposalKind::
+                                                    MeasuredNebStep;
+                                            recovery_scheduled = true;
+                                            if (config.verbose && log_rank == 0) {
+                                                std::cout
+                                                    << "[gp_oie] outer=" << outer
+                                                    << " fixed-point: applying "
+                                                       "observed measured NEB step"
+                                                    << std::endl;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (recovery_scheduled) {
+                            fixed_point_signatures.push_back(signature);
+                            band_optimizer.reset();
+                            continue;
+                        }
+                        if (measured_reparam_restart_protected) {
+                            if (config.verbose && log_rank == 0) {
+                                std::cout
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: measured recovery anchor "
+                                       "remains unconverged"
+                                    << std::endl;
+                            }
+                            break;
+                        }
                         if (!config.oie_fixed_point_reparam) {
                             if (config.verbose && log_rank == 0) {
                                 std::cout
                                     << "[gp_oie] outer=" << outer
-                                    << " fixed-point: reparam disabled; "
-                                       "stopping unconverged"
+                                    << " fixed-point: recovery exhausted and "
+                                       "reparameterization disabled"
                                     << std::endl;
                             }
                             break;
@@ -8052,8 +8199,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 reparam_candidate.image(i).positions;
                         }
                         detail::ProposalAcquisitionTarget unobserved_target =
-                            selectFixedPointReparametrizationTarget(
-                                proposed_positions);
+                            selectFixedPointProposalTarget(
+                                proposed_positions,
+                                /*preferred_image=*/-1);
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
                         if (unobserved_target) {
@@ -8073,12 +8221,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     << std::endl;
                             }
                         } else {
-                            // The restart snapshot is restored at the top of
-                            // the outer loop. Apply the certified candidate
-                            // from the same source geometry after that restore.
-                            hook_reparam_pending = true;
-                            hook_reparam_anchor_idx = reparam_anchor;
-                            hook_reparam_source_signature = signature;
+                            pending_fixed_point_source_signature = signature;
+                            pending_fixed_point_candidate_positions =
+                                std::move(proposed_positions);
+                            pending_fixed_point_kind =
+                                FixedPointProposalKind::Reparameterization;
                             if (config.verbose && log_rank == 0) {
                                 std::cout
                                     << "[gp_oie] outer=" << outer
