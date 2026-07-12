@@ -837,8 +837,7 @@ TEST(GPNEBTest, CurrentChainObservationRecordsGeometryCertificate)
     gradient << 1.5, -2.0;
 
     session.appendCurrentChainObservation(/*image_idx=*/2, position,
-                                          /*energy=*/3.0, gradient,
-                                          /*certificate_row=*/true);
+                                          /*energy=*/3.0, gradient);
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
     EXPECT_TRUE(session.hasCurrentChainCertificate(2, position));
