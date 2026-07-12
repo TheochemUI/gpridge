@@ -137,6 +137,7 @@ AdaptiveSo3Policy::AdaptiveSo3Policy(bool path_geometry_so3_sensitive)
 bool AdaptiveSo3Policy::shouldUse(
     const NEBOracleEvaluationContext& context) const
 {
+    if (context.minimum_mode_search) return true;
     if (context.posterior_acquisition) return true;
     if (context.force_quality && context.rejected_position) return true;
     if (!path_geometry_so3_sensitive_) return false;
@@ -3602,6 +3603,30 @@ struct EvalResult {
     Eigen::VectorXd gradient;
 };
 
+class ScopedOracleEvaluationContext {
+public:
+    ScopedOracleEvaluationContext(
+        const std::function<void(const NEBOracleEvaluationContext&)>& hook,
+        const NEBOracleEvaluationContext& context)
+        : hook_(hook)
+    {
+        if (hook_) hook_(context);
+    }
+
+    ~ScopedOracleEvaluationContext()
+    {
+        if (hook_) hook_(NEBOracleEvaluationContext{});
+    }
+
+    ScopedOracleEvaluationContext(const ScopedOracleEvaluationContext&) =
+        delete;
+    ScopedOracleEvaluationContext& operator=(
+        const ScopedOracleEvaluationContext&) = delete;
+
+private:
+    const std::function<void(const NEBOracleEvaluationContext&)>& hook_;
+};
+
 std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
@@ -3627,22 +3652,12 @@ std::vector<EvalResult> parallelEvaluate(
     // 1. Local evaluations
     for (int i = 0; i < n_pts; ++i) {
         if (i % nprocs == rank) {
-            struct ContextResetGuard {
-                const std::function<void(const NEBOracleEvaluationContext&)>&
-                    hook;
-                ~ContextResetGuard()
-                {
-                    if (hook) hook(NEBOracleEvaluationContext{});
-                }
-            };
-            ContextResetGuard reset_guard{context_hook};
-            if (context_hook) {
-                const NEBOracleEvaluationContext context =
-                    contexts && i < static_cast<int>(contexts->size())
-                        ? (*contexts)[static_cast<std::size_t>(i)]
-                        : NEBOracleEvaluationContext{};
-                context_hook(context);
-            }
+            const NEBOracleEvaluationContext context =
+                contexts && i < static_cast<int>(contexts->size())
+                    ? (*contexts)[static_cast<std::size_t>(i)]
+                    : NEBOracleEvaluationContext{};
+            const ScopedOracleEvaluationContext context_scope(context_hook,
+                                                               context);
             auto [e, g] = oracle(points[i]);
             results[i].energy = e;
             results[i].gradient = g;
@@ -7879,8 +7894,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     uncertainty_threshold, config.inner_unc_relative)) {
                 const Eigen::Index pre_hook_training_rows =
                     training_obs.R.rows();
-                config.outer_iter_hook(path, hook_ci_idx, outer, *session,
-                                       hook_converged, ci_gp_min_trap);
+                {
+                    NEBOracleEvaluationContext context;
+                    context.image_index = hook_ci_idx;
+                    context.force_quality = true;
+                    context.minimum_mode_search = true;
+                    const ScopedOracleEvaluationContext context_scope(
+                        config.oracle_evaluation_context, context);
+                    config.outer_iter_hook(path, hook_ci_idx, outer, *session,
+                                           hook_converged, ci_gp_min_trap);
+                }
                 hook_ran = true;
                 hook_added_training =
                     training_obs.R.rows() > pre_hook_training_rows;
