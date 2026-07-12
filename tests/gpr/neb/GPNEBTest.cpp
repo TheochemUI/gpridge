@@ -6632,6 +6632,31 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
         /*numImages=*/10, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     UnseededConfidentCiRequestsLocalHandoffCertificate)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/0,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        /*ntrain_now=*/0, /*ci_is_energy_maximum=*/true));
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/1,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/0, /*ci_is_energy_maximum=*/false));
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/2,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/0, /*ci_is_energy_maximum=*/true));
+}
+
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
 {
     gpr::neb::OCINEBConfig cfg;
