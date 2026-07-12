@@ -93,6 +93,9 @@ public:
 
     [[nodiscard]] bool shouldUse(
         const NEBOracleEvaluationContext& context) const;
+    [[nodiscard]] bool shouldUse(
+        const NEBOracleEvaluationContext& context, double force_noise_rms,
+        double force_tolerance) const;
 
     [[nodiscard]] static bool endpointPathHasNearLinearBondedTriplet(
         const Eigen::VectorXd& reactant_positions,
