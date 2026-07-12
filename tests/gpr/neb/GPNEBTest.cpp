@@ -6940,6 +6940,41 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
                                           /*ci_posterior_confident=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     LocalStencilReadinessDoesNotVoidAdaptiveForceGate)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    const double handoff_force = 12.8585;
+    controller.recordMmfHandoffForce(handoff_force,
+                                     /*handoff_data_ready=*/true);
+    ASSERT_NEAR(controller.threshold(), handoff_force * cfg.trigger_factor,
+                1e-12);
+    EXPECT_FALSE(controller.shouldTrigger(
+        handoff_force, /*ci_active=*/true, /*climbingImage=*/13,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
+        /*trap_detected=*/false, /*ntrain_now=*/57,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/false,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        controller.threshold(), /*ci_active=*/true, /*climbingImage=*/13,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
+        /*trap_detected=*/false, /*ntrain_now=*/58,
+        /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/false,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+}
+
 TEST(OCINEBControllerTest, HandoffBaselineRequiresUsefulAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
