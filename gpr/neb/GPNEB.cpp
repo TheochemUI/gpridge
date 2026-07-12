@@ -2167,6 +2167,29 @@ ProposalAcquisitionTarget selectUnobservedReparametrizationTarget(
     return target;
 }
 
+ProposalAcquisitionTarget selectUnobservedBandProposalTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    int preferred_image,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    const ReparametrizationObservationPredicate& is_observed)
+{
+    ProposalAcquisitionTarget preferred;
+    if (preferred_image > 0 &&
+        preferred_image + 1 <
+            static_cast<int>(proposed_positions.size())) {
+        const Eigen::VectorXd& positions =
+            proposed_positions[static_cast<std::size_t>(preferred_image)];
+        if (positions.size() > 0 &&
+            !(is_observed && is_observed(preferred_image, positions))) {
+            preferred.image_index = preferred_image;
+            preferred.positions = positions;
+            return preferred;
+        }
+    }
+    return selectUnobservedReparametrizationTarget(
+        proposed_positions, support_metrics, is_observed);
+}
+
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics)
