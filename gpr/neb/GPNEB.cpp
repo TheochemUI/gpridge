@@ -8183,7 +8183,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (!recurring) {
                         bool recovery_scheduled = false;
                         if (config.oie_fixed_point_measured_step) {
-                            const int preferred_image =
+                            const int uncertainty_preferred_image =
                                 fixedPointTpePreferredImage();
                             if (!detail::allInteriorImagesObserved(
                                     path, training_obs)) {
@@ -8191,7 +8191,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     snapshotPathPositions();
                                 detail::ProposalAcquisitionTarget target =
                                     selectFixedPointProposalTarget(
-                                        current_positions, preferred_image);
+                                        current_positions,
+                                        uncertainty_preferred_image);
                                 if (target) {
                                     pending_fixed_point_acquisition =
                                         std::move(target);
@@ -8261,11 +8262,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                     image_dof);
                                         }
 
+                                        const int force_preferred_image =
+                                            detail::
+                                                selectMeasuredBandForceTarget(
+                                                    path);
                                         detail::ProposalAcquisitionTarget
                                             target =
                                                 selectFixedPointProposalTarget(
                                                     proposed_positions,
-                                                    preferred_image);
+                                                    force_preferred_image);
                                         if (target) {
                                             std::vector<Eigen::VectorXd>
                                                 candidate = detail::
