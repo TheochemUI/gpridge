@@ -227,6 +227,7 @@ def run_guide_argv(
     np: int = 1,
     metatomic_so3_policy: str = "adaptive",
     acquisition: str = "tpe",
+    fixed_point_measured_step: bool = True,
     fixed_point_reparam: bool = True,
     hook_reparam: bool = True,
 ) -> list[str]:
@@ -292,6 +293,8 @@ def run_guide_argv(
         # driver default so FireWorks records carry the selected policy.
         "--acquisition",
         acquisition,
+        "--oie-fixed-point-measured-step",
+        "true" if fixed_point_measured_step else "false",
         "--oie-fixed-point-reparam",
         "true" if fixed_point_reparam else "false",
         "--oie-hook-reparam",
@@ -327,6 +330,7 @@ class GprnBakerNebTask(FiretaskBase):
         "wall_seconds",
         "metatomic_so3_policy",
         "acquisition",
+        "fixed_point_measured_step",
         "fixed_point_reparam",
         "hook_reparam",
     ]
@@ -342,6 +346,9 @@ class GprnBakerNebTask(FiretaskBase):
             self.get("metatomic_so3_policy", "adaptive")
         )
         acquisition = str(self.get("acquisition", "tpe"))
+        fixed_point_measured_step = parse_bool(
+            self.get("fixed_point_measured_step", True)
+        )
         fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
         hook_reparam = parse_bool(self.get("hook_reparam", True))
 
@@ -395,6 +402,7 @@ class GprnBakerNebTask(FiretaskBase):
             np=np_ranks,
             metatomic_so3_policy=metatomic_so3_policy,
             acquisition=acquisition,
+            fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
         )
@@ -468,6 +476,7 @@ class GprnBakerNebTask(FiretaskBase):
             "nimages": nimages,
             "metatomic_so3_policy": metatomic_so3_policy,
             "acquisition": acquisition,
+            "fixed_point_measured_step": fixed_point_measured_step,
             "fixed_point_reparam": fixed_point_reparam,
             "hook_reparam": hook_reparam,
             "returncode": proc.returncode,
