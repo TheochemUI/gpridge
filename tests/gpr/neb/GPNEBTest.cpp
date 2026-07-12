@@ -3955,6 +3955,16 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
     EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 }
 
+TEST(GPNEBTest, AdaptiveSo3PolicyUsesMinimumModeForceQualityContext)
+{
+    const gpr::neb::AdaptiveSo3Policy policy(false);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.force_quality = true;
+    context.minimum_mode_search = true;
+
+    EXPECT_TRUE(policy.shouldUse(context));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
     auto positions = [](std::initializer_list<double> values) {
