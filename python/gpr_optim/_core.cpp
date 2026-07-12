@@ -986,6 +986,8 @@ NB_MODULE(_core, m) {
       .def_rw("gp_warm_start_max_iter",
               &gpr::neb::GPNEBConfig::gp_warm_start_max_iter)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
+      .def_rw("oie_fixed_point_measured_step",
+              &gpr::neb::GPNEBConfig::oie_fixed_point_measured_step)
       .def_rw("oie_fixed_point_reparam",
               &gpr::neb::GPNEBConfig::oie_fixed_point_reparam)
       .def_rw("oie_hook_reparam", &gpr::neb::GPNEBConfig::oie_hook_reparam)
