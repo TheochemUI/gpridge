@@ -565,6 +565,21 @@ struct ActiveLearningSession {
         }
     }
 
+    /// Append a force-quality observation at the live chain geometry and bind
+    /// its certificate to that image and position. The row is durable because
+    /// path certificates must survive restart and covariance refresh.
+    void appendCurrentChainObservation(int image_idx,
+                                       const Eigen::VectorXd& positions,
+                                       double energy,
+                                       const Eigen::VectorXd& gradient)
+    {
+        appendObservation(image_idx, positions, energy, gradient,
+                          /*certificate_row=*/true);
+        if (detail::hasPosition(training_obs, positions)) {
+            recordCurrentChainCertificate(image_idx, positions);
+        }
+    }
+
     void recordCurrentChainCertificate(int image_idx,
                                        const Eigen::VectorXd& positions)
     {
