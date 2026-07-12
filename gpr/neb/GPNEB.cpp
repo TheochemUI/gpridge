@@ -748,7 +748,7 @@ bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
 
 bool gpInnerIterationAllowed(int inner_iteration, int configured_limit)
 {
-    return configured_limit <= 0 || inner_iteration < configured_limit;
+    return gpr::iterationAllowedByLimit(inner_iteration, configured_limit);
 }
 
 bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,

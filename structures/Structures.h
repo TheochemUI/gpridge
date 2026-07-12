@@ -81,6 +81,12 @@ struct IterationsLimits {
     }
 };
 
+[[nodiscard]] constexpr bool iterationAllowedByLimit(
+    Index_t iteration, Index_t configured_limit) noexcept
+{
+    return configured_limit <= 0 || iteration < configured_limit;
+}
+
 /// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
 /// Annealed (default): prior weight = min(barrier_strength, 0.5).
 /// Full: prior weight identically 1.0; barrier terms still use annealed
