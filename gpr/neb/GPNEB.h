@@ -78,6 +78,7 @@ struct NEBOracleEvaluationContext {
     int image_index = -1;
     bool rejected_position = false;
     bool force_quality = false;
+    bool minimum_mode_search = false;
     bool posterior_acquisition = false;
     bool current_chain_certificate = false;
     bool force_stencil = false;
