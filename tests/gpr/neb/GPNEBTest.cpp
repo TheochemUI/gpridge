@@ -3637,6 +3637,10 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
     pending.positions = Eigen::VectorXd::Ones(3);
     EXPECT_TRUE(
         gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(pending));
+
+    pending.clear();
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
+        pending, /*candidate_applied=*/true));
 }
 
 TEST(GPNEBTest, RejectedProposalOracleRowRequiresDurableAdmission)
