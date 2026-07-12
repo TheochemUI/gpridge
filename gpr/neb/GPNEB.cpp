@@ -4662,6 +4662,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         std::vector<Eigen::VectorXd> pending_fixed_point_candidate_positions;
         FixedPointProposalKind pending_fixed_point_kind =
             FixedPointProposalKind::None;
+        detail::MeasuredBandRecoveryState measured_band_recovery(
+            path.numImages());
         auto clearPendingFixedPointTarget = [&]() {
             pending_fixed_point_acquisition.clear();
         };
@@ -4817,6 +4819,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (source_matches) {
                         reparametrizeBandForConfig(path, config,
                                                    hook_reparam_anchor_idx);
+                        measured_band_recovery.reset();
                     }
                     hook_reparam_pending = false;
                     hook_reparam_anchor_idx = -1;
@@ -4873,6 +4876,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 candidate_force_profile.empty()
                                     ? std::numeric_limits<double>::infinity()
                                     : candidate_force_profile.front();
+                            int moved_image = -1;
+                            if (pending_fixed_point_kind ==
+                                FixedPointProposalKind::MeasuredNebStep) {
+                                for (int i = 1; i < path.numImages() - 1; ++i) {
+                                    if (detail::positionsCoincide(
+                                            path.image(i).positions,
+                                            pending_fixed_point_candidate_positions
+                                                [static_cast<std::size_t>(
+                                                    i)])) {
+                                        continue;
+                                    }
+                                    if (moved_image >= 0) {
+                                        moved_image = -1;
+                                        break;
+                                    }
+                                    moved_image = i;
+                                }
+                            }
+                            if (moved_image > 0) {
+                                path.computeNEBForces();
+                                measured_candidate.computeNEBForces();
+                            }
                             const bool candidate_improves_anchor =
                                 !candidate_force_profile.empty() &&
                                 (anchor_true_force_profile.empty() ||
@@ -4880,33 +4905,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      candidate_force_profile,
                                      anchor_true_force_profile));
                             if (candidate_improves_anchor) {
+                                if (moved_image > 0) {
+                                    (void)measured_band_recovery
+                                        .observeAcceptedStep(
+                                            moved_image,
+                                            path.image(moved_image).positions,
+                                            path.nebForce(moved_image),
+                                            measured_candidate
+                                                .image(moved_image)
+                                                .positions,
+                                            measured_candidate.nebForce(
+                                                moved_image));
+                                } else {
+                                    measured_band_recovery.reset();
+                                }
                                 restorePathPositions(
                                     pending_fixed_point_candidate_positions);
                                 fixed_point_applied_kind =
                                     pending_fixed_point_kind;
                             } else {
-                                int moved_image = -1;
-                                if (pending_fixed_point_kind ==
-                                    FixedPointProposalKind::MeasuredNebStep) {
-                                    for (int i = 1;
-                                         i < path.numImages() - 1; ++i) {
-                                        if (detail::positionsCoincide(
-                                                path.image(i).positions,
-                                                pending_fixed_point_candidate_positions
-                                                    [static_cast<std::size_t>(
-                                                        i)])) {
-                                            continue;
-                                        }
-                                        if (moved_image >= 0) {
-                                            moved_image = -1;
-                                            break;
-                                        }
-                                        moved_image = i;
-                                    }
-                                }
                                 if (moved_image > 0) {
-                                    path.computeNEBForces();
-                                    measured_candidate.computeNEBForces();
                                     const auto fraction = detail::
                                         measuredSecantBacktrackFraction(
                                             path.image(moved_image).positions,
@@ -8366,10 +8384,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     }
                                 }
                             } else {
+                                const int force_preferred_image =
+                                    detail::selectMeasuredBandForceTarget(path);
+                                GPNEBConfig measured_recovery_config = config;
+                                measured_recovery_config
+                                    .lbfgs_inverse_curvature =
+                                    measured_band_recovery.inverseCurvature(
+                                        force_preferred_image,
+                                        config.lbfgs_inverse_curvature);
                                 std::vector<Eigen::VectorXd>
                                     proposed_positions =
-                                        detail::proposeMeasuredNebStep(path,
-                                                                       config);
+                                        detail::proposeMeasuredNebStep(
+                                            path, measured_recovery_config);
                                 const Eigen::Index image_dof =
                                     band_objective.imageDof();
                                 const Eigen::Index expected_size =
@@ -8412,11 +8438,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                         image_dof,
                                                     image_dof);
                                         }
-
-                                        const int force_preferred_image =
-                                            detail::
-                                                selectMeasuredBandForceTarget(
-                                                    path);
                                         detail::ProposalAcquisitionTarget
                                             target =
                                                 selectFixedPointProposalTarget(
