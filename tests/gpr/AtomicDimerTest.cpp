@@ -106,7 +106,8 @@ double varianceThresholdAbove(const double variance)
 void initializeDimerForFirstStepTrustTest(
     atmd::AtomicDimer& dimer, const double force_tolerance = 0.05,
     const bool assume_many_iterations = false,
-    const double es_threshold = 1e-14)
+    const double es_threshold = 1e-14,
+    const gpr::Index_t inner_iteration_limit = 2)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -124,7 +125,7 @@ void initializeDimerForFirstStepTrustTest(
     params.disp_max.value = 0.5;
     params.ratio_at_limit.value = 0.666666666666667;
     params.num_bigiter.value = 1;
-    params.num_iter.value = 2;
+    params.num_iter.value = inner_iteration_limit;
     params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-6;
@@ -1578,9 +1579,11 @@ TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
     EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-12));
 }
 
-TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
+TEST_F(AtomicDimerTest, ConditionDrivenFirstGPRStepHonorsEMDTrustThreshold)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.001);
+    initializeDimerForFirstStepTrustTest(
+        dimer, 0.05, false, 0.001,
+        /*inner_iteration_limit=*/0);
 
     gpr::Observation observed_data;
     observed_data.clear();
