@@ -2086,6 +2086,65 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+namespace {
+
+double reparametrizationSupportScore(
+    int image_index, const Eigen::VectorXd& positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics)
+{
+    double score = support_metrics.empty()
+                       ? std::numeric_limits<double>::infinity()
+                       : 0.0;
+    for (const auto& metric: support_metrics) {
+        double ratio = std::numeric_limits<double>::infinity();
+        if (metric.limit >= 0.0 && std::isfinite(metric.limit) &&
+            metric.evaluate) {
+            const double value = metric.evaluate(image_index, positions);
+            if (value >= 0.0 && std::isfinite(value)) {
+                if (metric.limit > 0.0) {
+                    ratio = value / metric.limit;
+                } else if (value == 0.0) {
+                    ratio = 0.0;
+                }
+            }
+        }
+        score = std::max(score, ratio);
+        if (!std::isfinite(score)) break;
+    }
+    return score;
+}
+
+}  // namespace
+
+ProposalAcquisitionTarget selectUnobservedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    const ReparametrizationObservationPredicate& is_observed)
+{
+    ProposalAcquisitionTarget target;
+    if (proposed_positions.size() <= 2) return target;
+
+    double largest_score = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 1; i + 1 < proposed_positions.size(); ++i) {
+        const Eigen::VectorXd& positions = proposed_positions[i];
+        if (positions.size() == 0) continue;
+        if (is_observed &&
+            is_observed(static_cast<int>(i), positions)) {
+            continue;
+        }
+
+        const double score = reparametrizationSupportScore(
+            static_cast<int>(i), positions, support_metrics);
+        if (!target || !std::isfinite(score) || score > largest_score) {
+            target.image_index = static_cast<int>(i);
+            target.positions = positions;
+            largest_score = score;
+            if (!std::isfinite(score)) break;
+        }
+    }
+    return target;
+}
+
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics)
@@ -2099,26 +2158,8 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
         const Eigen::VectorXd& positions = proposed_positions[i];
         if (positions.size() == 0) continue;
 
-        double relative_violation = support_metrics.empty()
-                                        ? std::numeric_limits<double>::infinity()
-                                        : 0.0;
-        for (const auto& metric: support_metrics) {
-            double ratio = std::numeric_limits<double>::infinity();
-            if (metric.limit >= 0.0 && std::isfinite(metric.limit) &&
-                metric.evaluate) {
-                const double value =
-                    metric.evaluate(static_cast<int>(i), positions);
-                if (value >= 0.0 && std::isfinite(value)) {
-                    if (metric.limit > 0.0) {
-                        ratio = value / metric.limit;
-                    } else if (value == 0.0) {
-                        ratio = 0.0;
-                    }
-                }
-            }
-            relative_violation = std::max(relative_violation, ratio);
-            if (!std::isfinite(relative_violation)) break;
-        }
+        const double relative_violation = reparametrizationSupportScore(
+            static_cast<int>(i), positions, support_metrics);
         if (relative_violation <= 1.0) continue;
 
         if (!target || !std::isfinite(relative_violation) ||
@@ -7810,14 +7851,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 {uncertainty_threshold,
                                  candidatePosteriorVariance});
                         }
-                        detail::ProposalAcquisitionTarget unsupported_target =
-                            detail::selectUnsupportedReparametrizationTarget(
-                                proposed_positions, reparam_support);
+                        detail::ProposalAcquisitionTarget unobserved_target =
+                            detail::selectUnobservedReparametrizationTarget(
+                                proposed_positions, reparam_support,
+                                [&](int, const Eigen::VectorXd& positions) {
+                                    return detail::hasPosition(training_obs,
+                                                               positions);
+                                });
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
-                        if (unsupported_target) {
+                        if (unobserved_target) {
                             pending_fixed_point_reparam_acquisition =
-                                std::move(unsupported_target);
+                                std::move(unobserved_target);
                             pending_fixed_point_reparam_source_signature =
                                 signature;
                             pending_fixed_point_reparam_ntrain =
@@ -7825,7 +7870,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             if (config.verbose && log_rank == 0) {
                                 std::cout
                                     << "[gp_oie] outer=" << outer
-                                    << " fixed-point: acquiring unsupported "
+                                    << " fixed-point: acquiring unobserved "
                                        "reparametrization image "
                                     << pending_fixed_point_reparam_acquisition
                                            .image_index

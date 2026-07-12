@@ -1005,6 +1005,15 @@ struct ReparametrizationSupportMetric {
     ReparametrizationTrustDistance evaluate;
 };
 
+using ReparametrizationObservationPredicate =
+    std::function<bool(int, const Eigen::VectorXd&)>;
+
+[[nodiscard]] ProposalAcquisitionTarget
+selectUnobservedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    const ReparametrizationObservationPredicate& is_observed);
+
 [[nodiscard]] ProposalAcquisitionTarget
 selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
