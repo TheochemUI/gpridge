@@ -781,6 +781,30 @@ bool isOieAcquisitionQuietForMmf(double max_chain_energy_variance,
            max_chain_energy_variance <= posterior_variance_threshold;
 }
 
+bool hasCurrentOciSaddleStencilCertificate(
+    const ActiveLearningSession& session, const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    const int first = std::max(1, ci_idx - 1);
+    const int last = std::min(path.numImages() - 2, ci_idx + 1);
+    for (int image_idx = first; image_idx <= last; ++image_idx) {
+        if (!session.hasCurrentChainCertificate(
+                image_idx, path.image(image_idx).positions)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isOciMmfHandoffAcquisitionQuiet(
+    bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
+    bool ci_posterior_confident, bool ci_is_energy_maximum)
+{
+    return band_acquisition_quiet ||
+           (current_saddle_stencil_certificate && ci_posterior_confident &&
+            ci_is_energy_maximum);
+}
+
 bool isForceImprovingRecoveryStalledHandoff(
     bool force_improving_recovery_active, bool ci_posterior_confident,
     bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled)
@@ -2726,10 +2750,27 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 diagnostics.trusted_recovery_active &&
                 std::isfinite(diagnostics.trusted_retry_reject_force) &&
                 diagnostics.trusted_retry_reject_force > 0.0;
+            const bool band_acquisition_quiet =
+                detail::isOieAcquisitionQuietForMmf(
+                    max_chain_energy_variance,
+                    posterior_variance_threshold);
+            const bool current_saddle_stencil_certificate =
+                sess != nullptr &&
+                detail::hasCurrentOciSaddleStencilCertificate(
+                    *sess, path, ci_image_idx);
+            const bool ci_posterior_confident =
+                detail::ciPosteriorConfident(path, ci_image_idx, kappa);
+            const bool ci_is_energy_maximum =
+                path.highestEnergyImageIndex() == ci_image_idx;
             detail::OieInnerHandoffPrecheck state;
-            state.oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
-                max_chain_energy_variance, posterior_variance_threshold);
+            state.oie_acquisition_quiet =
+                detail::isOciMmfHandoffAcquisitionQuiet(
+                    band_acquisition_quiet,
+                    current_saddle_stencil_certificate,
+                    ci_posterior_confident, ci_is_energy_maximum);
             state.current_chain_certificate = current_chain_certificate;
+            state.current_saddle_stencil_certificate =
+                current_saddle_stencil_certificate;
             state.soft_quiet_blocked_after_reject =
                 diagnostics.soft_quiet_blocked_after_reject;
             state.trusted_recovery_active =
@@ -2742,7 +2783,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             state.planned_current_chain_or_ci = planned_current_chain_or_ci;
             state.ci_force = ci_force;
             state.handoff_force_threshold = diagnostics.current_threshold;
-            (void)kappa;
             return detail::shouldBypassOieInnerForHandoff(
                 state, /*accepted_inner_steps=*/0);
         };
@@ -2777,13 +2817,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             trap_detected);
             path.computeNEBForces();
             const double conv_force = path.nebForce(ci_image_idx).norm();
-            // eOn's MMF trigger compares the BAND convergence force (max
-            // NEB force over all intermediate images) to the adaptive
-            // threshold, not the climbing image's force alone. A sparse or
-            // over-smoothed surrogate reports a quiet CI while the band is
-            // still steep; a dimer launched from such a band walks off the
-            // MEP and certifies a true saddle that is not the path's saddle.
-            // The CI force stays the trap-bookkeeping quantity below.
+            // The adaptive MMF branch compares the band convergence force
+            // against its learned threshold. An exact current saddle stencil
+            // is a separate handoff proof because the dimer consumes that
+            // local true-PES geometry directly.
             double band_conv_force = conv_force;
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 band_conv_force =
@@ -2801,8 +2838,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
             // while keeping the near-saddle force bound.
-            bool band_information_exhausted = false;
-            bool oie_acquisition_quiet = false;
             const double chain_var = sess.last_max_chain_energy_variance;
             const double noise_floor = sess.gp.getSigma2();
             const double magn_sigma2 =
@@ -2810,30 +2845,39 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double posterior_threshold =
                 detail::effectivePosteriorVarianceThreshold(
                     neb_config, std::optional<double>{magn_sigma2});
-            band_information_exhausted =
+            const bool band_information_exhausted =
                 detail::isBandInformationExhaustedForMmf(
                     chain_var, noise_floor, posterior_threshold,
                     neb_config.inner_unc_relative);
-            oie_acquisition_quiet = detail::isOieAcquisitionQuietForMmf(
-                chain_var, posterior_threshold);
+            const bool band_acquisition_quiet =
+                detail::isOieAcquisitionQuietForMmf(chain_var,
+                                                    posterior_threshold);
+            const bool ci_is_energy_max =
+                path.highestEnergyImageIndex() == ci_image_idx;
+            const bool ci_posterior_confident = detail::ciPosteriorConfident(
+                path, ci_image_idx, neb_config.ucb_kappa);
+            const bool current_chain_certificate =
+                sess.hasCurrentChainCertificate(
+                    ci_image_idx, path.image(ci_image_idx).positions);
+            const bool current_saddle_stencil_certificate =
+                detail::hasCurrentOciSaddleStencilCertificate(
+                    sess, path, ci_image_idx);
+            const bool handoff_acquisition_quiet =
+                detail::isOciMmfHandoffAcquisitionQuiet(
+                    band_acquisition_quiet,
+                    current_saddle_stencil_certificate,
+                    ci_posterior_confident, ci_is_energy_max);
             if (band_information_exhausted) {
                 controller->openInformationGateAtNoiseFloor(
                     path.image(ci_image_idx).positions,
                     static_cast<long>(ci_image_idx));
             }
             controller->recordMmfHandoffForce(band_conv_force,
-                                              oie_acquisition_quiet);
-            const bool ci_is_energy_max =
-                path.highestEnergyImageIndex() == ci_image_idx;
-            const bool ci_posterior_confident = detail::ciPosteriorConfident(
-                path, ci_image_idx, neb_config.ucb_kappa);
+                                              handoff_acquisition_quiet);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
                     static_cast<long>(ci_image_idx));
-            const bool current_chain_certificate =
-                sess.hasCurrentChainCertificate(
-                    ci_image_idx, path.image(ci_image_idx).positions);
             // Adaptive handoff trap: GP residual under the MMF bar while the
             // true CI force remains above it (same predicate as
             // GPNEB::detail::shouldFlagMmfHandoffTrap). The pick callback and
@@ -2855,7 +2899,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
-                oie_acquisition_quiet, rejected_seed_replay,
+                handoff_acquisition_quiet, rejected_seed_replay,
                 current_chain_certificate);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
@@ -2900,7 +2944,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << rejected_seed_replay
                               << " current_cert="
                               << current_chain_certificate
-                              << " quiet=" << oie_acquisition_quiet
+                              << " local_stencil="
+                              << current_saddle_stencil_certificate
+                              << " quiet=" << handoff_acquisition_quiet
+                              << " band_quiet=" << band_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident
                               << " trap=" << effective_trap
@@ -2960,7 +3007,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.mmf_reject_climbing_image
                           << " rejected_seed=" << rejected_seed_replay
                           << " current_cert=" << current_chain_certificate
-                          << " quiet=" << oie_acquisition_quiet
+                          << " local_stencil="
+                          << current_saddle_stencil_certificate
+                          << " quiet=" << handoff_acquisition_quiet
+                          << " band_quiet=" << band_acquisition_quiet
                           << " exhausted=" << band_information_exhausted
                           << " confident=" << ci_posterior_confident
                           << " trap=" << effective_trap

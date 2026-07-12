@@ -769,6 +769,7 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
     if (!state.current_chain_certificate) return false;
     if (state.rejected_seed_replay) return false;
     if (!state.planned_current_chain_or_ci) return false;
+    if (state.current_saddle_stencil_certificate) return true;
     if (std::isfinite(state.ci_force) &&
         std::isfinite(state.handoff_force_threshold) &&
         state.handoff_force_threshold > 0.0 &&
