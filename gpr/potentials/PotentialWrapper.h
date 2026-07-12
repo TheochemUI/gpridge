@@ -90,6 +90,42 @@ public:
     }
 
     /**
+     * @brief Compose geometry output with an independent energy-uncertainty
+     * source.
+     *
+     * Energy, forces, and force noise come from @p geometry. The second
+     * potential is evaluated only when energy noise is requested; its energy
+     * and forces are discarded.
+     */
+    static PotentialWrapper composeGeometryAndEnergyUncertainty(
+        PotentialWrapper geometry, PotentialWrapper uncertainty)
+    {
+        return from_force_with_uncertainty(
+            [geometry = std::move(geometry),
+             uncertainty = std::move(uncertainty)](
+                long N, const double* R, const int* atomicNrs, double* F,
+                double* U, double* energy_noise_rms,
+                double* force_noise_rms, const double* box) mutable {
+                geometry.forceWithUncertainty(
+                    N, R, atomicNrs, F, U, energy_noise_rms,
+                    force_noise_rms, box);
+                if (!energy_noise_rms) return;
+
+                const std::size_t n_components =
+                    N > 0 ? static_cast<std::size_t>(N) * 3 : 0;
+                std::vector<double> discarded_forces(n_components);
+                double discarded_energy = 0.0;
+                double source_energy_noise_rms = 0.0;
+                double discarded_force_noise_rms = 0.0;
+                uncertainty.forceWithUncertainty(
+                    N, R, atomicNrs, discarded_forces.data(),
+                    &discarded_energy, &source_energy_noise_rms,
+                    &discarded_force_noise_rms, box);
+                *energy_noise_rms = source_energy_noise_rms;
+            });
+    }
+
+    /**
      * @brief Factory: adapt an rgpot PotentialBase subclass.
      *
      * Bridges rgpot's operator()(AtomMatrix, vector<int>, box) -> (energy,
