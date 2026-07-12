@@ -4426,6 +4426,47 @@ TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
     EXPECT_TRUE(target.positions.isApprox(proposed[2]));
 }
 
+TEST(GPNEBTest, ReparametrizationRequiresExplicitCandidateObservation)
+{
+    std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.2, 0.0;
+    proposed[3] << 1.8, 0.0;
+
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        support_metrics = {
+            {0.5, [](int, const Eigen::VectorXd&) { return 0.2; }},
+        };
+    const auto target =
+        gpr::neb::detail::selectUnobservedReparametrizationTarget(
+            proposed, support_metrics,
+            [](int image_index, const Eigen::VectorXd&) {
+                return image_index != 2;
+            });
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 2);
+    EXPECT_TRUE(target.positions.isApprox(proposed[2]));
+}
+
+TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenCandidatesObserved)
+{
+    std::vector<Eigen::VectorXd> proposed(4, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.8, 0.0;
+
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        support_metrics = {
+            {0.5, [](int, const Eigen::VectorXd&) { return 2.0; }},
+        };
+    const auto target =
+        gpr::neb::detail::selectUnobservedReparametrizationTarget(
+            proposed, support_metrics,
+            [](int, const Eigen::VectorXd&) { return true; });
+
+    EXPECT_FALSE(target);
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
