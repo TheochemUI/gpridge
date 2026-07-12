@@ -7641,6 +7641,19 @@ TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
         local, anchor, atoms_config, /*max_displacement=*/0.5));
     EXPECT_FALSE(gpr::neb::detail::shouldCommitMmfObservation(
         runaway, anchor, atoms_config, /*max_displacement=*/0.5));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldHarvestRejectedMmfObservation(
+        /*helped=*/false, /*trusted_recovery_advanced=*/false, local, anchor,
+        atoms_config, /*max_displacement=*/0.5));
+    EXPECT_FALSE(gpr::neb::detail::shouldHarvestRejectedMmfObservation(
+        /*helped=*/false, /*trusted_recovery_advanced=*/false, runaway, anchor,
+        atoms_config, /*max_displacement=*/0.5));
+    EXPECT_FALSE(gpr::neb::detail::shouldHarvestRejectedMmfObservation(
+        /*helped=*/true, /*trusted_recovery_advanced=*/false, local, anchor,
+        atoms_config, /*max_displacement=*/0.5));
+    EXPECT_FALSE(gpr::neb::detail::shouldHarvestRejectedMmfObservation(
+        /*helped=*/false, /*trusted_recovery_advanced=*/true, local, anchor,
+        atoms_config, /*max_displacement=*/0.5));
 }
 
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
