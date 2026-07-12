@@ -3415,6 +3415,35 @@ std::vector<Eigen::VectorXd> isolateBandProposalImage(
     return candidate;
 }
 
+std::vector<double> measuredBandForceProfile(const NEBPath& source)
+{
+    if (source.numImages() <= 2) return {};
+    for (int i = 0; i < source.numImages(); ++i) {
+        const auto& image = source.image(i);
+        if (!std::isfinite(image.energy) || !image.positions.allFinite()) {
+            return {};
+        }
+        if (i > 0 && i < source.numImages() - 1 &&
+            (!image.evaluated ||
+             image.gradient.size() != image.positions.size() ||
+             !image.gradient.allFinite())) {
+            return {};
+        }
+    }
+
+    NEBPath measured = source;
+    measured.computeNEBForces();
+    std::vector<double> profile;
+    profile.reserve(static_cast<std::size_t>(measured.numImages() - 2));
+    for (int i = 1; i < measured.numImages() - 1; ++i) {
+        const double force = measured.nebForce(i).norm();
+        if (!std::isfinite(force)) return {};
+        profile.push_back(force);
+    }
+    std::sort(profile.begin(), profile.end(), std::greater<double>());
+    return profile;
+}
+
 bool shouldAcceptMeasuredBandCandidate(double candidate_max_force,
                                        double anchor_max_force) noexcept
 {
