@@ -101,9 +101,8 @@ TEST(CapiUqDispatch, Sigma2SetterRejectsInvalidPhysicalVariance)
     ASSERT_EQ(gpr_model_get_sigma2(handles.model, &initial_sigma2),
               GPR_SUCCESS);
 
-    EXPECT_EQ(gpr_model_set_sigma2(
-                  handles.model,
-                  std::numeric_limits<double>::quiet_NaN()),
+    EXPECT_EQ(gpr_model_set_sigma2(handles.model,
+                                   std::numeric_limits<double>::quiet_NaN()),
               GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_model_set_sigma2(handles.model,
                                    std::numeric_limits<double>::infinity()),
@@ -124,8 +123,7 @@ TEST(CapiUqDispatch, Sigma2SetterRebuildsTrainedPosterior)
     constexpr int n_obs = 2;
     constexpr int n_coords = 6;
     const double positions[n_obs * n_coords] = {
-        0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
     };
     const double energies[n_obs] = {-1.0, 1.0};
     const double gradients[n_obs * n_coords] = {};

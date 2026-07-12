@@ -90,6 +90,87 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
+{
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+    slice_laplace_state_.reset();
+    local_llt_cached_theta_.resize(0);
+    local_llt_cached_L_.resize(0, 0);
+    local_llt_cache_valid_ = false;
+    invalidateObjectiveStationarityHessian();
+    objective_stationarity_bb_theta_.resize(0);
+    objective_stationarity_bb_gradient_.resize(0);
+    objective_stationarity_bb_dimension_ = 0;
+    objective_stationarity_bb_inverse_scale_ = 0.0;
+    objective_stationarity_bb_valid_ = false;
+    inla_warm_theta_.resize(0);
+    inla_warm_inverse_hessian_.resize(0, 0);
+    inla_warm_valid_ = false;
+    incremental_cholesky_cache_valid_ = false;
+    clearHssvdBasisState();
+    hssvd_objective_trace_via_cholesky_ = false;
+
+    is_training_cov_matrix_evaluated = false;
+    is_decomposed_succesfully = false;
+    C.resize(0, 0);
+    L.resize(0, 0);
+    a.resize(0);
+    b.resize(0);
+    rff_features_ = 0;
+    rff_replaces_exact_ = false;
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& distributed_state = linalg::DistributedState::instance();
+    distributed_state.invalidate_L();
+    distributed_state.invalidate_inv();
+    training_cholesky_is_distributed_ = false;
+#endif
+}
+
+GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
+GaussianProcessRegression::setLikelihoodNoiseVariance(
+    double physical_sigma2, const Observation* full_observation)
+{
+    if (!std::isfinite(physical_sigma2) || !(physical_sigma2 > 0.0) ||
+        lik_gaussian == nullptr) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    const double training_sigma2 =
+        physicalToTrainingNoiseVariance(physical_sigma2);
+    if (!std::isfinite(training_sigma2) || !(training_sigma2 > 0.0)) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    const double current_training_sigma2 = lik_gaussian->getSigma2();
+    const bool representations_match =
+        std::isfinite(sigma2) && sigma2 == physical_sigma2 &&
+        std::isfinite(current_training_sigma2) &&
+        current_training_sigma2 == training_sigma2;
+    if (representations_match) {
+        return LikelihoodNoiseVarianceUpdate::Unchanged;
+    }
+
+    const bool rebuild_layered_rff =
+        rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
+    lik_gaussian->setSigma2(training_sigma2);
+    sigma2 = physical_sigma2;
+    invalidateLikelihoodNoiseDependentState();
+
+    if (full_observation == nullptr) {
+        return LikelihoodNoiseVarianceUpdate::Updated;
+    }
+
+    updateModelWithFullData(*full_observation);
+    if (rebuild_layered_rff && !rff_replaces_exact_ &&
+        is_decomposed_succesfully && rff_features_requested_ > 0 &&
+        full_observation->E.size() > 0 && !zblPriorMeanActive()) {
+        buildRFFModel(*full_observation, rff_features_requested_);
+    }
+    return LikelihoodNoiseVarianceUpdate::Rebuilt;
+}
+
 bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
     double floor_sigma2, const Observation& full_observation)
 {
@@ -98,38 +179,21 @@ bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
         return false;
     }
 
-    const double training_floor = physicalToTrainingNoiseVariance(floor_sigma2);
-    if (!std::isfinite(training_floor) || !(training_floor > 0.0)) {
-        return false;
-    }
-
     const double current_training_sigma2 = lik_gaussian->getSigma2();
-    const bool floor_raised = !std::isfinite(current_training_sigma2) ||
-                              current_training_sigma2 < training_floor;
-    const double effective_training_sigma2 =
-        floor_raised ? training_floor : current_training_sigma2;
-    const double effective_physical_sigma2 =
-        floor_raised
-            ? floor_sigma2
-            : trainingToPhysicalNoiseVariance(effective_training_sigma2);
-    if (!std::isfinite(effective_physical_sigma2) ||
-        !(effective_physical_sigma2 > 0.0)) {
-        return false;
+    double effective_physical_sigma2 = floor_sigma2;
+    if (std::isfinite(current_training_sigma2) &&
+        current_training_sigma2 > 0.0) {
+        const double current_physical_sigma2 =
+            trainingToPhysicalNoiseVariance(current_training_sigma2);
+        if (std::isfinite(current_physical_sigma2) &&
+            current_physical_sigma2 > effective_physical_sigma2) {
+            effective_physical_sigma2 = current_physical_sigma2;
+        }
     }
 
-    const bool physical_mirror_changed =
-        !std::isfinite(sigma2) || sigma2 != effective_physical_sigma2;
-    if (!floor_raised && !physical_mirror_changed) return false;
-
-    if (floor_raised) {
-        lik_gaussian->setSigma2(effective_training_sigma2);
-    }
-    sigma2 = effective_physical_sigma2;
-    ++laplace_model_revision_;
-    laplace_posterior_.reset();
-    invalidateObjectiveStationarityHessian();
-    updateModelWithFullData(full_observation);
-    return floor_raised;
+    return setLikelihoodNoiseVariance(effective_physical_sigma2,
+                                      full_observation) ==
+           LikelihoodNoiseVarianceUpdate::Rebuilt;
 }
 
 void GaussianProcessRegression::recordEnergyProfileSplit(

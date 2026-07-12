@@ -2810,6 +2810,7 @@ TEST_F(GaussianProcessRegressionTest,
         makeLikelihoodNoiseFloorObservation(x1);
     configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
                                        0.1, 0.05);
+    this->setHssvdBackend(false);
     this->updateModelWithFullData(observation);
     const Eigen::Index training_rows =
         observation.R.rows() * (observation.R.cols() + 1);

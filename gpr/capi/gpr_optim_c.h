@@ -184,7 +184,7 @@ gpr_atoms_t gpr_atoms_create_simple(int n_atoms);
  * All fields have sensible defaults via gpr_model_config_defaults().
  */
 typedef struct {
-    double sigma2;             /**< Observation noise variance. Default: 1e-8 */
+    double sigma2;             /**< Physical noise variance. Default: 1e-8 */
     double jitter_sigma2;      /**< Diagonal jitter. Default: 1e-5 */
     double magn_sigma2;        /**< Signal variance (0=auto). Default: 0 */
     double const_sigma2;       /**< Constant covariance term. Default: 0 */
@@ -606,10 +606,11 @@ int gpr_model_get_magn_sigma2(gpr_model_t model, double* out);
 /** Set signal variance. */
 int gpr_model_set_magn_sigma2(gpr_model_t model, double value);
 
-/** Get noise variance (sigma2). */
+/** Get physical output-noise variance (sigma2). */
 int gpr_model_get_sigma2(gpr_model_t model, double* out);
 
-/** Set noise variance. */
+/** Set a positive finite physical output-noise variance and refresh a trained
+ *  model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
 /** Get jitter value. */
