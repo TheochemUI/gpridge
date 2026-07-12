@@ -1409,6 +1409,11 @@ private:
     const std::vector<Eigen::VectorXd>& proposed_positions,
     int selected_image);
 
+/// Return descending true NEB-force norms for a fully measured band.
+/// An empty profile denotes incomplete or non-finite oracle data.
+[[nodiscard]] std::vector<double> measuredBandForceProfile(
+    const NEBPath& path);
+
 [[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
     double candidate_max_force, double anchor_max_force) noexcept;
 
