@@ -2088,35 +2088,58 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
-    double trust_threshold,
-    const ReparametrizationTrustDistance& distance_to_training)
+    const std::vector<ReparametrizationSupportMetric>& support_metrics)
 {
     ProposalAcquisitionTarget target;
     if (proposed_positions.size() <= 2) return target;
 
-    double farthest_distance = -std::numeric_limits<double>::infinity();
+    double largest_relative_violation =
+        -std::numeric_limits<double>::infinity();
     for (std::size_t i = 1; i + 1 < proposed_positions.size(); ++i) {
         const Eigen::VectorXd& positions = proposed_positions[i];
         if (positions.size() == 0) continue;
 
-        double distance = std::numeric_limits<double>::infinity();
-        if (trust_threshold >= 0.0 && std::isfinite(trust_threshold) &&
-            distance_to_training) {
-            distance = distance_to_training(static_cast<int>(i), positions);
-            if (std::isfinite(distance) && distance <= trust_threshold) {
-                continue;
+        double relative_violation = support_metrics.empty()
+                                        ? std::numeric_limits<double>::infinity()
+                                        : 0.0;
+        for (const auto& metric: support_metrics) {
+            double ratio = std::numeric_limits<double>::infinity();
+            if (metric.limit >= 0.0 && std::isfinite(metric.limit) &&
+                metric.evaluate) {
+                const double value =
+                    metric.evaluate(static_cast<int>(i), positions);
+                if (value >= 0.0 && std::isfinite(value)) {
+                    if (metric.limit > 0.0) {
+                        ratio = value / metric.limit;
+                    } else if (value == 0.0) {
+                        ratio = 0.0;
+                    }
+                }
             }
+            relative_violation = std::max(relative_violation, ratio);
+            if (!std::isfinite(relative_violation)) break;
         }
+        if (relative_violation <= 1.0) continue;
 
-        if (!target || !std::isfinite(distance) ||
-            distance > farthest_distance) {
+        if (!target || !std::isfinite(relative_violation) ||
+            relative_violation > largest_relative_violation) {
             target.image_index = static_cast<int>(i);
             target.positions = positions;
-            farthest_distance = distance;
-            if (!std::isfinite(distance)) break;
+            largest_relative_violation = relative_violation;
+            if (!std::isfinite(relative_violation)) break;
         }
     }
     return target;
+}
+
+ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    double trust_threshold,
+    const ReparametrizationTrustDistance& distance_to_training)
+{
+    return selectUnsupportedReparametrizationTarget(
+        proposed_positions,
+        {{trust_threshold, distance_to_training}});
 }
 
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
@@ -7752,10 +7775,44 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 return trust_model->distanceToTraining(
                                     positions);
                             };
+                        auto candidatePosteriorVariance =
+                            [&](int image_idx,
+                                const Eigen::VectorXd& positions) {
+                                gpr::Observation probe;
+                                probe.R.resize(1, positions.size());
+                                probe.R.row(0) = positions.transpose();
+                                if (session) {
+                                    session->varianceAtImage(image_idx, probe);
+                                } else {
+                                    gp.calculateEnergyVarianceDispatched(
+                                        probe);
+                                }
+                                if (probe.E.rows() == 0 ||
+                                    probe.E.cols() == 0) {
+                                    return std::numeric_limits<double>::
+                                        infinity();
+                                }
+                                const double variance = probe.E(0, 0);
+                                return variance >= 0.0 &&
+                                               std::isfinite(variance)
+                                           ? variance
+                                           : std::numeric_limits<double>::
+                                                 infinity();
+                            };
+                        std::vector<detail::ReparametrizationSupportMetric>
+                            reparam_support = {
+                                {trust_threshold,
+                                 imageLocalTrustDistance},
+                            };
+                        if (uncertainty_threshold > 0.0 &&
+                            std::isfinite(uncertainty_threshold)) {
+                            reparam_support.push_back(
+                                {uncertainty_threshold,
+                                 candidatePosteriorVariance});
+                        }
                         detail::ProposalAcquisitionTarget unsupported_target =
                             detail::selectUnsupportedReparametrizationTarget(
-                                proposed_positions, trust_threshold,
-                                imageLocalTrustDistance);
+                                proposed_positions, reparam_support);
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
                         if (unsupported_target) {

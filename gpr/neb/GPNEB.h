@@ -1000,6 +1000,16 @@ struct ProposalAcquisitionTarget {
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
 
+struct ReparametrizationSupportMetric {
+    double limit = 0.0;
+    ReparametrizationTrustDistance evaluate;
+};
+
+[[nodiscard]] ProposalAcquisitionTarget
+selectUnsupportedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics);
+
 [[nodiscard]] ProposalAcquisitionTarget
 selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
