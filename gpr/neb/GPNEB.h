@@ -622,6 +622,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     const NEBPath& path, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+[[nodiscard]] double oieActivationForceEstimate(const NEBPath& path);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,
