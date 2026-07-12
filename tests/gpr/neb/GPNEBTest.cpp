@@ -3847,7 +3847,7 @@ TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
 TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
-    state.oie_acquisition_quiet = true;
+    state.handoff_data_ready = true;
     state.current_chain_certificate = true;
     state.planned_current_chain_or_ci = true;
     state.soft_quiet_blocked_after_reject = true;
@@ -3864,7 +3864,7 @@ TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
 TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
-    state.oie_acquisition_quiet = true;
+    state.handoff_data_ready = true;
     state.current_chain_certificate = true;
     state.planned_current_chain_or_ci = true;
     state.trusted_recovery_active = true;
@@ -3882,7 +3882,7 @@ TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
         gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 
     state.planned_current_chain_or_ci = true;
-    state.oie_acquisition_quiet = false;
+    state.handoff_data_ready = false;
     EXPECT_FALSE(
         gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
@@ -3890,7 +3890,7 @@ TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
 TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
-    state.oie_acquisition_quiet = true;
+    state.handoff_data_ready = true;
     state.current_chain_certificate = true;
     state.planned_current_chain_or_ci = true;
     state.trusted_recovery_active = true;
@@ -3906,16 +3906,21 @@ TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
         gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
-TEST(GPNEBTest, ExactSaddleStencilBypassesSurrogateMotion)
+TEST(GPNEBTest, ExactSaddleStencilWaitsForAdaptiveForceThreshold)
 {
     gpr::neb::detail::OieInnerHandoffPrecheck state;
-    state.oie_acquisition_quiet = true;
+    state.handoff_data_ready = true;
     state.current_chain_certificate = true;
     state.current_saddle_stencil_certificate = true;
     state.planned_current_chain_or_ci = true;
     state.ci_force = 2.53433;
-    state.handoff_force_threshold = 0.894799;
 
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    state.handoff_force_threshold = 0.894799;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    state.ci_force = 0.812;
     EXPECT_TRUE(
         gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
     EXPECT_FALSE(
@@ -5762,23 +5767,23 @@ TEST(OCINEBControllerTest, OieAcquisitionQuietUsesPosteriorScale)
     EXPECT_FALSE(isOieAcquisitionQuietForMmf(-1.0, 0.1));
 }
 
-TEST(OCINEBControllerTest, OciHandoffAcceptsOnlyCertifiedLocalSaddle)
+TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
 {
-    using gpr::neb::detail::isOciMmfHandoffAcquisitionQuiet;
+    using gpr::neb::detail::isOciMmfHandoffDataReady;
 
-    EXPECT_TRUE(isOciMmfHandoffAcquisitionQuiet(
+    EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/true,
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/false,
         /*ci_is_energy_maximum=*/false));
-    EXPECT_TRUE(isOciMmfHandoffAcquisitionQuiet(
+    EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/false,
         /*current_saddle_stencil_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
-    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, false, true, true));
-    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, true, false, true));
-    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, true, true, false));
+    EXPECT_FALSE(isOciMmfHandoffDataReady(false, false, true, true));
+    EXPECT_FALSE(isOciMmfHandoffDataReady(false, true, false, true));
+    EXPECT_FALSE(isOciMmfHandoffDataReady(false, true, true, false));
 }
 
 TEST(OCINEBControllerTest,

@@ -637,7 +637,7 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                            int configured_limit);
 
 struct OieInnerHandoffPrecheck {
-    bool oie_acquisition_quiet = false;
+    bool handoff_data_ready = false;
     bool current_chain_certificate = false;
     bool current_saddle_stencil_certificate = false;
     bool soft_quiet_blocked_after_reject = false;

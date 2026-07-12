@@ -380,7 +380,7 @@ struct PureLockHopState {
 /// OIE can hand control to MMF after either a whole-band uncertainty
 /// certificate or an exact local saddle-stencil certificate whose CI is both
 /// the posterior saddle and the current energy maximum.
-[[nodiscard]] bool isOciMmfHandoffAcquisitionQuiet(
+[[nodiscard]] bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum);
 
