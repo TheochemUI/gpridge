@@ -98,24 +98,38 @@ bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
         return false;
     }
 
-    const double current_sigma2 = lik_gaussian->getSigma2();
-    if (std::isfinite(current_sigma2) && current_sigma2 >= floor_sigma2) {
-        if (sigma2 != current_sigma2) {
-            sigma2 = current_sigma2;
-            ++laplace_model_revision_;
-            laplace_posterior_.reset();
-            invalidateObjectiveStationarityHessian();
-        }
+    const double training_floor = physicalToTrainingNoiseVariance(floor_sigma2);
+    if (!std::isfinite(training_floor) || !(training_floor > 0.0)) {
         return false;
     }
 
-    lik_gaussian->setSigma2(floor_sigma2);
-    sigma2 = floor_sigma2;
+    const double current_training_sigma2 = lik_gaussian->getSigma2();
+    const bool floor_raised = !std::isfinite(current_training_sigma2) ||
+                              current_training_sigma2 < training_floor;
+    const double effective_training_sigma2 =
+        floor_raised ? training_floor : current_training_sigma2;
+    const double effective_physical_sigma2 =
+        floor_raised
+            ? floor_sigma2
+            : trainingToPhysicalNoiseVariance(effective_training_sigma2);
+    if (!std::isfinite(effective_physical_sigma2) ||
+        !(effective_physical_sigma2 > 0.0)) {
+        return false;
+    }
+
+    const bool physical_mirror_changed =
+        !std::isfinite(sigma2) || sigma2 != effective_physical_sigma2;
+    if (!floor_raised && !physical_mirror_changed) return false;
+
+    if (floor_raised) {
+        lik_gaussian->setSigma2(effective_training_sigma2);
+    }
+    sigma2 = effective_physical_sigma2;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
     invalidateObjectiveStationarityHessian();
     updateModelWithFullData(full_observation);
-    return true;
+    return floor_raised;
 }
 
 void GaussianProcessRegression::recordEnergyProfileSplit(
@@ -220,7 +234,8 @@ double GaussianProcessRegression::likelihoodNoiseVariance() const noexcept
 {
     const double lik_noise =
         lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
-    return (lik_noise > 0.0) ? lik_noise : sigma2;
+    return (lik_noise > 0.0) ? lik_noise
+                             : physicalToTrainingNoiseVariance(sigma2);
 }
 
 Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
@@ -1032,7 +1047,7 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
     if (theta_includes_likelihood_noise_) {
         const double noise = std::exp(w(w.rows() - 1));
-        sigma2 = noise;
+        sigma2 = trainingToPhysicalNoiseVariance(noise);
         lik_gaussian->setSigma2(noise);
     }
 }

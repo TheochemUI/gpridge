@@ -449,9 +449,10 @@ public:
     /**
      * @brief Raise the Gaussian likelihood noise variance to a floor.
      *
-     * @param floor_sigma2 Minimum likelihood variance, in sigma^2 units.
-     * @param full_observation Full training observation used to rebuild cached
-     *                         model state when the floor changes the model.
+     * @param floor_sigma2 Minimum likelihood variance in physical output
+     *                     sigma^2 units.
+     * @param full_observation Full training observation used to rebuild
+     *                         noise-dependent model state after a change.
      * @return true when the likelihood variance was raised.
      */
     bool applyLikelihoodNoiseVarianceFloor(double floor_sigma2,
@@ -1388,8 +1389,8 @@ public:
     [[nodiscard]] inline SexpatCF& getSexpAtCovarianceFunction();
     [[nodiscard]] inline const SexpatCF& getSexpAtCovarianceFunction() const;
 
-    /// Live noise variance of the fitted model (the value the
-    /// resolution-limit admission threshold derives from).
+    /// Live physical output-noise variance of the fitted model (the value the
+    /// resolution-limit admission threshold and RFF path consume).
     [[nodiscard]] double getSigma2() const noexcept
     {
         return sigma2;
@@ -2463,6 +2464,8 @@ private:
     bool training_cholesky_is_distributed_ = false;
 #endif
 
+    // Physical output-noise variance. LikGaussian stores the corresponding
+    // variance in standardized GP training-target units.
     double sigma2;
     double jitter_sigma2;
     // Data-driven descriptor-space length-scale seed recorded by
@@ -2478,6 +2481,24 @@ private:
     // data defines a scale.
     double y_mean_ = 0.0;
     double y_scale_ = 1.0;
+    [[nodiscard]] double outputVarianceScaleSquared() const noexcept
+    {
+        if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0)) return 1.0;
+        const double scale_squared = y_scale_ * y_scale_;
+        return std::isfinite(scale_squared) && scale_squared > 0.0
+                   ? scale_squared
+                   : 1.0;
+    }
+    [[nodiscard]] double physicalToTrainingNoiseVariance(
+        double physical_variance) const noexcept
+    {
+        return physical_variance / outputVarianceScaleSquared();
+    }
+    [[nodiscard]] double trainingToPhysicalNoiseVariance(
+        double training_variance) const noexcept
+    {
+        return training_variance * outputVarianceScaleSquared();
+    }
     // Latch: the no-output-norm constant prior mean is computed on the first
     // data-bearing setHyperparameters and never overwritten. Incremental
     // target-dependent caches (HS-SVD rank-block appends) assume the output
