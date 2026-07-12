@@ -997,6 +997,12 @@ struct ProposalAcquisitionTarget {
     }
 };
 
+[[nodiscard]] ProposalAcquisitionTarget
+selectUnsupportedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const gpr::Observation& training_obs, const gpr::TrustRadius& trust,
+    double trust_threshold);
+
 enum class OieOracleSelectionArm {
     None = 0,
     ActivationPriority,
