@@ -2088,8 +2088,8 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
-    const gpr::Observation& training_obs, const gpr::TrustRadius& trust,
-    double trust_threshold)
+    double trust_threshold,
+    const ReparametrizationTrustDistance& distance_to_training)
 {
     ProposalAcquisitionTarget target;
     if (proposed_positions.size() <= 2) return target;
@@ -2097,15 +2097,12 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     double farthest_distance = -std::numeric_limits<double>::infinity();
     for (std::size_t i = 1; i + 1 < proposed_positions.size(); ++i) {
         const Eigen::VectorXd& positions = proposed_positions[i];
-        if (positions.size() == 0 || hasPosition(training_obs, positions)) {
-            continue;
-        }
+        if (positions.size() == 0) continue;
 
         double distance = std::numeric_limits<double>::infinity();
         if (trust_threshold >= 0.0 && std::isfinite(trust_threshold) &&
-            training_obs.R.rows() > 0 &&
-            training_obs.R.cols() == positions.size()) {
-            distance = trust.distanceToTraining(positions);
+            distance_to_training) {
+            distance = distance_to_training(static_cast<int>(i), positions);
             if (std::isfinite(distance) && distance <= trust_threshold) {
                 continue;
             }
@@ -2120,6 +2117,23 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
         }
     }
     return target;
+}
+
+ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const gpr::Observation& training_obs, const gpr::TrustRadius& trust,
+    double trust_threshold)
+{
+    return selectUnsupportedReparametrizationTarget(
+        proposed_positions, trust_threshold,
+        [&](int, const Eigen::VectorXd& positions) {
+            if (hasPosition(training_obs, positions)) return 0.0;
+            if (training_obs.R.rows() == 0 ||
+                training_obs.R.cols() != positions.size()) {
+                return std::numeric_limits<double>::infinity();
+            }
+            return trust.distanceToTraining(positions);
+        });
 }
 
 int findRestorableObservationRow(const gpr::Observation& obs,
@@ -7707,10 +7721,41 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             proposed_positions[i] =
                                 reparam_candidate.image(i).positions;
                         }
+                        auto imageLocalTrustDistance =
+                            [&](int image_idx,
+                                const Eigen::VectorXd& positions) {
+                                const gpr::Observation* trust_obs =
+                                    &training_obs;
+                                const gpr::TrustRadius* trust_model = &trust;
+                                if (session && localEligible(image_idx) &&
+                                    image_idx < static_cast<int>(
+                                                    session->image_models
+                                                        .size())) {
+                                    const auto& image_obs =
+                                        session->image_models[image_idx]
+                                            .observations();
+                                    if (image_obs.R.rows() > 0) {
+                                        image_trust.setTrainingData(
+                                            image_obs.R);
+                                        trust_obs = &image_obs;
+                                        trust_model = &image_trust;
+                                    }
+                                }
+                                if (detail::hasPosition(*trust_obs,
+                                                        positions)) {
+                                    return 0.0;
+                                }
+                                if (trust_obs->R.rows() == 0 ||
+                                    trust_obs->R.cols() != positions.size()) {
+                                    return std::numeric_limits<double>::infinity();
+                                }
+                                return trust_model->distanceToTraining(
+                                    positions);
+                            };
                         detail::ProposalAcquisitionTarget unsupported_target =
                             detail::selectUnsupportedReparametrizationTarget(
-                                proposed_positions, training_obs, trust,
-                                trust_threshold);
+                                proposed_positions, trust_threshold,
+                                imageLocalTrustDistance);
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
                         if (unsupported_target) {
