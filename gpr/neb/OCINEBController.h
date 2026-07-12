@@ -489,9 +489,10 @@ struct OCINEBConfig {
     /// is a hard oracle-budget ceiling for a rejected burst.
     int dimer_max_phases = 30;
 
-    /// Per-burst dimer inner-iter cap (passes through to
-    /// AtomicDimer's ~num_iter~). Default 25.
-    int dimer_max_inner_iter = 25;
+    /// Per-burst dimer inner-iteration budget (passes through to
+    /// AtomicDimer's ~num_iter~). Nonpositive values are condition-driven;
+    /// positive values are explicit caller budgets.
+    int dimer_max_inner_iter = 0;
 
     /// GP-surface rotations per dimer translation in an MMF burst.
     /// The alignment gate is evaluated on the rotated dimer axis, so
