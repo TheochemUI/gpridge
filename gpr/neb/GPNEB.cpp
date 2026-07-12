@@ -3996,26 +3996,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             anchor_positions.push_back(path.image(i).positions);
         }
     }
-    // TRUE max NEB force of the anchor band. The anchor is only ever
-    // replaced by a band whose forces are ORACLE-measured at every
-    // interior image and strictly lower -- surrogate claims never move
-    // the anchor.
-    double anchor_true_max_force = std::numeric_limits<double>::infinity();
-    {
-        bool all_true = path.numImages() > 2;
-        for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
-            all_true = path.image(i).evaluated;
-        }
-        if (all_true) {
-            path.computeNEBForces();
-            double tmax = 0.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                const double f = path.nebForce(i).norm();
-                if (std::isfinite(f)) tmax = std::max(tmax, f);
-            }
-            anchor_true_max_force = tmax;
-        }
-    }
+    // Descending true-force residuals refine the usual max-force merit:
+    // equal maxima compare the next-largest residual. The anchor moves only
+    // to a lexicographically better, fully measured band.
+    std::vector<double> anchor_true_force_profile =
+        detail::measuredBandForceProfile(path);
+    double anchor_true_max_force = anchor_true_force_profile.empty()
+                                       ? std::numeric_limits<double>::infinity()
+                                       : anchor_true_force_profile.front();
 
     // Compute initial NEB forces
     path.computeNEBForces();
@@ -4415,31 +4403,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path, positions,
                     /*preserve_climbing_marker=*/ci_active);
             };
-        auto measuredBandMaxForce = [](NEBPath& measured_path)
-            -> std::optional<double> {
-            if (measured_path.numImages() <= 2) return std::nullopt;
-            for (int i = 1; i < measured_path.numImages() - 1; ++i) {
-                if (!measured_path.image(i).evaluated) return std::nullopt;
-            }
-            measured_path.computeNEBForces();
-            double measured_max_force = 0.0;
-            for (int i = 1; i < measured_path.numImages() - 1; ++i) {
-                const double force = measured_path.nebForce(i).norm();
-                if (!std::isfinite(force)) return std::nullopt;
-                measured_max_force = std::max(measured_max_force, force);
-            }
-            return measured_max_force;
-        };
         auto updateMeasuredAnchor = [&]() {
-            const std::optional<double> measured_max_force =
-                measuredBandMaxForce(path);
-            if (!measured_max_force ||
-                !detail::shouldAcceptMeasuredBandCandidate(
-                    *measured_max_force, anchor_true_max_force)) {
+            std::vector<double> measured_force_profile =
+                detail::measuredBandForceProfile(path);
+            if (measured_force_profile.empty() ||
+                (!anchor_true_force_profile.empty() &&
+                 !detail::shouldAcceptMeasuredBandCandidate(
+                     measured_force_profile, anchor_true_force_profile))) {
                 return false;
             }
 
-            anchor_true_max_force = *measured_max_force;
+            anchor_true_force_profile = std::move(measured_force_profile);
+            anchor_true_max_force = anchor_true_force_profile.front();
             anchor_positions = snapshotPathPositions();
             return true;
         };
@@ -4789,15 +4764,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         measured_candidate.image(i)) &&
                                     candidate_observations_restored;
                             }
-                            const std::optional<double> candidate_max_force =
+                            const std::vector<double> candidate_force_profile =
                                 candidate_observations_restored
-                                    ? measuredBandMaxForce(measured_candidate)
-                                    : std::nullopt;
+                                    ? detail::measuredBandForceProfile(
+                                          measured_candidate)
+                                    : std::vector<double>{};
+                            const double candidate_max_force =
+                                candidate_force_profile.empty()
+                                    ? std::numeric_limits<double>::infinity()
+                                    : candidate_force_profile.front();
                             const bool candidate_improves_anchor =
-                                candidate_max_force &&
-                                detail::shouldAcceptMeasuredBandCandidate(
-                                    *candidate_max_force,
-                                    anchor_true_max_force);
+                                !candidate_force_profile.empty() &&
+                                (anchor_true_force_profile.empty() ||
+                                 detail::shouldAcceptMeasuredBandCandidate(
+                                     candidate_force_profile,
+                                     anchor_true_force_profile));
                             if (candidate_improves_anchor) {
                                 restorePathPositions(
                                     pending_fixed_point_candidate_positions);
@@ -4823,10 +4804,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         << "[gp_oie] outer=" << outer
                                         << " fixed-point: rejecting "
                                         << candidate_name << " max_true_F="
-                                        << (candidate_max_force
-                                                ? *candidate_max_force
-                                                : std::numeric_limits<
-                                                      double>::infinity())
+                                        << candidate_max_force
                                         << " anchor_F=" << anchor_true_max_force
                                         << std::endl;
                                 }
