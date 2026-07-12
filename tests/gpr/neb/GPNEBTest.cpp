@@ -8365,6 +8365,26 @@ TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
     EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path).empty());
 }
 
+TEST(GPNEBTest, FixedPointForceTargetUsesLargestMeasuredResidual)
+{
+    auto path = makeHarmonicBand(3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
+    int expected = 1;
+    for (int i = 2; i < path.numImages() - 1; ++i) {
+        if (path.nebForce(i).norm() > path.nebForce(expected).norm()) {
+            expected = i;
+        }
+    }
+
+    EXPECT_EQ(gpr::neb::detail::selectMeasuredBandForceTarget(path),
+              expected);
+    path.image(expected).evaluated = false;
+    EXPECT_EQ(gpr::neb::detail::selectMeasuredBandForceTarget(path), -1);
+}
+
 TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
 {
     auto path = makeHarmonicBand(3);
