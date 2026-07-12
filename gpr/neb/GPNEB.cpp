@@ -5000,6 +5000,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None);
+            const bool measured_chain_ready_for_recovery =
+                fixed_point_applied_kind ==
+                FixedPointProposalKind::MeasuredChainSweep;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -7959,7 +7962,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Iterating a fixed point cannot converge; report the honest
             // non-convergence immediately.
             if (!result.converged && !frozen_sweep &&
-                !skip_inner_for_pending_acquisition &&
+                (!skip_inner_for_pending_acquisition ||
+                 measured_chain_ready_for_recovery) &&
                 (worst_idx < 0 || !any_oracle_path_update) &&
                 training_obs.R.rows() == outer_start_ntrain) {
                 bool state_unchanged = true;
