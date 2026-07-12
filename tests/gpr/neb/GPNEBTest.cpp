@@ -1357,6 +1357,35 @@ TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
     EXPECT_EQ(interior.ci_idx, 2);
 }
 
+TEST(GPNEBTest, OieActivationKeepsForceGateForCertifiedTriplet)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).posterior_variance = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 2.0;
+    path.image(3).energy = 1.0;
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.0;
+
+    const std::vector<double> variance(path.numImages(), 0.0);
+    const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
+        cfg, path, /*ci_active=*/false, /*outer=*/0,
+        /*current_true_force=*/1.1, /*f0=*/5.0,
+        /*ci_candidate_variance=*/0.0, variance,
+        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+    EXPECT_FALSE(state.ci_active);
+}
+
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
