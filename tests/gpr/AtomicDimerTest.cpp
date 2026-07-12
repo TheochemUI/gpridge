@@ -1614,8 +1614,8 @@ TEST_F(AtomicDimerTest, ConditionDrivenFirstGPRStepHonorsEMDTrustThreshold)
         1e-12, middle_point, orient, R_latest_conv, R_previous,
         orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
 
-    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
-    EXPECT_FALSE(middle_point.R.isApprox(initial_R, 1e-12));
+    ASSERT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    ASSERT_FALSE(middle_point.R.isApprox(initial_R, 1e-12));
     gpr::Index_t projected_es1 = 0;
     EXPECT_FALSE(isInterAtomicDistanceTooBig(middle_point.R, observed_data.R,
                                              projected_es1));
