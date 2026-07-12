@@ -1029,6 +1029,12 @@ selectUnobservedReparametrizationTarget(
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     const ReparametrizationObservationPredicate& is_observed);
 
+[[nodiscard]] ProposalAcquisitionTarget selectUnobservedBandProposalTarget(
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    int preferred_image,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    const ReparametrizationObservationPredicate& is_observed);
+
 [[nodiscard]] ProposalAcquisitionTarget
 selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
