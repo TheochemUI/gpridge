@@ -1459,21 +1459,32 @@ int main(int argc, char** argv)
                               std::memory_order_relaxed)));
                     if (use_so3) {
                         if (!so3_potential) {
-                            so3_potential = make_metatomic(so3_cfg);
+                            auto geometry = pot::PotentialWrapper::
+                                routeEnergyUncertaintyToForceChannel(
+                                *make_metatomic(so3_cfg));
+                            if (raw_cfg.uncertainty_threshold > 0.0) {
+                                if (!raw_potential) {
+                                    raw_potential = make_metatomic(raw_cfg);
+                                }
+                                geometry = pot::PotentialWrapper::
+                                    composeGeometryAndEnergyUncertainty(
+                                    std::move(geometry), *raw_potential);
+                            }
+                            so3_potential =
+                                std::make_shared<pot::PotentialWrapper>(
+                                    std::move(geometry));
                         }
-                        double force_noise = 0.0;
-                        so3_potential->force(N, R, atomicNrs, F, U,
-                                             &force_noise, box);
-                        if (force_noise_rms) *force_noise_rms = force_noise;
+                        so3_potential->forceWithUncertainty(
+                            N, R, atomicNrs, F, U, energy_noise_rms,
+                            force_noise_rms, box);
                         return;
                     }
                     if (!raw_potential) {
                         raw_potential = make_metatomic(raw_cfg);
                     }
-                    double energy_noise = 0.0;
-                    raw_potential->force(N, R, atomicNrs, F, U, &energy_noise,
-                                         box);
-                    if (energy_noise_rms) *energy_noise_rms = energy_noise;
+                    raw_potential->forceWithUncertainty(
+                        N, R, atomicNrs, F, U, energy_noise_rms,
+                        force_noise_rms, box);
                 });
         }
 #endif
