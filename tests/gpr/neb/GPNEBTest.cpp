@@ -4220,6 +4220,10 @@ TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
     EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
         /*ci_active=*/true, "drift", /*inner_iterations=*/3,
         /*relaxed_gp_force=*/0.12));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "drift", /*inner_iterations=*/3,
+        /*relaxed_gp_force=*/0.12,
+        /*measured_reparam_restart_protected=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
         /*ci_active=*/true, "converged", /*inner_iterations=*/0,
         /*relaxed_gp_force=*/0.01));
