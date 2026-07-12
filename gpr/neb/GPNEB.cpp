@@ -736,6 +736,14 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+bool shouldProtectMeasuredProposalRestart(bool candidate_applied,
+                                          bool improved_before_refit,
+                                          bool improved_after_refit) noexcept
+{
+    return candidate_applied &&
+           (improved_before_refit || improved_after_refit);
+}
+
 bool shouldScheduleOiePathMotionReparam(const GPNEBConfig& config,
                                         bool path_moved)
 {
@@ -5941,7 +5949,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // that anchored torn states. The frozen sweeps and full-band
             // confirmations produce exactly the fully-true states this
             // update consumes.
-            (void)updateMeasuredAnchor();
+            const bool measured_anchor_improved_before_refit =
+                updateMeasuredAnchor();
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze
@@ -7041,20 +7050,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // while retaining oracle data installed on the accepted band.
             (void)refreshGpPath(/*preserve_evaluated=*/true);
             detail::refreshOieClimbingImageMarker(ci_active, path);
-            const bool measured_anchor_improved = updateMeasuredAnchor();
-            if (fixed_point_applied_kind != FixedPointProposalKind::None) {
-                if (measured_anchor_improved) {
-                    if (ci_active) {
-                        recordLatestClimbRestartSnapshot(
-                            detail::selectOieClimbingImageIndex(ci_active,
-                                                               path),
-                            /*from_drift=*/false);
-                    } else {
-                        latest_equal_positions = snapshotPathPositions();
-                        have_latest_equal_positions = true;
-                    }
-                    measured_reparam_restart_protected = true;
+            const bool measured_anchor_improved_after_refit =
+                updateMeasuredAnchor();
+            if (detail::shouldProtectMeasuredProposalRestart(
+                    fixed_point_applied_kind != FixedPointProposalKind::None,
+                    measured_anchor_improved_before_refit,
+                    measured_anchor_improved_after_refit)) {
+                if (ci_active) {
+                    recordLatestClimbRestartSnapshot(
+                        detail::selectOieClimbingImageIndex(ci_active, path),
+                        /*from_drift=*/false);
+                } else {
+                    latest_equal_positions = snapshotPathPositions();
+                    have_latest_equal_positions = true;
                 }
+                measured_reparam_restart_protected = true;
             }
 
             // ---- Convergence check (Acq. 2: variance + force) -----------

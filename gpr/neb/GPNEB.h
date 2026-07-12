@@ -624,6 +624,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   bool measured_reparam_restart_protected =
                                                       false);
 
+[[nodiscard]] bool shouldProtectMeasuredProposalRestart(
+    bool candidate_applied, bool improved_before_refit,
+    bool improved_after_refit) noexcept;
+
 [[nodiscard]] bool shouldScheduleOiePathMotionReparam(
     const GPNEBConfig& config, bool path_moved);
 [[nodiscard]] bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
