@@ -1896,6 +1896,26 @@ TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
     EXPECT_NEAR(force, 7.5, 1e-12);
 }
 
+TEST(GPNEBTest, OieActivationForceEstimateIncludesGpOnlyImages)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).gradient << 0.0, -100.0;
+    path.image(2).gradient << 0.0, -3.0;
+    path.image(3).gradient << 0.0, -7.5;
+    path.computeNEBForces();
+
+    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path), 100.0,
+                1e-12);
+}
+
 TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
