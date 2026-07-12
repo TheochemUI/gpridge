@@ -2086,6 +2086,25 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+bool shouldSkipOieInnerForPendingAcquisition(
+    const ProposalAcquisitionTarget& pending_acquisition)
+{
+    return static_cast<bool>(pending_acquisition);
+}
+
+bool shouldForceAdmitOieOracleRow(
+    bool rejected_position, bool current_chain_certificate,
+    bool force_stencil, bool updates_current_path, double gradient_norm,
+    double conv_tol)
+{
+    if (rejected_position || current_chain_certificate || force_stencil) {
+        return true;
+    }
+    return updates_current_path && std::isfinite(conv_tol) && conv_tol > 0.0 &&
+           std::isfinite(gradient_norm) && gradient_norm >= 0.0 &&
+           gradient_norm <= conv_tol;
+}
+
 namespace {
 
 double reparametrizationSupportScore(
@@ -4811,6 +4830,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path, refreshAllGpPath, std::move(geodesic_options));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
                 pending_fixed_point_reparam_acquisition;
+            const bool skip_inner_for_pending_acquisition =
+                detail::shouldSkipOieInnerForPendingAcquisition(
+                    pending_fixed_point_reparam_acquisition);
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -4936,7 +4958,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // outer's inner loop. Rebuild is amortised across all inner
             // steps; with k = 16 and 8-image Baker chains the total
             // HvP work is sub-millisecond per outer iter.
-            if (config.lbfgs_sketch_h0_rank > 0 &&
+            if (!skip_inner_for_pending_acquisition &&
+                config.lbfgs_sketch_h0_rank > 0 &&
                 band_objective.positions().size() > 0) {
                 const Eigen::VectorXd x0_band = band_objective.positions();
                 const double eps = config.lbfgs_sketch_h0_eps > 0.0
@@ -5001,10 +5024,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (skip_inner_after_rejected_hook) {
                 inner_exit = "hook_reject";
             }
+            if (skip_inner_for_pending_acquisition) {
+                inner_exit = "pending_acquisition";
+            }
             if (frozen_sweep) {
                 inner_exit = "sweep";
             }
-            if (!skip_inner_after_rejected_hook && !frozen_sweep &&
+            if (!skip_inner_for_pending_acquisition &&
+                !skip_inner_after_rejected_hook && !frozen_sweep &&
                 config.oie_inner_handoff_priority && ci_active) {
                 const int handoff_ci_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
@@ -5041,6 +5068,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             for (; detail::gpInnerIterationAllowed(inner,
                                                    config.max_inner_iter_gp);
                  ++inner) {
+                if (skip_inner_for_pending_acquisition) break;
                 if (skip_inner_for_handoff) break;
                 if (skip_inner_after_rejected_hook) break;
                 if (frozen_sweep) break;
@@ -6325,20 +6353,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // row dropped by the information gate leaves the
                         // image permanently unconfirmed and the sweep
                         // refires the same confirmation until the wall.
-                        const bool force_quiet_witness =
-                            updates_current_path &&
-                            std::isfinite(config.conv_tol) &&
-                            config.conv_tol > 0.0 && g_oracle.size() > 0 &&
-                            g_oracle.norm() <= config.conv_tol;
+                        const double gradient_norm =
+                            g_oracle.size() > 0
+                                ? g_oracle.norm()
+                                : std::numeric_limits<double>::infinity();
+                        // Rejected proposals and force certificates are
+                        // required evidence. The information gate may drop
+                        // ordinary redundant rows, but dropping these rows
+                        // makes the blocked transition replay indefinitely.
                         const bool certificate_row =
-                            oracle_context_batch[k].current_chain_certificate ||
-                            oracle_context_batch[k].force_stencil ||
-                            // A force-quiet chain-position measurement is
-                            // band-maximum certificate evidence (witness or
-                            // counterexample) by the certificate's own
-                            // criterion; dropping it makes the certificate
-                            // verdict flicker with gate decisions.
-                            force_quiet_witness;
+                            detail::shouldForceAdmitOieOracleRow(
+                                rejected_position,
+                                oracle_context_batch[k]
+                                    .current_chain_certificate,
+                                oracle_context_batch[k].force_stencil,
+                                updates_current_path, gradient_norm,
+                                config.conv_tol);
                         session->appendObservation(image_idx, oracle_positions,
                                                    e_oracle, g_oracle,
                                                    certificate_row);
