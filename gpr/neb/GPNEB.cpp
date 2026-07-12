@@ -680,21 +680,9 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     const std::vector<double>& posterior_energy_variance)
 {
     std::vector<int> targets;
-    int triplet_center_idx = ci_candidate_idx;
+    const int triplet_center_idx = ci_candidate_idx;
     if (triplet_center_idx <= 1 || triplet_center_idx >= n_images - 2) {
-        triplet_center_idx = -1;
-        double best_variance = -std::numeric_limits<double>::infinity();
-        for (int i = 2; i < n_images - 2; ++i) {
-            const double variance =
-                i < static_cast<int>(posterior_energy_variance.size())
-                    ? sanitizePosteriorVariance(posterior_energy_variance[i])
-                    : 0.0;
-            if (triplet_center_idx < 0 || variance > best_variance) {
-                triplet_center_idx = i;
-                best_variance = variance;
-            }
-        }
-        if (triplet_center_idx < 0) return targets;
+        return targets;
     }
     auto has_true_current_data = [&](int idx) {
         const bool evaluated = idx >= 0 &&
