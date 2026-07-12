@@ -8320,6 +8320,19 @@ TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
     }
 }
 
+TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_max_force=*/5.3, /*anchor_max_force=*/5.4));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_max_force=*/5.4, /*anchor_max_force=*/5.4));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        /*candidate_max_force=*/5.5, /*anchor_max_force=*/5.4));
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
+        std::numeric_limits<double>::infinity(),
+        /*anchor_max_force=*/5.4));
+}
+
 TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
 {
     auto path = makeHarmonicBand(3);
