@@ -3311,6 +3311,87 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     }
 }
 
+std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
+    const NEBPath& path, const GPNEBConfig& config)
+{
+    if (path.numImages() <= 2) return {};
+    for (int i = 0; i < path.numImages(); ++i) {
+        const auto& image = path.image(i);
+        if (!std::isfinite(image.energy) || !image.positions.allFinite()) {
+            return {};
+        }
+        if (i > 0 && i < path.numImages() - 1 &&
+            (!image.evaluated ||
+             image.gradient.size() != image.positions.size() ||
+             !image.gradient.allFinite())) {
+            return {};
+        }
+    }
+
+    NEBPath candidate = path;
+    candidate.computeNEBForces();
+    bool has_finite_force = false;
+    for (int i = 1; i < candidate.numImages() - 1; ++i) {
+        const Eigen::VectorXd& force = candidate.nebForce(i);
+        if (!force.allFinite()) return {};
+        has_finite_force = has_finite_force || force.squaredNorm() > 0.0;
+    }
+    if (!has_finite_force) return {};
+
+    GlobalLBFGSOptions options;
+    options.memory = config.lbfgs_memory;
+    options.inverse_curvature = config.lbfgs_inverse_curvature;
+    options.finite_difference = 0.0;
+    options.auto_scale = false;
+    options.angle_reset = config.lbfgs_angle_reset;
+
+    NEBBandObjectiveGeodesicOptions geodesic;
+    geodesic.enabled = config.sidpp_geodesic;
+    geodesic.n_atoms = config.n_atoms;
+    geodesic.moving_atoms = config.moving_atoms;
+    geodesic.internal_coordinates =
+        makeGeodesicInternalCoordinatesForPath(candidate, config);
+    if (geodesic.internal_coordinates) {
+        geodesic.internal_trust_per_primitive = internalTrustFromPathSpacing(
+            candidate, *geodesic.internal_coordinates);
+    }
+    geodesic.min_distance_ratio_limit = config.trust_ratio_at_limit;
+
+    NEBBandObjective objective(candidate, [&candidate]() {
+        candidate.computeNEBForces();
+        return true;
+    }, std::move(geodesic));
+    GlobalLBFGSOptimizer optimizer(options);
+    if (!optimizer.step(objective, config.lbfgs_max_move)) return {};
+
+    std::vector<Eigen::VectorXd> proposed(candidate.numImages());
+    for (int i = 0; i < candidate.numImages(); ++i) {
+        proposed[i] = candidate.image(i).positions;
+    }
+    return proposed;
+}
+
+std::vector<Eigen::VectorXd> isolateBandProposalImage(
+    const NEBPath& source,
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    int selected_image)
+{
+    if (selected_image <= 0 || selected_image >= source.numImages() - 1 ||
+        proposed_positions.size() !=
+            static_cast<std::size_t>(source.numImages()) ||
+        proposed_positions[static_cast<std::size_t>(selected_image)].size() !=
+            source.image(selected_image).positions.size()) {
+        return {};
+    }
+    std::vector<Eigen::VectorXd> candidate(source.numImages());
+    for (int i = 0; i < source.numImages(); ++i) {
+        candidate[static_cast<std::size_t>(i)] = source.image(i).positions;
+    }
+    candidate[static_cast<std::size_t>(selected_image)] =
+        proposed_positions[static_cast<std::size_t>(selected_image)];
+    return candidate;
+}
+
 }  // namespace detail
 
 namespace {
