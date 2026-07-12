@@ -4424,6 +4424,31 @@ TEST(GPNEBTest, UncoveredOuterStartDoesNotGrantTrainingTrust)
         proposed, training, trust, trust_threshold));
 }
 
+TEST(GPNEBTest, ReparametrizationProposalPreservesAcceptedBand)
+{
+    gpr::EigenMatrix image_positions(5, 1);
+    image_positions << 0.0, 0.1, 1.0, 1.2, 4.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    path.image(2).energy = 3.5;
+    path.image(2).gradient(0) = -0.25;
+    path.image(2).evaluated = true;
+
+    gpr::neb::GPNEBConfig config;
+    const auto proposed = gpr::neb::detail::proposeReparametrizedBand(
+        path, config, /*anchor_index=*/2);
+
+    ASSERT_EQ(proposed.size(), 5U);
+    EXPECT_TRUE(proposed[2].isApprox(image_positions.row(2).transpose()));
+    EXPECT_FALSE(proposed[1].isApprox(image_positions.row(1).transpose()));
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE(path.image(i).positions.isApprox(
+            image_positions.row(i).transpose()));
+    }
+    EXPECT_DOUBLE_EQ(path.image(2).energy, 3.5);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient(0), -0.25);
+    EXPECT_TRUE(path.image(2).evaluated);
+}
+
 TEST(GPNEBTest, ReparametrizationSelectsFarthestUnsupportedInteriorImage)
 {
     gpr::Observation training;
