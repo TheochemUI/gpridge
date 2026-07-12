@@ -3415,6 +3415,13 @@ std::vector<Eigen::VectorXd> isolateBandProposalImage(
     return candidate;
 }
 
+bool shouldAcceptMeasuredBandCandidate(double candidate_max_force,
+                                       double anchor_max_force) noexcept
+{
+    return std::isfinite(candidate_max_force) &&
+           candidate_max_force < anchor_max_force;
+}
+
 }  // namespace detail
 
 namespace {
@@ -4361,23 +4368,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path, positions,
                     /*preserve_climbing_marker=*/ci_active);
             };
-        auto updateMeasuredAnchor = [&]() {
-            bool all_true = path.numImages() > 2;
-            for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
-                all_true = path.image(i).evaluated;
+        auto measuredBandMaxForce = [](NEBPath& measured_path)
+            -> std::optional<double> {
+            if (measured_path.numImages() <= 2) return std::nullopt;
+            for (int i = 1; i < measured_path.numImages() - 1; ++i) {
+                if (!measured_path.image(i).evaluated) return std::nullopt;
             }
-            if (!all_true) return false;
-
-            path.computeNEBForces();
+            measured_path.computeNEBForces();
             double measured_max_force = 0.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                const double force = path.nebForce(i).norm();
-                if (!std::isfinite(force)) return false;
+            for (int i = 1; i < measured_path.numImages() - 1; ++i) {
+                const double force = measured_path.nebForce(i).norm();
+                if (!std::isfinite(force)) return std::nullopt;
                 measured_max_force = std::max(measured_max_force, force);
             }
-            if (!(measured_max_force < anchor_true_max_force)) return false;
+            return measured_max_force;
+        };
+        auto updateMeasuredAnchor = [&]() {
+            const std::optional<double> measured_max_force =
+                measuredBandMaxForce(path);
+            if (!measured_max_force ||
+                !detail::shouldAcceptMeasuredBandCandidate(
+                    *measured_max_force, anchor_true_max_force)) {
+                return false;
+            }
 
-            anchor_true_max_force = measured_max_force;
+            anchor_true_max_force = *measured_max_force;
             anchor_positions = snapshotPathPositions();
             return true;
         };
@@ -4517,7 +4532,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             None,
             MeasuredChainSweep,
             MeasuredNebStep,
+            MeasuredNebStepRejected,
             Reparameterization,
+            ReparameterizationRejected,
         };
         detail::ProposalAcquisitionTarget pending_fixed_point_acquisition;
         Eigen::VectorXd pending_fixed_point_source_signature;
@@ -4669,8 +4686,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         surrogate_restart_allowed &&
                         (hook_reparam_source_signature.size() == 0 ||
                          detail::positionsCoincide(
-                             current_signature,
-                             hook_reparam_source_signature));
+                             current_signature, hook_reparam_source_signature));
                     if (source_matches) {
                         reparametrizeBandForConfig(path, config,
                                                    hook_reparam_anchor_idx);
@@ -4699,13 +4715,75 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 pending_fixed_point_candidate_positions[i]);
                     }
                     if (all_candidates_observed) {
-                        restorePathPositions(pending_fixed_point_candidate_positions);
-                        fixed_point_applied_kind = pending_fixed_point_kind;
+                        if (pending_fixed_point_kind ==
+                            FixedPointProposalKind::MeasuredChainSweep) {
+                            restorePathPositions(
+                                pending_fixed_point_candidate_positions);
+                            fixed_point_applied_kind =
+                                FixedPointProposalKind::MeasuredChainSweep;
+                        } else {
+                            NEBPath measured_candidate = path;
+                            bool candidate_observations_restored = true;
+                            for (int i = 1;
+                                 i < measured_candidate.numImages() - 1; ++i) {
+                                measured_candidate.image(i).positions =
+                                    pending_fixed_point_candidate_positions
+                                        [static_cast<std::size_t>(i)];
+                                measured_candidate.image(i).evaluated = false;
+                                candidate_observations_restored =
+                                    detail::restoreObservedImageIfPresent(
+                                        training_obs,
+                                        measured_candidate.image(i)) &&
+                                    candidate_observations_restored;
+                            }
+                            const std::optional<double> candidate_max_force =
+                                candidate_observations_restored
+                                    ? measuredBandMaxForce(measured_candidate)
+                                    : std::nullopt;
+                            const bool candidate_improves_anchor =
+                                candidate_max_force &&
+                                detail::shouldAcceptMeasuredBandCandidate(
+                                    *candidate_max_force,
+                                    anchor_true_max_force);
+                            if (candidate_improves_anchor) {
+                                restorePathPositions(
+                                    pending_fixed_point_candidate_positions);
+                                fixed_point_applied_kind =
+                                    pending_fixed_point_kind;
+                            } else {
+                                fixed_point_applied_kind =
+                                    pending_fixed_point_kind ==
+                                            FixedPointProposalKind::
+                                                MeasuredNebStep
+                                        ? FixedPointProposalKind::
+                                              MeasuredNebStepRejected
+                                        : FixedPointProposalKind::
+                                              ReparameterizationRejected;
+                                if (config.verbose && log_rank == 0) {
+                                    const char* candidate_name =
+                                        pending_fixed_point_kind ==
+                                                FixedPointProposalKind::
+                                                    MeasuredNebStep
+                                            ? "measured NEB step"
+                                            : "reparameterization";
+                                    std::cout
+                                        << "[gp_oie] outer=" << outer
+                                        << " fixed-point: rejecting "
+                                        << candidate_name << " max_true_F="
+                                        << (candidate_max_force
+                                                ? *candidate_max_force
+                                                : std::numeric_limits<
+                                                      double>::infinity())
+                                        << " anchor_F=" << anchor_true_max_force
+                                        << std::endl;
+                                }
+                            }
+                        }
                         clearPendingFixedPointCampaign();
                     }
                 }
             }
-                        // Connecting-path ceiling test shared by every acceptance
+            // Connecting-path ceiling test shared by every acceptance
             // branch: the seeded initial band bounds the MEP saddle from
             // above; a certified saddle above it is a stationary point of
             // the wrong channel.
@@ -5000,9 +5078,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None);
-            const bool measured_chain_ready_for_recovery =
+            const bool measured_candidate_ready_for_recovery =
                 fixed_point_applied_kind ==
-                FixedPointProposalKind::MeasuredChainSweep;
+                    FixedPointProposalKind::MeasuredChainSweep ||
+                fixed_point_applied_kind ==
+                    FixedPointProposalKind::MeasuredNebStepRejected ||
+                fixed_point_applied_kind ==
+                    FixedPointProposalKind::ReparameterizationRejected;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -5205,6 +5287,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : fixed_point_applied_kind ==
                             FixedPointProposalKind::MeasuredNebStep
                         ? "measured_step_apply"
+                    : fixed_point_applied_kind ==
+                            FixedPointProposalKind::MeasuredNebStepRejected
+                        ? "measured_step_reject"
+                    : fixed_point_applied_kind == FixedPointProposalKind::
+                                                      ReparameterizationRejected
+                        ? "reparam_reject"
                         : "pending_acquisition";
             }
             if (frozen_sweep) {
@@ -7963,7 +8051,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // non-convergence immediately.
             if (!result.converged && !frozen_sweep &&
                 (!skip_inner_for_pending_acquisition ||
-                 measured_chain_ready_for_recovery) &&
+                 measured_candidate_ready_for_recovery) &&
                 (worst_idx < 0 || !any_oracle_path_update) &&
                 training_obs.R.rows() == outer_start_ntrain) {
                 bool state_unchanged = true;
