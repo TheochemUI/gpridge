@@ -4515,6 +4515,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         enum class FixedPointProposalKind {
             None,
+            MeasuredChainSweep,
             MeasuredNebStep,
             Reparameterization,
         };
@@ -5196,6 +5197,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             FixedPointProposalKind::Reparameterization
                         ? "reparam_apply"
                     : fixed_point_applied_kind ==
+                            FixedPointProposalKind::MeasuredChainSweep
+                        ? "measured_chain_apply"
+                    : fixed_point_applied_kind ==
                             FixedPointProposalKind::MeasuredNebStep
                         ? "measured_step_apply"
                         : "pending_acquisition";
@@ -5717,6 +5721,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                        positions);
                         });
                 };
+            auto fixedPointTpePreferredImage = [&]() {
+                if (config.acquisition != AcquisitionType::TPE) return -1;
+                std::vector<double> energies(path.numImages(), 0.0);
+                std::vector<double> force_norm(path.numImages(), 0.0);
+                for (int i = 0; i < path.numImages(); ++i) {
+                    energies[static_cast<std::size_t>(i)] =
+                        path.image(i).energy;
+                    if (i > 0 && i < path.numImages() - 1) {
+                        force_norm[static_cast<std::size_t>(i)] =
+                            path.nebForce(i).norm();
+                    }
+                }
+                std::vector<double> force_variance(path.numImages(), 0.0);
+                probeChainGradientVariance(&force_variance);
+                return oie::selectTpeOracleTarget(
+                           energies, per_image_var, force_norm,
+                           force_variance,
+                           outer + 1 + config.acquisition_seed_offset)
+                    .image_index;
+            };
             if (!pending_fixed_point_candidate_positions.empty()) {
                 pending_fixed_point_acquisition =
                     selectFixedPointProposalTarget(
@@ -8001,6 +8025,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 pending_fixed_point_kind ==
                                         FixedPointProposalKind::MeasuredNebStep
                                     ? "measured NEB step"
+                                : pending_fixed_point_kind ==
+                                          FixedPointProposalKind::
+                                              MeasuredChainSweep
+                                    ? "measured chain"
                                     : "reparameterization";
                             std::cout
                                 << "[gp_oie] outer=" << outer
@@ -8021,135 +8049,158 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     if (!recurring) {
                         bool recovery_scheduled = false;
-                        if (config.oie_fixed_point_measured_step &&
-                            detail::allInteriorImagesObserved(path,
-                                                              training_obs)) {
-                            std::vector<Eigen::VectorXd> proposed_positions =
-                                detail::proposeMeasuredNebStep(path, config);
-                            const Eigen::Index image_dof =
-                                band_objective.imageDof();
-                            const Eigen::Index expected_size =
-                                static_cast<Eigen::Index>(path.numImages() - 2) *
-                                image_dof;
-                            if (image_dof > 0 &&
-                                proposed_positions.size() ==
-                                    static_cast<std::size_t>(path.numImages())) {
-                                Eigen::VectorXd flat_proposal(expected_size);
-                                bool valid_proposal = expected_size > 0;
-                                for (int i = 1;
-                                     i < path.numImages() - 1 && valid_proposal;
-                                     ++i) {
-                                    const Eigen::VectorXd& image_positions =
-                                        proposed_positions[static_cast<std::size_t>(
-                                            i)];
-                                    valid_proposal =
-                                        image_positions.size() == image_dof;
-                                    if (valid_proposal) {
-                                        flat_proposal.segment(
-                                            static_cast<Eigen::Index>(i - 1) *
-                                                image_dof,
-                                            image_dof) = image_positions;
+                        if (config.oie_fixed_point_measured_step) {
+                            const int preferred_image =
+                                fixedPointTpePreferredImage();
+                            if (!detail::allInteriorImagesObserved(
+                                    path, training_obs)) {
+                                std::vector<Eigen::VectorXd> current_positions =
+                                    snapshotPathPositions();
+                                detail::ProposalAcquisitionTarget target =
+                                    selectFixedPointProposalTarget(
+                                        current_positions, preferred_image);
+                                if (target) {
+                                    pending_fixed_point_acquisition =
+                                        std::move(target);
+                                    pending_fixed_point_source_signature =
+                                        signature;
+                                    pending_fixed_point_candidate_positions =
+                                        std::move(current_positions);
+                                    pending_fixed_point_kind =
+                                        FixedPointProposalKind::
+                                            MeasuredChainSweep;
+                                    recovery_scheduled = true;
+                                    if (config.verbose && log_rank == 0) {
+                                        std::cout
+                                            << "[gp_oie] outer=" << outer
+                                            << " fixed-point: acquiring true "
+                                               "force for current image "
+                                            << pending_fixed_point_acquisition
+                                                   .image_index
+                                            << std::endl;
                                     }
                                 }
-                                if (valid_proposal) {
-                                    (void)projectProposalToOuterTrust(
-                                        flat_proposal);
-                                    for (int i = 1;
-                                         i < path.numImages() - 1; ++i) {
-                                        proposed_positions[static_cast<std::size_t>(
-                                            i)] = flat_proposal.segment(
-                                            static_cast<Eigen::Index>(i - 1) *
-                                                image_dof,
-                                            image_dof);
-                                    }
-
-                                    int preferred_image = -1;
-                                    if (config.acquisition ==
-                                        AcquisitionType::TPE) {
-                                        std::vector<double> energies(
-                                            path.numImages(), 0.0);
-                                        std::vector<double> force_norm(
-                                            path.numImages(), 0.0);
-                                        for (int i = 0;
-                                             i < path.numImages(); ++i) {
-                                            energies[static_cast<std::size_t>(i)] =
-                                                path.image(i).energy;
-                                            if (i > 0 &&
-                                                i < path.numImages() - 1) {
-                                                force_norm[static_cast<std::size_t>(
-                                                    i)] = path.nebForce(i).norm();
-                                            }
+                            } else {
+                                std::vector<Eigen::VectorXd>
+                                    proposed_positions =
+                                        detail::proposeMeasuredNebStep(path,
+                                                                       config);
+                                const Eigen::Index image_dof =
+                                    band_objective.imageDof();
+                                const Eigen::Index expected_size =
+                                    static_cast<Eigen::Index>(path.numImages() -
+                                                              2) *
+                                    image_dof;
+                                if (image_dof > 0 &&
+                                    proposed_positions.size() ==
+                                        static_cast<std::size_t>(
+                                            path.numImages())) {
+                                    Eigen::VectorXd flat_proposal(
+                                        expected_size);
+                                    bool valid_proposal = expected_size > 0;
+                                    for (int i = 1; i < path.numImages() - 1 &&
+                                                    valid_proposal;
+                                         ++i) {
+                                        const Eigen::VectorXd& image_positions =
+                                            proposed_positions
+                                                [static_cast<std::size_t>(i)];
+                                        valid_proposal =
+                                            image_positions.size() == image_dof;
+                                        if (valid_proposal) {
+                                            flat_proposal.segment(
+                                                static_cast<Eigen::Index>(i -
+                                                                          1) *
+                                                    image_dof,
+                                                image_dof) = image_positions;
                                         }
-                                        std::vector<double> force_variance(
-                                            path.numImages(), 0.0);
-                                        probeChainGradientVariance(
-                                            &force_variance);
-                                        preferred_image =
-                                            oie::selectTpeOracleTarget(
-                                                energies, per_image_var,
-                                                force_norm, force_variance,
-                                                outer + 1 +
-                                                    config.acquisition_seed_offset)
-                                                .image_index;
                                     }
-
-                                    detail::ProposalAcquisitionTarget target =
-                                        selectFixedPointProposalTarget(
-                                            proposed_positions,
-                                            preferred_image);
-                                    if (target) {
-                                        std::vector<Eigen::VectorXd> candidate =
-                                            detail::isolateBandProposalImage(
-                                                path, proposed_positions,
-                                                target.image_index);
-                                        if (!candidate.empty()) {
-                                            pending_fixed_point_acquisition =
-                                                std::move(target);
-                                            pending_fixed_point_source_signature =
-                                                signature;
-                                            pending_fixed_point_candidate_positions =
-                                                std::move(candidate);
-                                            pending_fixed_point_kind =
-                                                FixedPointProposalKind::
-                                                    MeasuredNebStep;
-                                            recovery_scheduled = true;
-                                            if (config.verbose && log_rank == 0) {
-                                                std::cout
-                                                    << "[gp_oie] outer=" << outer
-                                                    << " fixed-point: acquiring "
-                                                       "measured NEB step at image "
-                                                    << pending_fixed_point_acquisition
-                                                           .image_index
-                                                    << std::endl;
-                                            }
-                                        }
-                                    } else {
-                                        bool proposal_moves_band = false;
+                                    if (valid_proposal) {
+                                        (void)projectProposalToOuterTrust(
+                                            flat_proposal);
                                         for (int i = 1;
                                              i < path.numImages() - 1; ++i) {
-                                            proposal_moves_band =
-                                                proposal_moves_band ||
-                                                !detail::positionsCoincide(
-                                                    proposed_positions
-                                                        [static_cast<std::size_t>(
-                                                            i)],
-                                                    path.image(i).positions);
+                                            proposed_positions[static_cast<
+                                                std::size_t>(i)] =
+                                                flat_proposal.segment(
+                                                    static_cast<Eigen::Index>(
+                                                        i - 1) *
+                                                        image_dof,
+                                                    image_dof);
                                         }
-                                        if (proposal_moves_band) {
-                                            pending_fixed_point_source_signature =
-                                                signature;
-                                            pending_fixed_point_candidate_positions =
-                                                std::move(proposed_positions);
-                                            pending_fixed_point_kind =
-                                                FixedPointProposalKind::
-                                                    MeasuredNebStep;
-                                            recovery_scheduled = true;
-                                            if (config.verbose && log_rank == 0) {
-                                                std::cout
-                                                    << "[gp_oie] outer=" << outer
-                                                    << " fixed-point: applying "
-                                                       "observed measured NEB step"
-                                                    << std::endl;
+
+                                        detail::ProposalAcquisitionTarget
+                                            target =
+                                                selectFixedPointProposalTarget(
+                                                    proposed_positions,
+                                                    preferred_image);
+                                        if (target) {
+                                            std::vector<Eigen::VectorXd>
+                                                candidate = detail::
+                                                    isolateBandProposalImage(
+                                                        path,
+                                                        proposed_positions,
+                                                        target.image_index);
+                                            if (!candidate.empty()) {
+                                                pending_fixed_point_acquisition =
+                                                    std::move(target);
+                                                pending_fixed_point_source_signature =
+                                                    signature;
+                                                pending_fixed_point_candidate_positions =
+                                                    std::move(candidate);
+                                                pending_fixed_point_kind =
+                                                    FixedPointProposalKind::
+                                                        MeasuredNebStep;
+                                                recovery_scheduled = true;
+                                                if (config.verbose &&
+                                                    log_rank == 0) {
+                                                    std::cout
+                                                        << "[gp_oie] outer="
+                                                        << outer
+                                                        << " fixed-point: "
+                                                           "acquiring "
+                                                           "measured NEB step "
+                                                           "at image "
+                                                        << pending_fixed_point_acquisition
+                                                               .image_index
+                                                        << std::endl;
+                                                }
+                                            }
+                                        } else {
+                                            bool proposal_moves_band = false;
+                                            for (int i = 1;
+                                                 i < path.numImages() - 1;
+                                                 ++i) {
+                                                proposal_moves_band =
+                                                    proposal_moves_band ||
+                                                    !detail::positionsCoincide(
+                                                        proposed_positions
+                                                            [static_cast<
+                                                                std::size_t>(
+                                                                i)],
+                                                        path.image(i)
+                                                            .positions);
+                                            }
+                                            if (proposal_moves_band) {
+                                                pending_fixed_point_source_signature =
+                                                    signature;
+                                                pending_fixed_point_candidate_positions =
+                                                    std::move(
+                                                        proposed_positions);
+                                                pending_fixed_point_kind =
+                                                    FixedPointProposalKind::
+                                                        MeasuredNebStep;
+                                                recovery_scheduled = true;
+                                                if (config.verbose &&
+                                                    log_rank == 0) {
+                                                    std::cout
+                                                        << "[gp_oie] outer="
+                                                        << outer
+                                                        << " fixed-point: "
+                                                           "applying "
+                                                           "observed measured "
+                                                           "NEB step"
+                                                        << std::endl;
+                                                }
                                             }
                                         }
                                     }
