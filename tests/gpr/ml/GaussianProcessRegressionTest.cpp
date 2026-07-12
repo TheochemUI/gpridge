@@ -2780,6 +2780,79 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceSynchronizesPhysicalAndTrainingUnits)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4, observation),
+              Update::Rebuilt);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.2);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4, observation),
+              Update::Unchanged);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceInvalidatesOrRebuildsTrainingFactor)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->updateModelWithFullData(observation);
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4), Update::Updated);
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.8, observation),
+              Update::Rebuilt);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceRejectsInvalidPhysicalVariance)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(
+                  std::numeric_limits<double>::quiet_NaN(), observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(
+                  std::numeric_limits<double>::infinity(), observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.0, observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(-0.1, observation),
+              Update::Invalid);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.05);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        LikelihoodNoiseVarianceFloorUsesPhysicalUnitsWithoutOutputNormalization)
 {
     const gpr::Observation observation =
