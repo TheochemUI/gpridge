@@ -998,7 +998,8 @@ struct ProposalAcquisitionTarget {
 };
 
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
-    const ProposalAcquisitionTarget& pending_acquisition);
+    const ProposalAcquisitionTarget& pending_acquisition,
+    bool candidate_applied = false);
 
 [[nodiscard]] bool shouldForceAdmitOieOracleRow(
     bool rejected_position, bool current_chain_certificate,
