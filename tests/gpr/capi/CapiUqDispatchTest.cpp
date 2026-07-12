@@ -20,10 +20,37 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
+
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/neb/GPNEB.h"
 
 namespace {
+
+struct CapiModelHandles {
+    gpr_atoms_t atoms = nullptr;
+    gpr_model_t model = nullptr;
+
+    ~CapiModelHandles()
+    {
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+};
+
+void initializeTwoAtomModel(CapiModelHandles& handles)
+{
+    handles.atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(handles.atoms, nullptr);
+    handles.model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(handles.model, nullptr);
+
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(handles.model, &config, handles.atoms),
+              GPR_SUCCESS);
+}
 
 TEST(CapiUqDispatch, VersionMatchesMesonProjectVersion)
 {
@@ -63,6 +90,73 @@ TEST(CapiUqDispatch, ModelConfigDefaultsDisableZblPriorMean)
 {
     const gpr_model_config_t c = gpr_model_config_defaults();
     EXPECT_EQ(c.use_zbl_prior_mean, 0);
+}
+
+TEST(CapiUqDispatch, Sigma2SetterRejectsInvalidPhysicalVariance)
+{
+    CapiModelHandles handles;
+    initializeTwoAtomModel(handles);
+
+    double initial_sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_get_sigma2(handles.model, &initial_sigma2),
+              GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_set_sigma2(
+                  handles.model,
+                  std::numeric_limits<double>::quiet_NaN()),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_sigma2(handles.model,
+                                   std::numeric_limits<double>::infinity()),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_sigma2(handles.model, 0.0), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_sigma2(handles.model, -1.0), GPR_ERR_INVALID_ARG);
+
+    double sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_get_sigma2(handles.model, &sigma2), GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(sigma2, initial_sigma2);
+}
+
+TEST(CapiUqDispatch, Sigma2SetterRebuildsTrainedPosterior)
+{
+    CapiModelHandles handles;
+    initializeTwoAtomModel(handles);
+
+    constexpr int n_obs = 2;
+    constexpr int n_coords = 6;
+    const double positions[n_obs * n_coords] = {
+        0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
+    };
+    const double energies[n_obs] = {-1.0, 1.0};
+    const double gradients[n_obs * n_coords] = {};
+    ASSERT_EQ(gpr_model_train(handles.model, positions, energies, gradients,
+                              n_obs, n_coords),
+              GPR_SUCCESS);
+
+    double energy_before = 0.0;
+    double gradient_before[n_coords] = {};
+    ASSERT_EQ(gpr_model_predict(handles.model, positions, &energy_before,
+                                gradient_before, n_coords),
+              GPR_SUCCESS);
+    ASSERT_TRUE(std::isfinite(energy_before));
+    ASSERT_GT(std::abs(energy_before), 0.1);
+
+    constexpr double physical_sigma2 = 1.0e6;
+    ASSERT_EQ(gpr_model_set_sigma2(handles.model, physical_sigma2),
+              GPR_SUCCESS);
+
+    double reported_sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_get_sigma2(handles.model, &reported_sigma2),
+              GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(reported_sigma2, physical_sigma2);
+
+    double energy_after = 0.0;
+    double gradient_after[n_coords] = {};
+    ASSERT_EQ(gpr_model_predict(handles.model, positions, &energy_after,
+                                gradient_after, n_coords),
+              GPR_SUCCESS);
+    ASSERT_TRUE(std::isfinite(energy_after));
+    EXPECT_LT(std::abs(energy_after), 0.1 * std::abs(energy_before));
 }
 
 TEST(CapiUqDispatch, DimerConfigDefaultsUseFixedEmdTrust)
