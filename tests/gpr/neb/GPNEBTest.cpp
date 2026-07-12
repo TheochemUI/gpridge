@@ -4513,6 +4513,56 @@ TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenCandidatesObserved)
     EXPECT_FALSE(target);
 }
 
+TEST(GPNEBTest, BandProposalUsesUnobservedTpePreference)
+{
+    std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.2, 0.0;
+    proposed[3] << 2.8, 0.0;
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        support_metrics = {
+            {0.5,
+             [](int image_index, const Eigen::VectorXd&) {
+                 return static_cast<double>(image_index);
+             }},
+        };
+
+    const auto target =
+        gpr::neb::detail::selectUnobservedBandProposalTarget(
+            proposed, /*preferred_image=*/1, support_metrics,
+            [](int, const Eigen::VectorXd&) { return false; });
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 1);
+    EXPECT_TRUE(target.positions.isApprox(proposed[1]));
+}
+
+TEST(GPNEBTest, BandProposalFallsBackWhenTpePreferenceIsObserved)
+{
+    std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.2, 0.0;
+    proposed[3] << 2.8, 0.0;
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        support_metrics = {
+            {0.5,
+             [](int image_index, const Eigen::VectorXd&) {
+                 return static_cast<double>(image_index);
+             }},
+        };
+
+    const auto target =
+        gpr::neb::detail::selectUnobservedBandProposalTarget(
+            proposed, /*preferred_image=*/1, support_metrics,
+            [](int image_index, const Eigen::VectorXd&) {
+                return image_index == 1;
+            });
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 3);
+    EXPECT_TRUE(target.positions.isApprox(proposed[3]));
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
