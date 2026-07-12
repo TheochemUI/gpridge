@@ -241,5 +241,37 @@ TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
     for (double value : forces) EXPECT_DOUBLE_EQ(value, 2.0);
 }
 
+TEST(PotentialWrapperTest, RouteEnergyUncertaintyToForceChannel)
+{
+    auto source = pot::PotentialWrapper::from_force_with_uncertainty(
+        [](long N, const double*, const int*, double* F, double* U,
+           double* energy_noise, double* force_noise, const double*) {
+            for (long i = 0; i < 3 * N; ++i) F[i] = 5.0;
+            *U = 6.0;
+            *energy_noise = 0.14;
+            *force_noise = 0.02;
+        });
+    auto routed =
+        pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(
+            std::move(source));
+
+    const long N = 1;
+    double R[3] = {1.0, 2.0, 3.0};
+    int atomic_numbers[1] = {1};
+    double forces[3] = {};
+    double energy = 0.0;
+    double energy_noise = -1.0;
+    double force_noise = -1.0;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    routed.forceWithUncertainty(N, R, atomic_numbers, forces, &energy,
+                                &energy_noise, &force_noise, box);
+
+    EXPECT_DOUBLE_EQ(energy, 6.0);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+    EXPECT_DOUBLE_EQ(force_noise, 0.14);
+    for (double value : forces) EXPECT_DOUBLE_EQ(value, 5.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
