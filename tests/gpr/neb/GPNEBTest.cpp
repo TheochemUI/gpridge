@@ -2559,6 +2559,27 @@ TEST(GPNEBTest, MeasuredSecantBacktrackRequiresInteriorForceRoot)
                      .has_value());
 }
 
+TEST(GPNEBTest, MeasuredRecoveryStateLearnsPerImageCurvature)
+{
+    gpr::neb::detail::MeasuredBandRecoveryState state(/*n_images=*/4);
+    Eigen::VectorXd previous_position(1), current_position(1);
+    Eigen::VectorXd previous_force(1), current_force(1);
+    previous_position << 1.0;
+    current_position << 0.5;
+    previous_force << -2.0;
+    current_force << -1.0;
+
+    EXPECT_TRUE(state.observeAcceptedStep(
+        /*image_index=*/2, previous_position, previous_force,
+        current_position, current_force));
+    EXPECT_DOUBLE_EQ(state.inverseCurvature(/*image_index=*/2,
+                                            /*fallback=*/0.01),
+                     0.5);
+    EXPECT_DOUBLE_EQ(state.inverseCurvature(/*image_index=*/1,
+                                            /*fallback=*/0.01),
+                     0.01);
+}
+
 TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
 {
     Eigen::VectorXd initial(1), final_state(1);
