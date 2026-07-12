@@ -4325,6 +4325,49 @@ TEST(GPNEBTest, UncoveredOuterStartDoesNotGrantTrainingTrust)
         proposed, training, trust, trust_threshold));
 }
 
+TEST(GPNEBTest, ReparametrizationSelectsFarthestUnsupportedInteriorImage)
+{
+    gpr::Observation training;
+    training.R.resize(2, 2);
+    training.R << 0.0, 0.0, 1.0, 0.0;
+
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+
+    std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 2.0, 0.0;
+    proposed[3] << 4.0, 0.0;
+
+    const auto target =
+        gpr::neb::detail::selectUnsupportedReparametrizationTarget(
+            proposed, training, trust, /*trust_threshold=*/0.5);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 3);
+    EXPECT_TRUE(target.positions.isApprox(proposed[3]));
+}
+
+TEST(GPNEBTest, ReparametrizationNeedsNoAcquisitionWhenProposalIsTrusted)
+{
+    gpr::Observation training;
+    training.R.resize(3, 2);
+    training.R << 0.0, 0.0, 1.0, 0.0, 2.0, 0.0;
+
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+
+    std::vector<Eigen::VectorXd> proposed(4, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.8, 0.0;
+
+    const auto target =
+        gpr::neb::detail::selectUnsupportedReparametrizationTarget(
+            proposed, training, trust, /*trust_threshold=*/0.5);
+
+    EXPECT_FALSE(target);
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
