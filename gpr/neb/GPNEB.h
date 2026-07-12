@@ -1414,6 +1414,10 @@ private:
 [[nodiscard]] std::vector<double> measuredBandForceProfile(
     const NEBPath& path);
 
+/// Select the force-limiting interior image of a fully measured band.
+/// Returns -1 when any required oracle value is unavailable or non-finite.
+[[nodiscard]] int selectMeasuredBandForceTarget(const NEBPath& path);
+
 [[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
     double candidate_max_force, double anchor_max_force) noexcept;
 

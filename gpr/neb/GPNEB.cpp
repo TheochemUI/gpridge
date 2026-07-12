@@ -3415,7 +3415,9 @@ std::vector<Eigen::VectorXd> isolateBandProposalImage(
     return candidate;
 }
 
-std::vector<double> measuredBandForceProfile(const NEBPath& source)
+namespace {
+
+std::vector<double> measuredBandForceNorms(const NEBPath& source)
 {
     if (source.numImages() <= 2) return {};
     for (int i = 0; i < source.numImages(); ++i) {
@@ -3433,15 +3435,34 @@ std::vector<double> measuredBandForceProfile(const NEBPath& source)
 
     NEBPath measured = source;
     measured.computeNEBForces();
-    std::vector<double> profile;
-    profile.reserve(static_cast<std::size_t>(measured.numImages() - 2));
+    std::vector<double> force_norms;
+    force_norms.reserve(static_cast<std::size_t>(measured.numImages() - 2));
     for (int i = 1; i < measured.numImages() - 1; ++i) {
         const double force = measured.nebForce(i).norm();
         if (!std::isfinite(force)) return {};
-        profile.push_back(force);
+        force_norms.push_back(force);
     }
+    return force_norms;
+}
+
+}  // namespace
+
+std::vector<double> measuredBandForceProfile(const NEBPath& source)
+{
+    std::vector<double> profile = measuredBandForceNorms(source);
     std::sort(profile.begin(), profile.end(), std::greater<double>());
     return profile;
+}
+
+int selectMeasuredBandForceTarget(const NEBPath& source)
+{
+    const std::vector<double> force_norms = measuredBandForceNorms(source);
+    if (force_norms.empty()) return -1;
+    return static_cast<int>(
+               std::distance(force_norms.begin(),
+                             std::max_element(force_norms.begin(),
+                                              force_norms.end()))) +
+           1;
 }
 
 bool shouldAcceptMeasuredBandCandidate(double candidate_max_force,
