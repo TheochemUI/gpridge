@@ -476,6 +476,47 @@ double denseLocalLooReferenceAllPoints(
     return total + eprior;
 }
 
+gpr::Observation makeLikelihoodNoiseFloorObservation(
+    const gpr::EigenMatrix& positions)
+{
+    gpr::Observation observation;
+    observation.R = positions.topRows(2);
+    observation.E.resize(2, 1);
+    observation.E << -1.0, 1.0;
+    observation.G.resize(2, positions.cols());
+    observation.G.setZero();
+    return observation;
+}
+
+void configureLikelihoodNoiseFloorModel(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const gpr::Observation& observation,
+    const gpr::AtomsConfiguration& conf_info,
+    const bool disable_output_normalization, const double physical_sigma2,
+    const double training_sigma2)
+{
+    gpr::InputParameters input_parameters;
+    input_parameters.gp_sigma2.value = physical_sigma2;
+    input_parameters.sigma2.value = training_sigma2;
+    input_parameters.jitter_sigma2.value = 0.0;
+    input_parameters.magnSigma2.value = 1.0;
+    input_parameters.constSigma2.value = 0.0;
+    model.initialize(input_parameters, conf_info);
+    model.setDisableOutputNormalization(disable_output_normalization);
+    model.setHyperparameters(observation, conf_info, false, false, false);
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.sigma2 = physical_sigma2;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    model.setParameters(gpr_parameters);
+    model.getLikGaussian().setSigma2(training_sigma2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setOnes();
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+}
+
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -2724,48 +2765,102 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       LikelihoodNoiseVarianceFloorSyncsMirrorAndRebuildsOnlyWhenRaised)
+       LikelihoodNoiseVarianceFloorUsesTrainingUnitsWithOutputNormalization)
 {
-    gpr::Observation observation;
-    observation.R = x1.topRows(2);
-    observation.E.resize(2, 1);
-    observation.G.resize(2, x1.cols());
-    observation.E << 0.0, 370.498489473903e-006;
-    observation.G.setZero();
-
-    gpr::GPRSetup gpr_parameters;
-    gpr_parameters.jitter_sigma2 = 0.0;
-    gpr_parameters.sigma2 = 1.0e-8;
-    this->setParameters(gpr_parameters);
-    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
-    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
-        1.01550784341955e+000;
-    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
-        31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
-    this->getConstantCovarianceFunction().setConstSigma2(1.0);
-    this->getLikGaussian().setSigma2(1.0e-8);
-
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
     this->resetFullDataRebuildCountersForTesting();
-    const double floor_sigma2 = 4.0e-6;
 
-    EXPECT_TRUE(
-        this->applyLikelihoodNoiseVarianceFloor(floor_sigma2, observation));
-    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), floor_sigma2);
-    EXPECT_DOUBLE_EQ(this->getSigma2(), floor_sigma2);
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.4, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.2);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorUsesPhysicalUnitsWithoutOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, true,
+                                       0.05, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.4, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4);
     EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
 
     this->resetFullDataRebuildCountersForTesting();
-    this->getLikGaussian().setSigma2(9.0e-6);
-    gpr_parameters.sigma2 = 9.0e-6;
-    this->setParameters(gpr_parameters);
-
-    EXPECT_FALSE(
-        this->applyLikelihoodNoiseVarianceFloor(floor_sigma2, observation));
-    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 9.0e-6);
-    EXPECT_DOUBLE_EQ(this->getSigma2(), 9.0e-6);
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4);
     EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorRejectsInvalidPhysicalVariance)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(
+        std::numeric_limits<double>::quiet_NaN(), observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(
+        std::numeric_limits<double>::infinity(), observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.0, observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(-0.1, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.05);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorSynchronizesStalePhysicalMirrorAndRebuilds)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.25, 0.25);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.5);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.25);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseParameterKeepsPhysicalMirrorWithOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    Eigen::VectorXd parameters(4);
+    parameters << 0.0, 0.0, 0.0, std::log(0.25);
+
+    this->setParameters(parameters);
+
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.25);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.5);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseFallbackUsesTrainingUnitsWithOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.5, 0.25);
+    this->getLikGaussian().setSigma2(0.0);
+
+    EXPECT_DOUBLE_EQ(this->likelihoodNoiseVariance(), 0.25);
 }
 
 TEST_F(GaussianProcessRegressionTest,
