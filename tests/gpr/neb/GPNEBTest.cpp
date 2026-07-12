@@ -2580,6 +2580,25 @@ TEST(GPNEBTest, MeasuredRecoveryStateLearnsPerImageCurvature)
                      0.01);
 }
 
+TEST(GPNEBTest, MeasuredBandCommitPreservesOracleState)
+{
+    gpr::EigenMatrix positions(3, 1);
+    positions << 0.0, 1.0, 2.0;
+    gpr::neb::NEBPath accepted(positions, 0.1);
+    gpr::neb::NEBPath candidate = accepted;
+    candidate.image(1).positions << 1.25;
+    candidate.image(1).energy = 3.5;
+    candidate.image(1).gradient(0) = -0.5;
+    candidate.image(1).evaluated = true;
+
+    ASSERT_TRUE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
+                                                               candidate));
+    EXPECT_DOUBLE_EQ(accepted.image(1).positions(0), 1.25);
+    EXPECT_DOUBLE_EQ(accepted.image(1).energy, 3.5);
+    EXPECT_DOUBLE_EQ(accepted.image(1).gradient(0), -0.5);
+    EXPECT_TRUE(accepted.image(1).evaluated);
+}
+
 TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
 {
     Eigen::VectorXd initial(1), final_state(1);
