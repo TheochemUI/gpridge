@@ -1409,6 +1409,9 @@ private:
     const std::vector<Eigen::VectorXd>& proposed_positions,
     int selected_image);
 
+[[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
+    double candidate_max_force, double anchor_max_force) noexcept;
+
 }  // namespace detail
 
 /**
