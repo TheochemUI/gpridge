@@ -1412,6 +1412,10 @@ private:
 [[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
     double candidate_max_force, double anchor_max_force) noexcept;
 
+[[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
+    const std::vector<double>& candidate_force_profile,
+    const std::vector<double>& anchor_force_profile) noexcept;
+
 }  // namespace detail
 
 /**
