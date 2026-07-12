@@ -3627,6 +3627,32 @@ TEST(GPNEBTest, OieRejectedProposalRequestsForceQuality)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
+TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
+{
+    gpr::neb::detail::ProposalAcquisitionTarget pending;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(pending));
+
+    pending.image_index = 2;
+    pending.positions = Eigen::VectorXd::Ones(3);
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(pending));
+}
+
+TEST(GPNEBTest, RejectedProposalOracleRowRequiresDurableAdmission)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
+        /*rejected_position=*/true,
+        /*current_chain_certificate=*/false, /*force_stencil=*/false,
+        /*updates_current_path=*/false, /*gradient_norm=*/10.0,
+        /*conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
+        /*rejected_position=*/false,
+        /*current_chain_certificate=*/false, /*force_stencil=*/false,
+        /*updates_current_path=*/false, /*gradient_norm=*/10.0,
+        /*conv_tol=*/0.05));
+}
+
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
