@@ -193,5 +193,53 @@ TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(legacy_variance, 0.03);
 }
 
+TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
+{
+    int geometry_calls = 0;
+    int uncertainty_calls = 0;
+    auto geometry = pot::PotentialWrapper::from_force_with_uncertainty(
+        [&geometry_calls](long N, const double*, const int*, double* F,
+                          double* U, double* energy_noise,
+                          double* force_noise, const double*) {
+            ++geometry_calls;
+            for (long i = 0; i < 3 * N; ++i) F[i] = 2.0;
+            *U = 4.0;
+            *energy_noise = 0.01;
+            *force_noise = 0.08;
+        });
+    auto uncertainty = pot::PotentialWrapper::from_force_with_uncertainty(
+        [&uncertainty_calls](long N, const double*, const int*, double* F,
+                             double* U, double* energy_noise,
+                             double* force_noise, const double*) {
+            ++uncertainty_calls;
+            for (long i = 0; i < 3 * N; ++i) F[i] = -7.0;
+            *U = 9.0;
+            *energy_noise = 0.2;
+            *force_noise = 0.3;
+        });
+    auto composed =
+        pot::PotentialWrapper::composeGeometryAndEnergyUncertainty(
+            std::move(geometry), std::move(uncertainty));
+
+    const long N = 1;
+    double R[3] = {1.0, 2.0, 3.0};
+    int atomic_numbers[1] = {1};
+    double forces[3] = {};
+    double energy = 0.0;
+    double energy_noise = 0.0;
+    double force_noise = 0.0;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    composed.forceWithUncertainty(N, R, atomic_numbers, forces, &energy,
+                                  &energy_noise, &force_noise, box);
+
+    EXPECT_EQ(geometry_calls, 1);
+    EXPECT_EQ(uncertainty_calls, 1);
+    EXPECT_DOUBLE_EQ(energy, 4.0);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.2);
+    EXPECT_DOUBLE_EQ(force_noise, 0.08);
+    for (double value : forces) EXPECT_DOUBLE_EQ(value, 2.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
