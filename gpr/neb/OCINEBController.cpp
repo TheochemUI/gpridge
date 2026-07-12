@@ -1203,6 +1203,16 @@ bool shouldCommitMmfObservation(const Eigen::VectorXd& positions,
                                       max_displacement);
 }
 
+bool shouldHarvestRejectedMmfObservation(
+    bool helped, bool trusted_recovery_advanced,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
+    const gpr::AtomsConfiguration& atoms_config, double max_displacement)
+{
+    return !helped && !trusted_recovery_advanced &&
+           shouldCommitMmfObservation(positions, anchor, atoms_config,
+                                      max_displacement);
+}
+
 }  // namespace detail
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
@@ -2412,9 +2422,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    // Full dimer trajectories are harvested only on true Helped. Accepted
-    // recovery handbacks contribute the single true phase row that becomes the
-    // chain state; restore-rejects do not contribute rows.
+    // Accurate dimer rows remain useful even when their geometry is rejected.
+    // Helped commits its trajectory, trusted recovery certifies the accepted
+    // chain row, and restore-reject commits only rows inside the local-spacing
+    // trust ball as non-certificate observations.
     const bool harvest_helped_trajectory = result.status == MMFStatus::Helped;
     if (harvest_helped_trajectory) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
@@ -2440,6 +2451,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             session.appendObservation(ci_image_idx, accepted.positions,
                                       accepted.energy, accepted.gradient,
                                       /*certificate_row=*/true);
+        }
+    } else {
+        for (const StagedDimerObservation& staged:
+             staged_dimer_observations) {
+            if (!detail::shouldHarvestRejectedMmfObservation(
+                    harvest_helped_trajectory,
+                    result.trusted_recovery_advanced, staged.positions,
+                    savedPositions, session.atoms_config,
+                    recovery_disp_cap)) {
+                continue;
+            }
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient,
+                                      /*certificate_row=*/false);
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {
