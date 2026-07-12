@@ -615,7 +615,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     int ci_candidate_idx, int n_images,
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
-    const std::vector<double>& posterior_energy_variance);
+    const std::vector<double>& posterior_energy_variance,
+    bool activation_force_ready = true);
 
 [[nodiscard]] double oieCurrentTrueForceCertificate(
     const NEBPath& path, const std::vector<char>& image_evaluated,
