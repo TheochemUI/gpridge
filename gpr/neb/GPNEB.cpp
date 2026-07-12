@@ -3936,6 +3936,23 @@ void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
 
 }  // namespace
 
+namespace detail {
+
+std::vector<Eigen::VectorXd> proposeReparametrizedBand(
+    const NEBPath& accepted_path, const GPNEBConfig& config, int anchor_index)
+{
+    NEBPath candidate = accepted_path;
+    reparametrizeBandForConfig(candidate, config, anchor_index);
+    std::vector<Eigen::VectorXd> proposed_positions(candidate.numImages());
+    for (int i = 0; i < candidate.numImages(); ++i) {
+        proposed_positions[static_cast<std::size_t>(i)] =
+            candidate.image(i).positions;
+    }
+    return proposed_positions;
+}
+
+}  // namespace detail
+
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
                   const GPNEBConfig& config, ActiveLearningSession* session)
@@ -4804,10 +4821,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     case detail::OieRelaxationRestartSource::CurrentPath:
                         break;
                 }
-                // A retained hook motion changes a local climbing-image
-                // geometry without moving its neighbours. Redistributing the
-                // next relaxation start in the same metric as geodesic SIDPP
-                // keeps the band parametrization tied to molecular distances.
+                // A retained hook motion can leave its neighbours poorly
+                // distributed. Build the redistribution as a trial band;
+                // oracle acquisition and measured-force acceptance below own
+                // every mutation of the accepted path.
                 if (hook_reparam_pending) {
                     const Eigen::VectorXd current_signature =
                         interiorPositionSignature();
@@ -4816,10 +4833,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (hook_reparam_source_signature.size() == 0 ||
                          detail::positionsCoincide(
                              current_signature, hook_reparam_source_signature));
-                    if (source_matches) {
-                        reparametrizeBandForConfig(path, config,
-                                                   hook_reparam_anchor_idx);
-                        measured_band_recovery.reset();
+                    if (source_matches &&
+                        pending_fixed_point_candidate_positions.empty()) {
+                        std::vector<Eigen::VectorXd> proposed_positions =
+                            detail::proposeReparametrizedBand(
+                                path, config, hook_reparam_anchor_idx);
+                        bool proposal_moves_band = false;
+                        for (int i = 1; i < path.numImages() - 1; ++i) {
+                            proposal_moves_band =
+                                proposal_moves_band ||
+                                !detail::positionsCoincide(
+                                    path.image(i).positions,
+                                    proposed_positions[static_cast<std::size_t>(
+                                        i)]);
+                        }
+                        if (proposal_moves_band) {
+                            pending_fixed_point_source_signature =
+                                current_signature;
+                            pending_fixed_point_candidate_positions =
+                                std::move(proposed_positions);
+                            pending_fixed_point_kind =
+                                FixedPointProposalKind::Reparameterization;
+                        }
                     }
                     hook_reparam_pending = false;
                     hook_reparam_anchor_idx = -1;
@@ -6052,7 +6087,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pending_fixed_point_acquisition =
                     selectFixedPointProposalTarget(
                         pending_fixed_point_candidate_positions,
-                        /*preferred_image=*/-1);
+                        fixedPointTpePreferredImage());
                 rejected_proposal_acquisition =
                     pending_fixed_point_acquisition;
             }
@@ -7769,6 +7804,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                                     true)) {
                         hook_reparam_pending = true;
                         hook_reparam_anchor_idx = conv_ci_idx;
+                        hook_reparam_source_signature =
+                            interiorPositionSignature();
                     }
                     frozen_sweep = false;
                     band_optimizer.reset();
@@ -8084,6 +8121,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                           hook_moved_chain)) {
                     hook_reparam_pending = true;
                     hook_reparam_anchor_idx = hook_ci_idx;
+                    hook_reparam_source_signature =
+                        interiorPositionSignature();
                 }
                 const Eigen::VectorXd hook_ci_force_vector =
                     (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1)
@@ -8104,6 +8143,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                                         true)) {
                             hook_reparam_pending = true;
                             hook_reparam_anchor_idx = hook_ci_idx;
+                            hook_reparam_source_signature =
+                                interiorPositionSignature();
                         }
                         frozen_sweep = false;
                         band_optimizer.reset();
@@ -8548,17 +8589,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // live band remains unchanged. Geometry and posterior
                         // support rank the next candidate; explicit oracle
                         // rows authorize the redistribution.
-                        NEBPath reparam_candidate = path;
                         const int reparam_anchor = ci_active ? fp_ci : -1;
-                        reparametrizeBandForConfig(
-                            reparam_candidate, config, reparam_anchor);
-                        std::vector<Eigen::VectorXd> proposed_positions(
-                            reparam_candidate.numImages());
-                        for (int i = 0; i < reparam_candidate.numImages();
-                             ++i) {
-                            proposed_positions[i] =
-                                reparam_candidate.image(i).positions;
-                        }
+                        std::vector<Eigen::VectorXd> proposed_positions =
+                            detail::proposeReparametrizedBand(
+                                path, config, reparam_anchor);
                         detail::ProposalAcquisitionTarget unobserved_target =
                             selectFixedPointProposalTarget(
                                 proposed_positions,
