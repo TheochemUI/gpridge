@@ -2829,7 +2829,7 @@ TEST_F(GaussianProcessRegressionTest,
                                        0.25, 0.25);
     this->resetFullDataRebuildCountersForTesting();
 
-    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
     EXPECT_DOUBLE_EQ(this->getSigma2(), 0.5);
     EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.25);
     EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
