@@ -722,8 +722,10 @@ std::vector<int> selectOieActivationTripletOracleTargets(
 
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
                                     int accepted_inner_steps,
-                                    double relaxed_gp_force)
+                                    double relaxed_gp_force,
+                                    bool measured_reparam_restart_protected)
 {
+    if (measured_reparam_restart_protected) return false;
     if (inner_exit == nullptr) return false;
     if (std::strcmp(inner_exit, "converged") == 0) return true;
     if (!ci_active) return false;
@@ -4255,6 +4257,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path, positions,
                     /*preserve_climbing_marker=*/ci_active);
             };
+        auto updateMeasuredAnchor = [&]() {
+            bool all_true = path.numImages() > 2;
+            for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
+                all_true = path.image(i).evaluated;
+            }
+            if (!all_true) return false;
+
+            path.computeNEBForces();
+            double measured_max_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double force = path.nebForce(i).norm();
+                if (!std::isfinite(force)) return false;
+                measured_max_force = std::max(measured_max_force, force);
+            }
+            if (!(measured_max_force < anchor_true_max_force)) return false;
+
+            anchor_true_max_force = measured_max_force;
+            anchor_positions = snapshotPathPositions();
+            return true;
+        };
         const std::vector<Eigen::VectorXd> initial_relaxation_positions =
             snapshotPathPositions();
         // Best-path restart (CatLearn ML-NEB analog,
@@ -4280,6 +4302,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_climb_positions = false;
         bool have_best_climb_positions = false;
         bool latest_climb_from_drift = false;
+        // A force-improving, fully measured reparametrized band owns the
+        // restart anchor. Surrogate-only snapshots cannot displace it.
+        bool measured_reparam_restart_protected = false;
         bool hook_reparam_pending = false;
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
@@ -4459,12 +4484,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // regardless, so curvature pairs never carry across the
                 // restart.
                 //
+                const bool surrogate_restart_allowed =
+                    !measured_reparam_restart_protected;
                 const bool use_drift_climb_restart =
+                    surrogate_restart_allowed &&
                     detail::shouldPreferLatestOieClimbRestart(
                         ci_active, have_latest_climb_positions,
                         latest_climb_from_drift);
                 const bool use_best_climb_restart =
-                    !use_drift_climb_restart &&
+                    surrogate_restart_allowed && !use_drift_climb_restart &&
                     detail::shouldUseOieBestClimbRestart(
                         ci_active, have_best_climb_positions,
                         best_climb_oracle_force, last_outer_oracle_force,
@@ -4478,20 +4506,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // prefer latest_climb then latest_equal / best_path in the
                 // restore chain below.
                 const bool use_best_restart =
-                    !use_drift_climb_restart && !use_best_climb_restart &&
+                    surrogate_restart_allowed && !use_drift_climb_restart &&
+                    !use_best_climb_restart &&
                     detail::shouldUseBestPathRestart(best_oracle_force,
                                                      last_outer_oracle_force);
-                const bool use_latest_climb = use_drift_climb_restart ||
-                                              (!use_best_climb_restart &&
-                                               !use_best_restart && ci_active &&
-                                               have_latest_climb_positions);
+                const bool use_latest_climb =
+                    surrogate_restart_allowed &&
+                    (use_drift_climb_restart ||
+                     (!use_best_climb_restart && !use_best_restart &&
+                      ci_active && have_latest_climb_positions));
                 const bool use_latest_equal = !use_latest_climb && ci_active &&
+                                              surrogate_restart_allowed &&
                                               have_latest_equal_positions;
                 const detail::OieRelaxationRestartSource restart_source =
                     detail::selectOieRelaxationRestartSource(
                         frozen_sweep, use_best_climb_restart, use_best_restart,
                         use_latest_climb, use_latest_equal,
-                        !best_path_positions.empty(),
+                        surrogate_restart_allowed &&
+                            !best_path_positions.empty(),
                         !anchor_positions.empty());
                 switch (restart_source) {
                     case detail::OieRelaxationRestartSource::BestClimb:
@@ -4522,9 +4554,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const Eigen::VectorXd current_signature =
                         interiorPositionSignature();
                     const bool source_matches =
-                        hook_reparam_source_signature.size() == 0 ||
-                        detail::positionsCoincide(
-                            current_signature, hook_reparam_source_signature);
+                        surrogate_restart_allowed &&
+                        (hook_reparam_source_signature.size() == 0 ||
+                         detail::positionsCoincide(
+                             current_signature,
+                             hook_reparam_source_signature));
                     if (source_matches) {
                         reparametrizeBandForConfig(path, config,
                                                    hook_reparam_anchor_idx);
@@ -5448,29 +5482,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // that anchored torn states. The frozen sweeps and full-band
             // confirmations produce exactly the fully-true states this
             // update consumes.
-            {
-                bool all_true = path.numImages() > 2;
-                for (int i = 1; i < path.numImages() - 1 && all_true; ++i) {
-                    all_true = path.image(i).evaluated;
-                }
-                if (all_true) {
-                    path.computeNEBForces();
-                    double tmax = 0.0;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        const double f = path.nebForce(i).norm();
-                        if (std::isfinite(f)) tmax = std::max(tmax, f);
-                    }
-                    if (tmax < anchor_true_max_force) {
-                        anchor_true_max_force = tmax;
-                        anchor_positions.clear();
-                        anchor_positions.reserve(path.numImages());
-                        for (int i = 0; i < path.numImages(); ++i) {
-                            anchor_positions.push_back(
-                                path.image(i).positions);
-                        }
-                    }
-                }
-            }
+            (void)updateMeasuredAnchor();
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze
@@ -5482,7 +5494,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool retain_restart_snapshot =
                 detail::shouldRetainOieRestartSnapshot(ci_active, inner_exit,
                                                        accepted_inner_steps,
-                                                       relaxed_gp_force);
+                                                       relaxed_gp_force,
+                                                       measured_reparam_restart_protected);
             if (!ci_active && retain_restart_snapshot) {
                 latest_equal_positions = snapshotPathPositions();
                 have_latest_equal_positions = true;
@@ -6547,14 +6560,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // while retaining oracle data installed on the accepted band.
             (void)refreshGpPath(/*preserve_evaluated=*/true);
             detail::refreshOieClimbingImageMarker(ci_active, path);
+            const bool measured_anchor_improved = updateMeasuredAnchor();
             if (fixed_point_reparam_applied_this_outer) {
-                if (ci_active) {
-                    recordLatestClimbRestartSnapshot(
-                        detail::selectOieClimbingImageIndex(ci_active, path),
-                        /*from_drift=*/false);
-                } else {
-                    latest_equal_positions = snapshotPathPositions();
-                    have_latest_equal_positions = true;
+                if (measured_anchor_improved) {
+                    if (ci_active) {
+                        recordLatestClimbRestartSnapshot(
+                            detail::selectOieClimbingImageIndex(ci_active,
+                                                               path),
+                            /*from_drift=*/false);
+                    } else {
+                        latest_equal_positions = snapshotPathPositions();
+                        have_latest_equal_positions = true;
+                    }
+                    measured_reparam_restart_protected = true;
                 }
             }
 
@@ -7849,6 +7867,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                          "saddle (ci_force="
                                       << fp_ci_force
                                       << " < tol=" << fp_noise_tol << ")\n";
+                        }
+                        break;
+                    }
+                    if (measured_reparam_restart_protected) {
+                        if (config.verbose && log_rank == 0) {
+                            std::cout
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point: measured reparametrization "
+                                   "anchor remains unconverged"
+                                << std::endl;
                         }
                         break;
                     }
