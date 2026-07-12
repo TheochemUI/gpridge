@@ -1048,6 +1048,12 @@ struct ReparametrizationSupportMetric {
 using ReparametrizationObservationPredicate =
     std::function<bool(int, const Eigen::VectorXd&)>;
 
+/// Build a redistributed-band proposal without mutating the accepted path.
+/// The optional anchor remains fixed in the proposal.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeReparametrizedBand(
+    const NEBPath& accepted_path, const GPNEBConfig& config,
+    int anchor_index = -1);
+
 [[nodiscard]] ProposalAcquisitionTarget
 selectUnobservedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
