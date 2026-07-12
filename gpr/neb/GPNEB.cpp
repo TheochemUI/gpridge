@@ -3422,6 +3422,24 @@ bool shouldAcceptMeasuredBandCandidate(double candidate_max_force,
            candidate_max_force < anchor_max_force;
 }
 
+bool shouldAcceptMeasuredBandCandidate(
+    const std::vector<double>& candidate_force_profile,
+    const std::vector<double>& anchor_force_profile) noexcept
+{
+    if (candidate_force_profile.empty() ||
+        candidate_force_profile.size() != anchor_force_profile.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < candidate_force_profile.size(); ++i) {
+        const double candidate = candidate_force_profile[i];
+        const double anchor = anchor_force_profile[i];
+        if (!std::isfinite(candidate) || std::isnan(anchor)) return false;
+        if (candidate < anchor) return true;
+        if (candidate > anchor) return false;
+    }
+    return false;
+}
+
 }  // namespace detail
 
 namespace {
