@@ -828,6 +828,25 @@ TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
     EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
 }
 
+TEST(GPNEBTest, CurrentChainObservationRecordsGeometryCertificate)
+{
+    gpr::neb::ActiveLearningSession session;
+    Eigen::VectorXd position(2);
+    Eigen::VectorXd gradient(2);
+    position << 0.25, -0.5;
+    gradient << 1.5, -2.0;
+
+    session.appendCurrentChainObservation(/*image_idx=*/2, position,
+                                          /*energy=*/3.0, gradient,
+                                          /*certificate_row=*/true);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_TRUE(session.hasCurrentChainCertificate(2, position));
+    Eigen::VectorXd moved = position;
+    moved(0) += 0.1;
+    EXPECT_FALSE(session.hasCurrentChainCertificate(2, moved));
+}
+
 TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
 {
     gpr::neb::ActiveLearningSession session;
