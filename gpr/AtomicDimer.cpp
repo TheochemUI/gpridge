@@ -1064,7 +1064,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     trans_info.num_cg_iter = middle_point.R.cols();
     trans_info.num_lbfgs_iter = middle_point.R.cols();
 
-    for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner; ++inner_iter) {
+    for (inner_iter = 0;
+         gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
+         ++inner_iter) {
         log_man << " Inner relaxation iteration: " << inner_iter << "\n";
 
         // Calculate approximated energy and gradient at the middle point
@@ -1091,7 +1093,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
         // Stop the relaxation phase if maximum number of inner iterations
         // reached
-        if (inner_iter == max_iter_new_pairs.inner - 1) {
+        if (max_iter_new_pairs.inner > 0 &&
+            inner_iter == max_iter_new_pairs.inner - 1) {
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
