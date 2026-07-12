@@ -1528,6 +1528,20 @@ double oieCurrentTrueForceCertificate(
                                   : std::numeric_limits<double>::infinity();
 }
 
+double oieActivationForceEstimate(const NEBPath& path)
+{
+    double max_force = 0.0;
+    bool has_force = false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double force = path.nebForce(i).norm();
+        if (!std::isfinite(force) || force < 0.0) continue;
+        has_force = true;
+        max_force = std::max(max_force, force);
+    }
+    return has_force ? max_force
+                     : std::numeric_limits<double>::infinity();
+}
+
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                          double conv_tol, double inner_conv_tol,
                          const char* inner_exit)
@@ -6334,13 +6348,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     any_var ? chain_max
                             : std::numeric_limits<double>::quiet_NaN();
             }
-            const double current_true_activation_force =
-                detail::oieCurrentTrueForceCertificate(path, image_evaluated,
-                                                       image_observed_current);
+            const double current_activation_force =
+                detail::oieActivationForceEstimate(path);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
-                    config, path, ci_active, outer,
-                    current_true_activation_force, f0_baseline,
+                    config, path, ci_active, outer, current_activation_force,
+                    f0_baseline,
                     ci_candidate_variance, per_image_var, config.ucb_kappa,
                     uncertainty_threshold);
             ci_active = activation_state.ci_active;
@@ -6414,7 +6427,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // converge via CI.
             const bool ci_activation_force_ready =
                 detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, current_true_activation_force,
+                    config, ci_active, outer, current_activation_force,
                     f0_baseline, ci_candidate_variance);
             const auto ci_activation_triplet_targets =
                 !ci_active
@@ -6429,7 +6442,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : ci_activation_triplet_targets.front();
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
-                    config, ci_active, outer, current_true_activation_force,
+                    config, ci_active, outer, current_activation_force,
                     f0_baseline) ||
                 ci_activation_triplet_idx > 0;
             const int ci_activation_priority_idx =
@@ -7106,8 +7119,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             const double ci_activation_oracle_force =
-                detail::oieCurrentTrueForceCertificate(path, image_evaluated,
-                                                       image_observed_current);
+                detail::oieActivationForceEstimate(path);
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
             const bool ci_was_active = ci_active;
