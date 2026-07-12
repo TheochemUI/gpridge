@@ -8345,6 +8345,26 @@ TEST(GPNEBTest, FixedPointCandidateUsesLexicographicMeasuredForceProfile)
         /*candidate_force_profile=*/anchor, anchor));
 }
 
+TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
+{
+    auto path = makeHarmonicBand(3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
+    std::vector<double> expected;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        expected.push_back(path.nebForce(i).norm());
+    }
+    std::sort(expected.begin(), expected.end(), std::greater<double>());
+
+    const auto profile = gpr::neb::detail::measuredBandForceProfile(path);
+
+    EXPECT_EQ(profile, expected);
+    path.image(2).evaluated = false;
+    EXPECT_TRUE(gpr::neb::detail::measuredBandForceProfile(path).empty());
+}
+
 TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
 {
     auto path = makeHarmonicBand(3);
