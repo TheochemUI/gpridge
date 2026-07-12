@@ -4800,6 +4800,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 pending_fixed_point_candidate_positions[i]);
                     }
                     if (all_candidates_observed) {
+                        bool candidate_followup_scheduled = false;
                         if (pending_fixed_point_kind ==
                             FixedPointProposalKind::MeasuredChainSweep) {
                             restorePathPositions(
@@ -4842,32 +4843,104 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 fixed_point_applied_kind =
                                     pending_fixed_point_kind;
                             } else {
-                                fixed_point_applied_kind =
-                                    pending_fixed_point_kind ==
-                                            FixedPointProposalKind::
-                                                MeasuredNebStep
-                                        ? FixedPointProposalKind::
-                                              MeasuredNebStepRejected
-                                        : FixedPointProposalKind::
-                                              ReparameterizationRejected;
-                                if (config.verbose && log_rank == 0) {
-                                    const char* candidate_name =
+                                int moved_image = -1;
+                                if (pending_fixed_point_kind ==
+                                    FixedPointProposalKind::MeasuredNebStep) {
+                                    for (int i = 1;
+                                         i < path.numImages() - 1; ++i) {
+                                        if (detail::positionsCoincide(
+                                                path.image(i).positions,
+                                                pending_fixed_point_candidate_positions
+                                                    [static_cast<std::size_t>(
+                                                        i)])) {
+                                            continue;
+                                        }
+                                        if (moved_image >= 0) {
+                                            moved_image = -1;
+                                            break;
+                                        }
+                                        moved_image = i;
+                                    }
+                                }
+                                if (moved_image > 0) {
+                                    path.computeNEBForces();
+                                    measured_candidate.computeNEBForces();
+                                    const auto fraction = detail::
+                                        measuredSecantBacktrackFraction(
+                                            path.image(moved_image).positions,
+                                            path.nebForce(moved_image),
+                                            measured_candidate
+                                                .image(moved_image)
+                                                .positions,
+                                            measured_candidate.nebForce(
+                                                moved_image));
+                                    if (fraction) {
+                                        const Eigen::VectorXd backtracked =
+                                            path.image(moved_image).positions +
+                                            *fraction *
+                                                (measured_candidate
+                                                     .image(moved_image)
+                                                     .positions -
+                                                 path.image(moved_image)
+                                                     .positions);
+                                        if (backtracked.allFinite() &&
+                                            !detail::hasPosition(
+                                                training_obs, backtracked)) {
+                                            pending_fixed_point_candidate_positions
+                                                [static_cast<std::size_t>(
+                                                    moved_image)] = backtracked;
+                                            pending_fixed_point_acquisition
+                                                .image_index = moved_image;
+                                            pending_fixed_point_acquisition
+                                                .positions = backtracked;
+                                            candidate_followup_scheduled = true;
+                                            if (config.verbose &&
+                                                log_rank == 0) {
+                                                std::cout
+                                                    << "[gp_oie] outer="
+                                                    << outer
+                                                    << " fixed-point: "
+                                                       "backtracking measured "
+                                                       "NEB step at image "
+                                                    << moved_image
+                                                    << " fraction=" << *fraction
+                                                    << std::endl;
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!candidate_followup_scheduled) {
+                                    fixed_point_applied_kind =
                                         pending_fixed_point_kind ==
                                                 FixedPointProposalKind::
                                                     MeasuredNebStep
-                                            ? "measured NEB step"
-                                            : "reparameterization";
-                                    std::cout
-                                        << "[gp_oie] outer=" << outer
-                                        << " fixed-point: rejecting "
-                                        << candidate_name << " max_true_F="
-                                        << candidate_max_force
-                                        << " anchor_F=" << anchor_true_max_force
-                                        << std::endl;
+                                            ? FixedPointProposalKind::
+                                                  MeasuredNebStepRejected
+                                            : FixedPointProposalKind::
+                                                  ReparameterizationRejected;
+                                    if (config.verbose && log_rank == 0) {
+                                        const char* candidate_name =
+                                            pending_fixed_point_kind ==
+                                                    FixedPointProposalKind::
+                                                        MeasuredNebStep
+                                                ? "measured NEB step"
+                                                : "reparameterization";
+                                        std::cout
+                                            << "[gp_oie] outer=" << outer
+                                            << " fixed-point: rejecting "
+                                            << candidate_name
+                                            << " max_true_F="
+                                            << candidate_max_force
+                                            << " anchor_F="
+                                            << anchor_true_max_force
+                                            << std::endl;
+                                    }
                                 }
                             }
                         }
-                        clearPendingFixedPointCampaign();
+                        if (!candidate_followup_scheduled) {
+                            clearPendingFixedPointCampaign();
+                        }
                     }
                 }
             }
