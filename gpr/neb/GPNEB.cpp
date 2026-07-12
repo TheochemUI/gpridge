@@ -6357,49 +6357,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
-            // TPE/PSBAX CI activation by the saddle-exists predicate (design
-            // doc oie_tpe_acquisition.org "strict-interior-max-above-endpoints
-            // CI constraint"). The cascade's band-force activation gate
-            // (ciActivationForceGateReady: band_force < max(ci_activation_tol,
-            // ci_activation_factor*f0)) never fires for a LATE transition state
-            // whose saddle-image NEB force stays several eV/A (e.g. Baker 20,
-            // interior max at the product-adjacent image): ci_active stays 0,
-            // the dimer never engages, and the band grinds to the iteration
-            // cap. Under acquisition=tpe|psbax the CI is activated whenever an
-            // interior image is a true energy maximum strictly above BOTH
-            // endpoints (no single-hump assumption), independent of band force,
-            // so the dimer refines that saddle. The predicate is data-derived
-            // (a pure energy comparison); no threshold. priorityCascade keeps
-            // CI activation tied to its own acquisition flow so noisy energy
-            // maxima do not feed the helped gate with a premature climb.
-            if ((config.acquisition == AcquisitionType::TPE ||
-                 config.acquisition == AcquisitionType::PSBAX) &&
-                !ci_active && config.climbing_image) {
-                const int n_im_sad = path.numImages();
-                std::vector<double> sad_energies(n_im_sad, 0.0);
-                for (int i = 0; i < n_im_sad; ++i)
-                    sad_energies[i] = path.image(i).energy;
-                // saddle_exists := interior max strictly above BOTH endpoints.
-                // Activation is independent of band force and of the global
-                // confidence gate (a late TS never satisfies the band-force
-                // gate, and the band need not be globally confident for the
-                // dimer to begin refining the indicated saddle).
-                if (oie::saddleExists(sad_energies)) {
-                    int sad_idx = -1;
-                    double sad_e = -std::numeric_limits<double>::infinity();
-                    for (int i = 1; i < n_im_sad - 1; ++i) {
-                        if (sad_energies[i] > sad_e) {
-                            sad_e = sad_energies[i];
-                            sad_idx = i;
-                        }
-                    }
-                    if (sad_idx > 0 && sad_idx < n_im_sad - 1) {
-                        ci_active = true;
-                        ci_idx = sad_idx;
-                    }
-                }
-            }
-
             // Acquisition. worst_idx is chosen from the frozen sweep,
             // trust-certified rejected proposal, or Phase-1 acquisition
             // target.
