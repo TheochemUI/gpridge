@@ -5746,6 +5746,48 @@ TEST(OCINEBControllerTest, OieAcquisitionQuietUsesPosteriorScale)
     EXPECT_FALSE(isOieAcquisitionQuietForMmf(-1.0, 0.1));
 }
 
+TEST(OCINEBControllerTest, OciHandoffAcceptsOnlyCertifiedLocalSaddle)
+{
+    using gpr::neb::detail::isOciMmfHandoffAcquisitionQuiet;
+
+    EXPECT_TRUE(isOciMmfHandoffAcquisitionQuiet(
+        /*band_acquisition_quiet=*/true,
+        /*current_saddle_stencil_certificate=*/false,
+        /*ci_posterior_confident=*/false,
+        /*ci_is_energy_maximum=*/false));
+    EXPECT_TRUE(isOciMmfHandoffAcquisitionQuiet(
+        /*band_acquisition_quiet=*/false,
+        /*current_saddle_stencil_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, false, true, true));
+    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, true, false, true));
+    EXPECT_FALSE(isOciMmfHandoffAcquisitionQuiet(false, true, true, false));
+}
+
+TEST(OCINEBControllerTest,
+     OciSaddleStencilCertificateTracksEveryLivePosition)
+{
+    Eigen::VectorXd reactant(1), product(1);
+    reactant << 0.0;
+    product << 4.0;
+    gpr::neb::NEBPath path(reactant, product, 3, 1.0);
+    gpr::neb::ActiveLearningSession session;
+
+    for (int image_idx = 1; image_idx <= 3; ++image_idx) {
+        session.recordCurrentChainCertificate(
+            image_idx, path.image(image_idx).positions);
+    }
+    EXPECT_TRUE(
+        gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
+            session, path, /*ci_idx=*/2));
+
+    path.image(1).positions(0) += 0.01;
+    EXPECT_FALSE(
+        gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
+            session, path, /*ci_idx=*/2));
+}
+
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
 // Confident CI with surplus force leases; trap leases regardless of threshold.
 // Residuals above the configured convergence tolerance stay lease-eligible;
