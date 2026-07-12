@@ -76,6 +76,26 @@ TEST(GprnCliTest, FixedPointReparamCanBeDisabled)
     EXPECT_FALSE(cli.oie_fixed_point_reparam);
 }
 
+TEST(GprnCliTest, FixedPointMeasuredStepCanBeDisabledIndependently)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--oie-fixed-point-measured-step"),
+        const_cast<char*>("false"),
+        const_cast<char*>("--oie-fixed-point-reparam"),
+        const_cast<char*>("true"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_FALSE(cli.oie_fixed_point_measured_step);
+    EXPECT_TRUE(cli.oie_fixed_point_reparam);
+}
+
 TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
 {
     std::array<char*, 13> argv = {
