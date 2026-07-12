@@ -5085,12 +5085,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None);
             const bool measured_candidate_ready_for_recovery =
-                fixed_point_applied_kind ==
-                    FixedPointProposalKind::MeasuredChainSweep ||
-                fixed_point_applied_kind ==
-                    FixedPointProposalKind::MeasuredNebStepRejected ||
-                fixed_point_applied_kind ==
-                    FixedPointProposalKind::ReparameterizationRejected;
+                fixed_point_applied_kind != FixedPointProposalKind::None;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
