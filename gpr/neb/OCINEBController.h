@@ -377,9 +377,10 @@ struct PureLockHopState {
 [[nodiscard]] bool hasCurrentOciSaddleStencilCertificate(
     const ActiveLearningSession& session, const NEBPath& path, int ci_idx);
 
-/// OIE can hand control to MMF after either a whole-band uncertainty
-/// certificate or an exact local saddle-stencil certificate whose CI is both
-/// the posterior saddle and the current energy maximum.
+/// MMF handoff data is ready after either a whole-band uncertainty certificate
+/// or an exact local saddle-stencil certificate whose CI is both the posterior
+/// saddle and the current energy maximum. Readiness seeds the adaptive force
+/// scale; it does not bypass that force gate.
 [[nodiscard]] bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum);
@@ -616,7 +617,7 @@ public:
         return baseline_force_ > 0.0;
     }
     void recordMmfHandoffForce(double handoff_force,
-                               bool oie_acquisition_quiet = false);
+                               bool handoff_data_ready = false);
 
     /// True iff the trigger conditions are met for the current
     /// NEB state.

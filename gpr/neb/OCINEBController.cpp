@@ -796,7 +796,7 @@ bool hasCurrentOciSaddleStencilCertificate(
     return true;
 }
 
-bool isOciMmfHandoffAcquisitionQuiet(
+bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
 {
@@ -1341,13 +1341,13 @@ void OCINEBController::initBaseline(double baseline_force)
 }
 
 void OCINEBController::recordMmfHandoffForce(double handoff_force,
-                                             bool oie_acquisition_quiet)
+                                             bool handoff_data_ready)
 {
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0) {
         oie_quiet_handoff_stalled_ = false;
         return;
     }
-    if (oie_acquisition_quiet) {
+    if (handoff_data_ready) {
         oie_quiet_handoff_stalled_ =
             std::isfinite(best_oie_quiet_handoff_force_) &&
             handoff_force >= best_oie_quiet_handoff_force_;
@@ -1366,9 +1366,10 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force,
         // the threshold via success/backoff. Do not chase every lower residual.
         return;
     }
-    // Seed only from OIE-quiet residuals, which define a data-derived
-    // near-saddle scale instead of a wall-scale first handoff.
-    if (!oie_acquisition_quiet) {
+    // Seed only from a handoff-ready geometry: either the whole band is quiet
+    // or the current saddle stencil is exactly measured. The adaptive force
+    // bar still governs the MMF lease.
+    if (!handoff_data_ready) {
         return;
     }
     // Seed only when the resulting adaptive threshold remains above the
@@ -2763,11 +2764,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_is_energy_maximum =
                 path.highestEnergyImageIndex() == ci_image_idx;
             detail::OieInnerHandoffPrecheck state;
-            state.oie_acquisition_quiet =
-                detail::isOciMmfHandoffAcquisitionQuiet(
-                    band_acquisition_quiet,
-                    current_saddle_stencil_certificate,
-                    ci_posterior_confident, ci_is_energy_maximum);
+            state.handoff_data_ready = detail::isOciMmfHandoffDataReady(
+                band_acquisition_quiet,
+                current_saddle_stencil_certificate,
+                ci_posterior_confident, ci_is_energy_maximum);
             state.current_chain_certificate = current_chain_certificate;
             state.current_saddle_stencil_certificate =
                 current_saddle_stencil_certificate;
@@ -2862,8 +2862,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
-            const bool handoff_acquisition_quiet =
-                detail::isOciMmfHandoffAcquisitionQuiet(
+            const bool handoff_data_ready =
+                detail::isOciMmfHandoffDataReady(
                     band_acquisition_quiet,
                     current_saddle_stencil_certificate,
                     ci_posterior_confident, ci_is_energy_max);
@@ -2873,7 +2873,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<long>(ci_image_idx));
             }
             controller->recordMmfHandoffForce(band_conv_force,
-                                              handoff_acquisition_quiet);
+                                              handoff_data_ready);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
@@ -2899,7 +2899,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
-                handoff_acquisition_quiet, rejected_seed_replay,
+                band_acquisition_quiet, rejected_seed_replay,
                 current_chain_certificate);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
@@ -2946,7 +2946,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << current_chain_certificate
                               << " local_stencil="
                               << current_saddle_stencil_certificate
-                              << " quiet=" << handoff_acquisition_quiet
+                              << " handoff_ready=" << handoff_data_ready
+                              << " quiet=" << band_acquisition_quiet
                               << " band_quiet=" << band_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident
@@ -3009,7 +3010,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " current_cert=" << current_chain_certificate
                           << " local_stencil="
                           << current_saddle_stencil_certificate
-                          << " quiet=" << handoff_acquisition_quiet
+                          << " handoff_ready=" << handoff_data_ready
+                          << " quiet=" << band_acquisition_quiet
                           << " band_quiet=" << band_acquisition_quiet
                           << " exhausted=" << band_information_exhausted
                           << " confident=" << ci_posterior_confident
