@@ -1576,8 +1576,17 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
-    // Unseeded: wait for quiet residual to seed thr before forcing CI oracles.
-    if (!baselineSet()) return false;
+    // An unseeded confident saddle requests the exact local data needed to
+    // decide whether the dimer can consume this geometry. The request builds
+    // a certificate; it does not itself lease an MMF burst.
+    if (!baselineSet()) {
+        const double force_tolerance = forceTolerance();
+        return climbingImage > 0 && climbingImage <= numImages &&
+               ci_posterior_confident && ci_is_energy_maximum &&
+               std::isfinite(convForce) &&
+               std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+               convForce > force_tolerance;
+    }
     const bool trap_retry_needs_oracle =
         detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
             trap_surface_updated_, trusted_recovery_active_,
