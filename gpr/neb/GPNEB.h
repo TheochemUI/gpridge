@@ -616,7 +616,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,
-                                                  double relaxed_gp_force);
+                                                  double relaxed_gp_force,
+                                                  bool measured_reparam_restart_protected =
+                                                      false);
 
 [[nodiscard]] bool shouldScheduleOiePathMotionReparam(
     const GPNEBConfig& config, bool path_moved);
