@@ -4572,6 +4572,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         .count() > config.attempt_wall_seconds) {
                 break;
             }
+            int log_rank = 0;
+#ifdef GPR_HAVE_MPI
+            int log_mpi_up = 0;
+            MPI_Initialized(&log_mpi_up);
+            if (log_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
+#endif
             FixedPointProposalKind fixed_point_applied_kind =
                 FixedPointProposalKind::None;
             if (session) {
@@ -7939,12 +7945,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
 
-            int log_rank = 0;
-#ifdef GPR_HAVE_MPI
-            int log_mpi_up = 0;
-            MPI_Initialized(&log_mpi_up);
-            if (log_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
-#endif
             if (config.verbose && log_rank == 0) {
                 int hi = detail::selectOieClimbingImageIndex(ci_active, path);
                 double bar = path.image(hi).energy -
