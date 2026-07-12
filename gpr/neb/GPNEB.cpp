@@ -677,9 +677,11 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     int ci_candidate_idx, int n_images,
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
-    const std::vector<double>& posterior_energy_variance)
+    const std::vector<double>& posterior_energy_variance,
+    bool activation_force_ready)
 {
     std::vector<int> targets;
+    if (!activation_force_ready) return targets;
     const int triplet_center_idx = ci_candidate_idx;
     if (triplet_center_idx <= 1 || triplet_center_idx >= n_images - 2) {
         return targets;
@@ -6410,11 +6412,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // posterior-confident; diverting it to the acquisition pick is
             // self-reinforcing and starves CI activation on the systems that
             // converge via CI.
+            const bool ci_activation_force_ready =
+                detail::shouldActivateClimbingImage(
+                    config, ci_active, outer, current_true_activation_force,
+                    f0_baseline, ci_candidate_variance);
             const auto ci_activation_triplet_targets =
                 !ci_active
                     ? detail::selectOieActivationTripletOracleTargets(
                           ci_candidate_idx, path.numImages(), image_evaluated,
-                          image_observed_current, per_image_var)
+                          image_observed_current, per_image_var,
+                          ci_activation_force_ready)
                     : std::vector<int>{};
             const int ci_activation_triplet_idx =
                 ci_activation_triplet_targets.empty()
