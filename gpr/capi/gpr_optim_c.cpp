@@ -841,14 +841,7 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
 
-    // sigma2 is accessed via combineParameters (returns log(sigma2))
-    auto& lik = model->model->getLikGaussian();
-    auto w = lik.combineParameters();
-    if (w.size() > 0) {
-        *out = std::exp(w(0));
-    } else {
-        *out = 0.0;
-    }
+    *out = model->model->getSigma2();
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -859,8 +852,15 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->initialized) return GPR_ERR_INVALID_ARG;
 
-    auto& lik = model->model->getLikGaussian();
-    lik.setSigma2(value);
+    const gpr::Observation* observations =
+        model->trained ? &model->training_data : nullptr;
+    const auto update =
+        model->model->setLikelihoodNoiseVariance(value, observations);
+    if (update == gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Invalid) {
+        set_error("sigma2 must be finite and greater than zero");
+        return GPR_ERR_INVALID_ARG;
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }

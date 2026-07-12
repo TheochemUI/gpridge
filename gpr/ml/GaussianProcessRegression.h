@@ -446,14 +446,49 @@ public:
      */
     void optimize(const Observation& observation);
 
+    enum class LikelihoodNoiseVarianceUpdate {
+        Invalid,
+        Unchanged,
+        Updated,
+        Rebuilt,
+    };
+
+    /**
+     * @brief Set the likelihood noise variance in physical output units.
+     *
+     * LikGaussian stores the converted variance in standardized training-target
+     * units. A changed value invalidates noise-dependent model state. When
+     * @p full_observation is non-null, that state is rebuilt from the supplied
+     * observations before this function returns.
+     *
+     * @param physical_sigma2 Positive finite variance in physical output units.
+     * @param full_observation Optional full training observation for rebuilding
+     *                         noise-dependent model state.
+     * @return Invalid for a rejected value, Unchanged when both representations
+     *         already match, Updated after invalidation without observations,
+     *         or Rebuilt after an observation-backed rebuild.
+     */
+    [[nodiscard]] LikelihoodNoiseVarianceUpdate setLikelihoodNoiseVariance(
+        double physical_sigma2, const Observation* full_observation = nullptr);
+
+    [[nodiscard]] LikelihoodNoiseVarianceUpdate setLikelihoodNoiseVariance(
+        double physical_sigma2, const Observation& full_observation)
+    {
+        return setLikelihoodNoiseVariance(physical_sigma2, &full_observation);
+    }
+
     /**
      * @brief Raise the Gaussian likelihood noise variance to a floor.
+     *
+     * A valid likelihood variance above the floor is preserved. Its physical
+     * mirror is synchronized through setLikelihoodNoiseVariance when needed.
      *
      * @param floor_sigma2 Minimum likelihood variance in physical output
      *                     sigma^2 units.
      * @param full_observation Full training observation used to rebuild
      *                         noise-dependent model state after a change.
-     * @return true when the likelihood variance was raised.
+     * @return true when this call rebuilt the model state; false when the floor
+     *         was invalid or no likelihood/mirror change required a rebuild.
      */
     bool applyLikelihoodNoiseVarianceFloor(double floor_sigma2,
                                            const Observation& full_observation);
@@ -2499,6 +2534,7 @@ private:
     {
         return training_variance * outputVarianceScaleSquared();
     }
+    void invalidateLikelihoodNoiseDependentState();
     // Latch: the no-output-norm constant prior mean is computed on the first
     // data-bearing setHyperparameters and never overwritten. Incremental
     // target-dependent caches (HS-SVD rank-block appends) assume the output
