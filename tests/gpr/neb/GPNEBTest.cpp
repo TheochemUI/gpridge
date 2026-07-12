@@ -230,6 +230,18 @@ TEST(GPNEBConfigTest, FixedPointReparamIsExplicitConfiguration)
     EXPECT_FALSE(cfg.oie_fixed_point_reparam);
 }
 
+TEST(GPNEBConfigTest, FixedPointMeasuredStepIsIndependentOfReparametrization)
+{
+    gpr::neb::GPNEBConfig cfg;
+    EXPECT_TRUE(cfg.oie_fixed_point_measured_step);
+
+    cfg.oie_fixed_point_reparam = false;
+    EXPECT_TRUE(cfg.oie_fixed_point_measured_step);
+
+    cfg.oie_fixed_point_measured_step = false;
+    EXPECT_FALSE(cfg.oie_fixed_point_measured_step);
+}
+
 TEST(GPNEBConfigTest, HookReparamIsExplicitConfiguration)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -8197,6 +8209,55 @@ static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
     }
     path.computeNEBForces();
     return path;
+}
+
+TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
+{
+    const auto path = makeHarmonicBand(3);
+    std::vector<Eigen::VectorXd> source(path.numImages());
+    std::vector<Eigen::VectorXd> force(path.numImages());
+    for (int i = 0; i < path.numImages(); ++i) {
+        source[i] = path.image(i).positions;
+        if (i > 0 && i < path.numImages() - 1) force[i] = path.nebForce(i);
+    }
+
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    const auto proposal =
+        gpr::neb::detail::proposeMeasuredNebStep(path, config);
+
+    ASSERT_EQ(proposal.size(), source.size());
+    EXPECT_TRUE(proposal.front().isApprox(source.front()));
+    EXPECT_TRUE(proposal.back().isApprox(source.back()));
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        EXPECT_TRUE(proposal[i].isApprox(source[i] + 0.01 * force[i], 1e-12))
+            << "image " << i << " did not follow its measured NEB force";
+        EXPECT_TRUE(path.image(i).positions.isApprox(source[i], 1e-12))
+            << "proposal construction mutated the source band";
+    }
+}
+
+TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
+{
+    const auto path = makeHarmonicBand(3);
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    const auto proposal =
+        gpr::neb::detail::proposeMeasuredNebStep(path, config);
+    const int selected_image = 2;
+
+    const auto candidate = gpr::neb::detail::isolateBandProposalImage(
+        path, proposal, selected_image);
+
+    ASSERT_EQ(candidate.size(), proposal.size());
+    for (int i = 0; i < path.numImages(); ++i) {
+        const Eigen::VectorXd& expected =
+            i == selected_image ? proposal[i] : path.image(i).positions;
+        EXPECT_TRUE(candidate[i].isApprox(expected, 1e-12));
+    }
 }
 
 TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
