@@ -3792,7 +3792,7 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
 
     context = {};
     context.posterior_acquisition = true;
-    EXPECT_FALSE(raw_endpoint_policy.shouldUse(context));
+    EXPECT_TRUE(raw_endpoint_policy.shouldUse(context));
     EXPECT_TRUE(linear_endpoint_policy.shouldUse(context));
 }
 
