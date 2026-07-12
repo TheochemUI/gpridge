@@ -3551,6 +3551,19 @@ int selectMeasuredBandForceTarget(const NEBPath& source)
            1;
 }
 
+bool commitMeasuredBandCandidate(NEBPath& accepted_path,
+                                 const NEBPath& measured_candidate)
+{
+    if (accepted_path.numImages() != measured_candidate.numImages() ||
+        measuredBandForceProfile(measured_candidate).empty()) {
+        return false;
+    }
+
+    accepted_path = measured_candidate;
+    accepted_path.computeNEBForces();
+    return true;
+}
+
 bool shouldAcceptMeasuredBandCandidate(double candidate_max_force,
                                        double anchor_max_force) noexcept
 {
@@ -4962,10 +4975,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 } else {
                                     measured_band_recovery.reset();
                                 }
-                                restorePathPositions(
-                                    pending_fixed_point_candidate_positions);
-                                fixed_point_applied_kind =
-                                    pending_fixed_point_kind;
+                                if (detail::commitMeasuredBandCandidate(
+                                        path, measured_candidate)) {
+                                    fixed_point_applied_kind =
+                                        pending_fixed_point_kind;
+                                }
                             } else {
                                 if (moved_image > 0) {
                                     const auto fraction = detail::
