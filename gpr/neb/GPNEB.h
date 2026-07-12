@@ -624,6 +624,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 
 [[nodiscard]] double oieActivationForceEstimate(const NEBPath& path);
 
+[[nodiscard]] bool posteriorAcquisitionCandidateNeedsOracle(
+    bool has_current_observation, double trust_distance, double trust_limit,
+    double posterior_variance, double variance_limit);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,

@@ -191,6 +191,33 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
            max_variance <= threshold;
 }
 
+bool posteriorAcquisitionCandidateNeedsOracle(
+    bool has_current_observation, double trust_distance, double trust_limit,
+    double posterior_variance, double variance_limit)
+{
+    if (has_current_observation) return false;
+
+    if (trust_limit > 0.0 && std::isfinite(trust_limit)) {
+        if (!(trust_distance >= 0.0) || !std::isfinite(trust_distance) ||
+            trust_distance > trust_limit) {
+            return true;
+        }
+    }
+    if (variance_limit > 0.0 && std::isfinite(variance_limit)) {
+        if (!(posterior_variance >= 0.0) ||
+            !std::isfinite(posterior_variance) ||
+            posterior_variance > variance_limit) {
+            return true;
+        }
+    }
+
+    const bool has_trust_limit =
+        trust_limit > 0.0 && std::isfinite(trust_limit);
+    const bool has_variance_limit =
+        variance_limit > 0.0 && std::isfinite(variance_limit);
+    return !has_trust_limit && !has_variance_limit;
+}
+
 double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance)
 {
@@ -6042,55 +6069,49 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config,
                     std::optional<double>{
                         gp.getSexpAtCovarianceFunction().getMagnSigma2()});
+            auto imageLocalTrustDistance =
+                [&](int image_idx, const Eigen::VectorXd& positions) {
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(image_idx) &&
+                        image_idx <
+                            static_cast<int>(session->image_models.size())) {
+                        const auto& image_obs =
+                            session->image_models[image_idx].observations();
+                        if (image_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(image_obs.R);
+                            trust_obs = &image_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    if (detail::hasPosition(*trust_obs, positions)) return 0.0;
+                    if (trust_obs->R.rows() == 0 ||
+                        trust_obs->R.cols() != positions.size()) {
+                        return std::numeric_limits<double>::infinity();
+                    }
+                    return trust_model->distanceToTraining(positions);
+                };
+            auto candidatePosteriorVariance =
+                [&](int image_idx, const Eigen::VectorXd& positions) {
+                    gpr::Observation probe;
+                    probe.R.resize(1, positions.size());
+                    probe.R.row(0) = positions.transpose();
+                    if (session) {
+                        session->varianceAtImage(image_idx, probe);
+                    } else {
+                        gp.calculateEnergyVarianceDispatched(probe);
+                    }
+                    if (probe.E.rows() == 0 || probe.E.cols() == 0) {
+                        return std::numeric_limits<double>::infinity();
+                    }
+                    const double variance = probe.E(0, 0);
+                    return variance >= 0.0 && std::isfinite(variance)
+                               ? variance
+                               : std::numeric_limits<double>::infinity();
+                };
             auto selectFixedPointProposalTarget =
                 [&](const std::vector<Eigen::VectorXd>& proposed_positions,
                     int preferred_image) {
-                    auto imageLocalTrustDistance =
-                        [&](int image_idx,
-                            const Eigen::VectorXd& positions) {
-                            const gpr::Observation* trust_obs = &training_obs;
-                            const gpr::TrustRadius* trust_model = &trust;
-                            if (session && localEligible(image_idx) &&
-                                image_idx < static_cast<int>(
-                                                session->image_models.size())) {
-                                const auto& image_obs =
-                                    session->image_models[image_idx]
-                                        .observations();
-                                if (image_obs.R.rows() > 0) {
-                                    image_trust.setTrainingData(image_obs.R);
-                                    trust_obs = &image_obs;
-                                    trust_model = &image_trust;
-                                }
-                            }
-                            if (detail::hasPosition(*trust_obs, positions)) {
-                                return 0.0;
-                            }
-                            if (trust_obs->R.rows() == 0 ||
-                                trust_obs->R.cols() != positions.size()) {
-                                return std::numeric_limits<double>::infinity();
-                            }
-                            return trust_model->distanceToTraining(positions);
-                        };
-                    auto candidatePosteriorVariance =
-                        [&](int image_idx,
-                            const Eigen::VectorXd& positions) {
-                            gpr::Observation probe;
-                            probe.R.resize(1, positions.size());
-                            probe.R.row(0) = positions.transpose();
-                            if (session) {
-                                session->varianceAtImage(image_idx, probe);
-                            } else {
-                                gp.calculateEnergyVarianceDispatched(probe);
-                            }
-                            if (probe.E.rows() == 0 || probe.E.cols() == 0) {
-                                return std::numeric_limits<double>::infinity();
-                            }
-                            const double variance = probe.E(0, 0);
-                            return variance >= 0.0 && std::isfinite(variance)
-                                       ? variance
-                                       : std::numeric_limits<double>::
-                                             infinity();
-                        };
                     std::vector<detail::ReparametrizationSupportMetric>
                         support = {
                             {trust_threshold, imageLocalTrustDistance},
@@ -6563,23 +6584,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
                     tpe_energies, per_image_var, tpe_force, tpe_force_variance,
                     outer + 1 + config.acquisition_seed_offset);
-                // An image whose current chain position already holds true
-                // oracle data cannot yield information: the row dedups
-                // away and the outer state replays verbatim (Baker 10
-                // re-oracled its max-force image for 40 identical outers
-                // while a genuinely uncertain image sat unqueried). Let
-                // the override through only for informative targets;
-                // otherwise the planner's own arms, which carry this
-                // exclusion, decide.
-                const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
-                const bool tpe_target_informative =
+                const bool tpe_target_valid =
                     tpe.image_index >= 1 &&
-                    tpe.image_index < path.numImages() - 1 &&
-                    !image_observed_current[static_cast<std::size_t>(
-                        tpe.image_index)] &&
-                    (!(tpe_noise_floor > 0.0) ||
-                     (detail::sanitizePosteriorVariance(
-                          per_image_var[tpe.image_index]) > tpe_noise_floor));
+                    tpe.image_index < path.numImages() - 1;
+                const double tpe_trust_distance =
+                    tpe_target_valid
+                        ? imageLocalTrustDistance(
+                              tpe.image_index,
+                              path.image(tpe.image_index).positions)
+                        : std::numeric_limits<double>::infinity();
+                const double tpe_variance =
+                    tpe_target_valid
+                        ? detail::sanitizePosteriorVariance(
+                              per_image_var[tpe.image_index])
+                        : std::numeric_limits<double>::infinity();
+                const bool tpe_has_current_observation =
+                    tpe_target_valid &&
+                    (image_evaluated[static_cast<std::size_t>(
+                         tpe.image_index)] ||
+                     image_observed_current[static_cast<std::size_t>(
+                         tpe.image_index)]);
+                const bool tpe_target_informative =
+                    tpe_target_valid &&
+                    detail::posteriorAcquisitionCandidateNeedsOracle(
+                        tpe_has_current_observation, tpe_trust_distance,
+                        trust_threshold, tpe_variance,
+                        uncertainty_threshold);
+                if (tpe_target_valid && !tpe_target_informative &&
+                    config.verbose && log_rank == 0) {
+                    std::cout << "[oie-support] outer=" << outer
+                              << " policy=tpe image=" << tpe.image_index
+                              << " trust=" << tpe_trust_distance
+                              << " trust_limit=" << trust_threshold
+                              << " variance=" << tpe_variance
+                              << " variance_limit=" << uncertainty_threshold
+                              << std::endl;
+                }
                 if (tpe_target_informative) {
                     local_oracle_decision =
                         oracle_target_planner.selectPosteriorAcquisitionTarget(
@@ -6626,17 +6666,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         oie::selectPsBaxOracleTarget(interior_mean, K_post_ps,
                                                      /*num_samples=*/256,
                                                      ps_seed);
-                    if (ps.image_index >= 0 && ps.image_index + 1 > 0 &&
-                        ps.image_index + 1 < n_im_ps - 1 &&
-                        !image_observed_current[static_cast<std::size_t>(
-                            ps.image_index + 1)] &&
-                        detail::sanitizePosteriorVariance(
-                            per_image_var[ps.image_index + 1]) >
-                            std::max(0.0, gp.getSigma2())) {
+                    const int ps_full_index = ps.image_index + 1;
+                    const bool ps_target_valid =
+                        ps.image_index >= 0 && ps_full_index > 0 &&
+                        ps_full_index < n_im_ps - 1;
+                    const double ps_trust_distance =
+                        ps_target_valid
+                            ? imageLocalTrustDistance(
+                                  ps_full_index,
+                                  path.image(ps_full_index).positions)
+                            : std::numeric_limits<double>::infinity();
+                    const double ps_variance =
+                        ps_target_valid
+                            ? detail::sanitizePosteriorVariance(
+                                  per_image_var[ps_full_index])
+                            : std::numeric_limits<double>::infinity();
+                    const bool ps_has_current_observation =
+                        ps_target_valid &&
+                        (image_evaluated[static_cast<std::size_t>(
+                             ps_full_index)] ||
+                         image_observed_current[static_cast<std::size_t>(
+                             ps_full_index)]);
+                    if (ps_target_valid &&
+                        detail::posteriorAcquisitionCandidateNeedsOracle(
+                            ps_has_current_observation, ps_trust_distance,
+                            trust_threshold, ps_variance,
+                            uncertainty_threshold)) {
                         local_oracle_decision =
                             oracle_target_planner
                                 .selectPosteriorAcquisitionTarget(
-                                    local_oracle_decision, ps.image_index + 1,
+                                    local_oracle_decision, ps_full_index,
                                     detail::OieOracleSelectionArm::PSBAX,
                                     ci_activation_needs_oracle,
                                     saddle_handoff_needs_ci_oracle);
