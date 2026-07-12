@@ -1916,6 +1916,26 @@ TEST(GPNEBTest, OieActivationForceEstimateIncludesGpOnlyImages)
                 1e-12);
 }
 
+TEST(GPNEBTest, PosteriorAcquisitionRequiresUnsupportedCandidate)
+{
+    EXPECT_FALSE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
+        /*has_current_observation=*/true,
+        /*trust_distance=*/2.0, /*trust_limit=*/1.0,
+        /*posterior_variance=*/2.0, /*variance_limit=*/1.0));
+    EXPECT_FALSE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
+        /*has_current_observation=*/false,
+        /*trust_distance=*/0.5, /*trust_limit=*/1.0,
+        /*posterior_variance=*/0.5, /*variance_limit=*/1.0));
+    EXPECT_TRUE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
+        /*has_current_observation=*/false,
+        /*trust_distance=*/2.0, /*trust_limit=*/1.0,
+        /*posterior_variance=*/0.5, /*variance_limit=*/1.0));
+    EXPECT_TRUE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
+        /*has_current_observation=*/false,
+        /*trust_distance=*/0.5, /*trust_limit=*/1.0,
+        /*posterior_variance=*/2.0, /*variance_limit=*/1.0));
+}
+
 TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
