@@ -4308,6 +4308,19 @@ TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
         /*relaxed_gp_force=*/0.03));
 }
 
+TEST(GPNEBTest, MeasuredProposalProtectionRetainsPreRefitImprovement)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldProtectMeasuredProposalRestart(
+        /*candidate_applied=*/true, /*improved_before_refit=*/true,
+        /*improved_after_refit=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldProtectMeasuredProposalRestart(
+        /*candidate_applied=*/true, /*improved_before_refit=*/false,
+        /*improved_after_refit=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldProtectMeasuredProposalRestart(
+        /*candidate_applied=*/false, /*improved_before_refit=*/true,
+        /*improved_after_refit=*/true));
+}
+
 TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
 {
     gpr::Observation variance;
