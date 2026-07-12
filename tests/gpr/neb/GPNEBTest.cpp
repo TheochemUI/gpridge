@@ -4391,6 +4391,41 @@ TEST(GPNEBTest, ReparametrizationUsesImageLocalTrustDistance)
     EXPECT_TRUE(target.positions.isApprox(proposed[2]));
 }
 
+TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
+{
+    std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
+    proposed[1] << 0.2, 0.0;
+    proposed[2] << 1.2, 0.0;
+    proposed[3] << 1.8, 0.0;
+
+    const std::vector<double> geometry_distance = {
+        0.0, 0.2, 0.3, 0.4, 0.0,
+    };
+    const std::vector<double> posterior_variance = {
+        0.0, 0.02, 0.9, 0.04, 0.0,
+    };
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        support_metrics = {
+            {0.5,
+             [&](int image_index, const Eigen::VectorXd&) {
+                 return geometry_distance[static_cast<std::size_t>(
+                     image_index)];
+             }},
+            {0.1,
+             [&](int image_index, const Eigen::VectorXd&) {
+                 return posterior_variance[static_cast<std::size_t>(
+                     image_index)];
+             }},
+        };
+    const auto target =
+        gpr::neb::detail::selectUnsupportedReparametrizationTarget(
+            proposed, support_metrics);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 2);
+    EXPECT_TRUE(target.positions.isApprox(proposed[2]));
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
