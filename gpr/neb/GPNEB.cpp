@@ -1598,6 +1598,48 @@ std::optional<double> oieBbForceStepLength(
     return alpha;
 }
 
+MeasuredBandRecoveryState::MeasuredBandRecoveryState(int n_images)
+    : inverse_curvature_(
+          static_cast<std::size_t>(std::max(0, n_images)),
+          std::numeric_limits<double>::quiet_NaN())
+{
+}
+
+bool MeasuredBandRecoveryState::observeAcceptedStep(
+    int image_index, const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_position,
+    const Eigen::VectorXd& current_force)
+{
+    if (image_index < 0 ||
+        image_index >= static_cast<int>(inverse_curvature_.size())) {
+        return false;
+    }
+    const auto alpha = oieBbForceStepLength(
+        previous_position, previous_force, current_position, current_force);
+    if (!alpha) return false;
+    inverse_curvature_[static_cast<std::size_t>(image_index)] = *alpha;
+    return true;
+}
+
+double MeasuredBandRecoveryState::inverseCurvature(
+    int image_index, double fallback) const noexcept
+{
+    if (image_index < 0 ||
+        image_index >= static_cast<int>(inverse_curvature_.size())) {
+        return fallback;
+    }
+    const double learned =
+        inverse_curvature_[static_cast<std::size_t>(image_index)];
+    return learned > 0.0 && std::isfinite(learned) ? learned : fallback;
+}
+
+void MeasuredBandRecoveryState::reset() noexcept
+{
+    std::fill(inverse_curvature_.begin(), inverse_curvature_.end(),
+              std::numeric_limits<double>::quiet_NaN());
+}
+
 std::optional<double> measuredSecantBacktrackFraction(
     const Eigen::VectorXd& source_position,
     const Eigen::VectorXd& source_force,

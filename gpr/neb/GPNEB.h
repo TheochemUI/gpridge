@@ -919,6 +919,25 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     const Eigen::VectorXd& current_position,
     const Eigen::VectorXd& current_force);
 
+class MeasuredBandRecoveryState {
+public:
+    explicit MeasuredBandRecoveryState(int n_images);
+
+    [[nodiscard]] bool observeAcceptedStep(
+        int image_index, const Eigen::VectorXd& previous_position,
+        const Eigen::VectorXd& previous_force,
+        const Eigen::VectorXd& current_position,
+        const Eigen::VectorXd& current_force);
+
+    [[nodiscard]] double inverseCurvature(int image_index,
+                                          double fallback) const noexcept;
+
+    void reset() noexcept;
+
+private:
+    std::vector<double> inverse_curvature_;
+};
+
 [[nodiscard]] std::optional<double> measuredSecantBacktrackFraction(
     const Eigen::VectorXd& source_position,
     const Eigen::VectorXd& source_force,
