@@ -215,6 +215,12 @@ TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
     EXPECT_TRUE(gpr::neb::detail::gpInnerIterationAllowed(0, -7));
 }
 
+TEST(GPNEBConfigTest, MmfInnerIterationBudgetDefaultsToConditionDriven)
+{
+    const gpr::neb::OCINEBConfig cfg;
+    EXPECT_EQ(cfg.dimer_max_inner_iter, 0);
+}
+
 TEST(GPNEBConfigTest, FixedPointReparamIsExplicitConfiguration)
 {
     gpr::neb::GPNEBConfig cfg;

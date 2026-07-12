@@ -46,6 +46,19 @@ TEST(GprnCliTest, DefaultMmfPhaseBudgetMatchesController)
     EXPECT_EQ(cli.mmf_max_phases, 30);
 }
 
+TEST(GprnCliTest, DefaultMmfInnerRelaxationIsConditionDriven)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.mmf_max_inner_iter, 0);
+}
+
 TEST(GprnCliTest, FixedPointReparamCanBeDisabled)
 {
     std::array<char*, 7> argv = {
