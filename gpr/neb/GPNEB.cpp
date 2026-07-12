@@ -2071,19 +2071,9 @@ bool shouldProbeRejectedProposalVariance(bool step_certified, bool drift_break)
     return !step_certified && !drift_break;
 }
 
-OieInnerStepDisposition classifyOieInnerStep(bool step_certified,
-                                             bool drift_break) noexcept
+bool shouldLatchRejectedProposalAcquisition(bool step_certified, bool)
 {
-    if (!step_certified) return OieInnerStepDisposition::Rejected;
-    return drift_break ? OieInnerStepDisposition::AcceptedAtTrustBoundary
-                       : OieInnerStepDisposition::Accepted;
-}
-
-bool shouldLatchRejectedProposalAcquisition(bool step_certified,
-                                            bool drift_break)
-{
-    return classifyOieInnerStep(step_certified, drift_break) ==
-           OieInnerStepDisposition::Rejected;
+    return !step_certified;
 }
 
 bool cumulativeTrustTravelExceeded(
@@ -5801,14 +5791,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return certifiedOuterTrustStep(accepted_positions,
                                                            proposal_positions);
                         });
-                const detail::OieInnerStepDisposition step_disposition =
-                    detail::classifyOieInnerStep(certified, drift_break);
-                if (step_disposition !=
-                    detail::OieInnerStepDisposition::Rejected) {
-                    ++accepted_inner_steps;
-                }
-                if (step_disposition ==
-                    detail::OieInnerStepDisposition::Accepted) {
+                if (certified && !drift_break) {
                     const std::vector<double> accepted_step_travel =
                         imageStepTravel(accepted_positions,
                                         band_objective.positions());
@@ -5822,9 +5805,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the advance is trust-certified by construction and cannot run
                 // away. Reverting it is what stalled 08/20.
                 const bool keep_certified_drift_advance =
-                    step_disposition == detail::OieInnerStepDisposition::
-                                            AcceptedAtTrustBoundary &&
-                    !config.eon_inner_mode;
+                    certified && drift_break && !config.eon_inner_mode;
                 Eigen::VectorXd certified_drift_positions;
                 if (keep_certified_drift_advance) {
                     certified_drift_positions = band_objective.positions();
@@ -5971,6 +5952,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = drift_break ? "drift" : "trust_cert";
                     break;
                 }
+                ++accepted_inner_steps;
             }
             // True-force anchor update: the anchor moves ONLY to a band
             // whose forces are oracle-measured at every interior image
