@@ -2087,9 +2087,10 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 }
 
 bool shouldSkipOieInnerForPendingAcquisition(
-    const ProposalAcquisitionTarget& pending_acquisition)
+    const ProposalAcquisitionTarget& pending_acquisition,
+    bool candidate_applied)
 {
-    return static_cast<bool>(pending_acquisition);
+    return static_cast<bool>(pending_acquisition) || candidate_applied;
 }
 
 bool shouldForceAdmitOieOracleRow(
@@ -4418,6 +4419,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         .count() > config.attempt_wall_seconds) {
                 break;
             }
+            bool fixed_point_reparam_applied_this_outer = false;
             if (session) {
                 session->ci_active_at_outer_start = ci_active;
                 if (ci_active)
@@ -4555,6 +4557,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (all_candidates_observed) {
                         restorePathPositions(
                             pending_fixed_point_reparam_candidate_positions);
+                        fixed_point_reparam_applied_this_outer = true;
                         clearPendingFixedPointReparamCampaign();
                     }
                 }
@@ -4852,7 +4855,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pending_fixed_point_reparam_acquisition;
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
-                    pending_fixed_point_reparam_acquisition);
+                    pending_fixed_point_reparam_acquisition,
+                    fixed_point_reparam_applied_this_outer);
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -5045,7 +5049,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 inner_exit = "hook_reject";
             }
             if (skip_inner_for_pending_acquisition) {
-                inner_exit = "pending_acquisition";
+                inner_exit = fixed_point_reparam_applied_this_outer
+                                 ? "reparam_apply"
+                                 : "pending_acquisition";
             }
             if (frozen_sweep) {
                 inner_exit = "sweep";
@@ -6541,6 +6547,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // while retaining oracle data installed on the accepted band.
             (void)refreshGpPath(/*preserve_evaluated=*/true);
             detail::refreshOieClimbingImageMarker(ci_active, path);
+            if (fixed_point_reparam_applied_this_outer) {
+                if (ci_active) {
+                    recordLatestClimbRestartSnapshot(
+                        detail::selectOieClimbingImageIndex(ci_active, path),
+                        /*from_drift=*/false);
+                } else {
+                    latest_equal_positions = snapshotPathPositions();
+                    have_latest_equal_positions = true;
+                }
+            }
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
