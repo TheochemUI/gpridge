@@ -3965,6 +3965,24 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesMinimumModeForceQualityContext)
     EXPECT_TRUE(policy.shouldUse(context));
 }
 
+TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
+{
+    const gpr::neb::AdaptiveSo3Policy policy(false);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.force_quality = true;
+    context.current_chain_certificate = true;
+
+    EXPECT_FALSE(policy.shouldUse(context, /*force_noise_rms=*/0.04,
+                                  /*force_tolerance=*/0.05));
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
+                                 /*force_tolerance=*/0.05));
+
+    context.current_chain_certificate = false;
+    context.force_stencil = true;
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
+                                 /*force_tolerance=*/0.05));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
     auto positions = [](std::initializer_list<double> values) {
