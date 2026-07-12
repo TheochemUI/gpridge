@@ -919,6 +919,12 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     const Eigen::VectorXd& current_position,
     const Eigen::VectorXd& current_force);
 
+[[nodiscard]] std::optional<double> measuredSecantBacktrackFraction(
+    const Eigen::VectorXd& source_position,
+    const Eigen::VectorXd& source_force,
+    const Eigen::VectorXd& trial_position,
+    const Eigen::VectorXd& trial_force);
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,

@@ -1598,6 +1598,42 @@ std::optional<double> oieBbForceStepLength(
     return alpha;
 }
 
+std::optional<double> measuredSecantBacktrackFraction(
+    const Eigen::VectorXd& source_position,
+    const Eigen::VectorXd& source_force,
+    const Eigen::VectorXd& trial_position,
+    const Eigen::VectorXd& trial_force)
+{
+    if (source_position.size() == 0 ||
+        source_position.size() != trial_position.size() ||
+        source_force.size() != trial_force.size() ||
+        source_force.size() != source_position.size()) {
+        return std::nullopt;
+    }
+    if (!source_position.allFinite() || !trial_position.allFinite() ||
+        !source_force.allFinite() || !trial_force.allFinite()) {
+        return std::nullopt;
+    }
+
+    const Eigen::VectorXd step = trial_position - source_position;
+    const double source_directional_force = step.dot(source_force);
+    const double directional_curvature =
+        -step.dot(trial_force - source_force);
+    if (!(step.squaredNorm() > 0.0) ||
+        !(source_directional_force > 0.0) ||
+        !(directional_curvature > source_directional_force) ||
+        !std::isfinite(source_directional_force) ||
+        !std::isfinite(directional_curvature)) {
+        return std::nullopt;
+    }
+
+    const double fraction = source_directional_force / directional_curvature;
+    if (!(fraction > 0.0 && fraction < 1.0) || !std::isfinite(fraction)) {
+        return std::nullopt;
+    }
+    return fraction;
+}
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
