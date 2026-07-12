@@ -1453,6 +1453,11 @@ private:
 /// Returns -1 when any required oracle value is unavailable or non-finite.
 [[nodiscard]] int selectMeasuredBandForceTarget(const NEBPath& path);
 
+/// Replace an accepted path with a fully measured candidate without dropping
+/// its exact oracle state. Returns false for incompatible or incomplete bands.
+[[nodiscard]] bool commitMeasuredBandCandidate(
+    NEBPath& accepted_path, const NEBPath& measured_candidate);
+
 [[nodiscard]] bool shouldAcceptMeasuredBandCandidate(
     double candidate_max_force, double anchor_max_force) noexcept;
 
