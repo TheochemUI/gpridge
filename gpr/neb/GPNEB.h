@@ -1007,6 +1007,15 @@ class GlobalLBFGSObjective;
 [[nodiscard]] bool shouldLatchRejectedProposalAcquisition(
     bool step_certified, bool drift_break);
 
+enum class OieInnerStepDisposition {
+    Accepted,
+    AcceptedAtTrustBoundary,
+    Rejected,
+};
+
+[[nodiscard]] OieInnerStepDisposition classifyOieInnerStep(
+    bool step_certified, bool drift_break) noexcept;
+
 [[nodiscard]] bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
     const std::vector<double>& proposed_step_travel, double trust_threshold);

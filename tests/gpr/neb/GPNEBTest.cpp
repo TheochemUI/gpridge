@@ -8205,6 +8205,25 @@ TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
         /*step_certified=*/false, /*drift_break=*/false));
 }
 
+TEST(GPNEBTest, CertifiedDriftAdvanceIsAnAcceptedBoundaryStep)
+{
+    using gpr::neb::detail::OieInnerStepDisposition;
+    using gpr::neb::detail::classifyOieInnerStep;
+
+    EXPECT_EQ(classifyOieInnerStep(/*step_certified=*/true,
+                                   /*drift_break=*/false),
+              OieInnerStepDisposition::Accepted);
+    EXPECT_EQ(classifyOieInnerStep(/*step_certified=*/true,
+                                   /*drift_break=*/true),
+              OieInnerStepDisposition::AcceptedAtTrustBoundary);
+    EXPECT_EQ(classifyOieInnerStep(/*step_certified=*/false,
+                                   /*drift_break=*/false),
+              OieInnerStepDisposition::Rejected);
+    EXPECT_EQ(classifyOieInnerStep(/*step_certified=*/false,
+                                   /*drift_break=*/true),
+              OieInnerStepDisposition::Rejected);
+}
+
 TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
 {
     const std::vector<double> accumulated{0.0, 0.6, 0.0};
