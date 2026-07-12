@@ -318,9 +318,13 @@ struct GPNEBConfig {
     int max_inner_iter_gp = 0;  // GP-OIE inner relaxation budget. Nonpositive
                                 // selects condition-driven stopping; positive
                                 // values impose an explicit iteration cap.
+    bool oie_fixed_point_measured_step =
+        true;  // Query a trust-projected step along the current true NEB
+               // force before considering band reparameterization.
     bool oie_fixed_point_reparam =
         true;  // Reparametrize the band once when the OIE outer map reaches a
-               // fixed point without a CI certificate.
+               // fixed point without a CI certificate and measured-force
+               // recovery cannot add information.
     bool oie_hook_reparam =
         true;  // Reparametrize after retained local OIE path motions.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
@@ -1384,6 +1388,20 @@ private:
     // ranks). See gpr/optimization/SketchedHessianH0.h.
     std::unique_ptr<gpr::optim::SketchedHessianH0> sketched_h0_;
 };
+
+/// Propose one geometry step from a fully measured NEB band. The source path
+/// remains unchanged; finite-difference curvature is disabled because forces
+/// away from the source geometry have not been observed.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
+    const NEBPath& path, const GPNEBConfig& config);
+
+/// Build a candidate band that moves only the selected interior image to its
+/// proposed position. This lets one oracle call produce a fully measured band
+/// whose true-force merit can be compared with the current anchor.
+[[nodiscard]] std::vector<Eigen::VectorXd> isolateBandProposalImage(
+    const NEBPath& source,
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    int selected_image);
 
 }  // namespace detail
 
