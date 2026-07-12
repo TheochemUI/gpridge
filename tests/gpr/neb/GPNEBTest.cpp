@@ -8213,7 +8213,11 @@ static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
 
 TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
 {
-    const auto path = makeHarmonicBand(3);
+    auto path = makeHarmonicBand(3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
     std::vector<Eigen::VectorXd> source(path.numImages());
     std::vector<Eigen::VectorXd> force(path.numImages());
     for (int i = 0; i < path.numImages(); ++i) {
@@ -8241,13 +8245,19 @@ TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
 
 TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
 {
-    const auto path = makeHarmonicBand(3);
+    auto path = makeHarmonicBand(3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
     gpr::neb::GPNEBConfig config;
     config.lbfgs_max_move = 1.0;
     config.sidpp_geodesic = false;
     const auto proposal =
         gpr::neb::detail::proposeMeasuredNebStep(path, config);
     const int selected_image = 2;
+
+    ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
 
     const auto candidate = gpr::neb::detail::isolateBandProposalImage(
         path, proposal, selected_image);
