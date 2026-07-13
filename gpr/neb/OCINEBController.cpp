@@ -2005,9 +2005,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
-        // OCI-NEB alignment-governed termination. The dimer axis stays
-        // aligned with the tangent that seeds the burst; the phase budget
-        // is a safety cap.
+        // OCI-NEB uses certificate-governed termination. The dimer axis stays
+        // aligned with the tangent that seeds the burst; a positive explicit
+        // phase budget remains an operator override.
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
         // Posterior-variance acceptance gate + IMSPE soft-skip. The
         // variance gate is the primary control on dimer oracle traffic:
