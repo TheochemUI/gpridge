@@ -1447,6 +1447,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool current_chain_certificate) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    const bool certified_band_information_exhausted =
+        band_information_exhausted && current_chain_certificate;
     const bool reject_gate_applies_to_ci =
         mmf_reject_climbing_image_ < 0 ||
         climbingImage == mmf_reject_climbing_image_;
@@ -1549,12 +1551,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                    trap_surface_updated_);
     // Pure restore-reject lock is global until residual progress,
     // recovery-stall handoff, quiet-stall after exhausted recovery, or
-    // noise-floor exhaustion. Soft-quiet and rejected-seed state remain
-    // CI-scoped below.
+    // certified noise-floor exhaustion. Soft-quiet and rejected-seed state
+    // remain CI-scoped below.
     // Recovery-stall still leases: force-improving recovery locks at the post
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !pure_reject_residual_progress &&
-        !band_information_exhausted &&
+        !certified_band_information_exhausted &&
         !recovery_stalled_handoff &&
         !certified_handoff &&
         !exhausted_quiet_stall_lease &&
@@ -1566,7 +1568,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // restore/reject lock; it does not void the near-saddle force gate.
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
-        !band_information_exhausted && !recovery_stalled_handoff &&
+        !certified_band_information_exhausted && !recovery_stalled_handoff &&
         !certified_handoff && !exhausted_quiet_stall_lease) {
         return false;
     }
@@ -1583,7 +1585,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         ci_posterior_confident,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
-        band_information_exhausted, soft_quiet, soft_quiet_stalled,
+        certified_band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_ || trusted_recovery_active_,
         certified_or_exhausted_stall);
 }
