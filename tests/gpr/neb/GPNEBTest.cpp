@@ -5561,6 +5561,38 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
         /*keep_force_improving_burst=*/true));
 }
 
+TEST(OCINEBControllerTest, RecoveryReusesOracleCertifiedDimerPhase)
+{
+    atmd::AtomicDimer::DimerPhaseRecord phase;
+    phase.position.resize(1, 3);
+    phase.position << 0.1, 0.2, 0.3;
+    phase.gradient.resize(1, 3);
+    phase.gradient << 1.0, 2.0, 3.0;
+    phase.energy = -1.25;
+    phase.oracle_certified = true;
+
+    const auto evidence =
+        gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
+            phase, /*energy_zero=*/-90.0, /*expected_dimension=*/3);
+    EXPECT_TRUE(evidence.oracle_certified);
+    EXPECT_DOUBLE_EQ(evidence.energy, -91.25);
+    ASSERT_EQ(evidence.gradient.size(), 3);
+    EXPECT_DOUBLE_EQ(evidence.gradient(0), 1.0);
+    EXPECT_DOUBLE_EQ(evidence.gradient(1), 2.0);
+    EXPECT_DOUBLE_EQ(evidence.gradient(2), 3.0);
+
+    phase.oracle_certified = false;
+    EXPECT_FALSE(gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
+                     phase, -90.0, 3)
+                     .oracle_certified);
+
+    phase.oracle_certified = true;
+    phase.gradient.resize(1, 2);
+    EXPECT_FALSE(gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
+                     phase, -90.0, 3)
+                     .oracle_certified);
+}
+
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     // No EMD ball + invalid thr: force improve alone is not enough.
