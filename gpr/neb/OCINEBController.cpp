@@ -886,6 +886,16 @@ bool hasCurrentOciSaddleStencilCertificate(
     return true;
 }
 
+bool isOracleTransitionFocalHandoff(
+    int configured_focal_image, int ci_image_idx,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate)
+{
+    return configured_focal_image > 0 &&
+           configured_focal_image == ci_image_idx &&
+           current_chain_certificate && current_saddle_stencil_certificate;
+}
+
 bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
@@ -3091,11 +3101,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
+            const bool transition_focal_handoff =
+                detail::isOracleTransitionFocalHandoff(
+                    neb_config.oracle_transition_focal_image, ci_image_idx,
+                    current_chain_certificate,
+                    current_saddle_stencil_certificate);
+            const bool handoff_ci_posterior_confident =
+                ci_posterior_confident || transition_focal_handoff;
+            const bool handoff_ci_is_energy_max =
+                ci_is_energy_max || transition_focal_handoff;
             const bool handoff_data_ready =
                 detail::isOciMmfHandoffDataReady(
                     band_acquisition_quiet,
                     current_saddle_stencil_certificate,
-                    ci_posterior_confident, ci_is_energy_max);
+                    handoff_ci_posterior_confident,
+                    handoff_ci_is_energy_max);
             if (band_information_exhausted) {
                 controller->openInformationGateAtNoiseFloor(
                     path.image(ci_image_idx).positions,
@@ -3142,8 +3162,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 lease_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
-                ci_posterior_confident, effective_trap, ntrain_now,
-                ci_is_energy_max, band_information_exhausted,
+                handoff_ci_posterior_confident, effective_trap, ntrain_now,
+                handoff_ci_is_energy_max, band_information_exhausted,
                 band_acquisition_quiet, rejected_seed_replay,
                 current_chain_certificate,
                 current_saddle_stencil_certificate);
@@ -3197,6 +3217,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " band_quiet=" << band_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident
+                              << " transition_focal="
+                              << transition_focal_handoff
                               << " trap=" << effective_trap
                               << " adaptive_trap=" << adaptive_handoff_trap
                               << " gp_handoff_force="
@@ -3261,6 +3283,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " band_quiet=" << band_acquisition_quiet
                           << " exhausted=" << band_information_exhausted
                           << " confident=" << ci_posterior_confident
+                          << " transition_focal="
+                          << transition_focal_handoff
                           << " trap=" << effective_trap
                           << " adaptive_trap=" << adaptive_handoff_trap
                           << " gp_handoff_force="

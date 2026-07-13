@@ -473,6 +473,15 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] bool hasCurrentOciSaddleStencilCertificate(
     const ActiveLearningSession& session, const NEBPath& path, int ci_idx);
 
+/// A replacement oracle session can refine the explicitly carried focal
+/// saddle before its sparse GP reconstructs the rest of the band. Both live
+/// force certificates bind the configured focal image to that physical
+/// surface; no posterior ranking is needed for this handoff.
+[[nodiscard]] bool isOracleTransitionFocalHandoff(
+    int configured_focal_image, int ci_image_idx,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate);
+
 /// MMF handoff data is ready after either a whole-band uncertainty certificate
 /// or an exact local saddle-stencil certificate whose CI is both the posterior
 /// saddle and the current energy maximum. Readiness seeds the adaptive force
