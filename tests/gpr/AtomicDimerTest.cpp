@@ -608,6 +608,19 @@ void AtomicDimerTest::clearDimerForTest()
     dimer.clear();
 }
 
+TEST(DimerPhaseBudgetTest, NonpositiveLimitIsConditionDriven)
+{
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/0, /*limit=*/0));
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/1000, /*limit=*/0));
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/1000, /*limit=*/-1));
+}
+
+TEST(DimerPhaseBudgetTest, PositiveLimitStopsAtRequestedPhase)
+{
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/18, /*limit=*/19));
+    EXPECT_FALSE(atmd::dimerPhaseBudgetAllows(/*phase=*/19, /*limit=*/19));
+}
+
 TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
 {
     EXPECT_FALSE(atmd::shouldLogDimerFinalState(DEBUG_L0));
