@@ -733,12 +733,12 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     const MMFRunResult& burst, double current_threshold,
     double force_tolerance, bool current_saddle_stencil_certificate)
 {
-    const bool recovery_progress_advanced =
-        burst.force_improving_recovery_advanced ||
-        burst.certified_lower_saddle_advanced;
+    // A lower-energy saddle remains an accepted outer-loop observation, but
+    // only measured force progress supports another local MMF step without a
+    // GP refit.
     return shouldImmediateRereleaseAfterOciRecovery(
-        recovery_progress_advanced, burst.trusted_recovery_advanced,
-        burst.newForce, current_threshold,
+        burst.force_improving_recovery_advanced,
+        burst.trusted_recovery_advanced, burst.newForce, current_threshold,
         force_tolerance, current_saddle_stencil_certificate ||
                              burst.recovery_saddle_certified);
 }
