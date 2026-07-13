@@ -3683,7 +3683,13 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
     }
 
     const Eigen::VectorXd dr = getStep(objective, max_move, f, r);
-    objective.setPositions(objective.stepPositions(r, dr));
+    const Eigen::VectorXd trial = objective.stepPositions(r, dr);
+    // A proposal below the training-set coordinate resolution cannot create
+    // a distinct oracle row or make measurable band progress. Report
+    // optimizer stationarity so condition-driven callers return to the
+    // outer acquisition loop instead of replaying sub-resolution steps.
+    if (positionsCoincide(r, trial)) return false;
+    objective.setPositions(trial);
     r_prev_ = r;
     f_prev_ = f;
     ++iteration_;
