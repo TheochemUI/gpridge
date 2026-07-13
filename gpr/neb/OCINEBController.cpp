@@ -549,7 +549,11 @@ bool forceOnlyHelpedPathCertified(bool helped_angle_certified, double alignment,
     if (a > 1.0 || alignment_cos_tol < 0.0 || alignment_cos_tol > 1.0) {
         return false;
     }
-    return a * a >= alignment_cos_tol;
+    // Cosine gate: |v_min · tau| >= cos_tol (paper 0.85-0.9; surrogate 0.3).
+    // Squared power would require |a| >= sqrt(0.3)≈0.55 at cos_tol=0.3 and
+    // rejected force-only Helped with |a|~0.40 that still tracks the band
+    // (Baker 02 path-cert thrash on a wrong high barrier).
+    return a >= alignment_cos_tol;
 }
 
 bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
