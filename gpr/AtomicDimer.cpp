@@ -1267,11 +1267,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             break;
         }
 
-        // Residual descent globalizes local minimum-mode translation. When no
-        // point on the trusted segment decreases the frozen-mode residual, the
-        // endpoint becomes the next oracle target and the surrogate phase
-        // ends. This gathers the model correction without taking a sequence of
-        // unsupported surrogate steps or re-querying the source geometry.
+        // Posterior force resolution globalizes the saddle search away from
+        // the local root basin. Inside the live convergence tolerance,
+        // residual descent supplies the stronger local certificate. An
+        // under-resolved endpoint becomes the next oracle target.
         const auto translated_force_residual = [&](const auto& gradient_row) {
             gpr::Coord force(1, gradient_row.size());
             force.row(0) = -gradient_row;
@@ -1287,8 +1286,19 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     approx_obs.G.row(0).allFinite()
                 ? translated_force_residual(approx_obs.G.row(0))
                 : std::numeric_limits<double>::infinity();
+        variance_probe_scratch_.R = R_new;
+        calculateApproximateVariance(variance_probe_scratch_);
+        const double proposed_force_variance =
+            maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                       convergence_force_norm);
+        const DimerProposalGlobalizationAction proposal_action =
+            selectDimerProposalGlobalizationAction(
+                curvature, current_residual, stop_citeria_dimer.force,
+                proposed_force_variance);
         DimerRelaxationBacktrackResult backtrack;
-        if (shouldBacktrackDimerRelaxationForResidualDecrease(
+        if (proposal_action == DimerProposalGlobalizationAction::
+                                   SearchLocalResidualDescent &&
+            shouldBacktrackDimerRelaxationForResidualDecrease(
                 curvature, current_residual)) {
             const auto evaluate_residual = [&](const gpr::Coord& positions) {
                 gpr::Observation candidate;
@@ -1304,9 +1314,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             backtrack = backtrackDimerRelaxationForResidualDecrease(
                 middle_point.R, R_new, current_residual, evaluate_residual);
         }
-        const DimerResidualGlobalizationAction residual_action =
-            selectDimerResidualGlobalizationAction(
+        const DimerResidualGlobalizationAction residual_action = [&] {
+            if (proposal_action ==
+                DimerProposalGlobalizationAction::AcceptTrustedTrial) {
+                return DimerResidualGlobalizationAction::AcceptTrial;
+            }
+            if (proposal_action ==
+                DimerProposalGlobalizationAction::OracleTrustedTrial) {
+                return DimerResidualGlobalizationAction::OracleTrustedTrial;
+            }
+            return selectDimerResidualGlobalizationAction(
                 curvature, current_residual, backtrack.accepted);
+        }();
         if (residual_action ==
             DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
             const bool shortened =
@@ -1331,10 +1350,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             log_man
                 << "Stopped the relaxation phase after " << inner_iter + 1
                 << " inner iterations: handing the trust-bounded GP MMF "
-                   "trial to the true oracle after residual globalization "
-                   "stalled (current="
+                   "trial to the true oracle after posterior/residual "
+                   "globalization requested measurement (current="
                 << current_residual << ", last=" << backtrack.residual
                 << ", curvature=" << curvature
+                << ", force_variance=" << proposed_force_variance
+                << ", force_variance_tolerance="
+                << stop_citeria_dimer.force * stop_citeria_dimer.force
                 << ", evaluations=" << backtrack.evaluations << ").\n";
             break;
         }
