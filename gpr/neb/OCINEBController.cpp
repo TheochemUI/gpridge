@@ -736,7 +736,8 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     return shouldImmediateRereleaseAfterOciRecovery(
         burst.force_improving_recovery_advanced,
         burst.trusted_recovery_advanced, burst.newForce, current_threshold,
-        force_tolerance, current_saddle_stencil_certificate);
+        force_tolerance, current_saddle_stencil_certificate ||
+                             burst.recovery_saddle_certified);
 }
 
 bool shouldPreserveFiRecoveryGateAfterRetry(
@@ -2601,6 +2602,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 const bool recovery_saddle_certified =
                     selected_candidate != recovery_candidates.end() &&
                     selected_candidate->saddle_certified;
+                result.recovery_saddle_certified =
+                    recovery_saddle_certified;
                 if (isRank0()) {
                     std::cout << "[ocineb] burst @ outer hook: "
                               << detail::trustedRecoveryAdvanceDiagnostic(

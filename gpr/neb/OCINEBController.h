@@ -91,8 +91,11 @@ struct MMFRunResult {
     bool trusted_recovery_advanced = false;
     /// This invocation retained a non-Helped recovery with lower force.
     /// Persistent controller state may describe an older recovery; callers
-    /// use this burst-local certificate for the one-shot immediate retry.
+    /// use this burst-local certificate for immediate continuation.
     bool force_improving_recovery_advanced = false;
+    /// The accepted recovery has negative curvature and a true-PES energy
+    /// above both endpoints, so it can renew its local saddle lease.
+    bool recovery_saddle_certified = false;
     /// The recovery selector found no acceptable phase to hand back.
     bool recovery_selection_exhausted = false;
     /// The dimer force-converged, but path/endpoint/EMD guards rejected the
@@ -360,8 +363,8 @@ struct PureLockHopState {
 
 /// Continue an accepted local MMF recovery until it converges or loses one of
 /// its data-derived lease certificates. The runner refreshes the adaptive
-/// threshold and exact saddle stencil after every burst, so termination does
-/// not depend on a fixed retry budget.
+/// threshold and consults both the live stencil and each burst's true-PES
+/// saddle certificate, so termination does not depend on a fixed retry budget.
 template <typename ThresholdProvider, typename StencilProvider,
           typename RereleaseRunner>
 MMFRunResult continueImmediateOciRecovery(
