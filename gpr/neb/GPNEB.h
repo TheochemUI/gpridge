@@ -816,6 +816,12 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling);
 
+void refreshOieClimbingImageMarkerFromPosteriorCandidate(
+    bool ci_active, NEBPath& path, int posterior_candidate_idx,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling,
+    int previous_ci_idx = -1);
+
 [[nodiscard]] OieClimbingImageMarkerRefreshState
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                              GlobalLBFGSOptimizer& optimizer);

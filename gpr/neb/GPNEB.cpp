@@ -1454,6 +1454,55 @@ void refreshOieClimbingImageMarker(
     }
 }
 
+void refreshOieClimbingImageMarkerFromPosteriorCandidate(
+    bool ci_active, NEBPath& path, int posterior_candidate_idx,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling, int previous_ci_idx)
+{
+    if (!ci_active) return;
+
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double variance =
+            i < static_cast<int>(posterior_energy_variance.size())
+                ? posterior_energy_variance[static_cast<std::size_t>(i)]
+                : std::numeric_limits<double>::infinity();
+        path.image(i).posterior_variance =
+            variance >= 0.0 && std::isfinite(variance)
+                ? variance
+                : std::numeric_limits<double>::infinity();
+    }
+
+    int selected = previous_ci_idx;
+    if (selected <= 0 || selected >= path.numImages() - 1) {
+        selected = activeClimbingMarkerIndex(path);
+    }
+    if (selected <= 0 || selected >= path.numImages() - 1) {
+        selected = selectOieClimbingImageIndex(
+            ci_active, path, posterior_energy_variance, confidence_width,
+            variance_ceiling);
+    } else if (posterior_candidate_idx != selected &&
+               posterior_candidate_idx > 0 &&
+               posterior_candidate_idx < path.numImages() - 1) {
+        const auto& candidate = path.image(posterior_candidate_idx);
+        const bool within_variance_ceiling =
+            posteriorVarianceConverged(candidate.posterior_variance,
+                                       variance_ceiling);
+        if (candidate.evaluated && within_variance_ceiling &&
+            ciPosteriorConfident(path, posterior_candidate_idx,
+                                 confidence_width)) {
+            selected = posterior_candidate_idx;
+        }
+    }
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).is_climbing = false;
+    }
+    if (selected > 0 && selected < path.numImages() - 1) {
+        path.image(selected).is_climbing = true;
+    }
+    path.computeNEBForces();
+}
+
 OieClimbingImageMarkerRefreshState refreshOieClimbingImageMarkerAndResetHistory(
     bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer)
 {
@@ -7136,8 +7185,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             // Force gates use the refit posterior for unevaluated images
             // while retaining oracle data installed on the accepted band.
+            const int ci_marker_before_refit =
+                detail::activeClimbingMarkerIndex(path);
             (void)refreshGpPath(/*preserve_evaluated=*/true);
-            detail::refreshOieClimbingImageMarker(ci_active, path);
+            detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
+                ci_active, path, ci_candidate_idx, per_image_var,
+                config.ucb_kappa, uncertainty_threshold,
+                ci_marker_before_refit);
             const bool measured_anchor_improved_after_refit =
                 updateMeasuredAnchor();
             if (detail::shouldProtectMeasuredProposalRestart(
