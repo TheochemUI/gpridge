@@ -6664,6 +6664,32 @@ TEST(OCINEBControllerTest, ImmediateRecoveryDriverStopsWithoutBurstProgress)
     EXPECT_DOUBLE_EQ(final_burst.newForce, 2.20135);
 }
 
+TEST(OCINEBControllerTest, ImmediateRecoveryChecksSurfaceRestartBeforeRerelease)
+{
+    using gpr::neb::MMFRunResult;
+    using gpr::neb::OracleSessionRestartRequested;
+    using gpr::neb::detail::continueImmediateOciRecovery;
+
+    MMFRunResult burst;
+    burst.newForce = 5.2375;
+    burst.trusted_recovery_advanced = true;
+    burst.force_improving_recovery_advanced = true;
+    burst.recovery_saddle_certified = true;
+
+    int rereleases = 0;
+    EXPECT_THROW(
+        continueImmediateOciRecovery(
+            burst, /*force_tolerance=*/0.176808,
+            [] { return 4.82052; }, [] { return true; },
+            [] { return true; },
+            [&](const MMFRunResult&, double) {
+                ++rereleases;
+                return MMFRunResult{};
+            }),
+        OracleSessionRestartRequested);
+    EXPECT_EQ(rereleases, 0);
+}
+
 TEST(OCINEBControllerTest,
      ImmediateRecoveryDriverReturnsLowerSaddleToOuterRefit)
 {
