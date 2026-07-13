@@ -6678,9 +6678,9 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
-    // Confidence alone (without current-chain certificate) still satisfies
-    // the (confident || certificate) disjunction.
-    EXPECT_TRUE(isForceImprovingRecoveryStalledHandoff(
+    // Posterior confidence does not certify the true force at the recovery
+    // geometry.
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
         /*force_improving_recovery_active=*/true,
         /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/false,
