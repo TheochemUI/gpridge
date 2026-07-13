@@ -32,6 +32,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gpr/AtomicDimer.h"
@@ -383,13 +384,17 @@ struct PureLockHopState {
 /// threshold and consults both the live stencil and each burst's true-PES
 /// saddle certificate, so termination does not depend on a fixed retry budget.
 template <typename ThresholdProvider, typename StencilProvider,
-          typename RereleaseRunner>
+          typename SessionRestartProvider, typename RereleaseRunner>
 MMFRunResult continueImmediateOciRecovery(
     MMFRunResult burst, double force_tolerance,
     ThresholdProvider current_threshold, StencilProvider current_stencil,
-    RereleaseRunner rerelease)
+    SessionRestartProvider session_restart_requested, RereleaseRunner rerelease)
 {
-    while (!burst.convergedAfterMMF) {
+    const std::function<bool()> restart_requested =
+        std::move(session_restart_requested);
+    for (;;) {
+        throwIfOracleSessionRestartRequested(restart_requested);
+        if (burst.convergedAfterMMF) break;
         const double threshold = current_threshold();
         if (!shouldImmediateRereleaseAfterOciRecovery(
                 burst, threshold, force_tolerance, current_stencil())) {
@@ -398,6 +403,19 @@ MMFRunResult continueImmediateOciRecovery(
         burst = rerelease(burst, threshold);
     }
     return burst;
+}
+
+template <typename ThresholdProvider, typename StencilProvider,
+          typename RereleaseRunner>
+MMFRunResult continueImmediateOciRecovery(
+    MMFRunResult burst, double force_tolerance,
+    ThresholdProvider current_threshold, StencilProvider current_stencil,
+    RereleaseRunner rerelease)
+{
+    return continueImmediateOciRecovery(
+        std::move(burst), force_tolerance, std::move(current_threshold),
+        std::move(current_stencil), [] { return false; },
+        std::move(rerelease));
 }
 
 [[nodiscard]] bool shouldPreserveFiRecoveryGateAfterRetry(
