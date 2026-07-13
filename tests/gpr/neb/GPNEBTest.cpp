@@ -6564,7 +6564,7 @@ TEST(OCINEBControllerTest, ImmediateRecoveryDriverStopsWithoutBurstProgress)
 }
 
 TEST(OCINEBControllerTest,
-     ImmediateRecoveryDriverContinuesCertifiedLowerSaddleProgress)
+     ImmediateRecoveryDriverReturnsLowerSaddleToOuterRefit)
 {
     using gpr::neb::MMFRunResult;
     using gpr::neb::detail::continueImmediateOciRecovery;
@@ -6586,7 +6586,7 @@ TEST(OCINEBControllerTest,
             return next;
         });
 
-    EXPECT_EQ(rereleases, 1);
+    EXPECT_EQ(rereleases, 0);
     EXPECT_DOUBLE_EQ(final_burst.newForce, 2.46737);
 }
 
