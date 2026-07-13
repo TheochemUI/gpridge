@@ -6526,6 +6526,29 @@ TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
 }
 
 TEST(OCINEBControllerTest,
+     OracleTransitionFocalHandoffRequiresBothCurrentCertificates)
+{
+    using gpr::neb::detail::isOracleTransitionFocalHandoff;
+
+    EXPECT_TRUE(isOracleTransitionFocalHandoff(
+        /*configured_focal_image=*/8, /*ci_image_idx=*/8,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true));
+    EXPECT_FALSE(isOracleTransitionFocalHandoff(
+        /*configured_focal_image=*/8, /*ci_image_idx=*/9,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true));
+    EXPECT_FALSE(isOracleTransitionFocalHandoff(
+        /*configured_focal_image=*/8, /*ci_image_idx=*/8,
+        /*current_chain_certificate=*/false,
+        /*current_saddle_stencil_certificate=*/true));
+    EXPECT_FALSE(isOracleTransitionFocalHandoff(
+        /*configured_focal_image=*/8, /*ci_image_idx=*/8,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/false));
+}
+
+TEST(OCINEBControllerTest,
      OciSaddleStencilCertificateTracksEveryLivePosition)
 {
     Eigen::VectorXd reactant(1), product(1);
