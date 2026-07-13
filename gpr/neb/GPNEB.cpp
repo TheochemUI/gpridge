@@ -152,21 +152,23 @@ bool AdaptiveSo3Policy::shouldUse(
     const NEBOracleEvaluationContext& context, double force_noise_rms,
     double force_tolerance) const
 {
-    if (shouldUse(context)) return true;
+    const bool geometry_sensitive_certificate =
+        path_geometry_so3_sensitive_ && context.force_quality &&
+        (context.current_chain_certificate || context.force_stencil);
+    if (geometry_sensitive_certificate) return true;
+
+    const bool force_sensitive_evaluation =
+        context.minimum_mode_search || context.posterior_acquisition ||
+        (context.force_quality &&
+         (context.rejected_position || context.current_chain_certificate ||
+          context.force_stencil));
+    if (!force_sensitive_evaluation) return false;
+
     const bool valid_force_tolerance =
         std::isfinite(force_tolerance) && force_tolerance > 0.0;
-    if (context.posterior_acquisition && valid_force_tolerance) {
-        if (!std::isfinite(force_noise_rms) || force_noise_rms <= 0.0) {
-            return true;
-        }
-        return force_noise_rms > force_tolerance;
-    }
-    if (!context.force_quality ||
-        !(context.current_chain_certificate || context.force_stencil)) {
-        return false;
-    }
-    return std::isfinite(force_noise_rms) && force_noise_rms > 0.0 &&
-           valid_force_tolerance && force_noise_rms > force_tolerance;
+    if (!valid_force_tolerance) return shouldUse(context);
+    if (!std::isfinite(force_noise_rms) || force_noise_rms <= 0.0) return true;
+    return force_noise_rms > force_tolerance;
 }
 
 bool AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
