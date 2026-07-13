@@ -697,6 +697,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool gpInnerIterationAllowed(int inner_iteration,
                                            int configured_limit);
 
+[[nodiscard]] bool shouldStopOieInnerAtCoordinateResolution(
+    const Eigen::VectorXd& accepted_positions,
+    const Eigen::VectorXd& proposed_positions) noexcept;
+
 struct OieInnerHandoffPrecheck {
     bool handoff_data_ready = false;
     bool current_chain_certificate = false;

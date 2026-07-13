@@ -911,6 +911,13 @@ bool gpInnerIterationAllowed(int inner_iteration, int configured_limit)
     return gpr::iterationAllowedByLimit(inner_iteration, configured_limit);
 }
 
+bool shouldStopOieInnerAtCoordinateResolution(
+    const Eigen::VectorXd& accepted_positions,
+    const Eigen::VectorXd& proposed_positions) noexcept
+{
+    return positionsCoincide(accepted_positions, proposed_positions);
+}
+
 bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
                                     int accepted_inner_steps)
 {
@@ -3683,13 +3690,7 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
     }
 
     const Eigen::VectorXd dr = getStep(objective, max_move, f, r);
-    const Eigen::VectorXd trial = objective.stepPositions(r, dr);
-    // A proposal below the training-set coordinate resolution cannot create
-    // a distinct oracle row or make measurable band progress. Report
-    // optimizer stationarity so condition-driven callers return to the
-    // outer acquisition loop instead of replaying sub-resolution steps.
-    if (positionsCoincide(r, trial)) return false;
-    objective.setPositions(trial);
+    objective.setPositions(objective.stepPositions(r, dr));
     r_prev_ = r;
     f_prev_ = f;
     ++iteration_;
@@ -5992,6 +5993,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the training data before another oracle call.
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
+                // A proposal below the training-set coordinate resolution
+                // cannot create a distinct oracle row or measurable band
+                // progress. Return to acquisition instead of replaying the
+                // same condition-driven relaxation map indefinitely.
+                if (detail::shouldStopOieInnerAtCoordinateResolution(
+                        accepted_positions, proposal_positions)) {
+                    band_objective.setPositions(accepted_positions);
+                    (void)band_objective.refresh(false);
+                    band_optimizer.reset();
+                    inner_exit = "stationary";
+                    break;
+                }
                 const Eigen::Index travel_image_dof =
                     band_objective.imageDof();
                 auto imageStepTravel = [&](const Eigen::VectorXd& from,
