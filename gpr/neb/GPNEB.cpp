@@ -708,7 +708,11 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     bool activation_force_ready)
 {
     std::vector<int> targets;
-    if (!activation_force_ready) return targets;
+    // Always acquire missing true rows on the energy-peak triplet so the
+    // force gate and posterior confidence can become ready. The force gate
+    // still controls the activation flip itself (updateOieClimbingImageActivation);
+    // starving the triplet when the gate is closed deadlocks arm=activation.
+    (void)activation_force_ready;
     const int triplet_center_idx = ci_candidate_idx;
     if (triplet_center_idx <= 1 || triplet_center_idx >= n_images - 2) {
         return targets;
@@ -1555,11 +1559,17 @@ double oieCurrentTrueForceCertificate(
                                   : std::numeric_limits<double>::infinity();
 }
 
-double oieActivationForceEstimate(const NEBPath& path)
+double oieActivationForceEstimate(const NEBPath& path, int candidate_idx)
 {
     double max_force = 0.0;
     bool has_force = false;
-    for (int i = 1; i < path.numImages() - 1; ++i) {
+    const int n = path.numImages();
+    const bool use_neighborhood =
+        candidate_idx > 0 && candidate_idx < n - 1;
+    const int i_lo = use_neighborhood ? std::max(1, candidate_idx - 1) : 1;
+    const int i_hi =
+        use_neighborhood ? std::min(n - 2, candidate_idx + 1) : n - 2;
+    for (int i = i_lo; i <= i_hi; ++i) {
         const double force = path.nebForce(i).norm();
         if (!std::isfinite(force) || force < 0.0) continue;
         has_force = true;
@@ -6370,7 +6380,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             : std::numeric_limits<double>::quiet_NaN();
             }
             const double current_activation_force =
-                detail::oieActivationForceEstimate(path);
+                detail::oieActivationForceEstimate(path, ci_candidate_idx);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
                     config, path, ci_active, outer, current_activation_force,
@@ -7178,7 +7188,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             const double ci_activation_oracle_force =
-                detail::oieActivationForceEstimate(path);
+                detail::oieActivationForceEstimate(path, ci_candidate_idx);
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
             const bool ci_was_active = ci_active;
