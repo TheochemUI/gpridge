@@ -4506,6 +4506,19 @@ TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
             Eigen::VectorXd::Constant(3, static_cast<double>(image))));
     }
     EXPECT_TRUE(path.image(2).is_climbing);
+
+    path.image(1).energy = 20.0;
+    std::vector<double> posterior_variance(path.numImages(), 0.01);
+    const auto activation =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            config, path, /*ci_active=*/true, /*outer=*/0,
+            /*current_true_force=*/1.0, /*f0=*/2.0,
+            /*ci_candidate_variance=*/posterior_variance[1],
+            posterior_variance, /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0, /*certified_ci_idx=*/2);
+    EXPECT_TRUE(activation.ci_active);
+    EXPECT_EQ(activation.ci_idx, 2);
+    EXPECT_TRUE(path.image(2).is_climbing);
 }
 
 TEST(GPNEBTest,
