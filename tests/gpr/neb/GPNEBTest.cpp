@@ -4279,6 +4279,18 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Averaged);
 }
 
+TEST(GPNEBTest, OracleSessionRestartGuardRaisesTypedTransition)
+{
+    std::function<bool()> restart_requested = [] { return false; };
+    EXPECT_NO_THROW(gpr::neb::detail::throwIfOracleSessionRestartRequested(
+        restart_requested));
+
+    restart_requested = [] { return true; };
+    EXPECT_THROW(gpr::neb::detail::throwIfOracleSessionRestartRequested(
+                     restart_requested),
+                 gpr::neb::OracleSessionRestartRequested);
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
     auto positions = [](std::initializer_list<double> values) {
