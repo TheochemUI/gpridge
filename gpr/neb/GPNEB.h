@@ -1244,6 +1244,7 @@ struct OieClimbingImageActivationState {
 
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
+    int posterior_candidate_idx, int certified_ci_idx,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,

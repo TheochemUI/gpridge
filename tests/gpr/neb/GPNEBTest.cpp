@@ -3243,7 +3243,8 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     std::vector<char> observed_current;
     std::vector<char> evaluated;
     const auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
-        obs, path, /*ci_active=*/true, variances,
+        obs, path, /*ci_active=*/true,
+        /*posterior_candidate_idx=*/3, /*certified_ci_idx=*/1, variances,
         /*confidence_width=*/0.0,
         /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
         observed_current, evaluated);
