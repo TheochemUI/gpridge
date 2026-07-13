@@ -1322,6 +1322,24 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
+TEST(GPNEBTest, OieSaddleActivationRequiresPosteriorAndOracleSupport)
+{
+    using gpr::neb::detail::oieSaddleActivationCertificate;
+
+    EXPECT_FALSE(oieSaddleActivationCertificate(
+        /*posterior_peak_confident=*/false,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+    EXPECT_FALSE(oieSaddleActivationCertificate(
+        /*posterior_peak_confident=*/true,
+        /*local_triplet_evaluated=*/false, /*saddle_exists=*/true));
+    EXPECT_FALSE(oieSaddleActivationCertificate(
+        /*posterior_peak_confident=*/true,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/false));
+    EXPECT_TRUE(oieSaddleActivationCertificate(
+        /*posterior_peak_confident=*/true,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+}
+
 TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
 {
     Eigen::VectorXd init(1), final_state(1);
