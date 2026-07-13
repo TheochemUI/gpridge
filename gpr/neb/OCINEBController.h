@@ -653,7 +653,8 @@ public:
                        bool band_information_exhausted = false,
                        bool oie_acquisition_quiet = false,
                        bool rejected_seed_replay = false,
-                       bool current_chain_certificate = false) const;
+                       bool current_chain_certificate = false,
+                       bool current_saddle_stencil_certificate = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
