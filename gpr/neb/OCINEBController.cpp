@@ -3287,7 +3287,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
             (void)detail::publishOracleSessionPathCheckpoint(neb_config,
-                                                             path);
+                                                             path,
+                                                             ci_image_idx);
             const auto observe_oracle_outcome =
                 [&neb_config](const MMFRunResult& current) {
                     if (!neb_config.oracle_optimization_outcome) return;
@@ -3343,7 +3344,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     total_oracle_calls += next.oracle_calls;
                     ++bursts_fired;
                     (void)detail::publishOracleSessionPathCheckpoint(
-                        neb_config, path);
+                        neb_config, path, ci_image_idx);
                     observe_oracle_outcome(next);
                     return next;
                 });
