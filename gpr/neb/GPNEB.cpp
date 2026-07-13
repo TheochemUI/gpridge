@@ -8465,6 +8465,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " s2n=" << gp.getSigma2() << " lmin=" << lmin
                         << " lmax=" << lmax;
                 }
+                const double* energy_noise_rms =
+                    detail::oracleEnergyNoiseRmsPtr(config);
+                const double force_noise_rms =
+                    config.oracle_force_noise_rms &&
+                            std::isfinite(*config.oracle_force_noise_rms) &&
+                            *config.oracle_force_noise_rms > 0.0
+                        ? *config.oracle_force_noise_rms
+                        : 0.0;
+                const double energy_noise =
+                    energy_noise_rms && std::isfinite(*energy_noise_rms) &&
+                            *energy_noise_rms > 0.0
+                        ? *energy_noise_rms
+                        : 0.0;
+                std::cout << " force_noise=" << force_noise_rms
+                          << " energy_noise=" << energy_noise
+                          << " effective_tol="
+                          << detail::effectiveModelNoiseTolerance(config);
                 // Direct solve-health observable: the GP's force misfit at
                 // the climbing image's own stored training row. A healthy
                 // fit interpolates its data to the likelihood noise; a
