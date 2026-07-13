@@ -160,6 +160,23 @@ def test_run_guide_argv_exposes_model_uncertainty_independently(monkeypatch):
         assert "metatomic_uncertainty" in baker.GprnBakerNebTask.optional_params
 
 
+def test_run_guide_argv_exposes_deterministic_metatomic_execution(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/petmad.pt"),
+            metatomic_deterministic=True,
+        )
+
+        deterministic_flag = argv.index("--metatomic-deterministic")
+        assert argv[deterministic_flag + 1] == "true"
+        assert "metatomic_deterministic" in baker.GprnBakerNebTask.optional_params
+
+
 def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
