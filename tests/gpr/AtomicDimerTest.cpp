@@ -3221,5 +3221,28 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_GT(result.evaluations, 0);
 }
 
+TEST(DimerRelaxationProgressCertificateTest,
+     ResidualGlobalizationHandsStalledTrustedTrialToOracle)
+{
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/true),
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::AcceptTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0,
+                  /*current_residual=*/
+                      std::numeric_limits<double>::infinity(),
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
