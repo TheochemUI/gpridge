@@ -4412,7 +4412,7 @@ TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
     const int calls = gpr::neb::detail::bootstrapOracleSessionFromCheckpoint(
         checkpoint, oracle,
         [&](const gpr::neb::NEBOracleEvaluationContext& context) {
-            contexts.push_back(context);
+            if (context.image_index >= 0) contexts.push_back(context);
         },
         session);
 
