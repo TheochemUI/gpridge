@@ -8743,12 +8743,12 @@ TEST(OCINEBControllerTest,
         anchor, &atoms_config, moved_ci));
 }
 
-TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
+TEST(OCINEBControllerTest, DefaultMmfBudgetIsConditionDriven)
 {
     gpr::neb::OCINEBConfig cfg;
 
-    EXPECT_EQ(cfg.max_steps, 1000);
-    EXPECT_EQ(cfg.dimer_max_phases, 30);
+    EXPECT_EQ(cfg.max_steps, 0);
+    EXPECT_EQ(cfg.dimer_max_phases, 0);
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
     EXPECT_LE(cfg.max_burst_displacement, 0.0);
 }
