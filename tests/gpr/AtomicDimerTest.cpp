@@ -3177,9 +3177,9 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
-     ResidualBacktrackStartsAtComponentConvergenceScale)
+     ResidualBacktrackAppliesAcrossNegativeCurvatureBasin)
 {
-    EXPECT_FALSE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+    EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
         /*curvature=*/-1975.1, /*current_residual=*/11.615,
         /*component_force_tolerance=*/0.0514221,
         /*degrees_of_freedom=*/48));
