@@ -1242,6 +1242,10 @@ struct OieClimbingImageActivationState {
     bool posterior_peak_confident, bool local_triplet_evaluated,
     bool saddle_exists) noexcept;
 
+[[nodiscard]] int selectOieProvisionalClimbingImageIndex(
+    AcquisitionType acquisition, bool ci_active, bool climbing_image,
+    const NEBPath& path);
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
