@@ -8121,7 +8121,9 @@ TEST(OCINEBControllerTest, PureRejectResidualProgressVoidsThr)
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(reject_force, ci_position,
                                               /*ntrain=*/11, ci);
+    // Two-step information gate after reject.
     controller.noteMmfTrainingGrowth(/*ntrain_now=*/12);
+    controller.noteMmfTrainingGrowth(/*ntrain_now=*/13);
     controller.recordMmfHandoffForce(residual_progress,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -8135,7 +8137,7 @@ TEST(OCINEBControllerTest, PureRejectResidualProgressVoidsThr)
     EXPECT_TRUE(controller.shouldTrigger(
         residual_progress, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
-        /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
+        /*ntrain_now=*/13, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
@@ -8145,7 +8147,7 @@ TEST(OCINEBControllerTest, PureRejectResidualProgressVoidsThr)
     EXPECT_TRUE(controller.shouldTrigger(
         under_thr, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
-        /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
+        /*ntrain_now=*/13, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 }
