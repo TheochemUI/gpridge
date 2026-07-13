@@ -3153,6 +3153,9 @@ TEST(GPNEBTest, OiePosteriorCandidateIgnoresUnrelatedOracleMaximum)
 
     EXPECT_TRUE(path.image(2).is_climbing);
     EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path),
+              2);
 }
 
 TEST(GPNEBTest, OiePosteriorCandidateSwitchesAfterBayesCertificate)
