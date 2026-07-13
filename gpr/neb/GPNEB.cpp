@@ -1429,10 +1429,13 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling)
 {
-    (void)posterior_energy_variance;
-    (void)confidence_width;
-    (void)variance_ceiling;
-    refreshOieClimbingImageMarker(ci_active, path);
+    if (!ci_active) return;
+    const int previous_ci_idx = activeClimbingMarkerIndex(path);
+    const int candidate_idx =
+        selectOieClimbingImageCandidateIndex(ci_active, path);
+    refreshOieClimbingImageMarkerFromPosteriorCandidate(
+        ci_active, path, candidate_idx, posterior_energy_variance,
+        confidence_width, variance_ceiling, previous_ci_idx);
 }
 
 void refreshOieClimbingImageMarkerFromPosteriorCandidate(
