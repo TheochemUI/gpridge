@@ -6492,6 +6492,33 @@ TEST(OCINEBControllerTest, ImmediateRecoveryDriverStopsWithoutBurstProgress)
     EXPECT_DOUBLE_EQ(final_burst.newForce, 2.20135);
 }
 
+TEST(OCINEBControllerTest,
+     ImmediateRecoveryDriverContinuesCertifiedLowerSaddleProgress)
+{
+    using gpr::neb::MMFRunResult;
+    using gpr::neb::detail::continueImmediateOciRecovery;
+
+    MMFRunResult burst;
+    burst.newForce = 2.46737;
+    burst.trusted_recovery_advanced = true;
+    burst.recovery_saddle_certified = true;
+    burst.certified_lower_saddle_advanced = true;
+
+    int rereleases = 0;
+    const auto final_burst = continueImmediateOciRecovery(
+        burst, /*force_tolerance=*/0.0514221,
+        [] { return 5.34571; }, [] { return false; },
+        [&](const MMFRunResult&, double) {
+            MMFRunResult next;
+            next.newForce = 2.46737;
+            ++rereleases;
+            return next;
+        });
+
+    EXPECT_EQ(rereleases, 1);
+    EXPECT_DOUBLE_EQ(final_burst.newForce, 2.46737);
+}
+
 TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
 {
     using gpr::neb::detail::shouldPreserveFiRecoveryGateAfterRetry;
