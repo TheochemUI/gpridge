@@ -6583,7 +6583,7 @@ TEST(OCINEBControllerTest, ForceImprovingPureLockClearsOnClimbingImageHop)
     EXPECT_TRUE(after_trusted_hop.trusted_recovery_active);
 }
 
-TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
+TEST(OCINEBControllerTest, CertifiedRecoveryStallReleasesMmf)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -6602,8 +6602,8 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_acquisition_stalled=*/true,
-        /*force_improving_recovery_active=*/true));
-    EXPECT_FALSE(shouldTriggerMmf(
+        /*certified_recovery_stalled_handoff=*/true));
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, /*convForce=*/2.87093, /*ci_active=*/true,
         /*climbingImage=*/14, /*numImages=*/18,
         /*ci_posterior_confident=*/false,
@@ -6614,7 +6614,7 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_acquisition_stalled=*/true,
-        /*force_improving_recovery_active=*/true));
+        /*certified_recovery_stalled_handoff=*/true));
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, /*convForce=*/2.87093, /*ci_active=*/true,
         /*climbingImage=*/14, /*numImages=*/18,
@@ -6626,37 +6626,42 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryStallReleasesMmf)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_acquisition_stalled=*/true,
-        /*force_improving_recovery_active=*/false));
+        /*certified_recovery_stalled_handoff=*/false));
 }
 
 TEST(OCINEBControllerTest,
-     ForceImprovingRecoveryStalledHandoffDoesNotRequireBackoffForce)
+     ForceImprovingRecoveryStalledHandoffRequiresCertifiedQuietStall)
 {
     using gpr::neb::detail::isForceImprovingRecoveryStalledHandoff;
 
     EXPECT_TRUE(isForceImprovingRecoveryStalledHandoff(
         /*force_improving_recovery_active=*/true,
-        /*ci_posterior_confident=*/true,
+        /*ci_posterior_confident=*/false,
+        /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
         /*force_improving_recovery_active=*/false,
         /*ci_posterior_confident=*/true,
-        /*oie_acquisition_quiet=*/true,
-        /*oie_quiet_handoff_stalled=*/true));
-    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
-        /*force_improving_recovery_active=*/true,
-        /*ci_posterior_confident=*/false,
+        /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
         /*force_improving_recovery_active=*/true,
         /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/false,
         /*oie_quiet_handoff_stalled=*/true));
     EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
         /*force_improving_recovery_active=*/true,
         /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/false));
 }
@@ -6872,7 +6877,7 @@ TEST(OCINEBControllerTest,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_acquisition_stalled=*/true,
-        /*force_improving_recovery_active=*/true,
+        /*certified_recovery_stalled_handoff=*/true,
         /*certified_handoff=*/true));
 }
 
