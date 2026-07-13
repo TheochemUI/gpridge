@@ -1238,10 +1238,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // that root-finding residual. Otherwise the outer oracle receives the
         // supported lower-residual point and refits the local PES instead of
         // allowing surrogate-only LBFGS motion to drift or approach a cycle.
-        gpr::Observation proposed_obs;
-        proposed_obs.R = R_new;
-        calculateApproximatePotential(proposed_obs);
-
         const auto translated_force_residual = [&](const auto& gradient_row) {
             gpr::Coord force(1, gradient_row.size());
             force.row(0) = -gradient_row;
@@ -1251,18 +1247,60 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             progress_dimer.translateForce(force, orient, translated_force);
             return translated_force.norm();
         };
+        const auto evaluate_residual = [&](const gpr::Coord& positions) {
+            gpr::Observation candidate;
+            candidate.R = positions;
+            calculateApproximatePotential(candidate);
+            if (candidate.G.rows() == 0 ||
+                candidate.G.cols() != middle_point.R.cols() ||
+                !candidate.G.row(0).allFinite()) {
+                return std::numeric_limits<double>::infinity();
+            }
+            return translated_force_residual(candidate.G.row(0));
+        };
         const double current_residual =
             approx_obs.G.rows() > 0 &&
                     approx_obs.G.cols() == middle_point.R.cols() &&
                     approx_obs.G.row(0).allFinite()
                 ? translated_force_residual(approx_obs.G.row(0))
                 : std::numeric_limits<double>::infinity();
-        const double proposed_residual =
-            proposed_obs.G.rows() > 0 &&
-                    proposed_obs.G.cols() == middle_point.R.cols() &&
-                    proposed_obs.G.row(0).allFinite()
-                ? translated_force_residual(proposed_obs.G.row(0))
-                : std::numeric_limits<double>::infinity();
+        double proposed_residual = std::numeric_limits<double>::infinity();
+        if (curvature < 0.0 && std::isfinite(current_residual)) {
+            DimerRelaxationBacktrackResult backtrack =
+                backtrackDimerRelaxationForResidualDecrease(
+                    middle_point.R, R_new, current_residual,
+                    evaluate_residual);
+            proposed_residual = backtrack.residual;
+            if (backtrack.accepted) {
+                const bool shortened =
+                    !dimerGeometriesCoincide(R_new, backtrack.positions);
+                R_new = std::move(backtrack.positions);
+                if (shortened) {
+                    trans_info.clear();
+                    trans_info.num_cg_iter = middle_point.R.cols();
+                    trans_info.num_lbfgs_iter = middle_point.R.cols();
+                    log_man << "Backtracked trusted GP MMF proposal to strict "
+                               "residual descent after "
+                            << backtrack.evaluations
+                            << " evaluations (current=" << current_residual
+                            << ", accepted=" << proposed_residual << ").\n";
+                }
+            } else {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                log_man
+                    << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: trusted GP MMF proposal has no "
+                       "residual-decreasing point before coordinate resolution "
+                       "(current="
+                    << current_residual << ", last=" << proposed_residual
+                    << ", curvature=" << curvature
+                    << ", evaluations=" << backtrack.evaluations << ").\n";
+                break;
+            }
+        } else {
+            proposed_residual = evaluate_residual(R_new);
+        }
         if (shouldTerminateDimerRelaxationForLostProgress(
                 curvature, current_residual, proposed_residual)) {
             R_previous = middle_point.R;
