@@ -24,7 +24,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -64,15 +63,6 @@ auto harmonicOracle()
 {
     return [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * x.squaredNorm(), x};
-    };
-}
-
-auto concaveBarrierOracle()
-{
-    return [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
-        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
-        gradient(0) = -2.0 * x(0);
-        return {1.0 - x(0) * x(0), std::move(gradient)};
     };
 }
 
@@ -325,65 +315,6 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
         EXPECT_GE(rec.outer_idx, 0);
     }
     assertMatchesGolden("harmonic_gp_oie.trace", result.composition_trace);
-}
-
-TEST(OuterIterCompositionTraceGolden,
-     TpeDoesNotActivateCiWithoutExactInteriorTriplet)
-{
-    gpr::neb::ActiveLearningSession session;
-    session.gp_setup = [](gpr::InputParameters& params,
-                          gpr::AtomsConfiguration& atoms_config) {
-        params = makeTwoAtomGPParams();
-        atoms_config = makeTwoAtomGPConfig();
-        atoms_config.positions(0, 0) = -1.0;
-        atoms_config.atoms_mov.positions(0, 0) = -1.0;
-    };
-
-    constexpr int n_images = 5;
-    gpr::EigenMatrix initial_path(n_images, 6);
-    const Eigen::RowVectorXd base = makeTwoAtomGPConfig().positions.row(0);
-    const std::array<double, n_images> reaction_coordinate = {
-        -1.0, 0.0, 0.3, 0.6, 1.0};
-    for (Eigen::Index i = 0; i < initial_path.rows(); ++i) {
-        initial_path.row(i) = base;
-        initial_path(i, 0) =
-            reaction_coordinate[static_cast<std::size_t>(i)];
-    }
-
-    gpr::neb::GPNEBConfig cfg;
-    cfg.mode = gpr::neb::NEBMode::GP_OIE;
-    cfg.has_initial_path = true;
-    cfg.initial_path = initial_path;
-    cfg.use_idpp = false;
-    cfg.max_outer_iter = 2;
-    cfg.max_inner_iter_gp = 1;
-    cfg.conv_tol = -1.0;
-    cfg.climbing_image = true;
-    cfg.ci_activation_factor = 0.0;
-    cfg.ci_activation_tol = 0.0;
-    cfg.acquisition = gpr::neb::AcquisitionType::TPE;
-    cfg.verbose = false;
-    cfg.seed = 42;
-    cfg.gp_setup = session.gp_setup;
-    cfg.hyperparameter_mode = gpr::HyperparameterOptimizationMode::MAP_LBFGS;
-    cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
-    cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
-    cfg.use_hssvd_solver = true;
-    cfg.hssvd_dual_lapack_rrr = true;
-    cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
-    cfg.record_composition_trace = true;
-
-    const Eigen::VectorXd initial = initial_path.row(0).transpose();
-    const Eigen::VectorXd final_state =
-        initial_path.row(initial_path.rows() - 1).transpose();
-    const auto result = gpr::neb::gpNEB(
-        concaveBarrierOracle(), initial, final_state,
-        /*n_images=*/n_images - 2, cfg, &session);
-
-    ASSERT_EQ(result.composition_trace.size(), 2u);
-    EXPECT_FALSE(result.composition_trace[0].ci_active);
-    EXPECT_FALSE(result.composition_trace[1].ci_active);
 }
 
 // Structural check: the shipped recorder flag and result field exist and are

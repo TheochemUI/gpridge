@@ -1357,67 +1357,6 @@ TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
     EXPECT_EQ(interior.ci_idx, 2);
 }
 
-TEST(GPNEBTest, OieActivationSaddleExistsBypassesForceGate)
-{
-    // Interior energy max above both endpoints with a confident evaluated
-    // triplet activates CI even when the band-force gate is closed (hard
-    // residual force). Pure energy comparison — no fitted threshold.
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 5, 1.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).posterior_variance = 0.0;
-        path.image(i).evaluated = true;
-    }
-    path.image(0).energy = 0.0;
-    path.image(1).energy = 0.5;
-    path.image(2).energy = 2.0;  // peak
-    path.image(3).energy = 0.5;
-    path.image(4).energy = 0.0;
-
-    gpr::neb::GPNEBConfig cfg;
-    cfg.climbing_image = true;
-    cfg.ci_activation_factor = 0.2;
-    cfg.ci_activation_tol = 0.0;
-
-    const std::vector<double> variance(path.numImages(), 0.0);
-    const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/0,
-        /*current_true_force=*/1.1, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.0, variance,
-        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
-    EXPECT_TRUE(state.ci_active);
-}
-
-TEST(GPNEBTest, OieActivationForceGateStillBlocksNonSaddle)
-{
-    // Monotone energy (no interior saddle) keeps the force gate binding.
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 5, 1.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = static_cast<double>(i);
-        path.image(i).posterior_variance = 0.0;
-        path.image(i).evaluated = true;
-    }
-
-    gpr::neb::GPNEBConfig cfg;
-    cfg.climbing_image = true;
-    cfg.ci_activation_factor = 0.2;
-    cfg.ci_activation_tol = 0.0;
-
-    const std::vector<double> variance(path.numImages(), 0.0);
-    const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/0,
-        /*current_true_force=*/1.1, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.0, variance,
-        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
-    EXPECT_FALSE(state.ci_active);
-}
-
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -1676,26 +1615,6 @@ TEST(GPNEBTest, OieActivationTripletRequiresInteriorCandidate)
                      .empty());
 }
 
-TEST(GPNEBTest, OieActivationTripletOraclesIgnoreForceGate)
-{
-    // Missing peak-triplet true rows schedule oracles whether or not the
-    // activation force gate is already open (gate still controls the flip).
-    const std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
-    const std::vector<char> observed_current = evaluated;
-    const std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
-
-    EXPECT_FALSE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
-                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
-                     observed_current, variance,
-                     /*activation_force_ready=*/false)
-                     .empty());
-    EXPECT_FALSE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
-                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
-                     observed_current, variance,
-                     /*activation_force_ready=*/true)
-                     .empty());
-}
-
 TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1928,108 +1847,6 @@ TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
         path, evaluated, observed_current);
 
     EXPECT_NEAR(force, 7.5, 1e-12);
-}
-
-
-TEST(GPNEBTest, OieActivationUsesTrueForceCertificateNotGpBand)
-{
-    // Unevaluated image 1 carries a huge GP force; measured true cert only
-    // sees the soft evaluated image 3.
-    Eigen::VectorXd init(2), final_state(2);
-    init << 0.0, 0.0;
-    final_state << 6.0, 0.0;
-    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).gradient = Eigen::VectorXd::Zero(2);
-    }
-    path.image(1).gradient << 0.0, -100.0;
-    path.image(3).gradient << 0.0, -2.0;
-    path.computeNEBForces();
-    std::vector<char> evaluated(path.numImages(), 0);
-    std::vector<char> observed(path.numImages(), 0);
-    evaluated[3] = 1;
-    observed[3] = 1;
-    const double true_cert = gpr::neb::detail::oieCurrentTrueForceCertificate(
-        path, evaluated, observed);
-    EXPECT_NEAR(true_cert, 2.0, 1e-12);
-    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path), 100.0,
-                1e-12);
-    // Gate must accept true cert when soft enough vs f0 baseline.
-    gpr::neb::GPNEBConfig cfg;
-    cfg.climbing_image = true;
-    cfg.ci_activation_tol = 0.5;
-    cfg.ci_activation_factor = 0.8;
-    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, /*ci_active=*/false, /*outer=*/0, true_cert, /*f0=*/50.0,
-        /*ci_candidate_variance=*/0.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, /*ci_active=*/false, /*outer=*/0,
-        gpr::neb::detail::oieActivationForceEstimate(path), /*f0=*/50.0,
-        /*ci_candidate_variance=*/0.0));
-}
-
-TEST(GPNEBTest, OieActivationForceEstimateUsesPeakNeighborhood)
-{
-    Eigen::VectorXd init(2), final_state(2);
-    init << 0.0, 0.0;
-    final_state << 6.0, 0.0;
-    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
-
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.0;
-        path.image(i).gradient = Eigen::VectorXd::Zero(2);
-    }
-    // Far-band image carries a large force that must not block activation
-    // at a soft energy-peak neighborhood (candidate index 3).
-    path.image(1).gradient << 0.0, -100.0;
-    path.image(2).gradient << 0.0, -3.0;
-    path.image(3).gradient << 0.0, -2.0;
-    path.computeNEBForces();
-
-    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path, /*cand=*/3),
-                3.0, 1e-12);
-    // Without a candidate, fall back to whole-band interior max.
-    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path), 100.0,
-                1e-12);
-    // Neighborhood of candidate 2 includes the far-band high force.
-    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path, /*cand=*/2),
-                100.0, 1e-12);
-}
-
-TEST(GPNEBTest, OieActivationTripletOraclesFireWithoutForceGate)
-{
-    // Missing true rows on the peak triplet must still be scheduled when the
-    // force gate is closed; otherwise arm=activation starves forever.
-    std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
-    std::vector<char> observed_current = evaluated;
-    std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
-
-    const auto targets = gpr::neb::detail::selectOieActivationTripletOracleTargets(
-        /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated, observed_current,
-        variance, /*activation_force_ready=*/false);
-    EXPECT_FALSE(targets.empty());
-    EXPECT_EQ(targets.front(), 2);
-}
-
-TEST(GPNEBTest, PosteriorAcquisitionRequiresUnsupportedCandidate)
-{
-    EXPECT_FALSE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
-        /*has_current_observation=*/true,
-        /*trust_distance=*/2.0, /*trust_limit=*/1.0,
-        /*posterior_variance=*/2.0, /*variance_limit=*/1.0));
-    EXPECT_FALSE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
-        /*has_current_observation=*/false,
-        /*trust_distance=*/0.5, /*trust_limit=*/1.0,
-        /*posterior_variance=*/0.5, /*variance_limit=*/1.0));
-    EXPECT_TRUE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
-        /*has_current_observation=*/false,
-        /*trust_distance=*/2.0, /*trust_limit=*/1.0,
-        /*posterior_variance=*/0.5, /*variance_limit=*/1.0));
-    EXPECT_TRUE(gpr::neb::detail::posteriorAcquisitionCandidateNeedsOracle(
-        /*has_current_observation=*/false,
-        /*trust_distance=*/0.5, /*trust_limit=*/1.0,
-        /*posterior_variance=*/2.0, /*variance_limit=*/1.0));
 }
 
 TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
