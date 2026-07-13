@@ -1121,6 +1121,42 @@ TEST(GPNEBTest, SessionCovarianceRefreshAppliesLiveNoiseFloor)
     EXPECT_DOUBLE_EQ(session.gp.getSigma2(), noise_rms * noise_rms);
 }
 
+TEST(GPNEBTest,
+     SessionCovarianceRefreshDoesNotMarkHyperparametersCurrentForNewRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        session.appendObservation(pos, 0.5 * pos.squaredNorm(), 0.1 * pos);
+    }
+
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_TRUE(session.refitGPIfTrainingChanged(/*reinit_seeds=*/true));
+    EXPECT_FALSE(session.hyperparametersNeedRefit());
+    EXPECT_FALSE(session.refitGPIfTrainingChanged(/*reinit_seeds=*/false));
+
+    Eigen::VectorXd added = base;
+    added(2) += 0.23;
+    added(5) -= 0.17;
+    session.appendObservation(added, 0.5 * added.squaredNorm(), 0.1 * added);
+    session.refreshCovarianceCache();
+
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_TRUE(session.refitGPIfTrainingChanged(/*reinit_seeds=*/false));
+    EXPECT_FALSE(session.hyperparametersNeedRefit());
+    EXPECT_FALSE(session.refitGPIfTrainingChanged(/*reinit_seeds=*/false));
+}
+
 TEST(GPNEBTest, NeighborhoodRowsMakeImageLocalUsable)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
