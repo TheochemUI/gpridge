@@ -96,6 +96,9 @@ struct MMFRunResult {
     /// The accepted recovery has negative curvature and a true-PES energy
     /// above both endpoints, so it can renew its local saddle lease.
     bool recovery_saddle_certified = false;
+    /// The accepted recovery strictly lowers a certified true-PES saddle
+    /// energy, independently of its instantaneous force change.
+    bool certified_lower_saddle_advanced = false;
     /// The recovery selector found no acceptable phase to hand back.
     bool recovery_selection_exhausted = false;
     /// The dimer force-converged, but path/endpoint/EMD guards rejected the
