@@ -329,8 +329,8 @@ struct PureLockHopState {
 [[nodiscard]] PureLockHopState pureLockStateAfterCiHop(PureLockHopState state);
 
 /// After a force-improving non-Helped recovery lands the residual under the
-/// adaptive thr, re-lease once on the same climbing image before the outer
-/// loop can hop the marker and discard the near-saddle (Baker 09).
+/// adaptive threshold, keep the lease on the same climbing image while the
+/// true-PES recovery evidence remains current and force-improving.
 [[nodiscard]] bool shouldImmediateRereleaseAfterFi(
     bool force_improving_recovery_active, double post_force,
     double current_threshold, double force_tolerance);
@@ -344,6 +344,28 @@ struct PureLockHopState {
     const MMFRunResult& burst, double current_threshold,
     double force_tolerance,
     bool current_saddle_stencil_certificate = false);
+
+/// Continue an accepted local MMF recovery until it converges or loses one of
+/// its data-derived lease certificates. The runner refreshes the adaptive
+/// threshold and exact saddle stencil after every burst, so termination does
+/// not depend on a fixed retry budget.
+template <typename ThresholdProvider, typename StencilProvider,
+          typename RereleaseRunner>
+MMFRunResult continueImmediateOciRecovery(
+    MMFRunResult burst, double force_tolerance,
+    ThresholdProvider current_threshold, StencilProvider current_stencil,
+    RereleaseRunner rerelease)
+{
+    while (!burst.convergedAfterMMF) {
+        const double threshold = current_threshold();
+        if (!shouldImmediateRereleaseAfterOciRecovery(
+                burst, threshold, force_tolerance, current_stencil())) {
+            break;
+        }
+        burst = rerelease(burst, threshold);
+    }
+    return burst;
+}
 
 [[nodiscard]] bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
