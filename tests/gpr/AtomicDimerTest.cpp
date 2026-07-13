@@ -3176,5 +3176,39 @@ TEST(DimerRelaxationProgressCertificateTest,
         /*proposed_residual=*/std::numeric_limits<double>::infinity()));
 }
 
+TEST(DimerRelaxationProgressCertificateTest,
+     BacktrackFindsFirstStrictResidualDecrease)
+{
+    gpr::Coord current(1, 1);
+    current << 0.0;
+    gpr::Coord proposed(1, 1);
+    proposed << 1.0;
+
+    const auto result = atmd::backtrackDimerRelaxationForResidualDecrease(
+        current, proposed, /*current_residual=*/1.0,
+        [](const gpr::Coord& positions) { return 4.0 * positions(0, 0); });
+
+    ASSERT_TRUE(result.accepted);
+    EXPECT_DOUBLE_EQ(result.positions(0, 0), 0.125);
+    EXPECT_DOUBLE_EQ(result.residual, 0.5);
+    EXPECT_EQ(result.evaluations, 4);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     BacktrackStopsAtCoordinateResolutionWithoutDescent)
+{
+    gpr::Coord current(1, 1);
+    current << 0.0;
+    gpr::Coord proposed(1, 1);
+    proposed << 1.0;
+
+    const auto result = atmd::backtrackDimerRelaxationForResidualDecrease(
+        current, proposed, /*current_residual=*/1.0,
+        [](const gpr::Coord&) { return 1.0; });
+
+    EXPECT_FALSE(result.accepted);
+    EXPECT_GT(result.evaluations, 0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
