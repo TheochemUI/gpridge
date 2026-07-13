@@ -6409,6 +6409,40 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
+            // TPE/PSBAX: activate CI when an interior image is a true energy
+            // maximum strictly above both endpoints (oie::saddleExists). Pure
+            // energy comparison, no force threshold. Restores early CI under
+            // acquisition=tpe that 2fdc9593 had and 3c528596 removed.
+            if ((config.acquisition == AcquisitionType::TPE ||
+                 config.acquisition == AcquisitionType::PSBAX) &&
+                !ci_active && config.climbing_image) {
+                const int n_im_sad = path.numImages();
+                std::vector<double> sad_energies(
+                    static_cast<std::size_t>(n_im_sad), 0.0);
+                for (int i = 0; i < n_im_sad; ++i) {
+                    sad_energies[static_cast<std::size_t>(i)] =
+                        path.image(i).energy;
+                }
+                if (oie::saddleExists(sad_energies)) {
+                    int sad_idx = -1;
+                    double sad_e = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < n_im_sad - 1; ++i) {
+                        if (sad_energies[static_cast<std::size_t>(i)] > sad_e) {
+                            sad_e = sad_energies[static_cast<std::size_t>(i)];
+                            sad_idx = i;
+                        }
+                    }
+                    if (sad_idx > 0 && sad_idx < n_im_sad - 1) {
+                        ci_active = true;
+                        ci_idx = sad_idx;
+                        for (int i = 1; i < n_im_sad - 1; ++i) {
+                            path.image(i).is_climbing = (i == sad_idx);
+                        }
+                        path.computeNEBForces();
+                    }
+                }
+            }
+
             // Acquisition. worst_idx is chosen from the frozen sweep,
             // trust-certified rejected proposal, or Phase-1 acquisition
             // target.
