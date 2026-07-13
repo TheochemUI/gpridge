@@ -35,6 +35,7 @@ def main() -> int:
         choices=METATOMIC_SO3_POLICIES,
         default="adaptive",
     )
+    ap.add_argument("--metatomic-uncertainty", type=float, default=1.0)
     ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
     ap.add_argument("--rho-trust", type=parse_bool, default=True)
     ap.add_argument(
@@ -64,6 +65,7 @@ def main() -> int:
         wall_seconds=args.wall_seconds,
         labels=args.labels,
         metatomic_so3_policy=args.metatomic_so3_policy,
+        metatomic_uncertainty=args.metatomic_uncertainty,
         acquisition=args.acquisition,
         rho_trust=args.rho_trust,
         fixed_point_measured_step=args.oie_fixed_point_measured_step,
@@ -74,6 +76,7 @@ def main() -> int:
     print(
         f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} "
         f"nimages={args.nimages} so3={args.metatomic_so3_policy} "
+        f"uncertainty={args.metatomic_uncertainty} "
         f"acquisition={args.acquisition} rho_trust={args.rho_trust}"
     )
     return 0
