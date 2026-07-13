@@ -2940,13 +2940,17 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool effective_trap =
                 trap_detected || adaptive_handoff_trap;
 
-            // Lease on the climbing-image residual, not the band-max force.
-            // MMF/dimer acts only on the CI: a high force on a non-CI image
-            // must not starve the saddle lease when the CI is energy-max and
-            // posterior-confident (Baker 05: CI F~0.85 under thr~1.89 while
-            // band F~6 blocked every fire).
+            // Lease residual: when handoff data is ready (quiet band or exact
+            // saddle stencil + confident energy-max CI), use the CI force —
+            // that is the residual the dimer acts on. Otherwise keep the
+            // band-max force so early non-ready bands do not fire MMF on a
+            // soft CI while the rest of the path is still hot (Baker 01).
+            // Baker 05 needed the CI residual under thr with handoff_ready
+            // while band F stayed ~6 and starved every lease.
+            const double lease_force =
+                handoff_data_ready ? conv_force : band_conv_force;
             const bool trigger = controller->shouldTrigger(
-                conv_force, /*ci_active=*/true,
+                lease_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
