@@ -1162,9 +1162,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // relaxation map returns to the current geometry (period-one) or
         // the preceding geometry (period-two) at coordinate resolution,
         // stop and hand the lower-force cycle member to the outer oracle.
-        // This is the terminal condition that was missing when
-        // nonpositive num_iter became condition-driven: without it a
-        // period-two map runs until the wall clock (Baker03 outer 31).
         {
             const gpr::Coord* preceding_ptr =
                 (R_cycle_preceding.size() != 0) ? &R_cycle_preceding
@@ -1233,6 +1230,48 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
+            break;
+        }
+
+        // Minimum-mode following reflects the force along the fitted mode.
+        // In negative curvature, a trusted proposal must reduce the norm of
+        // that root-finding residual. Otherwise the outer oracle receives the
+        // supported lower-residual point and refits the local PES instead of
+        // allowing surrogate-only LBFGS motion to drift or approach a cycle.
+        gpr::Observation proposed_obs;
+        proposed_obs.R = R_new;
+        calculateApproximatePotential(proposed_obs);
+
+        const auto translated_force_residual = [&](const auto& gradient_row) {
+            gpr::Coord force(1, gradient_row.size());
+            force.row(0) = -gradient_row;
+            gpr::Coord translated_force;
+            dimer::Dimer progress_dimer(dimer_sep,
+                                         is_subsystem(atoms_config));
+            progress_dimer.translateForce(force, orient, translated_force);
+            return translated_force.norm();
+        };
+        const double current_residual =
+            approx_obs.G.rows() > 0 &&
+                    approx_obs.G.cols() == middle_point.R.cols() &&
+                    approx_obs.G.row(0).allFinite()
+                ? translated_force_residual(approx_obs.G.row(0))
+                : std::numeric_limits<double>::infinity();
+        const double proposed_residual =
+            proposed_obs.G.rows() > 0 &&
+                    proposed_obs.G.cols() == middle_point.R.cols() &&
+                    proposed_obs.G.row(0).allFinite()
+                ? translated_force_residual(proposed_obs.G.row(0))
+                : std::numeric_limits<double>::infinity();
+        if (shouldTerminateDimerRelaxationForLostProgress(
+                curvature, current_residual, proposed_residual)) {
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            log_man << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: trusted GP MMF proposal did not "
+                       "reduce the translated-force residual (current="
+                    << current_residual << ", proposed=" << proposed_residual
+                    << ", curvature=" << curvature << ").\n";
             break;
         }
 
