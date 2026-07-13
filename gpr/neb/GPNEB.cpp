@@ -2165,6 +2165,7 @@ bool acceptTrustCertifiedProposal(
     const std::function<double()>& certified_step)
 {
     if (rejected_positions) rejected_positions->resize(0);
+    const Eigen::VectorXd proposed_positions = objective.positions();
     auto certified = [&]() {
         // Inner-loop certification guards against extrapolation by
         // checking that every chain image is inside the per-image GP
@@ -2172,9 +2173,15 @@ bool acceptTrustCertifiedProposal(
         return !trust_at_current || trust_at_current();
     };
     if (certified()) {
+        if (shouldStopOieInnerAtCoordinateResolution(accepted_positions,
+                                                     proposed_positions)) {
+            if (rejected_positions) *rejected_positions = proposed_positions;
+            objective.setPositions(accepted_positions);
+            (void)objective.refresh(false);
+            return false;
+        }
         return true;
     }
-    const Eigen::VectorXd proposed_positions = objective.positions();
     auto recordRejectedPositions = [&](const Eigen::VectorXd& positions) {
         if (rejected_positions && rejected_positions->size() == 0) {
             *rejected_positions = positions;
@@ -2210,10 +2217,13 @@ bool acceptTrustCertifiedProposal(
                 accepted_positions +
                 alpha * (proposed_positions - accepted_positions);
             objective.setPositions(trial_positions);
-            if (objective.refresh(false) && certified()) {
+            const bool trial_certified = objective.refresh(false) && certified();
+            if (trial_certified &&
+                !shouldStopOieInnerAtCoordinateResolution(
+                    accepted_positions, trial_positions)) {
                 best_positions = trial_positions;
                 have_certified_step = true;
-            } else {
+            } else if (!trial_certified) {
                 recordRejectedPositions(trial_positions);
             }
         }
@@ -2239,7 +2249,10 @@ bool acceptTrustCertifiedProposal(
             }
             lo = alpha;
             best_positions = trial_positions;
-            have_certified_step = alpha > 0.0;
+            have_certified_step =
+                alpha > 0.0 &&
+                !shouldStopOieInnerAtCoordinateResolution(
+                    accepted_positions, trial_positions);
         }
     }
     if (have_certified_step) {
@@ -2251,7 +2264,8 @@ bool acceptTrustCertifiedProposal(
         Eigen::VectorXd projected_positions = proposed_positions;
         if (project_to_trust(projected_positions) &&
             projected_positions.size() == proposed_positions.size() &&
-            !projected_positions.isApprox(accepted_positions)) {
+            !shouldStopOieInnerAtCoordinateResolution(
+                accepted_positions, projected_positions)) {
             objective.setPositions(projected_positions);
             if (objective.refresh(false) && certified()) {
                 return true;
