@@ -1340,6 +1340,40 @@ TEST(GPNEBTest, OieSaddleActivationRequiresPosteriorAndOracleSupport)
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
 }
 
+TEST(GPNEBTest, OieTpeCanStartClimbingBeforeOracleSupport)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 0.4;
+    path.image(2).energy = 1.2;
+    path.image(3).energy = 0.3;
+    path.image(4).energy = -0.5;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).evaluated = false;
+    }
+
+    using gpr::neb::detail::selectOieProvisionalClimbingImageIndex;
+    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
+                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/false,
+                  /*climbing_image=*/true, path),
+              2);
+    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
+                  gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
+                  /*climbing_image=*/true, path),
+              2);
+    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
+                  gpr::neb::AcquisitionType::PriorityCascade,
+                  /*ci_active=*/false, /*climbing_image=*/true, path),
+              -1);
+    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
+                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/true,
+                  /*climbing_image=*/true, path),
+              -1);
+}
+
 TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
 {
     Eigen::VectorXd init(1), final_state(1);
