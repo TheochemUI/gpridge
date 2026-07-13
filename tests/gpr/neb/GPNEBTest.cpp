@@ -4184,6 +4184,12 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesMinimumModeForceQualityContext)
     context.minimum_mode_search = true;
 
     EXPECT_TRUE(policy.shouldUse(context));
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.0,
+                                 /*force_tolerance=*/0.05));
+    EXPECT_FALSE(policy.shouldUse(context, /*force_noise_rms=*/0.04,
+                                  /*force_tolerance=*/0.05));
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
+                                 /*force_tolerance=*/0.05));
 }
 
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
@@ -4202,6 +4208,10 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
     context.force_stencil = true;
     EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
                                  /*force_tolerance=*/0.05));
+
+    const gpr::neb::AdaptiveSo3Policy geometry_policy(true);
+    EXPECT_TRUE(geometry_policy.shouldUse(context, /*force_noise_rms=*/0.04,
+                                          /*force_tolerance=*/0.05));
 }
 
 TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
