@@ -3129,6 +3129,58 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
               3);
 }
 
+TEST(GPNEBTest, OiePosteriorCandidateIgnoresUnrelatedOracleMaximum)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).is_climbing = false;
+    }
+    path.image(2).energy = 5.0;
+    path.image(2).is_climbing = true;
+    path.image(3).energy = 10.0;
+    const std::vector<double> variances(path.numImages(), 0.01);
+
+    gpr::neb::detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
+        /*ci_active=*/true, path, /*posterior_candidate_idx=*/2, variances,
+        /*confidence_width=*/1.0,
+        /*variance_ceiling=*/1.0);
+
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
+}
+
+TEST(GPNEBTest, OiePosteriorCandidateSwitchesAfterBayesCertificate)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).is_climbing = false;
+    }
+    path.image(2).energy = 5.0;
+    path.image(2).is_climbing = true;
+    path.image(3).energy = 10.0;
+    const std::vector<double> variances(path.numImages(), 0.01);
+
+    gpr::neb::detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
+        /*ci_active=*/true, path, /*posterior_candidate_idx=*/3, variances,
+        /*confidence_width=*/1.0,
+        /*variance_ceiling=*/1.0);
+
+    EXPECT_FALSE(path.image(2).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+}
+
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
