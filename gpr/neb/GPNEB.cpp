@@ -153,13 +153,20 @@ bool AdaptiveSo3Policy::shouldUse(
     double force_tolerance) const
 {
     if (shouldUse(context)) return true;
+    const bool valid_force_tolerance =
+        std::isfinite(force_tolerance) && force_tolerance > 0.0;
+    if (context.posterior_acquisition && valid_force_tolerance) {
+        if (!std::isfinite(force_noise_rms) || force_noise_rms <= 0.0) {
+            return true;
+        }
+        return force_noise_rms > force_tolerance;
+    }
     if (!context.force_quality ||
         !(context.current_chain_certificate || context.force_stencil)) {
         return false;
     }
     return std::isfinite(force_noise_rms) && force_noise_rms > 0.0 &&
-           std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
-           force_noise_rms > force_tolerance;
+           valid_force_tolerance && force_noise_rms > force_tolerance;
 }
 
 bool AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
