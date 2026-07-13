@@ -1351,6 +1351,11 @@ TEST(GPNEBTest, OieTpeCanStartClimbingBeforeOracleSupport)
     path.image(2).energy = 1.2;
     path.image(3).energy = 0.3;
     path.image(4).energy = -0.5;
+    // Zero posterior variance: pairwise Bayes risk is deterministic, so the
+    // unique energy maximum is risk-certified.
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).posterior_variance = 0.0;
+    }
     for (int i = 1; i < path.numImages() - 1; ++i) {
         path.image(i).evaluated = false;
     }
@@ -1370,6 +1375,15 @@ TEST(GPNEBTest, OieTpeCanStartClimbingBeforeOracleSupport)
               -1);
     EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
                   gpr::neb::AcquisitionType::TPE, /*ci_active=*/true,
+                  /*climbing_image=*/true, path),
+              -1);
+
+    // Ambiguous peak under large variance: no provisional climb.
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).posterior_variance = 10.0;
+    }
+    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
+                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/false,
                   /*climbing_image=*/true, path),
               -1);
 }
@@ -6057,19 +6071,28 @@ TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
 {
     using gpr::neb::detail::isOciMmfHandoffDataReady;
 
+    // Quiet band always opens handoff (classical OIE).
     EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/true,
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/false,
         /*ci_is_energy_maximum=*/false));
+    // Bayes peak at energy maximum seeds thr without whole-band quiet
+    // (breaks seed/lease deadlock).
+    EXPECT_TRUE(isOciMmfHandoffDataReady(
+        /*band_acquisition_quiet=*/false,
+        /*current_saddle_stencil_certificate=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
     EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/false,
         /*current_saddle_stencil_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
-    EXPECT_FALSE(isOciMmfHandoffDataReady(false, false, true, true));
     EXPECT_FALSE(isOciMmfHandoffDataReady(false, true, false, true));
     EXPECT_FALSE(isOciMmfHandoffDataReady(false, true, true, false));
+    EXPECT_FALSE(isOciMmfHandoffDataReady(false, false, true, false));
+    EXPECT_FALSE(isOciMmfHandoffDataReady(false, false, false, true));
 }
 
 TEST(OCINEBControllerTest,
