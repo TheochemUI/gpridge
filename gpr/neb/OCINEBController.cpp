@@ -1953,6 +1953,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         session.imageModelEligibleForPrediction(ci_image_idx);
 
     atmd::AtomicDimer dimer;
+    dimer.setProjectRigidModesForConvergence(true);
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
     // The burst leases the SESSION GP by default: it is warm on the band's
     // accumulated rows around the CI, so the dimer runs on the surrogate and
