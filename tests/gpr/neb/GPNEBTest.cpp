@@ -4464,6 +4464,48 @@ TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
                          config, path, session, /*outer_iteration=*/1));
 }
 
+TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
+{
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(3);
+    final_state(0) = 4.0;
+    gpr::neb::NEBPath path(initial, final_state, /*n_images=*/3);
+
+    std::vector<Eigen::VectorXd> positions(path.numImages());
+    for (int image = 0; image < path.numImages(); ++image) {
+        positions[static_cast<std::size_t>(image)] =
+            path.image(image).positions;
+    }
+
+    gpr::neb::ActiveLearningSession session;
+    for (const int image: {1, 2, 3}) {
+        const Eigen::VectorXd gradient =
+            Eigen::VectorXd::Constant(3, static_cast<double>(image));
+        session.appendCurrentChainObservation(
+            image, path.image(image).positions,
+            /*energy=*/10.0 + static_cast<double>(image), gradient);
+    }
+    ASSERT_TRUE(gpr::neb::detail::restoreOiePathPositions(
+        path, positions, /*preserve_climbing_marker=*/false));
+    for (const int image: {1, 2, 3}) {
+        ASSERT_FALSE(path.image(image).evaluated);
+    }
+
+    gpr::neb::GPNEBConfig config;
+    config.oracle_transition_focal_image = 2;
+
+    ASSERT_TRUE(gpr::neb::detail::activateOracleTransitionFocalClimbingImage(
+        config, path, session, /*outer_iteration=*/0));
+    for (const int image: {1, 2, 3}) {
+        EXPECT_TRUE(path.image(image).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(image).energy,
+                         10.0 + static_cast<double>(image));
+        EXPECT_TRUE(path.image(image).gradient.isApprox(
+            Eigen::VectorXd::Constant(3, static_cast<double>(image))));
+    }
+    EXPECT_TRUE(path.image(2).is_climbing);
+}
+
 TEST(GPNEBTest,
      AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
 {
