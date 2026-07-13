@@ -941,7 +941,7 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     const double n_gp_refits =
         static_cast<double>(result.hyperparameter_refits);
     const double n_fixed_theta =
-        static_cast<double>(result.imspe_fixed_theta_refreshes);
+        static_cast<double>(result.fixed_theta_refreshes);
     const double conv = result.converged ? 1.0 : 0.0;
     const double conv_status =
         static_cast<double>(static_cast<int>(result.convergence_status));
@@ -956,6 +956,8 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     dump.dump("/summary/oracle_calls_outer", &n_oracle_outer, 1);
     dump.dump("/summary/oracle_calls_validation", &n_oracle_val, 1);
     dump.dump("/summary/gp_hyperparameter_refits", &n_gp_refits, 1);
+    dump.dump("/summary/gp_fixed_theta_refreshes", &n_fixed_theta, 1);
+    // Compatibility alias for trace readers.
     dump.dump("/summary/imspe_fixed_theta_refreshes", &n_fixed_theta, 1);
     dump.dump("/summary/converged", &conv, 1);
     dump.dump("/summary/convergence_status", &conv_status, 1);
@@ -1948,8 +1950,8 @@ int main(int argc, char** argv)
                   << ")\n";
         std::cout << "GP hyperparameter refits: "
                   << result.hyperparameter_refits
-                  << "  (IMSPE fixed-theta refreshes="
-                  << result.imspe_fixed_theta_refreshes << ")\n";
+                  << "  (fixed-theta posterior refreshes="
+                  << result.fixed_theta_refreshes << ")\n";
         // Back-compat one-liner for downstream parsers.
         std::cout << "Oracle calls: " << total_oracle
                   << "  (neb=" << result.oracle_calls

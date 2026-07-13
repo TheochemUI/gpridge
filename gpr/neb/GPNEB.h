@@ -955,6 +955,12 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
+[[nodiscard]] bool shouldUseFixedThetaRefreshAfterAcquisition(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    double selected_imspe_score, double imspe_chain_trace,
+    bool reinit_hyperparams, bool frozen_sweep, bool rejected_proposal,
+    bool oracle_updates_current_path);
+
 /// OCI-MMF burst gate. Stencil, CI-quiet/band-loud, and acquisition-idle
 /// residual legs. Idle handoff is force-certified rather than variance-tuned.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
@@ -1628,7 +1634,7 @@ struct GPNEBResult {
     // GP-predicted. NOT part of the algorithmic cost-to-convergence.
     int oracle_calls_validation = 0;
     int hyperparameter_refits = 0;
-    int imspe_fixed_theta_refreshes = 0;
+    int fixed_theta_refreshes = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
     // Forward barrier: E_saddle - E_reactant (image[0]).

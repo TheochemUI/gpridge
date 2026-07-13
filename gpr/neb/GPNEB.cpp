@@ -467,6 +467,23 @@ bool shouldUseFixedThetaRefreshFromImspe(
            relative_gain < config.imspe_refit_skip_relative_tol;
 }
 
+bool shouldUseFixedThetaRefreshAfterAcquisition(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    double selected_imspe_score, double imspe_chain_trace,
+    bool reinit_hyperparams, bool frozen_sweep, bool rejected_proposal,
+    bool oracle_updates_current_path)
+{
+    if (reinit_hyperparams || frozen_sweep || rejected_proposal ||
+        !oracle_updates_current_path) {
+        return false;
+    }
+    if (acquisition == AcquisitionType::TPE) return true;
+    return shouldUseFixedThetaRefreshFromImspe(
+        config, acquisition, selected_imspe_score, imspe_chain_trace,
+        reinit_hyperparams, frozen_sweep, rejected_proposal,
+        oracle_updates_current_path);
+}
+
 bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
@@ -7332,7 +7349,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (outer < config.num_bigiter_initparam);
             const bool fixed_theta_refresh =
                 oracle_positions_batch.size() == 1 &&
-                detail::shouldUseFixedThetaRefreshFromImspe(
+                detail::shouldUseFixedThetaRefreshAfterAcquisition(
                     config, config.acquisition, selected_imspe_score,
                     imspe_chain_trace, reinit_hyperparams, frozen_sweep,
                     oracle_uses_rejected_proposal, oracle_updates_current_path);
@@ -7343,7 +7360,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     } else {
                         gp.updateModelWithFullData(training_obs);
                     }
-                    ++result.imspe_fixed_theta_refreshes;
+                    ++result.fixed_theta_refreshes;
                 } else {
                     if (session) {
                         session->refitGP(reinit_hyperparams);
