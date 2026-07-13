@@ -830,6 +830,7 @@ private:
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
     ConvergenceNormType convergence_force_norm = ConvergenceNormType::L2_NORM;
+    bool project_rigid_modes_for_convergence_ = false;
     double divisor_stop_criteria_gpr;
 
     /**
@@ -1163,6 +1164,10 @@ public:
     {
         convergence_force_norm = static_cast<ConvergenceNormType>(norm_type);
     }
+    void setProjectRigidModesForConvergence(bool enabled) noexcept
+    {
+        project_rigid_modes_for_convergence_ = enabled;
+    }
 
     void setProfilePhaseTiming(bool enabled) noexcept
     {
@@ -1255,6 +1260,9 @@ private:
     [[nodiscard]] bool shouldSkipMidpointOracleByEmdNear(
         const gpr::Observation& obs);
     [[nodiscard]] double forceNormForConvergence(
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
+    [[nodiscard]] double forceNormForConvergence(
+        const Eigen::Ref<const Eigen::RowVectorXd>& positions,
         const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
     [[nodiscard]] double forceNormForConvergence(
         const gpr::Observation& obs) const;

@@ -507,7 +507,16 @@ bool AtomicDimer::isFinalConvergenceReached(
     const double max_value = forceNormForConvergence(middle_point);
 
     if (max_value < stop_criteria) return true;
-    log_man << "Current Max is " << max_value << "\n";
+    log_man << "Current Max is " << max_value;
+    if (project_rigid_modes_for_convergence_ && middle_point.G.rows() > 0) {
+        const double raw_value =
+            forceNormForConvergence(middle_point.G.row(0));
+        if (std::isfinite(raw_value) && raw_value != max_value) {
+            log_man << " (raw including rigid gauge modes " << raw_value
+                    << ")";
+        }
+    }
+    log_man << "\n";
 
     return false;
 }
@@ -536,17 +545,41 @@ double AtomicDimer::forceNormForConvergence(
     }
 }
 
+double AtomicDimer::forceNormForConvergence(
+    const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+    const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
+{
+    if (!project_rigid_modes_for_convergence_ ||
+        is_subsystem(atoms_config) || positions.size() != gradient.size() ||
+        positions.size() == 0 || positions.size() % 3 != 0 ||
+        !positions.allFinite()) {
+        return forceNormForConvergence(gradient);
+    }
+    gpr::Coord geometry(1, positions.size());
+    geometry.row(0) = positions;
+    Eigen::VectorXd projected = gradient.transpose();
+    dimer::project_out_rot_trans_with_feedback(geometry, projected);
+    const Eigen::RowVectorXd projected_row = projected.transpose();
+    return forceNormForConvergence(projected_row);
+}
+
 double AtomicDimer::forceNormForConvergence(const gpr::Observation& obs) const
 {
-    if (obs.G.rows() < 1) return std::numeric_limits<double>::infinity();
-    return forceNormForConvergence(obs.G.row(0));
+    if (obs.R.rows() < 1 || obs.G.rows() < 1 ||
+        obs.R.cols() != obs.G.cols()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return forceNormForConvergence(obs.R.row(0), obs.G.row(0));
 }
 
 double AtomicDimer::bestObservedForceNorm() const
 {
     double best = std::numeric_limits<double>::infinity();
     for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
-        best = std::min(best, forceNormForConvergence(all_obs.G.row(row)));
+        if (row < all_obs.R.rows()) {
+            best = std::min(best, forceNormForConvergence(
+                                      all_obs.R.row(row), all_obs.G.row(row)));
+        }
     }
     return best;
 }
