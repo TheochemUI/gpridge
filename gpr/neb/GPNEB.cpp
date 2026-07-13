@@ -7403,9 +7403,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                           start_prune_at_state,
                                           prune_threshold_state, &pruned_rows);
                 if (session) {
-                    for (const int removed_row: pruned_rows) {
-                        session->compactAfterRowRemoval(removed_row);
-                    }
+                    session->recordPrunedTrainingRows(pruned_rows);
                 }
             }
 
