@@ -4451,9 +4451,15 @@ bool activateOracleTransitionFocalClimbingImage(
     }
     for (const int image: {focal - 1, focal, focal + 1}) {
         if (!session.hasCurrentChainCertificate(
-                image, path.image(image).positions)) {
+                image, path.image(image).positions) ||
+            findRestorableObservationRow(session.training_obs,
+                                         path.image(image)) < 0) {
             return false;
         }
+    }
+    for (const int image: {focal - 1, focal, focal + 1}) {
+        (void)restoreObservedImageIfPresent(session.training_obs,
+                                            path.image(image));
     }
     for (int image = 0; image < path.numImages(); ++image) {
         path.image(image).is_climbing = image == focal;
@@ -5578,6 +5584,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
+            const bool transition_focal_handoff =
+                session &&
+                detail::activateOracleTransitionFocalClimbingImage(
+                    config, path, *session, outer);
+            if (transition_focal_handoff) {
+                ci_active = true;
+            }
             // Connecting-path ceiling test shared by every acceptance
             // branch: the seeded initial band bounds the MEP saddle from
             // above; a certified saddle above it is a stationary point of
@@ -6003,6 +6016,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // steps; with k = 16 and 8-image Baker chains the total
             // HvP work is sub-millisecond per outer iter.
             if (!skip_inner_for_pending_acquisition &&
+                !transition_focal_handoff &&
                 config.lbfgs_sketch_h0_rank > 0 &&
                 band_objective.positions().size() > 0) {
                 const Eigen::VectorXd x0_band = band_objective.positions();
@@ -6059,7 +6073,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
-            bool skip_inner_for_handoff = false;
+            bool skip_inner_for_handoff = transition_focal_handoff;
             //
             // Do not early-exit on non-improving force: the NEB force
             // (spring + tangent projection) is non-conservative, so ||F||
@@ -6090,7 +6104,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (frozen_sweep) {
                 inner_exit = "sweep";
             }
-            if (!skip_inner_for_pending_acquisition &&
+            if (transition_focal_handoff) {
+                inner_exit = "transition_handoff";
+            } else if (!skip_inner_for_pending_acquisition &&
                 !skip_inner_after_rejected_hook && !frozen_sweep &&
                 config.oie_inner_handoff_priority && ci_active) {
                 const int handoff_ci_idx =
