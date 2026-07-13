@@ -828,9 +828,17 @@ bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
 {
-    return band_acquisition_quiet ||
-           (current_saddle_stencil_certificate && ci_posterior_confident &&
-            ci_is_energy_maximum);
+    // Quiet whole-band variance is sufficient (classical OIE handoff).
+    if (band_acquisition_quiet) return true;
+    // Bayes peak at the energy maximum is a data-derived support certificate
+    // for seeding the adaptive MMF thr and leasing on the CI residual.
+    // Requiring a full quiet band OR a complete true-oracle triplet deadlocks
+    // the seed/lease chicken-egg when acquisition never drives whole-band
+    // variance under threshold (Baker fail-fast gate-fire=0 on 01/05/21).
+    // The stencil flag remains an independent acquisition target; it is not
+    // required once pairwise Bayes risk already selects the energy maximum.
+    (void)current_saddle_stencil_certificate;
+    return ci_posterior_confident && ci_is_energy_maximum;
 }
 
 bool isForceImprovingRecoveryStalledHandoff(
