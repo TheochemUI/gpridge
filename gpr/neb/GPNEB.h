@@ -24,6 +24,7 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -105,6 +106,53 @@ public:
 
 private:
     bool path_geometry_so3_sensitive_ = false;
+};
+
+enum class AdaptiveSo3EvaluationMode {
+    Raw,
+    ScatterProbe,
+    Averaged,
+};
+
+/** Convert per-Cartesian-component force RMS to the selected force norm. */
+[[nodiscard]] double forceComponentRmsForNorm(
+    double component_rms, Eigen::Index degrees_of_freedom,
+    ConvergenceNormType norm) noexcept;
+
+/**
+ * @brief Run-scoped adaptive SO(3) state.
+ *
+ * Force-critical contexts request scatter probes while the session uses the
+ * raw oracle. A local scatter sample above the requested force resolution
+ * requests a clean session restart; the replacement session uses one
+ * orbit-averaged oracle surface for every evaluation.
+ */
+class AdaptiveSo3SessionPolicy {
+public:
+    AdaptiveSo3SessionPolicy(bool path_geometry_so3_sensitive,
+                             double component_force_tolerance,
+                             Eigen::Index degrees_of_freedom,
+                             ConvergenceNormType convergence_norm);
+
+    void setEvaluationContext(
+        const NEBOracleEvaluationContext& context) noexcept;
+    [[nodiscard]] AdaptiveSo3EvaluationMode evaluationMode() const noexcept;
+    void observeForceComponentRms(double component_rms) noexcept;
+    [[nodiscard]] bool restartRequested() const noexcept;
+    [[nodiscard]] double triggerForceNoise() const noexcept;
+    void beginAveragedSession() noexcept;
+    [[nodiscard]] bool averagedSession() const noexcept;
+
+private:
+    AdaptiveSo3Policy probe_policy_;
+    double component_force_tolerance_ = 0.0;
+    Eigen::Index degrees_of_freedom_ = 0;
+    ConvergenceNormType convergence_norm_ = ConvergenceNormType::LINF_NORM;
+    std::atomic<AdaptiveSo3EvaluationMode> evaluation_mode_{
+        AdaptiveSo3EvaluationMode::Raw};
+    std::atomic<bool> averaged_session_{false};
+    std::atomic<bool> restart_requested_{false};
+    std::atomic<double> trigger_force_noise_{0.0};
 };
 
 enum class GPNEBConvergenceStatus {
