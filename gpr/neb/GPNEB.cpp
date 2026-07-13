@@ -392,6 +392,26 @@ void throwIfOracleSessionRestartRequested(
     if (requested) throw OracleSessionRestartRequested{};
 }
 
+bool publishOracleSessionPathCheckpoint(const GPNEBConfig& config,
+                                        const NEBPath& path)
+{
+    if (!config.oracle_session_path_checkpoint || path.numImages() < 2) {
+        return false;
+    }
+    const Eigen::Index coordinates = path.image(0).positions.size();
+    if (coordinates <= 0) return false;
+    EigenMatrix positions(path.numImages(), coordinates);
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (path.image(i).positions.size() != coordinates ||
+            !path.image(i).positions.allFinite()) {
+            return false;
+        }
+        positions.row(i) = path.image(i).positions.transpose();
+    }
+    config.oracle_session_path_checkpoint(positions);
+    return true;
+}
+
 bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
 {
     const double tol = effectiveModelNoiseTolerance(config);
@@ -4392,6 +4412,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
     path.setGeometricSpring(config.use_geometric_spring);
+    (void)detail::publishOracleSessionPathCheckpoint(config, path);
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
@@ -7219,6 +7240,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             if (!oracle_positions_batch.empty()) {
+                (void)detail::publishOracleSessionPathCheckpoint(config,
+                                                                 path);
                 // CGT fidelity probe: predict the gradient at the
                 // acquisition target with the CURRENT surrogate, before
                 // the fresh row retrains it. The comparison against the
