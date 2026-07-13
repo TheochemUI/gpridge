@@ -155,6 +155,8 @@ private:
     std::atomic<double> trigger_force_noise_{0.0};
 };
 
+struct OracleSessionRestartRequested {};
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,
@@ -177,6 +179,10 @@ struct GPNEBConfig {
     bool* oracle_noise_updates_enabled = nullptr;
     std::function<void(const NEBOracleEvaluationContext&)>
         oracle_evaluation_context;
+    // Oracle adapters request a clean training session when their physical
+    // surface changes. GPNEB checks this collectively after oracle batches
+    // and before retaining the returned observations.
+    std::function<bool()> oracle_session_restart_requested;
     int max_outer_iter = 50;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
@@ -926,6 +932,9 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                                   double variance_threshold);
 
 [[nodiscard]] double effectiveModelNoiseTolerance(const GPNEBConfig& config);
+
+void throwIfOracleSessionRestartRequested(
+    const std::function<bool()>& restart_requested);
 
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);
