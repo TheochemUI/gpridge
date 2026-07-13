@@ -1254,8 +1254,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 ? translated_force_residual(approx_obs.G.row(0))
                 : std::numeric_limits<double>::infinity();
         if (shouldBacktrackDimerRelaxationForResidualDecrease(
-                curvature, current_residual, stop_dimer_gp,
-                middle_point.R.cols())) {
+                curvature, current_residual)) {
             const auto evaluate_residual = [&](const gpr::Coord& positions) {
                 gpr::Observation candidate;
                 candidate.R = positions;
