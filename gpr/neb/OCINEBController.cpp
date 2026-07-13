@@ -3158,35 +3158,39 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
             // FI recovery can land under thr without Helped. Non-trusted FI
-            // re-leases on the same CI before marker hopping rebounds the
-            // residual. Trusted recovery also re-leases when its accepted row
-            // completes a current exact saddle stencil; without that local
-            // certificate it requires convergence-scale force.
-            if (!burst.convergedAfterMMF) {
-                const auto d = controller->diagnostics();
-                const double rerelease_force_tolerance =
-                    detail::effectiveModelNoiseTolerance(neb_config);
-                if (detail::shouldImmediateRereleaseAfterOciRecovery(
-                        burst, d.current_threshold,
-                        rerelease_force_tolerance,
-                        current_saddle_stencil_certificate)) {
+            // retains the same CI while each burst makes measured progress.
+            // Trusted recovery additionally requires a fresh exact saddle
+            // stencil, which each accepted true-PES row can renew.
+            const double rerelease_force_tolerance =
+                detail::effectiveModelNoiseTolerance(neb_config);
+            burst = detail::continueImmediateOciRecovery(
+                burst, rerelease_force_tolerance,
+                [controller] {
+                    return controller->diagnostics().current_threshold;
+                },
+                [&sess, &path, ci_image_idx] {
+                    return detail::hasCurrentOciSaddleStencilCertificate(
+                        sess, path, ci_image_idx);
+                },
+                [&](const MMFRunResult& accepted, double threshold) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
                             << "[ocineb] immediate FI re-lease outer="
                             << outer_iter << " ci=" << ci_image_idx
-                            << " force=" << burst.newForce
-                            << " thr=" << d.current_threshold
+                            << " force=" << accepted.newForce
+                            << " thr=" << threshold
                             << " tol=" << rerelease_force_tolerance
                             << " trusted="
-                            << burst.trusted_recovery_advanced
+                            << accepted.trusted_recovery_advanced
                             << std::endl;
                     }
-                    burst = controller->run(path, ci_image_idx, oracle,
-                                            neb_config, sess, effective_trap);
-                    total_oracle_calls += burst.oracle_calls;
+                    auto next = controller->run(path, ci_image_idx, oracle,
+                                                neb_config, sess,
+                                                effective_trap);
+                    total_oracle_calls += next.oracle_calls;
                     ++bursts_fired;
-                }
-            }
+                    return next;
+                });
             if (burst.convergedAfterMMF) {
                 dimer_saddle_image_idx = ci_image_idx;
                 converged = true;
