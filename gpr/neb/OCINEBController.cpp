@@ -50,6 +50,24 @@ bool isLowerValidSaddleEnergy(double reference_saddle_energy,
                                           reactant_energy, product_energy);
 }
 
+MmfRecoveryPhaseEvidence recordedMmfRecoveryPhaseEvidence(
+    const atmd::AtomicDimer::DimerPhaseRecord& phase, double energy_zero,
+    Eigen::Index expected_dimension)
+{
+    MmfRecoveryPhaseEvidence evidence;
+    if (!phase.oracle_certified || phase.gradient.rows() != 1 ||
+        phase.gradient.cols() != expected_dimension ||
+        !phase.gradient.allFinite() || !std::isfinite(phase.energy) ||
+        !std::isfinite(energy_zero)) {
+        return evidence;
+    }
+    evidence.energy = phase.energy + energy_zero;
+    if (!std::isfinite(evidence.energy)) return evidence;
+    evidence.gradient = phase.gradient.row(0).transpose();
+    evidence.oracle_certified = true;
+    return evidence;
+}
+
 MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     double pre_force, double recovery_force, double recovery_displacement,
     double max_displacement, double acceptance_force_threshold,
@@ -2400,6 +2418,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::vector<double> true_phase_energy(
             static_cast<std::size_t>(history.size()),
             std::numeric_limits<double>::quiet_NaN());
+        int reused_oracle_phases = 0;
+        int oracle_phase_queries = 0;
         const double reactant_E = path.image(0).energy;
         const double product_E = path.image(path.numImages() - 1).energy;
         for (int h = 0; h < static_cast<int>(history.size()); ++h) {
@@ -2417,21 +2437,34 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             // True-PES evaluation: proposal from dimer trajectory, certificate
             // from the oracle. Replaces dimer-internal phase energy/gradient
             // for recovery scoring and optional handback.
-            double true_E = std::numeric_limits<double>::quiet_NaN();
-            Eigen::VectorXd true_G;
-            try {
-                const auto true_eval = oracle(phase_pos);
-                true_E = true_eval.first;
-                true_G = true_eval.second;
-                ++result.oracle_calls;
-            } catch (...) {
-                // Fall back to dimer phase bookkeeping if the oracle fails.
-                true_E = phase.energy + e0;
-                true_G = coordToFlat(phase.gradient);
+            const detail::MmfRecoveryPhaseEvidence recorded_evidence =
+                detail::recordedMmfRecoveryPhaseEvidence(
+                    phase, e0, phase_pos.size());
+            double true_E = recorded_evidence.energy;
+            Eigen::VectorXd true_G = recorded_evidence.gradient;
+            bool true_pes_evidence_certified =
+                recorded_evidence.oracle_certified;
+            if (recorded_evidence.oracle_certified) {
+                ++reused_oracle_phases;
+            } else {
+                try {
+                    const auto true_eval = oracle(phase_pos);
+                    true_E = true_eval.first;
+                    true_G = true_eval.second;
+                    true_pes_evidence_certified = true;
+                    ++result.oracle_calls;
+                    ++oracle_phase_queries;
+                } catch (...) {
+                    // Preserve the phase as an uncertified fallback when the
+                    // recovery oracle cannot provide its true-PES evidence.
+                    true_E = phase.energy + e0;
+                    true_G = coordToFlat(phase.gradient);
+                }
             }
             if (!std::isfinite(true_E) || true_G.size() != phase_pos.size()) {
                 true_E = phase.energy + e0;
                 true_G = coordToFlat(phase.gradient);
+                true_pes_evidence_certified = false;
             }
             true_phase_energy[static_cast<std::size_t>(h)] = true_E;
             true_phase_grad[static_cast<std::size_t>(h)] = true_G;
@@ -2463,6 +2496,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                         : phase_raw_force;
             }
             const bool phase_saddle_certified =
+                true_pes_evidence_certified &&
                 detail::isTruePesRecoverySaddleEnergyCertified(
                     true_E, reactant_E, product_E);
             recovery_candidates.push_back(
@@ -2528,8 +2562,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                  .uncertified_lower_energy_candidates
                           << ", accepted="
                           << recovery_selection_stats.accepted_candidates
-                          << ", true_oracle_phases="
-                          << recovery_candidates.size()
+                          << ", oracle_phase_queries=" << oracle_phase_queries
+                          << ", reused_oracle_phases=" << reused_oracle_phases
                           << "), restored "
                           << "CI position" << std::endl;
             }

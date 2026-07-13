@@ -359,10 +359,13 @@ public:
      * failure or step-budget exhaustion).
      */
     struct DimerPhaseRecord {
-        gpr::Coord position;     ///< midpoint coordinates (1 x D)
-        gpr::Coord gradient;     ///< true gradient at the midpoint (1 x D)
-        double energy = 0.0;     ///< true energy, relative to E_zero_level
-        double curvature = 0.0;  ///< dimer curvature estimate this phase
+        gpr::Coord position;      ///< midpoint coordinates (1 x D)
+        gpr::Coord gradient;      ///< midpoint gradient (1 x D)
+        double energy = 0.0;      ///< energy relative to E_zero_level
+        double curvature = 0.0;   ///< dimer curvature estimate this phase
+        /// Energy and gradient come from the accurate potential rather than the
+        /// dimer surrogate, so downstream recovery can reuse their certificate.
+        bool oracle_certified = false;
     };
 
     /**
