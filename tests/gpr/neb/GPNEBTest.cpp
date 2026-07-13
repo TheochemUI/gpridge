@@ -6379,6 +6379,26 @@ TEST(OCINEBControllerTest,
         /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest,
+     ImmediateRereleaseContinuesCertifiedTrustedRecovery)
+{
+    using gpr::neb::detail::shouldImmediateRereleaseAfterOciRecovery;
+
+    EXPECT_TRUE(shouldImmediateRereleaseAfterOciRecovery(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/true,
+        /*post_force=*/2.29023, /*current_threshold=*/5.34571,
+        /*force_tolerance=*/0.0514221,
+        /*current_saddle_stencil_certificate=*/true));
+
+    EXPECT_FALSE(shouldImmediateRereleaseAfterOciRecovery(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/true,
+        /*post_force=*/2.29023, /*current_threshold=*/5.34571,
+        /*force_tolerance=*/0.0514221,
+        /*current_saddle_stencil_certificate=*/false));
+}
+
 TEST(OCINEBControllerTest, ImmediateRereleaseUsesCurrentBurstOutcome)
 {
     using gpr::neb::MMFRunResult;
