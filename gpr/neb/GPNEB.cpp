@@ -2496,6 +2496,7 @@ bool restoreObservedImagesAndRefreshForces(
 
 OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
+    int posterior_candidate_idx, int certified_ci_idx,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
@@ -2505,9 +2506,10 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     state.restored_current_observations = restoreObservedImagesAndRefreshForces(
         obs, path, image_observed_current, image_evaluated);
     if (ci_active) {
-        refreshOieClimbingImageMarker(ci_active, path,
-                                      posterior_energy_variance,
-                                      confidence_width, variance_ceiling);
+        refreshOieClimbingImageMarkerFromPosteriorCandidate(
+            ci_active, path, posterior_candidate_idx,
+            posterior_energy_variance, confidence_width, variance_ceiling,
+            certified_ci_idx);
         path.computeNEBForces();
     }
     state.ci_idx =
@@ -5232,6 +5234,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return path.image(saddle_idx).energy <=
                        connecting_path_energy_ceiling + slack;
             };
+            const int certified_ci_idx_at_outer_start =
+                ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
             double trust_threshold =
@@ -6449,7 +6453,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.numImages(), 0);
             auto current_observation_state =
                 detail::restoreOieCurrentObservationsAndMarker(
-                    training_obs, path, ci_active, per_image_var,
+                    training_obs, path, ci_active, ci_candidate_idx,
+                    certified_ci_idx_at_outer_start, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
                     image_observed_current, image_evaluated);
             int ci_idx = current_observation_state.ci_idx;
