@@ -126,6 +126,22 @@ def test_run_guide_argv_pins_inner_uncertainty_halt(monkeypatch):
         assert argv[inner_unc_flag + 1] == "0.5"
 
 
+def test_run_guide_argv_pins_rho_trust_controller(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/petmad.pt"),
+        )
+
+        rho_flag = argv.index("--rho-trust")
+        assert argv[rho_flag + 1] == "true"
+        assert "rho_trust" in baker.GprnBakerNebTask.optional_params
+
+
 def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
