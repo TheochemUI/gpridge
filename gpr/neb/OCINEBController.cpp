@@ -2940,8 +2940,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool effective_trap =
                 trap_detected || adaptive_handoff_trap;
 
+            // Lease on the climbing-image residual, not the band-max force.
+            // MMF/dimer acts only on the CI: a high force on a non-CI image
+            // must not starve the saddle lease when the CI is energy-max and
+            // posterior-confident (Baker 05: CI F~0.85 under thr~1.89 while
+            // band F~6 blocked every fire).
             const bool trigger = controller->shouldTrigger(
-                band_conv_force, /*ci_active=*/true,
+                conv_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
                 ci_posterior_confident, effective_trap, ntrain_now,
