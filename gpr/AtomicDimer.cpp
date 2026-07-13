@@ -1064,6 +1064,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     trans_info.num_cg_iter = middle_point.R.cols();
     trans_info.num_lbfgs_iter = middle_point.R.cols();
 
+    // Preceding accepted geometry for the period-two cycle certificate.
+    // Empty until the first step is accepted; force scale is max-abs GP
+    // gradient component, matching the surrogate force stop criterion.
+    gpr::Coord R_cycle_preceding;
+    gpr::Coord orient_cycle_preceding;
+    double force_cycle_preceding = std::numeric_limits<double>::infinity();
+
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
@@ -1076,10 +1083,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 
+        const double force_now =
+            approx_obs.G.row(0).cwiseAbs().maxCoeff();
+
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
-        if (approx_obs.G.row(0).cwiseAbs().maxCoeff() < stop_dimer_gp) {
+        if (force_now < stop_dimer_gp) {
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
@@ -1148,6 +1158,41 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     << inner_iter + 1 << " limited.\n";
         }
 
+        // Condition-driven cycle terminality: if the deterministic
+        // relaxation map returns to the current geometry (period-one) or
+        // the preceding geometry (period-two) at coordinate resolution,
+        // stop and hand the lower-force cycle member to the outer oracle.
+        // This is the terminal condition that was missing when
+        // nonpositive num_iter became condition-driven: without it a
+        // period-two map runs until the wall clock (Baker03 outer 31).
+        {
+            const gpr::Coord* preceding_ptr =
+                (R_cycle_preceding.size() != 0) ? &R_cycle_preceding
+                                                : nullptr;
+            const DimerRelaxationCycleCertificate cycle =
+                certifyDimerRelaxationCycle(middle_point.R, R_new,
+                                            preceding_ptr, force_now,
+                                            force_cycle_preceding);
+            if (cycle.terminate) {
+                if (!cycle.retain_current) {
+                    middle_point.R = R_cycle_preceding;
+                    orient = orient_cycle_preceding;
+                }
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                log_man
+                    << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: condition-driven dimer map "
+                       "returned to a "
+                    << (cycle.kind == DimerRelaxationCycleKind::PeriodOne
+                            ? "period-one"
+                            : "period-two")
+                    << " geometry cycle; retained lower-force member for "
+                       "oracle acquisition.\n";
+                break;
+            }
+        }
+
         // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
         // reject the step and stop the relaxation phase if the following
         // does not hold:
@@ -1192,6 +1237,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         }
 
         // Otherwise accept the step and continue the relaxation
+        R_cycle_preceding = middle_point.R;
+        orient_cycle_preceding = orient;
+        force_cycle_preceding = force_now;
         middle_point.R = R_new;
 
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
