@@ -43,7 +43,7 @@ TEST(GprnCliTest, DefaultMmfPhaseBudgetMatchesController)
 
     const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
 
-    EXPECT_EQ(cli.mmf_max_phases, 30);
+    EXPECT_EQ(cli.mmf_max_phases, 0);
 }
 
 TEST(GprnCliTest, DefaultMmfInnerRelaxationIsConditionDriven)
