@@ -1455,7 +1455,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool band_information_exhausted,
                                      bool oie_acquisition_quiet,
                                      bool rejected_seed_replay,
-                                     bool current_chain_certificate) const
+                                     bool current_chain_certificate,
+                                     bool current_saddle_stencil_certificate)
+    const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     const bool certified_band_information_exhausted =
@@ -1546,9 +1548,18 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         std::isfinite(convForce) && convForce > 0.0 &&
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         convForce <= current_threshold_;
+    // An unattempted exact true-PES saddle stencil gives MMF every local row
+    // it consumes. Bayes confidence and the energy-maximum certificate bind
+    // that stencil to the active saddle, so the band-scale force bar does not
+    // withhold the local second-order refinement.
+    const bool exact_saddle_stencil_handoff =
+        !mmf_attempted_ && current_saddle_stencil_certificate &&
+        current_chain_certificate && !rejected_seed_replay &&
+        ci_posterior_confident && ci_is_energy_maximum;
     const bool certified_handoff = stale_rejected_seed_handoff ||
                                    current_chain_certified_handoff ||
                                    current_chain_under_threshold_handoff ||
+                                   exact_saddle_stencil_handoff ||
                                    recovery_stalled_handoff ||
                                    trusted_recovery_progress_handoff;
     bool soft_quiet = oie_acquisition_quiet;
@@ -3002,7 +3013,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 ci_posterior_confident, effective_trap, ntrain_now,
                 ci_is_energy_max, band_information_exhausted,
                 band_acquisition_quiet, rejected_seed_replay,
-                current_chain_certificate);
+                current_chain_certificate,
+                current_saddle_stencil_certificate);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
                     const auto diagnostics = controller->diagnostics();
