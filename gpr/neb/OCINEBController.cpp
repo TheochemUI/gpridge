@@ -1593,20 +1593,18 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !pure_reject_residual_progress) {
         return false;
     }
-    // Pure-lock residual progress voids the adaptive thr for this lease while
-    // still requiring posterior confidence (or other shouldTriggerMmf
-    // certificates). thr often ratchets below the live CI residual after
-    // recovery backoff (Baker 05: F~1.17, thr~0.77 after pure-lock at 1.55).
-    // Exhausted quiet-stall is a certified handoff: voids the bar so MMF can
-    // fire while residual sits above thr (Baker 03 period-2 pure_lock thrash).
+    // Pure-lock residual progress voids the adaptive thr when the CI is also
+    // the Bayes peak (confidence required). thr often ratchets below the live
+    // CI residual after recovery backoff (Baker 05: F~1.17, thr~0.77 after
+    // pure-lock at 1.55). Exhausted quiet-stall is a certified handoff: voids
+    // the bar so MMF can fire while residual sits above thr (Baker 03).
     const double trigger_threshold =
-        pure_reject_residual_progress
-            ? std::numeric_limits<double>::infinity()
-            : ((!baselineSet() && ci_posterior_confident)
-                   ? 0.0
-                   : current_threshold_);
+        (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
+    const bool pure_reject_residual_handoff =
+        pure_reject_residual_progress && ci_posterior_confident;
     const bool certified_or_exhausted_stall =
-        certified_handoff || exhausted_quiet_stall_lease;
+        certified_handoff || exhausted_quiet_stall_lease ||
+        pure_reject_residual_handoff;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
