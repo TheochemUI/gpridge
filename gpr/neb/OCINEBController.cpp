@@ -639,6 +639,24 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
            (improved_under_backoff || improved_since_pure_reject);
 }
 
+bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
+                                         bool exhausted_recovery_reject_applies,
+                                         bool oie_quiet_handoff_stalled,
+                                         bool oie_acquisition_quiet,
+                                         bool current_chain_certificate,
+                                         bool ci_posterior_confident,
+                                         bool ci_is_energy_maximum)
+{
+    // Exhausted recovery hard-blocks ordinary certified handoff so a failed
+    // recovery portfolio does not immediately re-fire. Quiet-stall after that
+    // block is a different certificate: OIE has already spent a quiet budget
+    // without residual progress, so MMF is the only remaining action.
+    return pure_reject_lock && exhausted_recovery_reject_applies &&
+           oie_quiet_handoff_stalled && oie_acquisition_quiet &&
+           current_chain_certificate && ci_posterior_confident &&
+           ci_is_energy_maximum;
+}
+
 PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
 {
     if (!state.force_improving_recovery_active) {
@@ -1432,6 +1450,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::shouldLeaseAfterPureRejectProgress(
             pure_reject_lock_, improved_under_backoff,
             improved_since_pure_reject);
+    const bool exhausted_quiet_stall_lease =
+        detail::shouldLeaseAfterExhaustedQuietStall(
+            pure_reject_lock_, exhausted_recovery_reject_applies,
+            oie_quiet_handoff_stalled_, oie_acquisition_quiet,
+            current_chain_certificate, ci_posterior_confident,
+            ci_is_energy_maximum);
     // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
     // Residuals inside thr or below pure-reject force can re-lease after OIE.
     if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
@@ -1506,14 +1530,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
     // Pure restore-reject lock is global until residual progress,
-    // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
-    // rejected-seed state remain CI-scoped below.
+    // recovery-stall handoff, quiet-stall after exhausted recovery, or
+    // noise-floor exhaustion. Soft-quiet and rejected-seed state remain
+    // CI-scoped below.
     // Recovery-stall still leases: force-improving recovery locks at the post
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !pure_reject_residual_progress &&
         !band_information_exhausted &&
         !recovery_stalled_handoff &&
         !certified_handoff &&
+        !exhausted_quiet_stall_lease &&
         !trap_retry_ready) {
         return false;
     }
@@ -1523,13 +1549,17 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
         !band_information_exhausted && !recovery_stalled_handoff &&
-        !certified_handoff) {
+        !certified_handoff && !exhausted_quiet_stall_lease) {
         return false;
     }
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
     // Pure-lock residual progress unblocks the lock above; the adaptive
-    // threshold remains the lease bar for non-trap handoffs.
+    // threshold remains the lease bar for non-trap handoffs. Exhausted
+    // quiet-stall is a certified handoff: voids the bar so MMF can fire
+    // while residual sits above thr (Baker 03 period-2 pure_lock thrash).
+    const bool certified_or_exhausted_stall =
+        certified_handoff || exhausted_quiet_stall_lease;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
@@ -1537,7 +1567,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         band_information_exhausted, soft_quiet, soft_quiet_stalled,
         force_improving_recovery_active_ || trusted_recovery_active_,
-        certified_handoff);
+        certified_or_exhausted_stall);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
