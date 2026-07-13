@@ -4433,6 +4433,50 @@ TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
     }
 }
 
+TEST(GPNEBTest, OracleSurfaceBootstrapCanSeedFullMeasuredPath)
+{
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint;
+    checkpoint.positions = gpr::EigenMatrix::Zero(7, 3);
+    for (Eigen::Index image = 0; image < checkpoint.positions.rows(); ++image) {
+        checkpoint.positions(image, 0) = static_cast<double>(image);
+    }
+    checkpoint.focal_image_index = 3;
+
+    std::vector<int> evaluated_images;
+    std::vector<gpr::neb::NEBOracleEvaluationContext> contexts;
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd& positions) {
+            const int image = static_cast<int>(positions(0));
+            evaluated_images.push_back(image);
+            return std::make_pair(
+                100.0 + image,
+                Eigen::VectorXd::Constant(positions.size(), -image));
+        };
+    gpr::neb::ActiveLearningSession session;
+
+    const int calls = gpr::neb::detail::bootstrapOracleSessionFromCheckpoint(
+        checkpoint, oracle,
+        [&](const gpr::neb::NEBOracleEvaluationContext& context) {
+            if (context.image_index >= 0) contexts.push_back(context);
+        },
+        session,
+        gpr::neb::detail::OracleSessionBootstrapScope::FullPath);
+
+    EXPECT_EQ(calls, 7);
+    EXPECT_EQ(evaluated_images, (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    ASSERT_EQ(contexts.size(), evaluated_images.size());
+    EXPECT_EQ(session.training_obs.R.rows(), 7);
+    for (int image = 0; image < 7; ++image) {
+        EXPECT_TRUE(contexts[static_cast<std::size_t>(image)].force_quality);
+        EXPECT_TRUE(contexts[static_cast<std::size_t>(image)]
+                        .current_chain_certificate);
+        EXPECT_EQ(contexts[static_cast<std::size_t>(image)].force_stencil,
+                  image >= 2 && image <= 4);
+        EXPECT_TRUE(session.hasCurrentChainCertificate(
+            image, checkpoint.positions.row(image).transpose()));
+    }
+}
+
 TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
 {
     Eigen::VectorXd initial = Eigen::VectorXd::Zero(3);
