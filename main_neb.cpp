@@ -63,7 +63,6 @@
 #endif
 
 #ifdef RGPOT_HAS_METATOMIC
-#include <ATen/Context.h>
 #include <ATen/Parallel.h>
 
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
@@ -114,7 +113,7 @@ MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
 }
 
 #ifdef RGPOT_HAS_METATOMIC
-void configureMetatomicTorchExecution(bool deterministic)
+void configureMetatomicTorchThreads()
 {
     // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
     // multi-threaded torch CPU is non-deterministic for index_add_-
@@ -124,14 +123,6 @@ void configureMetatomicTorchExecution(bool deterministic)
     // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
     at::set_num_threads(1);
     at::set_num_interop_threads(1);
-    if (deterministic) {
-        auto& context = at::globalContext();
-        context.setDeterministicAlgorithms(true, false);
-        context.setSDPUseFlash(false);
-        context.setSDPUseMemEfficient(false);
-        context.setSDPUseCuDNN(false);
-        context.setSDPUseMath(true);
-    }
 }
 #endif
 
@@ -1432,11 +1423,15 @@ int main(int argc, char** argv)
 #endif
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
-            configureMetatomicTorchExecution(metatomic_deterministic);
+            configureMetatomicTorchThreads();
             rgpot::MetatomicConfig raw_cfg;
             raw_cfg.model_path = model_path;
             raw_cfg.device = device;
             raw_cfg.uncertainty_threshold = metatomic_uncertainty;
+            raw_cfg.torch_determinism =
+                metatomic_deterministic
+                    ? rgpot::TorchDeterminismPolicy::Strict
+                    : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig so3_cfg = raw_cfg;
             so3_cfg.n_symmetry_rotations = metatomic_rotations;
