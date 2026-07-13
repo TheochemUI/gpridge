@@ -6678,6 +6678,12 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/false,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
+    EXPECT_FALSE(isForceImprovingRecoveryStalledHandoff(
+        /*force_improving_recovery_active=*/true,
+        /*ci_posterior_confident=*/true,
+        /*current_chain_certificate=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*oie_quiet_handoff_stalled=*/true));
 }
 
 TEST(OCINEBControllerTest,
@@ -6692,7 +6698,7 @@ TEST(OCINEBControllerTest,
         /*ci_is_energy_maximum=*/true,
         /*oie_acquisition_quiet=*/true,
         /*oie_quiet_handoff_stalled=*/true));
-    EXPECT_TRUE(isTrustedRecoveryStalledHandoff(
+    EXPECT_FALSE(isTrustedRecoveryStalledHandoff(
         /*trusted_recovery_active=*/true,
         /*ci_posterior_confident=*/true,
         /*current_chain_certificate=*/false,
@@ -7922,13 +7928,21 @@ TEST(OCINEBControllerTest, StaleRejectedSeedCanReenterOnConfidentQuietStall)
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*rejected_seed_replay=*/true));
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true,
         /*rejected_seed_replay=*/false));
+    EXPECT_TRUE(controller.shouldTrigger(
+        stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
 }
 
 TEST(OCINEBControllerTest,
