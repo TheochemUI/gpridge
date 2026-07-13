@@ -1222,6 +1222,10 @@ struct OieClimbingImageActivationState {
     int ci_idx = -1;
 };
 
+[[nodiscard]] bool oieSaddleActivationCertificate(
+    bool posterior_peak_confident, bool local_triplet_evaluated,
+    bool saddle_exists) noexcept;
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     const std::vector<double>& posterior_energy_variance,
