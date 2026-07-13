@@ -267,8 +267,8 @@ enum class MmfInformationGate : std::uint8_t {
                                               bool helped_negative_curvature);
 
 /// Path-local certificate for force-only Helped. Angle-certified Helped is
-/// certified independently; otherwise the tangent-projected mode power
-/// (alignment^2) must meet the configured alignment tolerance.
+/// certified independently; otherwise |alignment| = |v_min · tau| must meet
+/// the configured cosine tolerance (paper 0.85-0.9; GP-surrogate default 0.3).
 [[nodiscard]] bool forceOnlyHelpedPathCertified(
     bool helped_angle_certified, double alignment, double alignment_cos_tol);
 
