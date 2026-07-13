@@ -123,6 +123,28 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
     return curvature < 0.0 && !(proposed_residual < current_residual);
 }
 
+/// Per-step residual backtracking is a local convergence certificate. The
+/// dimer stop criterion is component-wise, so sqrt(dof) times that tolerance
+/// is the corresponding Euclidean force-resolution envelope.
+[[nodiscard]] inline bool
+shouldBacktrackDimerRelaxationForResidualDecrease(
+    double curvature, double current_residual,
+    double component_force_tolerance,
+    Eigen::Index degrees_of_freedom) noexcept
+{
+    if (!(curvature < 0.0) || !std::isfinite(current_residual) ||
+        !(component_force_tolerance > 0.0) ||
+        !std::isfinite(component_force_tolerance) ||
+        degrees_of_freedom <= 0) {
+        return false;
+    }
+    const double residual_resolution =
+        std::sqrt(static_cast<double>(degrees_of_freedom)) *
+        component_force_tolerance;
+    return std::isfinite(residual_resolution) &&
+           current_residual <= residual_resolution;
+}
+
 struct DimerRelaxationBacktrackResult {
     bool accepted = false;
     gpr::Coord positions;
