@@ -622,7 +622,14 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     const NEBPath& path, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
-[[nodiscard]] double oieActivationForceEstimate(const NEBPath& path);
+/// Force certificate used only for climbing-image activation.
+/// When ~candidate_idx~ is an interior image, the certificate is the max NEB
+/// force on the local energy-peak triplet {cand-1, cand, cand+1}. Far-band
+/// GP forces must not block CI activation: whole-band gating left Baker
+/// systems stuck in arm=activation with ci=0. Without a valid candidate the
+/// estimate falls back to the whole-band interior max.
+[[nodiscard]] double oieActivationForceEstimate(const NEBPath& path,
+                                                int candidate_idx = -1);
 
 [[nodiscard]] bool posteriorAcquisitionCandidateNeedsOracle(
     bool has_current_observation, double trust_distance, double trust_limit,

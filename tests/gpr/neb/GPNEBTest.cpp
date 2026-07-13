@@ -1896,7 +1896,7 @@ TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
     EXPECT_NEAR(force, 7.5, 1e-12);
 }
 
-TEST(GPNEBTest, OieActivationForceEstimateIncludesGpOnlyImages)
+TEST(GPNEBTest, OieActivationForceEstimateUsesPeakNeighborhood)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
@@ -1907,13 +1907,36 @@ TEST(GPNEBTest, OieActivationForceEstimateIncludesGpOnlyImages)
         path.image(i).energy = 0.0;
         path.image(i).gradient = Eigen::VectorXd::Zero(2);
     }
+    // Far-band image carries a large force that must not block activation
+    // at a soft energy-peak neighborhood (candidate index 3).
     path.image(1).gradient << 0.0, -100.0;
     path.image(2).gradient << 0.0, -3.0;
-    path.image(3).gradient << 0.0, -7.5;
+    path.image(3).gradient << 0.0, -2.0;
     path.computeNEBForces();
 
+    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path, /*cand=*/3),
+                3.0, 1e-12);
+    // Without a candidate, fall back to whole-band interior max.
     EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path), 100.0,
                 1e-12);
+    // Neighborhood of candidate 2 includes the far-band high force.
+    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path, /*cand=*/2),
+                100.0, 1e-12);
+}
+
+TEST(GPNEBTest, OieActivationTripletOraclesFireWithoutForceGate)
+{
+    // Missing true rows on the peak triplet must still be scheduled when the
+    // force gate is closed; otherwise arm=activation starves forever.
+    std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
+    std::vector<char> observed_current = evaluated;
+    std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
+
+    const auto targets = gpr::neb::detail::selectOieActivationTripletOracleTargets(
+        /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated, observed_current,
+        variance, /*activation_force_ready=*/false);
+    EXPECT_FALSE(targets.empty());
+    EXPECT_EQ(targets.front(), 2);
 }
 
 TEST(GPNEBTest, PosteriorAcquisitionRequiresUnsupportedCandidate)
