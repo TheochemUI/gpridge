@@ -8094,11 +8094,12 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
         /*rejected_seed_replay=*/false));
 }
 
-TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
+TEST(OCINEBControllerTest, PureRejectResidualProgressVoidsThr)
 {
-    // Soft-block reopens only under the adaptive threshold after pure reject.
-    // Residual-only progress unblocks pure-lock state but does not void the
-    // near-saddle force gate.
+    // After pure-lock, a residual strictly below pure_reject_force re-leases
+    // even when still above thr (Baker 05: thr ratchets under the live CI
+    // residual after recovery backoff). Soft-block alone without residual
+    // progress stays thr-gated.
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
@@ -8128,15 +8129,15 @@ TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
     ASSERT_GT(residual_progress, controller.threshold());
     ASSERT_LT(residual_progress, reject_force);
 
-    // Residual drop below pure_reject but still above thr stays blocked.
-    EXPECT_FALSE(controller.shouldTrigger(
+    // Residual drop below pure_reject voids thr for this lease.
+    EXPECT_TRUE(controller.shouldTrigger(
         residual_progress, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/true, /*trap_detected=*/false,
         /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    // Force under thr with confidence re-leases.
+    // Force under thr with confidence still re-leases.
     const double under_thr = 0.5 * controller.threshold();
     ASSERT_GT(under_thr, cfg.force_tolerance);
     EXPECT_TRUE(controller.shouldTrigger(
@@ -8145,6 +8146,48 @@ TEST(OCINEBControllerTest, SoftBlockStaysThrGatedAfterPureReject)
         /*ntrain_now=*/12, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
+}
+
+TEST(OCINEBControllerTest, RejectedSeedBlocksUnderThrReplay)
+{
+    // Same geometry under thr after a path-cert reject must not re-lease
+    // (Baker 02 thrash: 15+ Helped rejects at F~0.135).
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/0);
+    controller.recordMmfHandoffForce(/*handoff_force=*/1.96903,
+                                     /*handoff_data_ready=*/true);
+    ASSERT_NEAR(controller.threshold(), 1.96903 * 0.31, 1e-12);
+    const double under_thr = 0.134859;
+    ASSERT_LT(under_thr, controller.threshold());
+    ASSERT_GT(under_thr, cfg.force_tolerance);
+
+    EXPECT_TRUE(controller.shouldTrigger(
+        under_thr, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
+        /*trap_detected=*/false, /*ntrain_now=*/152,
+        /*ci_is_energy_maximum=*/true, /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true, /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
+    EXPECT_FALSE(controller.shouldTrigger(
+        under_thr, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
+        /*trap_detected=*/false, /*ntrain_now=*/152,
+        /*ci_is_energy_maximum=*/true, /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true, /*rejected_seed_replay=*/true,
+        /*current_chain_certificate=*/true));
+    // Trap still re-leases the same seed.
+    EXPECT_TRUE(controller.shouldTrigger(
+        under_thr, /*ci_active=*/true, /*climbingImage=*/10,
+        /*numImages=*/18, /*ci_posterior_confident=*/true,
+        /*trap_detected=*/true, /*ntrain_now=*/152,
+        /*ci_is_energy_maximum=*/true, /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true, /*rejected_seed_replay=*/true,
+        /*current_chain_certificate=*/true));
 }
 
 TEST(OCINEBControllerTest,
