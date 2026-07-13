@@ -4698,10 +4698,7 @@ TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
 TEST(GPNEBTest, MeasuredReparametrizationRequiresTangentialBandResidual)
 {
     gpr::EigenMatrix image_positions(4, 2);
-    image_positions << 0.0, 0.0,
-        0.2, 0.0,
-        1.4, 0.0,
-        2.0, 0.0;
+    image_positions << 0.0, 0.0, 0.2, 0.0, 1.4, 0.0, 2.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 1.0);
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).energy = static_cast<double>(i);
@@ -4720,10 +4717,7 @@ TEST(GPNEBTest, MeasuredReparametrizationRequiresTangentialBandResidual)
 TEST(GPNEBTest, FixedPointReparametrizationRejectsUnsupportedBand)
 {
     gpr::EigenMatrix image_positions(4, 2);
-    image_positions << 0.0, 0.0,
-        0.2, 0.0,
-        1.4, 0.0,
-        2.0, 0.0;
+    image_positions << 0.0, 0.0, 0.2, 0.0, 1.4, 0.0, 2.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 1.0);
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).energy = static_cast<double>(i);

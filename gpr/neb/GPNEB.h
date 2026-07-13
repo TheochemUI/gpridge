@@ -1066,14 +1066,13 @@ using ReparametrizationObservationPredicate =
 
 /// True when the measured non-climbing band residual is dominated by the
 /// tangential spring component that redistribution can remove.
-[[nodiscard]] bool hasMeasuredReparametrizationNeed(
-    const NEBPath& path, int protected_image = -1);
+[[nodiscard]] bool hasMeasuredReparametrizationNeed(const NEBPath& path,
+                                                    int protected_image = -1);
 
 /// Admit fixed-point redistribution only when it addresses a measured
 /// tangential defect and every proposed image remains in current GP support.
 [[nodiscard]] bool shouldLaunchFixedPointReparametrization(
-    const NEBPath& path,
-    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const NEBPath& path, const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     int protected_image = -1);
 
@@ -1083,8 +1082,7 @@ using ReparametrizationObservationPredicate =
     const NEBPath& accepted_path, const GPNEBConfig& config,
     int anchor_index = -1);
 
-[[nodiscard]] ProposalAcquisitionTarget
-selectUnobservedReparametrizationTarget(
+[[nodiscard]] ProposalAcquisitionTarget selectUnobservedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     const ReparametrizationObservationPredicate& is_observed);
