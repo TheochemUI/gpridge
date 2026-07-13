@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -120,6 +121,45 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
         return true;
     }
     return curvature < 0.0 && !(proposed_residual < current_residual);
+}
+
+struct DimerRelaxationBacktrackResult {
+    bool accepted = false;
+    gpr::Coord positions;
+    double residual = std::numeric_limits<double>::infinity();
+    int evaluations = 0;
+};
+
+/// Search the trusted proposal segment for strict residual descent. Midpoint
+/// contraction ends when a decreasing point is found or the candidate
+/// coincides with the source geometry at coordinate resolution.
+[[nodiscard]] inline DimerRelaxationBacktrackResult
+backtrackDimerRelaxationForResidualDecrease(
+    const gpr::Coord& current, const gpr::Coord& proposed,
+    double current_residual,
+    const std::function<double(const gpr::Coord&)>& evaluate_residual)
+{
+    DimerRelaxationBacktrackResult result;
+    if (current.rows() != proposed.rows() ||
+        current.cols() != proposed.cols() || current.size() == 0 ||
+        !current.allFinite() || !proposed.allFinite() ||
+        !std::isfinite(current_residual) || !evaluate_residual) {
+        return result;
+    }
+
+    gpr::Coord candidate = proposed;
+    while (!dimerGeometriesCoincide(current, candidate)) {
+        result.residual = evaluate_residual(candidate);
+        ++result.evaluations;
+        if (std::isfinite(result.residual) &&
+            result.residual < current_residual) {
+            result.accepted = true;
+            result.positions = std::move(candidate);
+            return result;
+        }
+        candidate = current + 0.5 * (candidate - current);
+    }
+    return result;
 }
 
 /**
