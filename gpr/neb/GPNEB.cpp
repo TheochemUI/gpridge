@@ -7689,7 +7689,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::updateOieClimbingImageActivation(
                     config, path, ci_active, outer, ci_activation_oracle_force,
                     f0_baseline, ci_candidate_variance, per_image_var,
-                    config.ucb_kappa, uncertainty_threshold);
+                    config.ucb_kappa, uncertainty_threshold,
+                    transition_focal_handoff
+                        ? config.oracle_transition_focal_image
+                        : -1);
             ci_active = post_oracle_activation_state.ci_active;
             ci_idx = post_oracle_activation_state.ci_idx;
             if (!ci_was_active && ci_active) {
