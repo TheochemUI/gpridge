@@ -137,9 +137,11 @@ TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
     EXPECT_TRUE(installOracleSessionPathCheckpoint(config, checkpoint));
     EXPECT_TRUE(config.has_initial_path);
     EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
+    EXPECT_EQ(config.oracle_transition_focal_image, 2);
 
     auto invalid = checkpoint;
     invalid.positions(1, 2) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(installOracleSessionPathCheckpoint(config, invalid));
     EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
+    EXPECT_EQ(config.oracle_transition_focal_image, 2);
 }
