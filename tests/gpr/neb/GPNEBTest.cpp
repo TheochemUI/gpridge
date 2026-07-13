@@ -6207,6 +6207,35 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
     EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
         gpr::neb::MMFStatus::Helped, /*force_improved=*/false,
         /*adaptive_threshold_seeded=*/true));
+    // Path-certificate reject must not pure-lock (Baker 02 freeze).
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true,
+        gpr::neb::MMFRejectKind::UncertifiedPath));
+}
+
+TEST(OCINEBControllerTest, MmfLeaseIgnoresModelNoiseRaisedTolerance)
+{
+    using gpr::neb::detail::mmfLeaseForceTolerance;
+    using gpr::neb::detail::resolveOciForceTolerance;
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    // Live provider mimics oracle force/energy noise above the CI residual.
+    cfg.effective_force_tolerance = []() { return 0.20; };
+
+    EXPECT_DOUBLE_EQ(resolveOciForceTolerance(cfg), 0.20);
+    EXPECT_DOUBLE_EQ(mmfLeaseForceTolerance(cfg), 0.0514221);
+
+    // Baker 02 stuck state: F_CI under thr but inside the noise-raised floor.
+    // Lease must still fire on confidence + near-saddle residual.
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.134859, /*ci_active=*/true,
+        /*climbingImage=*/10, /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.610398, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
 }
 
 TEST(OCINEBControllerTest, TrustedRecoveryHandbackDoesNotPureLock)

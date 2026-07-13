@@ -471,6 +471,11 @@ struct PureLockHopState {
 
 [[nodiscard]] double resolveOciForceTolerance(const OCINEBConfig& oci_config);
 
+/// Base NEB force criterion for MMF *lease* decisions. Unlike
+/// resolveOciForceTolerance, this ignores the live model-noise provider so
+/// oracle force/energy noise cannot freeze the dimer while the band is hot.
+[[nodiscard]] double mmfLeaseForceTolerance(const OCINEBConfig& oci_config);
+
 [[nodiscard]] gpr::InputParameters buildDimerParameters(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
     gpr::AtomsConfiguration& tmp);
