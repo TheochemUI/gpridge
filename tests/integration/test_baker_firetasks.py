@@ -142,6 +142,24 @@ def test_run_guide_argv_pins_rho_trust_controller(monkeypatch):
         assert "rho_trust" in baker.GprnBakerNebTask.optional_params
 
 
+def test_run_guide_argv_exposes_model_uncertainty_independently(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/petmad.pt"),
+            metatomic_so3_policy="always",
+            metatomic_uncertainty=0.0,
+        )
+
+        uncertainty_flag = argv.index("--metatomic-uncertainty")
+        assert argv[uncertainty_flag + 1] == "0.0"
+        assert "metatomic_uncertainty" in baker.GprnBakerNebTask.optional_params
+
+
 def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
