@@ -176,9 +176,9 @@ selectDimerProposalGlobalizationAction(double curvature,
           proposed_force_variance >= 0.0)) {
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
-    const double force_variance_tolerance = force_tolerance * force_tolerance;
-    if (!std::isfinite(force_variance_tolerance) ||
-        proposed_force_variance >= force_variance_tolerance) {
+    const double proposed_force_std = std::sqrt(proposed_force_variance);
+    if (!std::isfinite(proposed_force_std) ||
+        proposed_force_std >= force_tolerance) {
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
     if (curvature < 0.0 && current_residual <= force_tolerance) {
