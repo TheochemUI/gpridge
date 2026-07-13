@@ -1484,9 +1484,8 @@ void refreshOieClimbingImageMarkerFromPosteriorCandidate(
                posterior_candidate_idx > 0 &&
                posterior_candidate_idx < path.numImages() - 1) {
         const auto& candidate = path.image(posterior_candidate_idx);
-        const bool within_variance_ceiling =
-            posteriorVarianceConverged(candidate.posterior_variance,
-                                       variance_ceiling);
+        const bool within_variance_ceiling = posteriorVarianceConverged(
+            candidate.posterior_variance, variance_ceiling);
         if (candidate.evaluated && within_variance_ceiling &&
             ciPosteriorConfident(path, posterior_candidate_idx,
                                  confidence_width)) {
