@@ -2621,8 +2621,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 adaptive_threshold_seeded, result.reject_kind);
         }
         if (pure_reject_lock_) {
-            // Ratchet pure_reject_force to the live residual.
-            pure_reject_force_ = threshold_pre_force;
+            // Pure-lock reopen needs residual strictly below the handoff
+            // force. Never raise pure_reject_force_ with the live residual:
+            // ratcheting it to the current force makes
+            // convForce < pure_reject_force_ impossible and freezes MMF
+            // forever on period-2 residual thrash (Baker 03 pure_lock).
+            if (std::isfinite(threshold_pre_force) &&
+                threshold_pre_force > 0.0 &&
+                (!std::isfinite(pure_reject_force_) ||
+                 threshold_pre_force < pure_reject_force_)) {
+                pure_reject_force_ = threshold_pre_force;
+            }
         } else {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
