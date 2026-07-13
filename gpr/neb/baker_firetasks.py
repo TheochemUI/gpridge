@@ -227,6 +227,7 @@ def run_guide_argv(
     np: int = 1,
     metatomic_so3_policy: str = "adaptive",
     acquisition: str = "tpe",
+    rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
     fixed_point_reparam: bool = True,
     hook_reparam: bool = True,
@@ -289,6 +290,8 @@ def run_guide_argv(
         "false",
         "--ls-prior",
         "true",
+        "--rho-trust",
+        "true" if rho_trust else "false",
         # The Baker campaign pins the acquisition instead of relying on the
         # driver default so FireWorks records carry the selected policy.
         "--acquisition",
@@ -330,6 +333,7 @@ class GprnBakerNebTask(FiretaskBase):
         "wall_seconds",
         "metatomic_so3_policy",
         "acquisition",
+        "rho_trust",
         "fixed_point_measured_step",
         "fixed_point_reparam",
         "hook_reparam",
@@ -346,6 +350,7 @@ class GprnBakerNebTask(FiretaskBase):
             self.get("metatomic_so3_policy", "adaptive")
         )
         acquisition = str(self.get("acquisition", "tpe"))
+        rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
             self.get("fixed_point_measured_step", True)
         )
@@ -402,6 +407,7 @@ class GprnBakerNebTask(FiretaskBase):
             np=np_ranks,
             metatomic_so3_policy=metatomic_so3_policy,
             acquisition=acquisition,
+            rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
@@ -467,6 +473,7 @@ class GprnBakerNebTask(FiretaskBase):
             "nimages": nimages,
             "metatomic_so3_policy": metatomic_so3_policy,
             "acquisition": acquisition,
+            "rho_trust": rho_trust,
             "fixed_point_measured_step": fixed_point_measured_step,
             "fixed_point_reparam": fixed_point_reparam,
             "hook_reparam": hook_reparam,

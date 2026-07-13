@@ -36,6 +36,7 @@ def main() -> int:
         default="adaptive",
     )
     ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
+    ap.add_argument("--rho-trust", type=parse_bool, default=True)
     ap.add_argument(
         "--oie-fixed-point-measured-step", type=parse_bool, default=True
     )
@@ -64,6 +65,7 @@ def main() -> int:
         labels=args.labels,
         metatomic_so3_policy=args.metatomic_so3_policy,
         acquisition=args.acquisition,
+        rho_trust=args.rho_trust,
         fixed_point_measured_step=args.oie_fixed_point_measured_step,
         fixed_point_reparam=args.oie_fixed_point_reparam,
         hook_reparam=args.oie_hook_reparam,
@@ -72,7 +74,7 @@ def main() -> int:
     print(
         f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} "
         f"nimages={args.nimages} so3={args.metatomic_so3_policy} "
-        f"acquisition={args.acquisition}"
+        f"acquisition={args.acquisition} rho_trust={args.rho_trust}"
     )
     return 0
 
