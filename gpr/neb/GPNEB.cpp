@@ -6379,8 +6379,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     any_var ? chain_max
                             : std::numeric_limits<double>::quiet_NaN();
             }
+            // Activation force gate uses measured true-oracle rows only.
+            // GP-mixed whole-band / neighborhood estimates leave soft evaluated
+            // peaks blocked by hard GP forces elsewhere (Baker 02: ci=0 thrash
+            // after 4ed84d06). Measured certificate matches 2fdc9593 behavior.
             const double current_activation_force =
-                detail::oieActivationForceEstimate(path, ci_candidate_idx);
+                detail::oieCurrentTrueForceCertificate(
+                    path, image_evaluated, image_observed_current);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
                     config, path, ci_active, outer, current_activation_force,

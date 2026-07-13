@@ -1898,6 +1898,45 @@ TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
     EXPECT_NEAR(force, 7.5, 1e-12);
 }
 
+
+TEST(GPNEBTest, OieActivationUsesTrueForceCertificateNotGpBand)
+{
+    // Unevaluated image 1 carries a huge GP force; measured true cert only
+    // sees the soft evaluated image 3.
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).gradient << 0.0, -100.0;
+    path.image(3).gradient << 0.0, -2.0;
+    path.computeNEBForces();
+    std::vector<char> evaluated(path.numImages(), 0);
+    std::vector<char> observed(path.numImages(), 0);
+    evaluated[3] = 1;
+    observed[3] = 1;
+    const double true_cert = gpr::neb::detail::oieCurrentTrueForceCertificate(
+        path, evaluated, observed);
+    EXPECT_NEAR(true_cert, 2.0, 1e-12);
+    EXPECT_NEAR(gpr::neb::detail::oieActivationForceEstimate(path), 100.0,
+                1e-12);
+    // Gate must accept true cert when soft enough vs f0 baseline.
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.ci_activation_tol = 0.5;
+    cfg.ci_activation_factor = 0.8;
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, /*ci_active=*/false, /*outer=*/0, true_cert, /*f0=*/50.0,
+        /*ci_candidate_variance=*/0.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, /*ci_active=*/false, /*outer=*/0,
+        gpr::neb::detail::oieActivationForceEstimate(path), /*f0=*/50.0,
+        /*ci_candidate_variance=*/0.0));
+}
+
 TEST(GPNEBTest, OieActivationForceEstimateUsesPeakNeighborhood)
 {
     Eigen::VectorXd init(2), final_state(2);
