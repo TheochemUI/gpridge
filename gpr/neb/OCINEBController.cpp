@@ -3299,6 +3299,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     return detail::hasCurrentOciSaddleStencilCertificate(
                         sess, path, ci_image_idx);
                 },
+                neb_config.oracle_session_restart_requested,
                 [&](const MMFRunResult& accepted, double threshold) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
