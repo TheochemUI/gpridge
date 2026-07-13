@@ -3180,17 +3180,11 @@ TEST(DimerRelaxationProgressCertificateTest,
      ResidualBacktrackAppliesAcrossNegativeCurvatureBasin)
 {
     EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
-        /*curvature=*/-1975.1, /*current_residual=*/11.615,
-        /*component_force_tolerance=*/0.0514221,
-        /*degrees_of_freedom=*/48));
+        /*curvature=*/-1975.1, /*current_residual=*/11.615));
     EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
-        /*curvature=*/-1.0, /*current_residual=*/0.2,
-        /*component_force_tolerance=*/0.0514221,
-        /*degrees_of_freedom=*/48));
+        /*curvature=*/-1.0, /*current_residual=*/0.2));
     EXPECT_FALSE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
-        /*curvature=*/1.0, /*current_residual=*/0.2,
-        /*component_force_tolerance=*/0.0514221,
-        /*degrees_of_freedom=*/48));
+        /*curvature=*/1.0, /*current_residual=*/0.2));
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
