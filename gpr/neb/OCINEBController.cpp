@@ -1008,6 +1008,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
     (void)oie_acquisition_quiet;
+    (void)oie_acquisition_stalled;
     return false;
 }
 
