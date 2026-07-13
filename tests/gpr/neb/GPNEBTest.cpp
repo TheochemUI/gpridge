@@ -3184,6 +3184,32 @@ TEST(GPNEBTest, OiePosteriorCandidateSwitchesAfterBayesCertificate)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
+TEST(GPNEBTest, OiePosteriorRefreshKeepsAmbiguousMarker)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).is_climbing = false;
+    }
+    path.image(2).energy = 5.0;
+    path.image(2).is_climbing = true;
+    path.image(3).energy = 5.1;
+    const std::vector<double> variances(path.numImages(), 100.0);
+
+    gpr::neb::detail::refreshOieClimbingImageMarker(
+        /*ci_active=*/true, path, variances,
+        /*confidence_width=*/1.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity());
+
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
+}
+
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
