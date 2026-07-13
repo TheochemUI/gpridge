@@ -337,11 +337,13 @@ struct PureLockHopState {
 
 [[nodiscard]] bool shouldImmediateRereleaseAfterOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
-    double post_force, double current_threshold, double force_tolerance);
+    double post_force, double current_threshold, double force_tolerance,
+    bool current_saddle_stencil_certificate = false);
 
 [[nodiscard]] bool shouldImmediateRereleaseAfterOciRecovery(
     const MMFRunResult& burst, double current_threshold,
-    double force_tolerance);
+    double force_tolerance,
+    bool current_saddle_stencil_certificate = false);
 
 [[nodiscard]] bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,

@@ -696,7 +696,8 @@ bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
 
 bool shouldImmediateRereleaseAfterOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
-    double post_force, double current_threshold, double force_tolerance)
+    double post_force, double current_threshold, double force_tolerance,
+    bool current_saddle_stencil_certificate)
 {
     if (!shouldImmediateRereleaseAfterFi(force_improving_recovery_active,
                                          post_force, current_threshold,
@@ -704,17 +705,18 @@ bool shouldImmediateRereleaseAfterOciRecovery(
         return false;
     }
     if (!trusted_recovery_active) return true;
-    return isConvergenceScaleForce(post_force, force_tolerance);
+    return current_saddle_stencil_certificate ||
+           isConvergenceScaleForce(post_force, force_tolerance);
 }
 
 bool shouldImmediateRereleaseAfterOciRecovery(
     const MMFRunResult& burst, double current_threshold,
-    double force_tolerance)
+    double force_tolerance, bool current_saddle_stencil_certificate)
 {
     return shouldImmediateRereleaseAfterOciRecovery(
         burst.force_improving_recovery_advanced,
         burst.trusted_recovery_advanced, burst.newForce, current_threshold,
-        force_tolerance);
+        force_tolerance, current_saddle_stencil_certificate);
 }
 
 bool shouldPreserveFiRecoveryGateAfterRetry(
@@ -3156,17 +3158,18 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
             // FI recovery can land under thr without Helped. Non-trusted FI
-            // re-leases once on the same CI before marker hopping rebounds
-            // the residual. Trusted recovery re-leases only at convergence
-            // scale; a wall-scale trusted handback is directional evidence
-            // for OIE, not a force-only saddle certificate.
+            // re-leases on the same CI before marker hopping rebounds the
+            // residual. Trusted recovery also re-leases when its accepted row
+            // completes a current exact saddle stencil; without that local
+            // certificate it requires convergence-scale force.
             if (!burst.convergedAfterMMF) {
                 const auto d = controller->diagnostics();
                 const double rerelease_force_tolerance =
                     detail::effectiveModelNoiseTolerance(neb_config);
                 if (detail::shouldImmediateRereleaseAfterOciRecovery(
                         burst, d.current_threshold,
-                        rerelease_force_tolerance)) {
+                        rerelease_force_tolerance,
+                        current_saddle_stencil_certificate)) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
                             << "[ocineb] immediate FI re-lease outer="
