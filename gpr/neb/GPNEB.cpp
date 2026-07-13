@@ -2478,8 +2478,22 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool force_gate_ready = shouldActivateClimbingImage(
         config, ci_active, outer, current_true_force, f0,
         ci_candidate_variance);
-    if (force_gate_ready && posterior_peak_confident &&
-        local_triplet_evaluated) {
+    // Data-derived saddle-exists: interior energy max strictly above both
+    // endpoints with a posterior-confident, evaluated peak triplet. Skips the
+    // band-force gate so late / hard-band TS still engage CI/MMF (Baker 02/08
+    // under TPE). No fitted threshold — pure energy comparison (oie::saddleExists).
+    bool confident_saddle_exists = false;
+    if (!ci_active && config.climbing_image && posterior_peak_confident &&
+        local_triplet_evaluated && activation_candidate_idx > 0) {
+        std::vector<double> energies(
+            static_cast<std::size_t>(path.numImages()), 0.0);
+        for (int i = 0; i < path.numImages(); ++i) {
+            energies[static_cast<std::size_t>(i)] = path.image(i).energy;
+        }
+        confident_saddle_exists = oie::saddleExists(energies);
+    }
+    if ((force_gate_ready || confident_saddle_exists) &&
+        posterior_peak_confident && local_triplet_evaluated) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
                                       posterior_energy_variance,
@@ -7193,7 +7207,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             const double ci_activation_oracle_force =
-                detail::oieActivationForceEstimate(path, ci_candidate_idx);
+                detail::oieCurrentTrueForceCertificate(
+                    path, image_evaluated, image_observed_current);
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
             const bool ci_was_active = ci_active;
