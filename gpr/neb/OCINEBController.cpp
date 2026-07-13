@@ -1495,10 +1495,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet,
             current_chain_certificate, ci_posterior_confident,
             ci_is_energy_maximum);
-    // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
-    // Residuals inside thr or below pure-reject force can re-lease after OIE.
-    if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
-        !improved_since_pure_reject) {
+    // Rejected-seed replay blocks re-fire of the identical geometry. Under-thr
+    // residual alone is not enough to re-lease the same seed: Baker 02 burned
+    // ~30 Helped path-cert rejects at F_CI~0.135 on one geometry. Progress
+    // below pure_reject_force, or a trap, is the only reopen without a move.
+    if (rejected_seed_replay && !trap_detected && !improved_since_pure_reject) {
         return false;
     }
     const bool trusted_retry_progress_pending =
@@ -1593,12 +1594,16 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     }
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
-    // Pure-lock residual progress unblocks the lock above; the adaptive
-    // threshold remains the lease bar for non-trap handoffs. Exhausted
-    // quiet-stall is a certified handoff: voids the bar so MMF can fire
-    // while residual sits above thr (Baker 03 period-2 pure_lock thrash).
+    // Pure-lock residual progress unblocks the lock above. When the residual
+    // has also dropped strictly below the recorded pure-reject handoff force,
+    // void the adaptive bar for this lease: thr often ratchets below the live
+    // CI residual after recovery backoff (Baker 05: F~1.17, thr~0.77 after a
+    // pure-lock at 1.55), and leaving thr intact freezes MMF forever.
+    // Exhausted quiet-stall is a certified handoff: voids the bar so MMF can
+    // fire while residual sits above thr (Baker 03 period-2 pure_lock thrash).
     const bool certified_or_exhausted_stall =
-        certified_handoff || exhausted_quiet_stall_lease;
+        certified_handoff || exhausted_quiet_stall_lease ||
+        pure_reject_residual_progress;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
