@@ -86,6 +86,10 @@ struct MMFRunResult {
     double final_mode_curvature = std::numeric_limits<double>::quiet_NaN();
     /// A non-Helped recovery phase was accepted and written to the chain.
     bool trusted_recovery_advanced = false;
+    /// This invocation retained a non-Helped recovery with lower force.
+    /// Persistent controller state may describe an older recovery; callers
+    /// use this burst-local certificate for the one-shot immediate retry.
+    bool force_improving_recovery_advanced = false;
     /// The recovery selector found no acceptable phase to hand back.
     bool recovery_selection_exhausted = false;
     /// The dimer force-converged, but path/endpoint/EMD guards rejected the
@@ -334,6 +338,10 @@ struct PureLockHopState {
 [[nodiscard]] bool shouldImmediateRereleaseAfterOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
     double post_force, double current_threshold, double force_tolerance);
+
+[[nodiscard]] bool shouldImmediateRereleaseAfterOciRecovery(
+    const MMFRunResult& burst, double current_threshold,
+    double force_tolerance);
 
 [[nodiscard]] bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
