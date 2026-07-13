@@ -1356,6 +1356,19 @@ bool bandBracketsSaddle(const NEBPath& path)
     return any_evaluated && imax > std::max(e0, en);
 }
 
+int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path)
+{
+    // Activation follows the GP mean maximum. Active reassignment follows the
+    // highest current exact energy and retains the marker when no exact
+    // interior row exists at the current geometry.
+    const int fallback = path.highestEnergyImageIndex();
+    if (!ci_active) return fallback;
+    const int evaluated = highestEvaluatedInteriorImageIndex(path);
+    if (evaluated > 0) return evaluated;
+    const int active_marker = activeClimbingMarkerIndex(path);
+    return active_marker > 0 ? active_marker : fallback;
+}
+
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
 {
     return selectOieClimbingImageIndex(ci_active, path, std::vector<double>{},
@@ -1377,48 +1390,22 @@ int selectOieClimbingImageIndex(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling)
 {
-    // eOn parity: the climbing image is the highest-energy interior
-    // image, reassigned every outer iteration
-    // (NEBForceProjection::climbingImageForce climbs the energy
-    // maximum, not a confidence-ranked arm). Before the climbing image
-    // activates, the GP posterior mean maximum is the candidate. Once
-    // active, the marker follows the highest-energy interior image that
-    // carries an oracle energy, so an un-evaluated GP posterior spike
-    // cannot capture it. If no interior image carries current oracle
-    // evidence, an existing active marker remains the CI target; without an
-    // active marker the GP energy maximum is the activation candidate. OIE
-    // acquisition still ranks oracle calls by utility (the variance arguments
-    // serve that path) but no longer steers which image climbs.
+    // Consumers use the installed marker as the climbing image. Explicit
+    // refresh functions own reassignment, including posterior handover and
+    // L-BFGS history reset, so an unrelated acquisition cannot make force,
+    // convergence, and MMF consumers disagree about which image climbs.
     (void)posterior_energy_variance;
     (void)confidence_width;
     (void)variance_ceiling;
-    // The climbing marker is the highest-energy interior image that
-    // carries an oracle energy. eOn's CI-NEB climbs the energy maximum
-    // with every image evaluated on the true PES; on the GP surface only
-    // a subset is evaluated, so the marker is restricted to that subset.
-    // Climbing an un-evaluated GP posterior-mean maximum instead drives a
-    // positive feedback divergence: the climbing force drags the image
-    // along the (possibly over-predicted) GP gradient into an off-path
-    // region, the oracle then confirms a high energy there, the GP learns
-    // that off-path region is high, and the band distorts further. The
-    // GP posterior maximum is the candidate the acquisition confirms on
-    // the true PES (selectCurrentChainPriorityForOieOracle), so once that
-    // predicted saddle is evaluated it enters this set and the marker
-    // climbs it. Without current true interior data, the active marker is the
-    // CI target; if there is no active marker the GP energy maximum is the only
-    // available activation candidate.
-    const int fallback = path.highestEnergyImageIndex();
-    if (!ci_active) return fallback;
-    const int evaluated = highestEvaluatedInteriorImageIndex(path);
-    if (evaluated > 0) return evaluated;
     const int active_marker = activeClimbingMarkerIndex(path);
-    return active_marker > 0 ? active_marker : fallback;
+    if (ci_active && active_marker > 0) return active_marker;
+    return selectOieClimbingImageCandidateIndex(ci_active, path);
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
     if (!ci_active) return;
-    const int ci_idx = selectOieClimbingImageIndex(ci_active, path);
+    const int ci_idx = selectOieClimbingImageCandidateIndex(ci_active, path);
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).is_climbing = false;
     }
@@ -1442,16 +1429,10 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling)
 {
-    if (!ci_active) return;
-    const int ci_idx =
-        selectOieClimbingImageIndex(ci_active, path, posterior_energy_variance,
-                                    confidence_width, variance_ceiling);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).is_climbing = false;
-    }
-    if (ci_idx > 0 && ci_idx < path.numImages() - 1) {
-        path.image(ci_idx).is_climbing = true;
-    }
+    (void)posterior_energy_variance;
+    (void)confidence_width;
+    (void)variance_ceiling;
+    refreshOieClimbingImageMarker(ci_active, path);
 }
 
 void refreshOieClimbingImageMarkerFromPosteriorCandidate(
