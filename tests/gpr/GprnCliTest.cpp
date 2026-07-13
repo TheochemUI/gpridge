@@ -125,19 +125,21 @@ TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
 TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
 {
     gpr::neb::GPNEBConfig config;
-    gpr::EigenMatrix checkpoint(4, 6);
-    for (Eigen::Index i = 0; i < checkpoint.rows(); ++i) {
-        for (Eigen::Index j = 0; j < checkpoint.cols(); ++j) {
-            checkpoint(i, j) = static_cast<double>(10 * i + j);
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint;
+    checkpoint.positions.resize(4, 6);
+    checkpoint.focal_image_index = 2;
+    for (Eigen::Index i = 0; i < checkpoint.positions.rows(); ++i) {
+        for (Eigen::Index j = 0; j < checkpoint.positions.cols(); ++j) {
+            checkpoint.positions(i, j) = static_cast<double>(10 * i + j);
         }
     }
 
     EXPECT_TRUE(installOracleSessionPathCheckpoint(config, checkpoint));
     EXPECT_TRUE(config.has_initial_path);
-    EXPECT_TRUE(config.initial_path.isApprox(checkpoint));
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
 
-    gpr::EigenMatrix invalid = checkpoint;
-    invalid(1, 2) = std::numeric_limits<double>::quiet_NaN();
+    auto invalid = checkpoint;
+    invalid.positions(1, 2) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(installOracleSessionPathCheckpoint(config, invalid));
-    EXPECT_TRUE(config.initial_path.isApprox(checkpoint));
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
 }
