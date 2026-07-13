@@ -335,6 +335,10 @@ struct GPNEBConfig {
     bool dimer_use_global_gp = true;
     bool has_initial_path = false;
     EigenMatrix initial_path;
+    // A fidelity transition can carry a measured saddle neighborhood into a
+    // clean session. Outer zero refines this image while its current oracle
+    // stencil remains certified, then normal CI reassignment resumes.
+    int oracle_transition_focal_image = -1;
 
     // ---- GP-OIE-specific knobs (mirror gprd CLI surface) ----------------
     //
@@ -978,6 +982,10 @@ void throwIfOracleSessionRestartRequested(
     const std::function<void(const NEBOracleEvaluationContext&)>&
         evaluation_context,
     ActiveLearningSession& session);
+
+[[nodiscard]] bool activateOracleTransitionFocalClimbingImage(
+    const GPNEBConfig& config, NEBPath& path,
+    const ActiveLearningSession& session, int outer_iteration);
 
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);

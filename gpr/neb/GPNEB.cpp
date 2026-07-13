@@ -4440,6 +4440,28 @@ int bootstrapOracleSessionFromCheckpoint(
     return static_cast<int>(image_indices.size());
 }
 
+bool activateOracleTransitionFocalClimbingImage(
+    const GPNEBConfig& config, NEBPath& path,
+    const ActiveLearningSession& session, int outer_iteration)
+{
+    const int focal = config.oracle_transition_focal_image;
+    if (outer_iteration != 0 || focal <= 0 ||
+        focal >= path.numImages() - 1) {
+        return false;
+    }
+    for (const int image: {focal - 1, focal, focal + 1}) {
+        if (!session.hasCurrentChainCertificate(
+                image, path.image(image).positions)) {
+            return false;
+        }
+    }
+    for (int image = 0; image < path.numImages(); ++image) {
+        path.image(image).is_climbing = image == focal;
+    }
+    path.computeNEBForces();
+    return true;
+}
+
 std::vector<Eigen::VectorXd> proposeReparametrizedBand(
     const NEBPath& accepted_path, const GPNEBConfig& config, int anchor_index)
 {
@@ -6813,6 +6835,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.ucb_kappa, uncertainty_threshold,
                     image_observed_current, image_evaluated);
             int ci_idx = current_observation_state.ci_idx;
+            if (session &&
+                detail::activateOracleTransitionFocalClimbingImage(
+                    config, path, *session, outer)) {
+                ci_active = true;
+                ci_idx = config.oracle_transition_focal_image;
+            }
             if (session) {
                 // Whole-chain max energy variance for MMF noise-floor
                 // exhaustion. Do NOT restrict to unobserved images: when

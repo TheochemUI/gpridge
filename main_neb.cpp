@@ -123,6 +123,7 @@ bool installOracleSessionPathCheckpoint(
     }
     config.initial_path = checkpoint.positions;
     config.has_initial_path = true;
+    config.oracle_transition_focal_image = checkpoint.focal_image_index;
     return true;
 }
 
