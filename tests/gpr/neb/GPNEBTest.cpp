@@ -4365,24 +4365,71 @@ TEST(GPNEBTest, OracleSurfaceCheckpointPublishesCurrentPathGeometry)
     final_state << 3.0, 0.0, 0.0;
     gpr::neb::NEBPath path(initial, final_state, /*n_images=*/4);
     path.image(2).positions << 1.25, 0.4, -0.2;
+    path.image(2).energy = 4.0;
 
     gpr::neb::GPNEBConfig config;
-    gpr::EigenMatrix checkpoint;
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint;
     int publications = 0;
     config.oracle_session_path_checkpoint =
-        [&](const gpr::EigenMatrix& positions) {
-            checkpoint = positions;
+        [&](const gpr::neb::NEBOracleSessionCheckpoint& current) {
+            checkpoint = current;
             ++publications;
         };
 
     EXPECT_TRUE(gpr::neb::detail::publishOracleSessionPathCheckpoint(
         config, path));
     ASSERT_EQ(publications, 1);
-    ASSERT_EQ(checkpoint.rows(), path.numImages());
-    ASSERT_EQ(checkpoint.cols(), initial.size());
+    EXPECT_EQ(checkpoint.focal_image_index, 2);
+    ASSERT_EQ(checkpoint.positions.rows(), path.numImages());
+    ASSERT_EQ(checkpoint.positions.cols(), initial.size());
     for (int i = 0; i < path.numImages(); ++i) {
-        EXPECT_TRUE(checkpoint.row(i).transpose().isApprox(
+        EXPECT_TRUE(checkpoint.positions.row(i).transpose().isApprox(
             path.image(i).positions));
+    }
+}
+
+TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
+{
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint;
+    checkpoint.positions = gpr::EigenMatrix::Zero(7, 3);
+    for (Eigen::Index i = 0; i < checkpoint.positions.rows(); ++i) {
+        checkpoint.positions(i, 0) = static_cast<double>(i);
+    }
+    checkpoint.focal_image_index = 3;
+
+    std::vector<int> evaluated_images;
+    std::vector<gpr::neb::NEBOracleEvaluationContext> contexts;
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd& positions) {
+            const int image = static_cast<int>(positions(0));
+            evaluated_images.push_back(image);
+            return std::make_pair(
+                100.0 + image,
+                Eigen::VectorXd::Constant(positions.size(), -image));
+        };
+    gpr::neb::ActiveLearningSession session;
+
+    const int calls = gpr::neb::detail::bootstrapOracleSessionFromCheckpoint(
+        checkpoint, oracle,
+        [&](const gpr::neb::NEBOracleEvaluationContext& context) {
+            contexts.push_back(context);
+        },
+        session);
+
+    EXPECT_EQ(calls, 5);
+    EXPECT_EQ(evaluated_images, (std::vector<int>{0, 2, 3, 4, 6}));
+    ASSERT_EQ(contexts.size(), evaluated_images.size());
+    EXPECT_FALSE(contexts.front().force_stencil);
+    EXPECT_FALSE(contexts.back().force_stencil);
+    for (std::size_t i = 1; i + 1 < contexts.size(); ++i) {
+        EXPECT_TRUE(contexts[i].force_quality);
+        EXPECT_TRUE(contexts[i].current_chain_certificate);
+        EXPECT_TRUE(contexts[i].force_stencil);
+    }
+    EXPECT_EQ(session.training_obs.R.rows(), 5);
+    for (const int image: {2, 3, 4}) {
+        EXPECT_TRUE(session.hasCurrentChainCertificate(
+            image, checkpoint.positions.row(image).transpose()));
     }
 }
 
