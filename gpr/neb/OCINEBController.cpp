@@ -1584,26 +1584,29 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         return false;
     }
     // After a non-Helped burst, soft quiet and confidence reopen under the
-    // adaptive threshold only. Pure-lock residual progress only unblocks the
-    // restore/reject lock; it does not void the near-saddle force gate.
+    // adaptive threshold, after pure-reject residual progress, or via a
+    // certified/exhausted handoff.
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
         !certified_band_information_exhausted && !recovery_stalled_handoff &&
-        !certified_handoff && !exhausted_quiet_stall_lease) {
+        !certified_handoff && !exhausted_quiet_stall_lease &&
+        !pure_reject_residual_progress) {
         return false;
     }
-    const double trigger_threshold =
-        (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
-    // Pure-lock residual progress unblocks the lock above. When the residual
-    // has also dropped strictly below the recorded pure-reject handoff force,
-    // void the adaptive bar for this lease: thr often ratchets below the live
-    // CI residual after recovery backoff (Baker 05: F~1.17, thr~0.77 after a
-    // pure-lock at 1.55), and leaving thr intact freezes MMF forever.
+    // Pure-lock residual progress voids the adaptive thr for this lease while
+    // still requiring posterior confidence (or other shouldTriggerMmf
+    // certificates). thr often ratchets below the live CI residual after
+    // recovery backoff (Baker 05: F~1.17, thr~0.77 after pure-lock at 1.55).
     // Exhausted quiet-stall is a certified handoff: voids the bar so MMF can
     // fire while residual sits above thr (Baker 03 period-2 pure_lock thrash).
+    const double trigger_threshold =
+        pure_reject_residual_progress
+            ? std::numeric_limits<double>::infinity()
+            : ((!baselineSet() && ci_posterior_confident)
+                   ? 0.0
+                   : current_threshold_);
     const bool certified_or_exhausted_stall =
-        certified_handoff || exhausted_quiet_stall_lease ||
-        pure_reject_residual_progress;
+        certified_handoff || exhausted_quiet_stall_lease;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
