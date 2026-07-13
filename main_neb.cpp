@@ -112,6 +112,18 @@ MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
     std::exit(1);
 }
 
+bool installOracleSessionPathCheckpoint(
+    gpr::neb::GPNEBConfig& config, const gpr::EigenMatrix& checkpoint)
+{
+    if (checkpoint.rows() < 2 || checkpoint.cols() <= 0 ||
+        !checkpoint.allFinite()) {
+        return false;
+    }
+    config.initial_path = checkpoint;
+    config.has_initial_path = true;
+    return true;
+}
+
 #ifdef RGPOT_HAS_METATOMIC
 void configureMetatomicTorchThreads()
 {
@@ -1592,6 +1604,12 @@ int main(int argc, char** argv)
             const gpr::neb::NEBOracleOptimizationOutcome& outcome) {
             adaptive_so3_session->observeOptimizationOutcome(outcome);
         };
+    auto oracle_session_path_checkpoint =
+        std::make_shared<gpr::EigenMatrix>();
+    config.oracle_session_path_checkpoint =
+        [oracle_session_path_checkpoint](const gpr::EigenMatrix& positions) {
+            *oracle_session_path_checkpoint = positions;
+        };
     if (adaptive_so3_transition_enabled) {
         config.oracle_session_restart_requested = [adaptive_so3_session] {
             return adaptive_so3_session->restartRequested();
@@ -1818,16 +1836,11 @@ int main(int argc, char** argv)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
 
-    // Restarts within the wall budget are Bayesian continuations: the
-    // band resets to the deterministic interpolated chain and the
-    // controller state (locks, thresholds, reject latches) is rebuilt,
-    // while the session keeps every oracle row -- the posterior only
-    // gains information across attempts. Discarding the training set
-    // would re-pay the initial design and re-explore regions the GP
-    // already resolves; with the data retained the restored band costs
-    // zero oracle calls (restoreObservedImageIfPresent) and the shifted
-    // deterministic acquisition seed still decorrelates the attempt's
-    // search trajectory.
+    // Same-surface wall retries are Bayesian continuations: controller state
+    // is rebuilt while the session retains every oracle row. An adaptive
+    // oracle-surface transition follows a different invariant in the catch
+    // below: observations are discarded, but the optimized path geometry is
+    // installed as the replacement session's explicit initial path.
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
@@ -1844,6 +1857,9 @@ int main(int argc, char** argv)
                 oracle_session_transition_calls = oracle_calls;
                 const double trigger_force_noise =
                     adaptive_so3_session->triggerForceNoise();
+                const bool path_checkpoint_installed =
+                    installOracleSessionPathCheckpoint(
+                        config, *oracle_session_path_checkpoint);
                 adaptive_so3_session->beginAveragedSession();
                 oracle_energy_noise_rms = 0.0;
                 oracle_force_noise_rms = 0.0;
@@ -1856,8 +1872,11 @@ int main(int argc, char** argv)
                         << "surface: force_noise=" << trigger_force_noise
                         << " exceeded force_tolerance="
                         << cli.converged_force
-                        << "; restarted with a clean GP session "
-                        << "(discarded_oracle_calls="
+                        << "; restarted with a clean GP session"
+                        << (path_checkpoint_installed
+                                ? " from the preserved path checkpoint"
+                                : " from the endpoint interpolation")
+                        << " (prior_oracle_calls="
                         << oracle_session_transition_calls << ")\n";
                 }
             }

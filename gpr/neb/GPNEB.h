@@ -196,6 +196,10 @@ struct GPNEBConfig {
     // surface changes. GPNEB checks this collectively after oracle batches
     // and before retaining the returned observations.
     std::function<bool()> oracle_session_restart_requested;
+    // Geometry checkpoint for a clean oracle-surface transition. The driver
+    // may seed the replacement GP session from these path positions without
+    // mixing observations from two physical oracle surfaces.
+    std::function<void(const EigenMatrix&)> oracle_session_path_checkpoint;
     int max_outer_iter = 50;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
@@ -952,6 +956,9 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 
 void throwIfOracleSessionRestartRequested(
     const std::function<bool()>& restart_requested);
+
+[[nodiscard]] bool publishOracleSessionPathCheckpoint(
+    const GPNEBConfig& config, const NEBPath& path);
 
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);
