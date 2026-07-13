@@ -226,6 +226,7 @@ def run_guide_argv(
     nimages: int = 18,
     np: int = 1,
     metatomic_so3_policy: str = "adaptive",
+    metatomic_uncertainty: float = 1.0,
     acquisition: str = "tpe",
     rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
@@ -267,6 +268,8 @@ def run_guide_argv(
         "8",
         "--metatomic-so3-policy",
         metatomic_so3_policy,
+        "--metatomic-uncertainty",
+        str(metatomic_uncertainty),
         "--spring-constant",
         "9.72",
         "--spring-constant-min",
@@ -332,6 +335,7 @@ class GprnBakerNebTask(FiretaskBase):
         "np",
         "wall_seconds",
         "metatomic_so3_policy",
+        "metatomic_uncertainty",
         "acquisition",
         "rho_trust",
         "fixed_point_measured_step",
@@ -349,6 +353,7 @@ class GprnBakerNebTask(FiretaskBase):
         metatomic_so3_policy = str(
             self.get("metatomic_so3_policy", "adaptive")
         )
+        metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
         acquisition = str(self.get("acquisition", "tpe"))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
@@ -406,6 +411,7 @@ class GprnBakerNebTask(FiretaskBase):
             nimages=nimages,
             np=np_ranks,
             metatomic_so3_policy=metatomic_so3_policy,
+            metatomic_uncertainty=metatomic_uncertainty,
             acquisition=acquisition,
             rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
@@ -472,6 +478,7 @@ class GprnBakerNebTask(FiretaskBase):
             "device": device,
             "nimages": nimages,
             "metatomic_so3_policy": metatomic_so3_policy,
+            "metatomic_uncertainty": metatomic_uncertainty,
             "acquisition": acquisition,
             "rho_trust": rho_trust,
             "fixed_point_measured_step": fixed_point_measured_step,
