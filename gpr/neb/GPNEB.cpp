@@ -2557,7 +2557,8 @@ int selectOieProvisionalClimbingImageIndex(AcquisitionType acquisition,
     }
     if (saddle_idx <= 0) return -1;
     // kappa unused by ciPosteriorConfident (pairwise risk); pass 0.
-    if (!detail::ciPosteriorConfident(path, saddle_idx, /*kappa=*/0.0)) {
+    // Declared in OCINEBController (same detail namespace).
+    if (!ciPosteriorConfident(path, saddle_idx, /*kappa=*/0.0)) {
         return -1;
     }
     return saddle_idx;
