@@ -618,6 +618,11 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
     if (status == MMFStatus::Helped) return false;
     if (trusted_recovery_advanced) return false;
     if (reject_kind == MMFRejectKind::ForceOnlyBelowEndpoint) return false;
+    // Path-certificate rejects restore the band CI without changing residual.
+    // Pure-locking them freezes MMF after a single orthogonal min-mode (Baker
+    // 02: alignment~0 under thr, then pure_lock+rejected_seed for 100 outers).
+    // Keep the rejected-seed geometry guard; do not hard-lock the lease.
+    if (reject_kind == MMFRejectKind::UncertifiedPath) return false;
     // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
 }
@@ -969,10 +974,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    const double force_tolerance = resolveOciForceTolerance(cfg);
-    // Problem not converged on the CI: residual strictly above the configured
-    // force tolerance. Model-noise convergence is resolved by GP-NEB's
-    // effective tolerance before the controller is asked to lease MMF.
+    // Lease floor is the NEB force criterion only. Model-noise-raised
+    // resolveOciForceTolerance governs dimer acceptance / outer NEB
+    // convergence, not whether MMF may still refine a CI whose residual
+    // sits in (conv_tol, noise_rms]. Raising the lease floor with oracle
+    // force/energy noise freezes MMF while the band stays hot (Baker 02:
+    // F_CI~0.135 under thr with handoff_ready, 100+ gate-skips, bar~2.25).
+    const double force_tolerance = mmfLeaseForceTolerance(cfg);
     if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
           convForce > force_tolerance)) {
         return false;
@@ -1060,6 +1068,17 @@ double resolveOciForceTolerance(const OCINEBConfig& oci_config)
         }
     }
     return tol;
+}
+
+double mmfLeaseForceTolerance(const OCINEBConfig& oci_config)
+{
+    // Base NEB / OCI force criterion only. Does not follow the live
+    // model-noise provider used by resolveOciForceTolerance.
+    if (std::isfinite(oci_config.force_tolerance) &&
+        oci_config.force_tolerance > 0.0) {
+        return oci_config.force_tolerance;
+    }
+    return resolveOciForceTolerance(oci_config);
 }
 
 class ScopedImageState {
@@ -2940,8 +2959,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(ci_image_idx).positions,
                     static_cast<long>(ci_image_idx));
             }
-            controller->recordMmfHandoffForce(band_conv_force,
-                                              handoff_data_ready);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
@@ -2970,6 +2987,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // while band F stayed ~6 and starved every lease.
             const double lease_force =
                 handoff_data_ready ? conv_force : band_conv_force;
+            // Quiet-stall tracks the residual MMF would lease on. Band-max
+            // thrash can keep "improving" while the CI residual is flat above
+            // thr (Baker 05), so stall must not use band_force once handoff is
+            // ready. Threshold seed still uses band scale when unset so thr is
+            // not pinned to a soft CI on first contact.
+            const double quiet_track_force =
+                controller->baselineSet() ? lease_force : band_conv_force;
+            controller->recordMmfHandoffForce(quiet_track_force,
+                                              handoff_data_ready);
             const bool trigger = controller->shouldTrigger(
                 lease_force, /*ci_active=*/true,
                 static_cast<long>(ci_image_idx),
