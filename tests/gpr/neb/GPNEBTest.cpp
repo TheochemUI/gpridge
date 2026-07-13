@@ -4232,8 +4232,6 @@ TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
 
 TEST(GPNEBTest, ForceComponentRmsConvertsToSelectedConvergenceNorm)
 {
-    using gpr::ConvergenceNormType;
-
     EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
                          0.01, /*degrees_of_freedom=*/25,
                          ConvergenceNormType::L2_NORM),
@@ -4254,7 +4252,7 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     gpr::neb::AdaptiveSo3SessionPolicy session(
         /*path_geometry_so3_sensitive=*/false,
         /*component_force_tolerance=*/0.0514221,
-        /*degrees_of_freedom=*/48, gpr::ConvergenceNormType::L2_NORM);
+        /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
     gpr::neb::NEBOracleEvaluationContext context;
     context.force_quality = true;
     context.posterior_acquisition = true;
