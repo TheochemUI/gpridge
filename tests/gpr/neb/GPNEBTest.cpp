@@ -448,6 +448,48 @@ TEST(GPNEBTest, ImspeRefitSkipRequiresSmallRelativeGainAndLiveFit)
         /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
 }
 
+TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
+{
+    gpr::neb::GPNEBConfig cfg;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/true,
+            /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/false));
+}
+
 TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
