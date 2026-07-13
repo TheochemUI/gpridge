@@ -368,10 +368,11 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
     const size_t& outer_iter_idx)
 {
+    bool require_midpoint_oracle = false;
     return dimer.performRotationAndTranslationWithGPR(
         stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
         orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
-        outer_iter_idx);
+        outer_iter_idx, require_midpoint_oracle);
 }
 
 std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
