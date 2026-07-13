@@ -719,6 +719,15 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     double post_force, double current_threshold, double force_tolerance,
     bool current_saddle_stencil_certificate)
 {
+    // A true-PES saddle certificate renews an existing recovery lease by
+    // measured residual descent. The adaptive threshold admits new leases; it
+    // does not revoke a certified local recovery while that recovery is making
+    // progress above the convergence tolerance.
+    if (force_improving_recovery_active && trusted_recovery_active &&
+        current_saddle_stencil_certificate && std::isfinite(post_force) &&
+        std::isfinite(force_tolerance) && force_tolerance > 0.0) {
+        return post_force > force_tolerance;
+    }
     if (!shouldImmediateRereleaseAfterFi(force_improving_recovery_active,
                                          post_force, current_threshold,
                                          force_tolerance)) {
