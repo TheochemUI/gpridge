@@ -112,15 +112,45 @@ MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
     std::exit(1);
 }
 
+bool validOracleSessionPathCheckpoint(
+    const gpr::neb::NEBOracleSessionCheckpoint& checkpoint)
+{
+    return checkpoint.positions.rows() >= 2 &&
+           checkpoint.positions.cols() > 0 &&
+           checkpoint.positions.allFinite();
+}
+
+class OracleSurfaceTransitionPath {
+public:
+    bool observe(const gpr::neb::NEBOracleSessionCheckpoint& checkpoint)
+    {
+        if (available_ || !validOracleSessionPathCheckpoint(checkpoint)) {
+            return false;
+        }
+        checkpoint_ = checkpoint;
+        // A focal image selected on one physical surface has no authority on
+        // its replacement. The measured initial chain selects its own saddle.
+        checkpoint_.focal_image_index = -1;
+        available_ = true;
+        return true;
+    }
+
+    [[nodiscard]] const gpr::neb::NEBOracleSessionCheckpoint* checkpoint()
+        const noexcept
+    {
+        return available_ ? &checkpoint_ : nullptr;
+    }
+
+private:
+    bool available_ = false;
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint_;
+};
+
 bool installOracleSessionPathCheckpoint(
     gpr::neb::GPNEBConfig& config,
     const gpr::neb::NEBOracleSessionCheckpoint& checkpoint)
 {
-    if (checkpoint.positions.rows() < 2 ||
-        checkpoint.positions.cols() <= 0 ||
-        !checkpoint.positions.allFinite()) {
-        return false;
-    }
+    if (!validOracleSessionPathCheckpoint(checkpoint)) return false;
     config.initial_path = checkpoint.positions;
     config.has_initial_path = true;
     config.oracle_transition_focal_image = checkpoint.focal_image_index;
@@ -1607,12 +1637,12 @@ int main(int argc, char** argv)
             const gpr::neb::NEBOracleOptimizationOutcome& outcome) {
             adaptive_so3_session->observeOptimizationOutcome(outcome);
         };
-    auto oracle_session_path_checkpoint =
-        std::make_shared<gpr::neb::NEBOracleSessionCheckpoint>();
+    auto oracle_surface_transition_path =
+        std::make_shared<OracleSurfaceTransitionPath>();
     config.oracle_session_path_checkpoint =
-        [oracle_session_path_checkpoint](
+        [oracle_surface_transition_path](
             const gpr::neb::NEBOracleSessionCheckpoint& checkpoint) {
-            *oracle_session_path_checkpoint = checkpoint;
+            (void)oracle_surface_transition_path->observe(checkpoint);
         };
     if (adaptive_so3_transition_enabled) {
         config.oracle_session_restart_requested = [adaptive_so3_session] {
@@ -1843,8 +1873,8 @@ int main(int argc, char** argv)
     // Same-surface wall retries are Bayesian continuations: controller state
     // is rebuilt while the session retains every oracle row. An adaptive
     // oracle-surface transition follows a different invariant in the catch
-    // below: observations are discarded, but the optimized path geometry is
-    // installed as the replacement session's explicit initial path.
+    // below: observations are discarded, and the initialized path geometry
+    // seeds the replacement surface without carrying raw-surface basin state.
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
@@ -1861,9 +1891,12 @@ int main(int argc, char** argv)
                 oracle_session_transition_calls = oracle_calls;
                 const double trigger_force_noise =
                     adaptive_so3_session->triggerForceNoise();
+                const auto* transition_checkpoint =
+                    oracle_surface_transition_path->checkpoint();
                 const bool path_checkpoint_installed =
+                    transition_checkpoint &&
                     installOracleSessionPathCheckpoint(
-                        config, *oracle_session_path_checkpoint);
+                        config, *transition_checkpoint);
                 adaptive_so3_session->beginAveragedSession();
                 oracle_energy_noise_rms = 0.0;
                 oracle_force_noise_rms = 0.0;
@@ -1874,7 +1907,7 @@ int main(int argc, char** argv)
                     path_checkpoint_installed
                         ? gpr::neb::detail::
                               bootstrapOracleSessionFromCheckpoint(
-                                  *oracle_session_path_checkpoint, oracle,
+                                  *transition_checkpoint, oracle,
                                   config.oracle_evaluation_context,
                                   *session_owner,
                                   gpr::neb::detail::
@@ -1888,7 +1921,7 @@ int main(int argc, char** argv)
                         << cli.converged_force
                         << "; restarted with a clean GP session"
                         << (path_checkpoint_installed
-                                ? " from the preserved path checkpoint"
+                                ? " from the initialized path checkpoint"
                                 : " from the endpoint interpolation")
                         << " (prior_oracle_calls="
                         << oracle_session_transition_calls
