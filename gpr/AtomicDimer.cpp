@@ -1042,7 +1042,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
     gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-    const size_t& outer_iter_idx)
+    const size_t& outer_iter_idx, bool& require_midpoint_oracle)
 {
     (void)outer_iter_idx;
     (void)R_latest_conv;
@@ -1055,6 +1055,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
+    require_midpoint_oracle = false;
 
     rot_info.clear();
     rot_info.num_cg_iter = middle_point.R.cols();
@@ -1233,11 +1234,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             break;
         }
 
-        // Near the component-wise force resolution, minimum-mode following is
-        // a local root solve and each trusted proposal must reduce the
-        // translated-force norm. Farther away, the trust boundary and cycle
-        // certificate govern the saddle-search trajectory; a local monotonic
-        // norm test is not a merit function while the mode and path evolve.
+        // Residual descent globalizes local minimum-mode translation. When no
+        // point on the trusted segment decreases the frozen-mode residual, the
+        // endpoint becomes the next oracle target and the surrogate phase
+        // ends. This gathers the model correction without taking a sequence of
+        // unsupported surrogate steps or re-querying the source geometry.
         const auto translated_force_residual = [&](const auto& gradient_row) {
             gpr::Coord force(1, gradient_row.size());
             force.row(0) = -gradient_row;
@@ -1253,6 +1254,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     approx_obs.G.row(0).allFinite()
                 ? translated_force_residual(approx_obs.G.row(0))
                 : std::numeric_limits<double>::infinity();
+        DimerRelaxationBacktrackResult backtrack;
         if (shouldBacktrackDimerRelaxationForResidualDecrease(
                 curvature, current_residual)) {
             const auto evaluate_residual = [&](const gpr::Coord& positions) {
@@ -1266,37 +1268,42 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 }
                 return translated_force_residual(candidate.G.row(0));
             };
-            DimerRelaxationBacktrackResult backtrack =
-                backtrackDimerRelaxationForResidualDecrease(
-                    middle_point.R, R_new, current_residual,
-                    evaluate_residual);
-            if (backtrack.accepted) {
-                const bool shortened =
-                    !dimerGeometriesCoincide(R_new, backtrack.positions);
-                R_new = std::move(backtrack.positions);
-                if (shortened) {
-                    trans_info.clear();
-                    trans_info.num_cg_iter = middle_point.R.cols();
-                    trans_info.num_lbfgs_iter = middle_point.R.cols();
-                    log_man << "Backtracked trusted GP MMF proposal to strict "
-                               "residual descent after "
-                            << backtrack.evaluations
-                            << " evaluations (current=" << current_residual
-                            << ", accepted=" << backtrack.residual << ").\n";
-                }
-            } else {
-                R_previous = middle_point.R;
-                orient_previous = orient;
-                log_man
-                    << "Stopped the relaxation phase after " << inner_iter + 1
-                    << " inner iterations: trusted GP MMF proposal has no "
-                       "residual-decreasing point before coordinate resolution "
-                       "(current="
-                    << current_residual << ", last=" << backtrack.residual
-                    << ", curvature=" << curvature
-                    << ", evaluations=" << backtrack.evaluations << ").\n";
-                break;
+            backtrack = backtrackDimerRelaxationForResidualDecrease(
+                middle_point.R, R_new, current_residual, evaluate_residual);
+        }
+        const DimerResidualGlobalizationAction residual_action =
+            selectDimerResidualGlobalizationAction(
+                curvature, current_residual, backtrack.accepted);
+        if (residual_action ==
+            DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
+            const bool shortened =
+                !dimerGeometriesCoincide(R_new, backtrack.positions);
+            R_new = std::move(backtrack.positions);
+            if (shortened) {
+                trans_info.clear();
+                trans_info.num_cg_iter = middle_point.R.cols();
+                trans_info.num_lbfgs_iter = middle_point.R.cols();
+                log_man << "Backtracked trusted GP MMF proposal to strict "
+                           "residual descent after "
+                        << backtrack.evaluations
+                        << " evaluations (current=" << current_residual
+                        << ", accepted=" << backtrack.residual << ").\n";
             }
+        } else if (residual_action ==
+                   DimerResidualGlobalizationAction::OracleTrustedTrial) {
+            middle_point.R = R_new;
+            R_previous = R_new;
+            orient_previous = orient;
+            require_midpoint_oracle = true;
+            log_man
+                << "Stopped the relaxation phase after " << inner_iter + 1
+                << " inner iterations: handing the trust-bounded GP MMF "
+                   "trial to the true oracle after residual globalization "
+                   "stalled (current="
+                << current_residual << ", last=" << backtrack.residual
+                << ", curvature=" << curvature
+                << ", evaluations=" << backtrack.evaluations << ").\n";
+            break;
         }
 
         // Otherwise accept the step and continue the relaxation
@@ -2692,10 +2699,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         outer_iter, R_previous, orient_previous, middle_point,
                         orient);
 
+        bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
-            outer_iter);
+            outer_iter, require_midpoint_oracle);
         broadcastObservation(middle_point);
         broadcastDenseMatrix(orient);
         broadcastDenseMatrix(R_latest_conv);
@@ -2706,6 +2714,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         curvature = broadcastDouble(curvature);
         broadcastIndex(num_esmax);
         broadcastIndex(num_es1);
+        require_midpoint_oracle = broadcastBool(require_midpoint_oracle);
         if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
             orient.allFinite()) {
             alignment_reference = orient;
@@ -2718,6 +2727,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // oracle row does.
         bool midpoint_appended = false;
         bool midpoint_from_surrogate =
+            !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         if (!midpoint_from_surrogate) {

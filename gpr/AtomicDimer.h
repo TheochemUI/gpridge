@@ -140,6 +140,31 @@ struct DimerRelaxationBacktrackResult {
     int evaluations = 0;
 };
 
+enum class DimerResidualGlobalizationAction {
+    AcceptTrial,
+    AcceptBacktrackedTrial,
+    OracleTrustedTrial,
+};
+
+/// Select how a trust-bounded dimer translation proceeds after residual
+/// globalization. A stalled negative-curvature trial is measured rather than
+/// rejected at the source geometry or followed by further surrogate steps.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+selectDimerResidualGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       bool backtrack_accepted) noexcept
+{
+    if (!std::isfinite(curvature) || !std::isfinite(current_residual)) {
+        return DimerResidualGlobalizationAction::OracleTrustedTrial;
+    }
+    if (curvature >= 0.0) {
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    }
+    return backtrack_accepted
+               ? DimerResidualGlobalizationAction::AcceptBacktrackedTrial
+               : DimerResidualGlobalizationAction::OracleTrustedTrial;
+}
+
 /// Search the trusted proposal segment for strict residual descent. Midpoint
 /// contraction ends when a decreasing point is found or the candidate
 /// coincides with the source geometry at coordinate resolution.
@@ -677,7 +702,7 @@ private:
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-        const size_t& outer_iter_idx);
+        const size_t& outer_iter_idx, bool& require_midpoint_oracle);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
