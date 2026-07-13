@@ -6433,7 +6433,7 @@ TEST(OCINEBControllerTest, ImmediateRereleaseUsesCurrentBurstOutcome)
 }
 
 TEST(OCINEBControllerTest,
-     ImmediateRecoveryDriverRepeatsCertifiedForceProgress)
+     ImmediateRecoveryDriverRepeatsBurstCertifiedForceProgress)
 {
     using gpr::neb::MMFRunResult;
     using gpr::neb::detail::continueImmediateOciRecovery;
@@ -6442,19 +6442,22 @@ TEST(OCINEBControllerTest,
     burst.newForce = 2.29023;
     burst.trusted_recovery_advanced = true;
     burst.force_improving_recovery_advanced = true;
+    burst.recovery_saddle_certified = true;
 
-    bool current_stencil = true;
     int rereleases = 0;
     const auto final_burst = continueImmediateOciRecovery(
         burst, /*force_tolerance=*/0.0514221,
-        [] { return 5.34571; }, [&] { return current_stencil; },
+        [] { return 5.34571; }, [] { return false; },
         [&](const MMFRunResult&, double) {
             MMFRunResult next;
             next.newForce = rereleases == 0 ? 2.20135 : 2.105;
             next.trusted_recovery_advanced = true;
             next.force_improving_recovery_advanced = true;
+            next.recovery_saddle_certified = true;
             ++rereleases;
-            if (rereleases == 2) current_stencil = false;
+            if (rereleases == 2) {
+                next.recovery_saddle_certified = false;
+            }
             return next;
         });
 
