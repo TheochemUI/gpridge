@@ -138,7 +138,10 @@ bool AdaptiveSo3Policy::shouldUse(
     const NEBOracleEvaluationContext& context) const
 {
     if (context.minimum_mode_search) return true;
-    if (context.posterior_acquisition) return true;
+    // TPE/PS-BAX posterior targets require force quality; exploratory
+    // variance and first-unobserved targets do not. Keep those cheap probes
+    // raw and reserve SO(3) averaging for posterior force acquisitions.
+    if (context.posterior_acquisition && context.force_quality) return true;
     if (context.force_quality && context.rejected_position) return true;
     if (!path_geometry_so3_sensitive_) return false;
     if (!context.force_quality) return false;
