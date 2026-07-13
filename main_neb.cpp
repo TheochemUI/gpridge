@@ -12,7 +12,6 @@
 // parse_gprd_log.py reads both fixtures uniformly.
 
 #include <Eigen/Dense>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -121,8 +121,11 @@ void configureMetatomicTorchThreads()
     // breaks the dimer / NEB trajectory reproducibility. See
     // main.cpp::configureMetatomicTorchThreads for the full rationale.
     // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
-    at::set_num_threads(1);
-    at::set_num_interop_threads(1);
+    static std::once_flag configured;
+    std::call_once(configured, [] {
+        at::set_num_threads(1);
+        at::set_num_interop_threads(1);
+    });
 }
 #endif
 
@@ -1378,17 +1381,31 @@ int main(int argc, char** argv)
     const std::string nwchem_basis = cli.nwchem_basis;
     const std::string nwchem_theory = cli.nwchem_theory;
     const std::string nwchem_scf_type = cli.nwchem_scf_type;
-    auto metatomic_force_quality = std::make_shared<std::atomic<bool>>(false);
+    const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
             reactant.positions, product.positions, reactant.atomic_numbers);
-    const gpr::neb::AdaptiveSo3Policy metatomic_adaptive_so3_policy(
-        metatomic_so3_geometry_sensitive);
+    const bool componentwise_neb_convergence =
+        !cli.use_mmf &&
+        (neb_mode == gpr::neb::NEBMode::GP_OIE ||
+         neb_mode == gpr::neb::NEBMode::GP_AIE);
+    const ConvergenceNormType adaptive_so3_force_norm =
+        componentwise_neb_convergence ? ConvergenceNormType::LINF_NORM
+                                      : ConvergenceNormType::L2_NORM;
+    auto adaptive_so3_session =
+        std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
+            metatomic_so3_geometry_sensitive, cli.converged_force,
+            reactant.positions.size(), adaptive_so3_force_norm);
+    const bool adaptive_so3_transition_enabled =
+        potential_name == "metatomic" && metatomic_rotations > 0 &&
+        metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
+        !metatomic_so3_probe;
     auto potential_factory = [potential_name, model_path, device,
                               metatomic_rotations, metatomic_so3_policy,
                               metatomic_so3_probe,
                               metatomic_uncertainty, metatomic_deterministic,
-                              metatomic_force_quality,
+                              adaptive_so3_session,
+                              adaptive_so3_transition_enabled,
                               nwchem_basis, nwchem_theory, nwchem_scf_type] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
@@ -1433,15 +1450,14 @@ int main(int argc, char** argv)
                     ? rgpot::TorchDeterminismPolicy::Strict
                     : rgpot::TorchDeterminismPolicy::Fast;
 
-            rgpot::MetatomicConfig so3_cfg = raw_cfg;
-            so3_cfg.n_symmetry_rotations = metatomic_rotations;
-            so3_cfg.random_rotation = metatomic_rotations > 0;
-            // Adaptive calls use the orbit-averaged energy and force as one
-            // paired observation and report orientation force scatter. The
-            // explicit probe mode keeps raw steering and uses the rotations
-            // only to measure scatter.
-            so3_cfg.so3_probe_scatter = metatomic_so3_probe;
-            so3_cfg.uncertainty_threshold = -1.0;
+            rgpot::MetatomicConfig averaged_cfg = raw_cfg;
+            averaged_cfg.n_symmetry_rotations = metatomic_rotations;
+            averaged_cfg.random_rotation = metatomic_rotations > 0;
+            averaged_cfg.so3_probe_scatter = false;
+            averaged_cfg.uncertainty_threshold = -1.0;
+
+            rgpot::MetatomicConfig probe_cfg = averaged_cfg;
+            probe_cfg.so3_probe_scatter = true;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
                 return std::make_shared<pot::PotentialWrapper>(
@@ -1450,28 +1466,47 @@ int main(int argc, char** argv)
             };
 
             return pot::PotentialWrapper::from_force_with_uncertainty(
-                [raw_cfg, so3_cfg, make_metatomic, metatomic_rotations,
-                 metatomic_so3_policy, metatomic_force_quality,
+                [raw_cfg, averaged_cfg, probe_cfg, make_metatomic,
+                 metatomic_rotations, metatomic_so3_policy,
+                 metatomic_so3_probe, adaptive_so3_session,
+                 adaptive_so3_transition_enabled,
                  raw_potential = std::shared_ptr<pot::PotentialWrapper>{},
-                 so3_potential = std::shared_ptr<pot::PotentialWrapper>{}](
+                 probe_potential = std::shared_ptr<pot::PotentialWrapper>{},
+                 averaged_potential =
+                     std::shared_ptr<pot::PotentialWrapper>{}](
                     long N, const double* R, const int* atomicNrs, double* F,
                     double* U, double* energy_noise_rms,
                     double* force_noise_rms, const double* box) mutable {
                     if (energy_noise_rms) *energy_noise_rms = 0.0;
                     if (force_noise_rms) *force_noise_rms = 0.0;
                     const bool rotations_available = metatomic_rotations > 0;
-                    const bool use_so3 =
+                    const auto adaptive_mode =
+                        adaptive_so3_session->evaluationMode();
+                    const bool use_probe =
                         rotations_available &&
-                        (metatomic_so3_policy == MetatomicSO3Policy::Always ||
+                        ((metatomic_so3_policy == MetatomicSO3Policy::Always &&
+                          metatomic_so3_probe) ||
                          (metatomic_so3_policy ==
                               MetatomicSO3Policy::Adaptive &&
-                          metatomic_force_quality->load(
-                              std::memory_order_relaxed)));
-                    if (use_so3) {
-                        if (!so3_potential) {
+                          adaptive_mode == gpr::neb::
+                                               AdaptiveSo3EvaluationMode::
+                                                   ScatterProbe));
+                    const bool use_average =
+                        rotations_available &&
+                        ((metatomic_so3_policy == MetatomicSO3Policy::Always &&
+                          !metatomic_so3_probe) ||
+                         (metatomic_so3_policy ==
+                              MetatomicSO3Policy::Adaptive &&
+                          adaptive_mode == gpr::neb::
+                                               AdaptiveSo3EvaluationMode::
+                                                   Averaged));
+                    auto ensure_so3_potential =
+                        [&](const rgpot::MetatomicConfig& cfg,
+                            std::shared_ptr<pot::PotentialWrapper>& cached) {
+                            if (cached) return;
                             auto geometry = pot::PotentialWrapper::
                                 routeEnergyUncertaintyToForceChannel(
-                                *make_metatomic(so3_cfg));
+                                    *make_metatomic(cfg));
                             if (raw_cfg.uncertainty_threshold > 0.0) {
                                 if (!raw_potential) {
                                     raw_potential = make_metatomic(raw_cfg);
@@ -1480,11 +1515,29 @@ int main(int argc, char** argv)
                                     composeGeometryAndEnergyUncertainty(
                                     std::move(geometry), *raw_potential);
                             }
-                            so3_potential =
+                            cached =
                                 std::make_shared<pot::PotentialWrapper>(
                                     std::move(geometry));
+                        };
+                    if (use_probe) {
+                        ensure_so3_potential(probe_cfg, probe_potential);
+                        double local_force_noise = 0.0;
+                        double* force_noise_out =
+                            force_noise_rms ? force_noise_rms
+                                            : &local_force_noise;
+                        probe_potential->forceWithUncertainty(
+                            N, R, atomicNrs, F, U, energy_noise_rms,
+                            force_noise_out, box);
+                        if (adaptive_so3_transition_enabled) {
+                            adaptive_so3_session->observeForceComponentRms(
+                                *force_noise_out);
                         }
-                        so3_potential->forceWithUncertainty(
+                        return;
+                    }
+                    if (use_average) {
+                        ensure_so3_potential(averaged_cfg,
+                                             averaged_potential);
+                        averaged_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_rms, box);
                         return;
@@ -1507,34 +1560,36 @@ int main(int argc, char** argv)
     double oracle_energy_noise_rms = 0.0;
     double oracle_force_noise_rms = 0.0;
     bool oracle_noise_updates_enabled = true;
-    auto oracle = gpr::neb::makeLazyPotentialOracle(
-        std::move(potential_factory), reactant.atomic_numbers, reactant.box,
-        oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
-        &oracle_noise_updates_enabled, &oracle_force_noise_rms);
+    auto make_oracle = [&] {
+        return gpr::neb::makeLazyPotentialOracle(
+            potential_factory, reactant.atomic_numbers, reactant.box,
+            oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
+            &oracle_noise_updates_enabled, &oracle_force_noise_rms);
+    };
+    auto oracle = make_oracle();
 
     gpr::neb::GPNEBConfig config;
-    config.mode = parseNebMode(cli.nebmode);
+    config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
     config.oracle_evaluation_context =
-        [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations,
-         metatomic_adaptive_so3_policy, &oracle_force_noise_rms,
-         force_tolerance = cli.converged_force](
+        [adaptive_so3_session, metatomic_so3_policy, metatomic_rotations](
             const gpr::neb::NEBOracleEvaluationContext& context) {
             if (metatomic_rotations <= 0 ||
                 metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
-                metatomic_force_quality->store(false,
-                                               std::memory_order_relaxed);
+                adaptive_so3_session->setEvaluationContext({});
                 return;
             }
-            metatomic_force_quality->store(
-                metatomic_adaptive_so3_policy.shouldUse(
-                    context, oracle_force_noise_rms, force_tolerance),
-                std::memory_order_relaxed);
+            adaptive_so3_session->setEvaluationContext(context);
         };
+    if (adaptive_so3_transition_enabled) {
+        config.oracle_session_restart_requested = [adaptive_so3_session] {
+            return adaptive_so3_session->restartRequested();
+        };
+    }
     config.max_outer_iter = cli.max_iterations;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
@@ -1709,8 +1764,13 @@ int main(int argc, char** argv)
     // OCINEB controller: NEB + optional dimer refinement on the
     // climbing image, sharing a single ActiveLearningSession so the
     // dimer phase warm-starts on the NEB's accumulated training_obs.
-    auto session_owner = std::make_unique<gpr::neb::ActiveLearningSession>();
-    session_owner->gp_setup = config.gp_setup;
+    auto make_session = [&config] {
+        auto session =
+            std::make_unique<gpr::neb::ActiveLearningSession>();
+        session->gp_setup = config.gp_setup;
+        return session;
+    };
+    auto session_owner = make_session();
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
@@ -1764,9 +1824,39 @@ int main(int argc, char** argv)
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
-    auto oci =
-        gpr::neb::runOCINEB(oracle, reactant.positions, product.positions,
-                            cli.n_images, config, oci_config, *session_owner);
+    int oracle_session_transition_calls = 0;
+    auto run_oci_session = [&]() -> gpr::neb::OCINEBResult {
+        for (;;) {
+            try {
+                return gpr::neb::runOCINEB(
+                    oracle, reactant.positions, product.positions,
+                    cli.n_images, config, oci_config, *session_owner);
+            } catch (const gpr::neb::OracleSessionRestartRequested&) {
+                if (!adaptive_so3_transition_enabled) throw;
+
+                oracle_session_transition_calls = oracle_calls;
+                const double trigger_force_noise =
+                    adaptive_so3_session->triggerForceNoise();
+                adaptive_so3_session->beginAveragedSession();
+                oracle_energy_noise_rms = 0.0;
+                oracle_force_noise_rms = 0.0;
+                oracle_noise_updates_enabled = true;
+                oracle = make_oracle();
+                session_owner = make_session();
+                if (log_rank == 0) {
+                    std::cout
+                        << "[gprn] adaptive SO3 selected one averaged oracle "
+                        << "surface: force_noise=" << trigger_force_noise
+                        << " exceeded force_tolerance="
+                        << cli.converged_force
+                        << "; restarted with a clean GP session "
+                        << "(discarded_oracle_calls="
+                        << oracle_session_transition_calls << ")\n";
+                }
+            }
+        }
+    };
+    auto oci = run_oci_session();
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
         double last_attempt_s = std::chrono::duration<double>(
@@ -1792,9 +1882,7 @@ int main(int argc, char** argv)
                 std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - t_start)
                     .count();
-            oci = gpr::neb::runOCINEB(oracle, reactant.positions,
-                                      product.positions, cli.n_images, config,
-                                      oci_config, *session_owner);
+            oci = run_oci_session();
             last_attempt_s = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - attempt_t0)
                                  .count();
@@ -1819,8 +1907,10 @@ int main(int argc, char** argv)
     // reported barrier matches a classical-NEB number on the same
     // fixture (GP-predicted barriers drift by O(GP fit error)).
     const int oracle_to_conv =
+        oracle_session_transition_calls +
         result.oracle_calls_to_convergence() + oci.dimer_oracle_calls;
-    const int total_oracle = result.oracle_calls + oci.dimer_oracle_calls;
+    const int total_oracle = oracle_session_transition_calls +
+                             result.oracle_calls + oci.dimer_oracle_calls;
     const bool overall_converged =
         oci.dimer_ran ? oci.dimer_converged : result.converged;
     const bool neb_model_noise_converged =
@@ -1850,7 +1940,9 @@ int main(int argc, char** argv)
                   << "  (endpoints=" << result.oracle_calls_endpoints
                   << ", initial=" << result.oracle_calls_initial
                   << ", outer=" << result.oracle_calls_outer
-                  << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+                  << ", dimer=" << oci.dimer_oracle_calls
+                  << ", transition=" << oracle_session_transition_calls
+                  << ")\n";
         std::cout << "Oracle calls (with validation): " << total_oracle
                   << "  (validation=" << result.oracle_calls_validation
                   << ")\n";
@@ -1861,7 +1953,9 @@ int main(int argc, char** argv)
         // Back-compat one-liner for downstream parsers.
         std::cout << "Oracle calls: " << total_oracle
                   << "  (neb=" << result.oracle_calls
-                  << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+                  << ", dimer=" << oci.dimer_oracle_calls
+                  << ", transition=" << oracle_session_transition_calls
+                  << ")\n";
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
                   << "  (forward: E_saddle - E_reactant)\n";
         std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
