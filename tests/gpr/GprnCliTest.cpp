@@ -121,3 +121,23 @@ TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
     EXPECT_EQ(cli.nwchem_theory, "scf");
     EXPECT_EQ(cli.nwchem_scf_type, "rhf");
 }
+
+TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
+{
+    gpr::neb::GPNEBConfig config;
+    gpr::EigenMatrix checkpoint(4, 6);
+    for (Eigen::Index i = 0; i < checkpoint.rows(); ++i) {
+        for (Eigen::Index j = 0; j < checkpoint.cols(); ++j) {
+            checkpoint(i, j) = static_cast<double>(10 * i + j);
+        }
+    }
+
+    EXPECT_TRUE(installOracleSessionPathCheckpoint(config, checkpoint));
+    EXPECT_TRUE(config.has_initial_path);
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint));
+
+    gpr::EigenMatrix invalid = checkpoint;
+    invalid(1, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(installOracleSessionPathCheckpoint(config, invalid));
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint));
+}

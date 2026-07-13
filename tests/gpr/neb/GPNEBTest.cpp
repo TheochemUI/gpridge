@@ -4357,6 +4357,35 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Averaged);
 }
 
+TEST(GPNEBTest, OracleSurfaceCheckpointPublishesCurrentPathGeometry)
+{
+    Eigen::VectorXd initial(3);
+    Eigen::VectorXd final_state(3);
+    initial << 0.0, 0.0, 0.0;
+    final_state << 3.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, /*n_images=*/4);
+    path.image(2).positions << 1.25, 0.4, -0.2;
+
+    gpr::neb::GPNEBConfig config;
+    gpr::EigenMatrix checkpoint;
+    int publications = 0;
+    config.oracle_session_path_checkpoint =
+        [&](const gpr::EigenMatrix& positions) {
+            checkpoint = positions;
+            ++publications;
+        };
+
+    EXPECT_TRUE(gpr::neb::detail::publishOracleSessionPathCheckpoint(
+        config, path));
+    ASSERT_EQ(publications, 1);
+    ASSERT_EQ(checkpoint.rows(), path.numImages());
+    ASSERT_EQ(checkpoint.cols(), initial.size());
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE(checkpoint.row(i).transpose().isApprox(
+            path.image(i).positions));
+    }
+}
+
 TEST(GPNEBTest,
      AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
 {
