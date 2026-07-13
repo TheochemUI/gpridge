@@ -848,16 +848,6 @@ bool isOciMmfHandoffDataReady(
 
 bool isForceImprovingRecoveryStalledHandoff(
     bool force_improving_recovery_active, bool ci_posterior_confident,
-    bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled)
-{
-    return isForceImprovingRecoveryStalledHandoff(
-        force_improving_recovery_active, ci_posterior_confident,
-        /*current_chain_certificate=*/false, oie_acquisition_quiet,
-        oie_quiet_handoff_stalled);
-}
-
-bool isForceImprovingRecoveryStalledHandoff(
-    bool force_improving_recovery_active, bool ci_posterior_confident,
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled)
 {
@@ -969,7 +959,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool ci_is_energy_maximum, bool band_information_exhausted,
                       bool oie_acquisition_quiet,
                       bool oie_acquisition_stalled,
-                      bool force_improving_recovery_active,
+                      bool certified_recovery_stalled_handoff,
                       bool certified_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
@@ -997,14 +987,10 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    const bool force_recovery_stalled_handoff =
-        isForceImprovingRecoveryStalledHandoff(
-            force_improving_recovery_active, ci_posterior_confident,
-            oie_acquisition_quiet, oie_acquisition_stalled);
     // Exhaustion, recovery-stall, and certified handoff states void the
     // adaptive bar.
     if (band_information_exhausted) return true;
-    if (force_recovery_stalled_handoff) return true;
+    if (certified_recovery_stalled_handoff) return true;
     if (certified_handoff) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.

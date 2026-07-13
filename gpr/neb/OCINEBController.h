@@ -406,10 +406,6 @@ struct PureLockHopState {
 
 [[nodiscard]] bool isForceImprovingRecoveryStalledHandoff(
     bool force_improving_recovery_active, bool ci_posterior_confident,
-    bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled);
-
-[[nodiscard]] bool isForceImprovingRecoveryStalledHandoff(
-    bool force_improving_recovery_active, bool ci_posterior_confident,
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled);
 
@@ -457,7 +453,7 @@ struct PureLockHopState {
     bool ci_is_energy_maximum = false,
     bool band_information_exhausted = false, bool oie_acquisition_quiet = false,
     bool oie_acquisition_stalled = false,
-    bool force_improving_recovery_active = false,
+    bool certified_recovery_stalled_handoff = false,
     bool certified_handoff = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
