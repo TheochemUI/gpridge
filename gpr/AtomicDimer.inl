@@ -62,9 +62,7 @@ inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint() const
 
 inline double AtomicDimer::getFinalForceNormForConvergence() const
 {
-    if (middle_point_final.G.rows() < 1)
-        return std::numeric_limits<double>::infinity();
-    return forceNormForConvergence(middle_point_final.G.row(0));
+    return forceNormForConvergence(middle_point_final);
 }
 
 inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint() const
