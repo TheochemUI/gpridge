@@ -227,6 +227,7 @@ def run_guide_argv(
     np: int = 1,
     metatomic_so3_policy: str = "adaptive",
     metatomic_uncertainty: float = 1.0,
+    metatomic_deterministic: bool = False,
     acquisition: str = "tpe",
     rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
@@ -270,6 +271,8 @@ def run_guide_argv(
         metatomic_so3_policy,
         "--metatomic-uncertainty",
         str(metatomic_uncertainty),
+        "--metatomic-deterministic",
+        "true" if metatomic_deterministic else "false",
         "--spring-constant",
         "9.72",
         "--spring-constant-min",
@@ -336,6 +339,7 @@ class GprnBakerNebTask(FiretaskBase):
         "wall_seconds",
         "metatomic_so3_policy",
         "metatomic_uncertainty",
+        "metatomic_deterministic",
         "acquisition",
         "rho_trust",
         "fixed_point_measured_step",
@@ -354,6 +358,9 @@ class GprnBakerNebTask(FiretaskBase):
             self.get("metatomic_so3_policy", "adaptive")
         )
         metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
+        metatomic_deterministic = parse_bool(
+            self.get("metatomic_deterministic", False)
+        )
         acquisition = str(self.get("acquisition", "tpe"))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
@@ -412,6 +419,7 @@ class GprnBakerNebTask(FiretaskBase):
             np=np_ranks,
             metatomic_so3_policy=metatomic_so3_policy,
             metatomic_uncertainty=metatomic_uncertainty,
+            metatomic_deterministic=metatomic_deterministic,
             acquisition=acquisition,
             rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
@@ -479,6 +487,7 @@ class GprnBakerNebTask(FiretaskBase):
             "nimages": nimages,
             "metatomic_so3_policy": metatomic_so3_policy,
             "metatomic_uncertainty": metatomic_uncertainty,
+            "metatomic_deterministic": metatomic_deterministic,
             "acquisition": acquisition,
             "rho_trust": rho_trust,
             "fixed_point_measured_step": fixed_point_measured_step,

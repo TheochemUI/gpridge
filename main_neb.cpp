@@ -63,6 +63,7 @@
 #endif
 
 #ifdef RGPOT_HAS_METATOMIC
+#include <ATen/Context.h>
 #include <ATen/Parallel.h>
 
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
@@ -113,7 +114,7 @@ MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
 }
 
 #ifdef RGPOT_HAS_METATOMIC
-void configureMetatomicTorchThreads()
+void configureMetatomicTorchExecution(bool deterministic)
 {
     // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
     // multi-threaded torch CPU is non-deterministic for index_add_-
@@ -123,6 +124,14 @@ void configureMetatomicTorchThreads()
     // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
     at::set_num_threads(1);
     at::set_num_interop_threads(1);
+    if (deterministic) {
+        auto& context = at::globalContext();
+        context.setDeterministicAlgorithms(true, false);
+        context.setSDPUseFlash(false);
+        context.setSDPUseMemEfficient(false);
+        context.setSDPUseCuDNN(false);
+        context.setSDPUseMath(true);
+    }
 }
 #endif
 
@@ -247,6 +256,7 @@ struct CliArgs {
     std::string device = "cpu";              // --device cpu|cuda  (metatomic)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
     bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
+    bool metatomic_deterministic = false;  // --metatomic-deterministic bool
     MetatomicSO3Policy metatomic_so3_policy =
         MetatomicSO3Policy::Adaptive;     // --metatomic-so3-policy
     // --max-wall-seconds S: independent-restart budget. A run that ends
@@ -525,6 +535,9 @@ CliArgs parseCli(int argc, char** argv)
             a.metatomic_rotations = std::atol(next("--metatomic-rotations"));
         else if (std::strcmp(argv[i], "--metatomic-so3-probe") == 0)
             a.metatomic_so3_probe = bopt(next("--metatomic-so3-probe"));
+        else if (std::strcmp(argv[i], "--metatomic-deterministic") == 0)
+            a.metatomic_deterministic =
+                bopt(next("--metatomic-deterministic"));
         else if (std::strcmp(argv[i], "--metatomic-so3-policy") == 0)
             a.metatomic_so3_policy =
                 parseMetatomicSO3Policy(next("--metatomic-so3-policy"));
@@ -1370,6 +1383,7 @@ int main(int argc, char** argv)
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
+    const bool metatomic_deterministic = cli.metatomic_deterministic;
     const std::string nwchem_basis = cli.nwchem_basis;
     const std::string nwchem_theory = cli.nwchem_theory;
     const std::string nwchem_scf_type = cli.nwchem_scf_type;
@@ -1382,7 +1396,8 @@ int main(int argc, char** argv)
     auto potential_factory = [potential_name, model_path, device,
                               metatomic_rotations, metatomic_so3_policy,
                               metatomic_so3_probe,
-                              metatomic_uncertainty, metatomic_force_quality,
+                              metatomic_uncertainty, metatomic_deterministic,
+                              metatomic_force_quality,
                               nwchem_basis, nwchem_theory, nwchem_scf_type] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
@@ -1417,7 +1432,7 @@ int main(int argc, char** argv)
 #endif
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
-            configureMetatomicTorchThreads();
+            configureMetatomicTorchExecution(metatomic_deterministic);
             rgpot::MetatomicConfig raw_cfg;
             raw_cfg.model_path = model_path;
             raw_cfg.device = device;
