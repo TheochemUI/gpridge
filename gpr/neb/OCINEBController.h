@@ -579,10 +579,9 @@ struct OCINEBConfig {
     /// paper optimum.
     double trigger_factor = 0.31;
 
-    /// MMF step budget N_mmf. This is a safety cap; saddle
-    /// convergence and the alignment criterion usually terminate the
-    /// burst first. Default 1000.
-    long max_steps = 1000;
+    /// Optional MMF step budget N_mmf. Nonpositive values leave termination
+    /// to the dimer certificates; positive values are explicit caller caps.
+    long max_steps = 0;
 
     /// Alignment COSINE tolerance alpha_tol (|mode . tangent|, a cosine in
     /// [0,1], NOT a rotation angle -- distinct from the dimer min-mode rotation
@@ -600,10 +599,10 @@ struct OCINEBConfig {
     /// the OCI/MMF certificate to the model-noise-supported force scale.
     std::function<double()> effective_force_tolerance;
 
-    /// Per-burst dimer outer-iter cap (passes through to
-    /// AtomicDimer's ~num_bigiter~). Alignment is the real terminator; this
-    /// is a hard oracle-budget ceiling for a rejected burst.
-    int dimer_max_phases = 30;
+    /// Per-burst dimer outer-iteration budget (passes through to
+    /// AtomicDimer's ~num_bigiter~). Nonpositive values are condition-driven;
+    /// positive values are explicit caller budgets.
+    int dimer_max_phases = 0;
 
     /// Per-burst dimer inner-iteration budget (passes through to
     /// AtomicDimer's ~num_iter~). Nonpositive values are condition-driven;

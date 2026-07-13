@@ -2665,7 +2665,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_;
 
-    for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
+    for (outer_iter = 0;
+         dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
+         ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
         const bool reinitialize_hyperparameters =
@@ -2940,7 +2942,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
     }
 
-    if (outer_iter == max_iter_new_pairs.outer) {
+    if (max_iter_new_pairs.outer > 0 &&
+        outer_iter == max_iter_new_pairs.outer) {
         log_man << "Maximum number of outer iterations ("
                 << max_iter_new_pairs.outer << ") reached.\n";
     }
