@@ -4433,6 +4433,37 @@ TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
     }
 }
 
+TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
+{
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(3);
+    final_state(0) = 4.0;
+    gpr::neb::NEBPath path(initial, final_state, /*n_images=*/3);
+    for (int image = 0; image < path.numImages(); ++image) {
+        path.image(image).energy = static_cast<double>(image);
+        path.image(image).gradient = Eigen::VectorXd::Zero(3);
+        path.image(image).evaluated = true;
+    }
+
+    gpr::neb::ActiveLearningSession session;
+    for (const int image: {1, 2, 3}) {
+        session.recordCurrentChainCertificate(image,
+                                              path.image(image).positions);
+    }
+    gpr::neb::GPNEBConfig config;
+    config.oracle_transition_focal_image = 2;
+
+    EXPECT_TRUE(gpr::neb::detail::
+                    activateOracleTransitionFocalClimbingImage(
+                        config, path, session, /*outer_iteration=*/0));
+    for (int image = 0; image < path.numImages(); ++image) {
+        EXPECT_EQ(path.image(image).is_climbing, image == 2);
+    }
+    EXPECT_FALSE(gpr::neb::detail::
+                     activateOracleTransitionFocalClimbingImage(
+                         config, path, session, /*outer_iteration=*/1));
+}
+
 TEST(GPNEBTest,
      AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
 {
