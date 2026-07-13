@@ -797,6 +797,24 @@ TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
     EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
 }
 
+TEST_F(AtomicDimerTest, MolecularConvergenceIgnoresRigidGaugeForces)
+{
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    middle_point.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle_point.G.resize(1, 6);
+    // Internal bond stretch plus a uniform translation and rotation about z.
+    middle_point.G << -1.0, -1.0, 0.0, 1.0, 5.0, 0.0;
+    assignFinalResultsForTest(middle_point);
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::L2_NORM));
+    dimer.setProjectRigidModesForConvergence(true);
+
+    EXPECT_NEAR(dimer.getFinalForceNormForConvergence(), std::sqrt(2.0),
+                1e-12);
+}
+
 TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
 {
     initializeDimerForFirstStepTrustTest(dimer);
