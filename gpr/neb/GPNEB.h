@@ -330,7 +330,8 @@ struct GPNEBConfig {
                // fixed point without a CI certificate and measured-force
                // recovery cannot add information.
     bool oie_hook_reparam =
-        true;  // Reparametrize after retained local OIE path motions.
+        true;  // Reparametrize after retained local OIE path motions when the
+               // redistributed band already has exact oracle support.
     double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
                                      // displacement. Matches the eOn
                                      // nebmmf reference config:
@@ -636,6 +637,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     const GPNEBConfig& config, bool path_moved);
 [[nodiscard]] bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
                                                 bool hook_moved_chain);
+[[nodiscard]] bool shouldQueueOieHookReparamCandidate(
+    bool proposal_moves_band, bool all_candidate_images_observed) noexcept;
 
 [[nodiscard]] bool gpInnerIterationAllowed(int inner_iteration,
                                            int configured_limit);
