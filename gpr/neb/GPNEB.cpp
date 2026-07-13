@@ -2323,8 +2323,7 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     return target;
 }
 
-bool hasMeasuredReparametrizationNeed(const NEBPath& path,
-                                      int protected_image)
+bool hasMeasuredReparametrizationNeed(const NEBPath& path, int protected_image)
 {
     if (path.numImages() <= 2) return false;
 
@@ -2355,11 +2354,9 @@ bool hasMeasuredReparametrizationNeed(const NEBPath& path,
             return false;
         }
         const double parallel = force.dot(tangent);
-        max_parallel_spring =
-            std::max(max_parallel_spring, std::abs(parallel));
-        max_perpendicular_force = std::max(
-            max_perpendicular_force,
-            (force - parallel * tangent).norm());
+        max_parallel_spring = std::max(max_parallel_spring, std::abs(parallel));
+        max_perpendicular_force = std::max(max_perpendicular_force,
+                                           (force - parallel * tangent).norm());
         has_unprotected_image = true;
     }
     return has_unprotected_image &&
@@ -2367,8 +2364,7 @@ bool hasMeasuredReparametrizationNeed(const NEBPath& path,
 }
 
 bool shouldLaunchFixedPointReparametrization(
-    const NEBPath& path,
-    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const NEBPath& path, const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     int protected_image)
 {
@@ -2390,9 +2386,8 @@ bool shouldLaunchFixedPointReparametrization(
             proposal_moves_band ||
             !positionsCoincide(path.image(i).positions, proposed);
     }
-    return proposal_moves_band &&
-           !selectUnsupportedReparametrizationTarget(proposed_positions,
-                                                      support_metrics);
+    return proposal_moves_band && !selectUnsupportedReparametrizationTarget(
+                                      proposed_positions, support_metrics);
 }
 
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
@@ -6202,8 +6197,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     return detail::selectUnobservedBandProposalTarget(
                         proposed_positions, preferred_image, support,
                         [&](int, const Eigen::VectorXd& positions) {
-                            return detail::hasPosition(training_obs,
-                                                       positions);
+                            return detail::hasPosition(training_obs, positions);
                         });
                 };
             auto fixedPointTpePreferredImage = [&]() {
@@ -8704,8 +8698,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         // authorizes the eventual mutation.
                         const int reparam_anchor = ci_active ? fp_ci : -1;
                         std::vector<Eigen::VectorXd> proposed_positions =
-                            detail::proposeReparametrizedBand(
-                                path, config, reparam_anchor);
+                            detail::proposeReparametrizedBand(path, config,
+                                                              reparam_anchor);
                         const auto reparam_support =
                             fixedPointProposalSupport();
                         const bool launch_reparam =
@@ -8745,7 +8739,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     << "[gp_oie] outer=" << outer
                                     << " fixed-point: acquiring unobserved "
                                        "reparametrization image "
-                                    << pending_fixed_point_acquisition.image_index
+                                    << pending_fixed_point_acquisition
+                                           .image_index
                                     << std::endl;
                             }
                         } else {
