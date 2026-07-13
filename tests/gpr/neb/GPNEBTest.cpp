@@ -9248,6 +9248,23 @@ TEST(GPNEBTest, GlobalLBFGSFirstStepMovesAlongForce)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
+TEST(GPNEBTest, GlobalLBFGSStopsAtCoordinateResolution)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 5.0e-5;
+    k << 1.0;
+    QuadraticBandObjective objective(r, k, 1);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    EXPECT_FALSE(optimizer.step(objective, 1.0));
+    EXPECT_TRUE(objective.positions().isApprox(r, 0.0));
+    EXPECT_EQ(optimizer.iteration(), 0);
+    EXPECT_EQ(optimizer.historySize(), 0);
+}
+
 TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
 {
     Eigen::VectorXd r(1), k(1);
