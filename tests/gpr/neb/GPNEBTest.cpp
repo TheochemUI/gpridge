@@ -4447,8 +4447,10 @@ TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
 
     gpr::neb::ActiveLearningSession session;
     for (const int image: {1, 2, 3}) {
-        session.recordCurrentChainCertificate(image,
-                                              path.image(image).positions);
+        session.appendCurrentChainObservation(
+            image, path.image(image).positions,
+            /*energy=*/static_cast<double>(image),
+            Eigen::VectorXd::Zero(path.image(image).positions.size()));
     }
     gpr::neb::GPNEBConfig config;
     config.oracle_transition_focal_image = 2;
