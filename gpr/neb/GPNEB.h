@@ -792,6 +792,10 @@ enum class OieRelaxationRestartSource {
     bool hook_converged, const NEBPath& path, int saddle_index,
     double energy_force_tol, double mep_force_tol);
 
+[[nodiscard]] bool oieHookChemistryQuietAtTolerance(
+    bool hook_converged, bool saddle_energy_ok, double ci_force,
+    double effective_force_tol);
+
 class GlobalLBFGSOptimizer;
 
 struct OieClimbingImageMarkerRefreshState {

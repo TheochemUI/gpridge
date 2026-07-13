@@ -1294,6 +1294,15 @@ bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
                                             energy_force_tol, mep_force_tol);
 }
 
+bool oieHookChemistryQuietAtTolerance(bool hook_converged,
+                                      bool saddle_energy_ok, double ci_force,
+                                      double effective_force_tol)
+{
+    return hook_converged && saddle_energy_ok && std::isfinite(ci_force) &&
+           std::isfinite(effective_force_tol) && effective_force_tol >= 0.0 &&
+           ci_force < effective_force_tol;
+}
+
 bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           const NEBPath& path, bool ci_active,
                                           double convergence_force)
@@ -8071,11 +8080,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::hasTruePesSaddleEnergyCertificate(
                         path, hook_ci_idx, config.conv_tol,
                         /*force_quiet_adjacent=*/true);
+                const double hook_effective_force_tol =
+                    detail::effectiveModelNoiseTolerance(config);
                 const bool hook_chemistry_quiet =
-                    hook_converged && hook_energy_ok &&
-                    std::isfinite(hook_ci_force_linf) &&
-                    std::isfinite(config.conv_tol) &&
-                    hook_ci_force_linf < config.conv_tol;
+                    detail::oieHookChemistryQuietAtTolerance(
+                        hook_converged, hook_energy_ok, hook_ci_force_linf,
+                        hook_effective_force_tol);
                 // Connecting-path ceiling: the seeded initial band is a
                 // true-PES path from reactant to product, so its maximum
                 // bounds the MEP saddle from above. A dimer-certified
@@ -8090,7 +8100,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_chemistry_quiet ||
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
-                        detail::effectiveModelNoiseTolerance(config));
+                        hook_effective_force_tol);
                 const bool hook_certified =
                     hook_below_path_ceiling && hook_would_certify;
                 // Above-ceiling rejection reroutes rather than refuses:
