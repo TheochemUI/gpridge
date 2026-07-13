@@ -2541,6 +2541,10 @@ int selectOieProvisionalClimbingImageIndex(AcquisitionType acquisition,
     for (int i = 0; i < path.numImages(); ++i) {
         energies[static_cast<std::size_t>(i)] = path.image(i).energy;
     }
+    // Energy topology alone is not enough: bare saddleExists is true for any
+    // interior bump above the endpoints, including early GP noise. Require the
+    // pairwise Bayes peak certificate on the energy argmax so provisional TPE
+    // climb cannot pin CI/MMF on a wrong hump (Baker 02 wrong-bar thrash).
     if (!oie::saddleExists(energies)) return -1;
 
     int saddle_idx = -1;
@@ -2550,6 +2554,11 @@ int selectOieProvisionalClimbingImageIndex(AcquisitionType acquisition,
             saddle_energy = energies[static_cast<std::size_t>(i)];
             saddle_idx = i;
         }
+    }
+    if (saddle_idx <= 0) return -1;
+    // kappa unused by ciPosteriorConfident (pairwise risk); pass 0.
+    if (!detail::ciPosteriorConfident(path, saddle_idx, /*kappa=*/0.0)) {
+        return -1;
     }
     return saddle_idx;
 }
