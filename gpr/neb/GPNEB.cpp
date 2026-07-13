@@ -393,22 +393,29 @@ void throwIfOracleSessionRestartRequested(
 }
 
 bool publishOracleSessionPathCheckpoint(const GPNEBConfig& config,
-                                        const NEBPath& path)
+                                        const NEBPath& path,
+                                        int focal_image_index)
 {
     if (!config.oracle_session_path_checkpoint || path.numImages() < 2) {
         return false;
     }
     const Eigen::Index coordinates = path.image(0).positions.size();
     if (coordinates <= 0) return false;
-    EigenMatrix positions(path.numImages(), coordinates);
+    NEBOracleSessionCheckpoint checkpoint;
+    checkpoint.positions.resize(path.numImages(), coordinates);
     for (int i = 0; i < path.numImages(); ++i) {
         if (path.image(i).positions.size() != coordinates ||
             !path.image(i).positions.allFinite()) {
             return false;
         }
-        positions.row(i) = path.image(i).positions.transpose();
+        checkpoint.positions.row(i) = path.image(i).positions.transpose();
     }
-    config.oracle_session_path_checkpoint(positions);
+    if (focal_image_index <= 0 ||
+        focal_image_index >= path.numImages() - 1) {
+        focal_image_index = path.highestEnergyImageIndex();
+    }
+    checkpoint.focal_image_index = focal_image_index;
+    config.oracle_session_path_checkpoint(checkpoint);
     return true;
 }
 
@@ -4362,6 +4369,76 @@ void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
 }  // namespace
 
 namespace detail {
+
+int bootstrapOracleSessionFromCheckpoint(
+    const NEBOracleSessionCheckpoint& checkpoint, NEBOracle& oracle,
+    const std::function<void(const NEBOracleEvaluationContext&)>&
+        evaluation_context,
+    ActiveLearningSession& session)
+{
+    const int n_images = static_cast<int>(checkpoint.positions.rows());
+    const Eigen::Index coordinates = checkpoint.positions.cols();
+    if (n_images < 2 || coordinates <= 0 ||
+        !checkpoint.positions.allFinite()) {
+        return 0;
+    }
+
+    std::vector<int> image_indices;
+    const auto append_unique = [&image_indices](int image) {
+        if (std::find(image_indices.begin(), image_indices.end(), image) ==
+            image_indices.end()) {
+            image_indices.push_back(image);
+        }
+    };
+    append_unique(0);
+    const int focal = checkpoint.focal_image_index;
+    if (focal > 0 && focal < n_images - 1) {
+        append_unique(focal - 1);
+        append_unique(focal);
+        append_unique(focal + 1);
+    }
+    append_unique(n_images - 1);
+
+    std::vector<Eigen::VectorXd> positions;
+    std::vector<NEBOracleEvaluationContext> contexts;
+    positions.reserve(image_indices.size());
+    contexts.reserve(image_indices.size());
+    for (const int image: image_indices) {
+        positions.push_back(checkpoint.positions.row(image).transpose());
+        NEBOracleEvaluationContext context;
+        context.image_index = image;
+        const bool force_stencil = focal > 0 && focal < n_images - 1 &&
+                                   image >= focal - 1 && image <= focal + 1;
+        context.force_quality = force_stencil;
+        context.current_chain_certificate = force_stencil;
+        context.force_stencil = force_stencil;
+        contexts.push_back(context);
+    }
+
+    auto results = parallelEvaluate(positions, oracle, &contexts,
+                                    evaluation_context);
+    session.initialise();
+    session.initializePerImage(n_images);
+    for (std::size_t i = 0; i < image_indices.size(); ++i) {
+        const auto& result = results[i];
+        if (!std::isfinite(result.energy) ||
+            result.gradient.size() != coordinates ||
+            !result.gradient.allFinite()) {
+            throw std::runtime_error(
+                "oracle session bootstrap returned a non-finite row");
+        }
+        const int image = image_indices[i];
+        if (contexts[i].force_stencil) {
+            session.appendCurrentChainObservation(
+                image, positions[i], result.energy, result.gradient);
+        } else {
+            session.appendObservation(image, positions[i], result.energy,
+                                      result.gradient,
+                                      /*certificate_row=*/true);
+        }
+    }
+    return static_cast<int>(image_indices.size());
+}
 
 std::vector<Eigen::VectorXd> proposeReparametrizedBand(
     const NEBPath& accepted_path, const GPNEBConfig& config, int anchor_index)
