@@ -2720,7 +2720,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {
-        session.refreshCovarianceCache();
+        (void)session.refitGPIfTrainingChanged(/*reinit_seeds=*/false);
         recordMmfPosteriorUpdate();
     }
 

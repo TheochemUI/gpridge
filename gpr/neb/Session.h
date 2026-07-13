@@ -530,6 +530,7 @@ struct ActiveLearningSession {
         if (detail::hasPosition(training_obs, positions)) return;
         if (!rowInformative(positions, energy)) return;
         detail::appendObservationRow(training_obs, positions, energy, gradient);
+        recordTrainingMutation();
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
@@ -557,6 +558,7 @@ struct ActiveLearningSession {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+            recordTrainingMutation();
         }
         if (image_idx >= 0 &&
             image_idx < static_cast<int>(image_models.size())) {
@@ -919,6 +921,16 @@ struct ActiveLearningSession {
         }
     }
 
+    /// Record rows removed directly from ~training_obs~ by the NEB pruning
+    /// policy and compact every per-image index view in the same order.
+    void recordPrunedTrainingRows(const std::vector<int>& removed_rows)
+    {
+        for (const int removed_row: removed_rows) {
+            compactAfterRowRemoval(removed_row);
+        }
+        if (!removed_rows.empty()) recordTrainingMutation();
+    }
+
     /// Remove speculative suffix rows from the global training buffer
     /// and compact every per-image view that references those rows.
     bool rollbackTrainingObservations(Eigen::Index row_count)
@@ -933,6 +945,7 @@ struct ActiveLearningSession {
         training_obs.E.conservativeResize(row_count, training_obs.E.cols());
         training_obs.G.conservativeResize(row_count, training_obs.G.cols());
         gp_model_ready_ = false;
+        recordTrainingMutation();
         markActiveModel(-1);
         return true;
     }
@@ -978,7 +991,28 @@ struct ActiveLearningSession {
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
         gp_model_ready_ = true;
+        fitted_training_revision_ = training_revision_;
         markActiveModel(-1);
+    }
+
+    /// A covariance refresh can condition the current theta on new rows, but
+    /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
+    /// the two states distinct for phases that append data between outer-loop
+    /// refits.
+    [[nodiscard]] bool hyperparametersNeedRefit() const noexcept
+    {
+        return training_obs.R.rows() > 0 &&
+               (!gp_model_ready_ ||
+                fitted_training_revision_ != training_revision_);
+    }
+
+    /// Warm-refit only when the training set changed since the fitted theta.
+    /// Returns true when a refit was performed.
+    bool refitGPIfTrainingChanged(bool reinit_seeds)
+    {
+        if (!hyperparametersNeedRefit()) return false;
+        refitGP(reinit_seeds);
+        return true;
     }
 
     /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
@@ -1011,6 +1045,14 @@ struct ActiveLearningSession {
 private:
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
+    std::uint64_t training_revision_ = 0;
+    std::uint64_t fitted_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+
+    void recordTrainingMutation() noexcept
+    {
+        ++training_revision_;
+    }
 
     static void materializeWithNoiseFloor(
         gpr::GaussianProcessRegression& model,
