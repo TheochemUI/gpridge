@@ -301,6 +301,17 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool pure_reject_lock, bool improved_under_backoff,
     bool improved_since_pure_reject = false);
 
+/// After pure-lock + exhausted recovery, OIE quiet-stall with a current-chain
+/// certificate is Bayesian evidence that acquisition alone cannot lower the
+/// residual. Re-lease MMF (voids the adaptive bar via certified handoff).
+/// Without this, force can thrash above thr forever while pure_lock and
+/// exhausted_recovery block every lease (Baker 03 period-2).
+[[nodiscard]] bool shouldLeaseAfterExhaustedQuietStall(
+    bool pure_reject_lock, bool exhausted_recovery_reject_applies,
+    bool oie_quiet_handoff_stalled, bool oie_acquisition_quiet,
+    bool current_chain_certificate, bool ci_posterior_confident,
+    bool ci_is_energy_maximum);
+
 /// Climbing-image hop transition for pure-lock / FI-recovery state.
 /// Force-improving recovery pure-locks at an image-local post residual; that
 /// scale does not transfer when the marker hops (Baker 09). Pure restore-reject
