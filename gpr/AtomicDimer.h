@@ -155,6 +155,38 @@ enum class DimerResidualGlobalizationAction {
     OracleTrustedTrial,
 };
 
+enum class DimerProposalGlobalizationAction {
+    AcceptTrustedTrial,
+    SearchLocalResidualDescent,
+    OracleTrustedTrial,
+};
+
+/// Use posterior force resolution as the global trust certificate and reserve
+/// monotone residual line search for the local minimum-mode root basin. The
+/// same live force tolerance controls posterior resolution and convergence.
+[[nodiscard]] inline DimerProposalGlobalizationAction
+selectDimerProposalGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       double force_tolerance,
+                                       double proposed_force_variance) noexcept
+{
+    if (!std::isfinite(curvature) || !std::isfinite(current_residual) ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
+        !(std::isfinite(proposed_force_variance) &&
+          proposed_force_variance >= 0.0)) {
+        return DimerProposalGlobalizationAction::OracleTrustedTrial;
+    }
+    const double force_variance_tolerance = force_tolerance * force_tolerance;
+    if (!std::isfinite(force_variance_tolerance) ||
+        proposed_force_variance >= force_variance_tolerance) {
+        return DimerProposalGlobalizationAction::OracleTrustedTrial;
+    }
+    if (curvature < 0.0 && current_residual <= force_tolerance) {
+        return DimerProposalGlobalizationAction::SearchLocalResidualDescent;
+    }
+    return DimerProposalGlobalizationAction::AcceptTrustedTrial;
+}
+
 /// Select how a trust-bounded dimer translation proceeds after residual
 /// globalization. A stalled negative-curvature trial is measured rather than
 /// rejected at the source geometry or followed by further surrogate steps.
