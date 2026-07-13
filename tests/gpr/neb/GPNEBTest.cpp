@@ -3259,6 +3259,47 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(evaluated[3], 1);
 }
 
+TEST(GPNEBTest, OieCurrentObservationRestoreUsesCertifiedOuterMarker)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = false;
+        path.image(i).is_climbing = false;
+    }
+    path.image(1).is_climbing = true;
+
+    gpr::Observation obs;
+    obs.R.resize(2, 1);
+    obs.R(0, 0) = path.image(2).positions(0);
+    obs.R(1, 0) = path.image(3).positions(0);
+    obs.E.resize(2, 1);
+    obs.E(0, 0) = 5.0;
+    obs.E(1, 0) = 5.1;
+    obs.G = Eigen::MatrixXd::Zero(2, 1);
+
+    const std::vector<double> variances(path.numImages(), 100.0);
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    const auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true,
+        /*posterior_candidate_idx=*/3, /*certified_ci_idx=*/2, variances,
+        /*confidence_width=*/1.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated);
+
+    EXPECT_TRUE(state.restored_current_observations);
+    EXPECT_EQ(state.ci_idx, 2);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
+}
+
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
