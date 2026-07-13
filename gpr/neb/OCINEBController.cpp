@@ -1891,6 +1891,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double pre_force = path.image(ci_image_idx).gradient.size() > 0
                                  ? path.image(ci_image_idx).gradient.norm()
                                  : 0.0;
+    result.previousForce = pre_force;
 
     // ---- Build initial mode (cached_mode_ -> path tangent) ----
     Eigen::VectorXd initialMode;
@@ -3284,6 +3285,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                          sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
+            const auto observe_oracle_outcome =
+                [&neb_config](const MMFRunResult& current) {
+                    if (!neb_config.oracle_optimization_outcome) return;
+                    NEBOracleOptimizationOutcome outcome;
+                    outcome.force_before = current.previousForce;
+                    outcome.force_after = current.newForce;
+                    outcome.true_pes_certified =
+                        current.trusted_recovery_advanced &&
+                        current.recovery_saddle_certified;
+                    outcome.certified_lower_saddle =
+                        current.certified_lower_saddle_advanced;
+                    outcome.converged = current.convergedAfterMMF;
+                    neb_config.oracle_optimization_outcome(outcome);
+                };
+            observe_oracle_outcome(burst);
             // FI recovery can land under thr without Helped. Non-trusted FI
             // retains the same CI while each burst makes measured progress.
             // Trusted recovery additionally requires a fresh exact saddle
@@ -3323,6 +3339,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                 effective_trap);
                     total_oracle_calls += next.oracle_calls;
                     ++bursts_fired;
+                    observe_oracle_outcome(next);
                     return next;
                 });
             if (burst.convergedAfterMMF) {
