@@ -182,6 +182,101 @@ bool AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
                                            min_angle_degrees);
 }
 
+double forceComponentRmsForNorm(double component_rms,
+                                Eigen::Index degrees_of_freedom,
+                                ConvergenceNormType norm) noexcept
+{
+    if (!(std::isfinite(component_rms) && component_rms >= 0.0) ||
+        degrees_of_freedom <= 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    switch (norm) {
+        case ConvergenceNormType::L2_NORM:
+            return std::sqrt(static_cast<double>(degrees_of_freedom)) *
+                   component_rms;
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return std::sqrt(static_cast<double>(
+                       std::min<Eigen::Index>(degrees_of_freedom, 3))) *
+                   component_rms;
+        case ConvergenceNormType::LINF_NORM:
+        default:
+            return component_rms;
+    }
+}
+
+AdaptiveSo3SessionPolicy::AdaptiveSo3SessionPolicy(
+    bool path_geometry_so3_sensitive, double component_force_tolerance,
+    Eigen::Index degrees_of_freedom, ConvergenceNormType convergence_norm)
+    : probe_policy_(path_geometry_so3_sensitive),
+      component_force_tolerance_(component_force_tolerance),
+      degrees_of_freedom_(degrees_of_freedom),
+      convergence_norm_(convergence_norm)
+{
+}
+
+void AdaptiveSo3SessionPolicy::setEvaluationContext(
+    const NEBOracleEvaluationContext& context) noexcept
+{
+    if (averaged_session_.load(std::memory_order_acquire)) {
+        evaluation_mode_.store(AdaptiveSo3EvaluationMode::Averaged,
+                               std::memory_order_release);
+        return;
+    }
+    evaluation_mode_.store(
+        probe_policy_.shouldUse(context)
+            ? AdaptiveSo3EvaluationMode::ScatterProbe
+            : AdaptiveSo3EvaluationMode::Raw,
+        std::memory_order_release);
+}
+
+AdaptiveSo3EvaluationMode AdaptiveSo3SessionPolicy::evaluationMode()
+    const noexcept
+{
+    return evaluation_mode_.load(std::memory_order_acquire);
+}
+
+void AdaptiveSo3SessionPolicy::observeForceComponentRms(
+    double component_rms) noexcept
+{
+    if (evaluationMode() != AdaptiveSo3EvaluationMode::ScatterProbe ||
+        averaged_session_.load(std::memory_order_acquire) ||
+        !(std::isfinite(component_force_tolerance_) &&
+          component_force_tolerance_ > 0.0)) {
+        return;
+    }
+    const double force_noise = forceComponentRmsForNorm(
+        component_rms, degrees_of_freedom_, convergence_norm_);
+    if (!(std::isfinite(force_noise) &&
+          force_noise > component_force_tolerance_)) {
+        return;
+    }
+    trigger_force_noise_.store(force_noise, std::memory_order_release);
+    restart_requested_.store(true, std::memory_order_release);
+}
+
+bool AdaptiveSo3SessionPolicy::restartRequested() const noexcept
+{
+    return restart_requested_.load(std::memory_order_acquire);
+}
+
+double AdaptiveSo3SessionPolicy::triggerForceNoise() const noexcept
+{
+    return trigger_force_noise_.load(std::memory_order_acquire);
+}
+
+void AdaptiveSo3SessionPolicy::beginAveragedSession() noexcept
+{
+    averaged_session_.store(true, std::memory_order_release);
+    evaluation_mode_.store(AdaptiveSo3EvaluationMode::Averaged,
+                           std::memory_order_release);
+    restart_requested_.store(false, std::memory_order_release);
+}
+
+bool AdaptiveSo3SessionPolicy::averagedSession() const noexcept
+{
+    return averaged_session_.load(std::memory_order_acquire);
+}
+
 bool oracleContextRequestsAdaptiveSo3(
     const NEBOracleEvaluationContext& context)
 {
