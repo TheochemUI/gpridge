@@ -5409,13 +5409,15 @@ TEST(OCINEBControllerTest,
         /*helped_angle_certified=*/false, /*final_mode_curvature=*/-0.5));
 }
 
-TEST(OCINEBControllerTest, ForceOnlyHelpedPathCertificateUsesModePower)
+TEST(OCINEBControllerTest, ForceOnlyHelpedPathCertificateUsesCosineGate)
 {
     using gpr::neb::detail::forceOnlyHelpedPathCertified;
 
-    // The configured alignment tolerance applies to squared tangent
-    // projection for force-only Helped success.
+    // Cosine gate: |v_min · tau| >= cos_tol (not squared power).
     EXPECT_FALSE(forceOnlyHelpedPathCertified(
+        /*helped_angle_certified=*/false, /*alignment=*/0.25,
+        /*alignment_cos_tol=*/0.3));
+    EXPECT_TRUE(forceOnlyHelpedPathCertified(
         /*helped_angle_certified=*/false, /*alignment=*/0.362155,
         /*alignment_cos_tol=*/0.3));
     EXPECT_TRUE(forceOnlyHelpedPathCertified(
