@@ -861,8 +861,8 @@ bool isForceImprovingRecoveryStalledHandoff(
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled)
 {
-    return force_improving_recovery_active &&
-           (ci_posterior_confident || current_chain_certificate) &&
+    (void)ci_posterior_confident;
+    return force_improving_recovery_active && current_chain_certificate &&
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
@@ -873,8 +873,9 @@ bool isTrustedRecoveryStalledHandoff(bool trusted_recovery_active,
                                      bool oie_acquisition_quiet,
                                      bool oie_quiet_handoff_stalled)
 {
-    return trusted_recovery_active && ci_is_energy_maximum &&
-           (ci_posterior_confident || current_chain_certificate) &&
+    (void)ci_posterior_confident;
+    return trusted_recovery_active && current_chain_certificate &&
+           ci_is_energy_maximum &&
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
@@ -1530,7 +1531,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool stale_rejected_seed_handoff =
         !exhausted_recovery_reject_applies &&
         !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
-        !rejected_seed_replay && ci_posterior_confident &&
+        !rejected_seed_replay && current_chain_certificate &&
+        ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_quiet_handoff_stalled_;
     // A first exact CI row seeds the adaptive scale but does not void it.
@@ -1611,7 +1613,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
         certified_band_information_exhausted, soft_quiet, soft_quiet_stalled,
-        force_improving_recovery_active_ || trusted_recovery_active_,
+        recovery_stalled_handoff,
         certified_or_exhausted_stall);
 }
 
