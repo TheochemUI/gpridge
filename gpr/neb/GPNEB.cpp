@@ -2323,6 +2323,78 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     return target;
 }
 
+bool hasMeasuredReparametrizationNeed(const NEBPath& path,
+                                      int protected_image)
+{
+    if (path.numImages() <= 2) return false;
+
+    NEBPath measured = path;
+    for (int i = 0; i < measured.numImages(); ++i) {
+        const Image& image = measured.image(i);
+        if (!std::isfinite(image.energy) || !image.positions.allFinite()) {
+            return false;
+        }
+        if (i > 0 && i < measured.numImages() - 1 &&
+            (!image.evaluated ||
+             image.gradient.size() != image.positions.size() ||
+             !image.gradient.allFinite())) {
+            return false;
+        }
+    }
+    measured.computeNEBForces();
+
+    double max_parallel_spring = 0.0;
+    double max_perpendicular_force = 0.0;
+    bool has_unprotected_image = false;
+    for (int i = 1; i < measured.numImages() - 1; ++i) {
+        if (i == protected_image || measured.image(i).is_climbing) continue;
+        const Eigen::VectorXd tangent = measured.tangentAt(i);
+        const Eigen::VectorXd& force = measured.nebForce(i);
+        if (tangent.size() != force.size() || !tangent.allFinite() ||
+            !force.allFinite()) {
+            return false;
+        }
+        const double parallel = force.dot(tangent);
+        max_parallel_spring =
+            std::max(max_parallel_spring, std::abs(parallel));
+        max_perpendicular_force = std::max(
+            max_perpendicular_force,
+            (force - parallel * tangent).norm());
+        has_unprotected_image = true;
+    }
+    return has_unprotected_image &&
+           max_parallel_spring > max_perpendicular_force;
+}
+
+bool shouldLaunchFixedPointReparametrization(
+    const NEBPath& path,
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    int protected_image)
+{
+    if (!hasMeasuredReparametrizationNeed(path, protected_image) ||
+        proposed_positions.size() !=
+            static_cast<std::size_t>(path.numImages())) {
+        return false;
+    }
+
+    bool proposal_moves_band = false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const Eigen::VectorXd& proposed =
+            proposed_positions[static_cast<std::size_t>(i)];
+        if (proposed.size() != path.image(i).positions.size() ||
+            !proposed.allFinite()) {
+            return false;
+        }
+        proposal_moves_band =
+            proposal_moves_band ||
+            !positionsCoincide(path.image(i).positions, proposed);
+    }
+    return proposal_moves_band &&
+           !selectUnsupportedReparametrizationTarget(proposed_positions,
+                                                      support_metrics);
+}
+
 ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
     double trust_threshold,
@@ -6072,64 +6144,61 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config,
                     std::optional<double>{
                         gp.getSexpAtCovarianceFunction().getMagnSigma2()});
+            auto imageLocalTrustDistance =
+                [&](int image_idx, const Eigen::VectorXd& positions) {
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(image_idx) &&
+                        image_idx <
+                            static_cast<int>(session->image_models.size())) {
+                        const auto& image_obs =
+                            session->image_models[image_idx].observations();
+                        if (image_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(image_obs.R);
+                            trust_obs = &image_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    if (detail::hasPosition(*trust_obs, positions)) return 0.0;
+                    if (trust_obs->R.rows() == 0 ||
+                        trust_obs->R.cols() != positions.size()) {
+                        return std::numeric_limits<double>::infinity();
+                    }
+                    return trust_model->distanceToTraining(positions);
+                };
+            auto candidatePosteriorVariance =
+                [&](int image_idx, const Eigen::VectorXd& positions) {
+                    gpr::Observation probe;
+                    probe.R.resize(1, positions.size());
+                    probe.R.row(0) = positions.transpose();
+                    if (session) {
+                        session->varianceAtImage(image_idx, probe);
+                    } else {
+                        gp.calculateEnergyVarianceDispatched(probe);
+                    }
+                    if (probe.E.rows() == 0 || probe.E.cols() == 0) {
+                        return std::numeric_limits<double>::infinity();
+                    }
+                    const double variance = probe.E(0, 0);
+                    return variance >= 0.0 && std::isfinite(variance)
+                               ? variance
+                               : std::numeric_limits<double>::infinity();
+                };
+            auto fixedPointProposalSupport = [&]() {
+                std::vector<detail::ReparametrizationSupportMetric> support = {
+                    {trust_threshold, imageLocalTrustDistance},
+                };
+                if (uncertainty_threshold > 0.0 &&
+                    std::isfinite(uncertainty_threshold)) {
+                    support.push_back(
+                        {uncertainty_threshold, candidatePosteriorVariance});
+                }
+                return support;
+            };
             auto selectFixedPointProposalTarget =
                 [&](const std::vector<Eigen::VectorXd>& proposed_positions,
                     int preferred_image) {
-                    auto imageLocalTrustDistance =
-                        [&](int image_idx,
-                            const Eigen::VectorXd& positions) {
-                            const gpr::Observation* trust_obs = &training_obs;
-                            const gpr::TrustRadius* trust_model = &trust;
-                            if (session && localEligible(image_idx) &&
-                                image_idx < static_cast<int>(
-                                                session->image_models.size())) {
-                                const auto& image_obs =
-                                    session->image_models[image_idx]
-                                        .observations();
-                                if (image_obs.R.rows() > 0) {
-                                    image_trust.setTrainingData(image_obs.R);
-                                    trust_obs = &image_obs;
-                                    trust_model = &image_trust;
-                                }
-                            }
-                            if (detail::hasPosition(*trust_obs, positions)) {
-                                return 0.0;
-                            }
-                            if (trust_obs->R.rows() == 0 ||
-                                trust_obs->R.cols() != positions.size()) {
-                                return std::numeric_limits<double>::infinity();
-                            }
-                            return trust_model->distanceToTraining(positions);
-                        };
-                    auto candidatePosteriorVariance =
-                        [&](int image_idx,
-                            const Eigen::VectorXd& positions) {
-                            gpr::Observation probe;
-                            probe.R.resize(1, positions.size());
-                            probe.R.row(0) = positions.transpose();
-                            if (session) {
-                                session->varianceAtImage(image_idx, probe);
-                            } else {
-                                gp.calculateEnergyVarianceDispatched(probe);
-                            }
-                            if (probe.E.rows() == 0 || probe.E.cols() == 0) {
-                                return std::numeric_limits<double>::infinity();
-                            }
-                            const double variance = probe.E(0, 0);
-                            return variance >= 0.0 && std::isfinite(variance)
-                                       ? variance
-                                       : std::numeric_limits<double>::
-                                             infinity();
-                        };
-                    std::vector<detail::ReparametrizationSupportMetric>
-                        support = {
-                            {trust_threshold, imageLocalTrustDistance},
-                        };
-                    if (uncertainty_threshold > 0.0 &&
-                        std::isfinite(uncertainty_threshold)) {
-                        support.push_back({uncertainty_threshold,
-                                           candidatePosteriorVariance});
-                    }
+                    const auto support = fixedPointProposalSupport();
                     return detail::selectUnobservedBandProposalTarget(
                         proposed_positions, preferred_image, support,
                         [&](int, const Eigen::VectorXd& positions) {
@@ -8627,22 +8696,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             }
                             break;
                         }
-                        // A fixed point is a discretization the outer map
-                        // cannot improve. Every proposed image is sampled
-                        // through the rejected-proposal oracle arm while the
-                        // live band remains unchanged. Geometry and posterior
-                        // support rank the next candidate; explicit oracle
-                        // rows authorize the redistribution.
+                        // Redistribution addresses only a measured tangential
+                        // spring defect. The complete proposal must remain in
+                        // the current image-local trust and posterior support;
+                        // missing exact rows are acquired while the live band
+                        // stays unchanged, and the measured force profile
+                        // authorizes the eventual mutation.
                         const int reparam_anchor = ci_active ? fp_ci : -1;
                         std::vector<Eigen::VectorXd> proposed_positions =
                             detail::proposeReparametrizedBand(
                                 path, config, reparam_anchor);
-                        detail::ProposalAcquisitionTarget unobserved_target =
-                            selectFixedPointProposalTarget(
-                                proposed_positions,
-                                /*preferred_image=*/-1);
+                        const auto reparam_support =
+                            fixedPointProposalSupport();
+                        const bool launch_reparam =
+                            detail::shouldLaunchFixedPointReparametrization(
+                                path, proposed_positions, reparam_support,
+                                reparam_anchor);
                         fixed_point_signatures.push_back(signature);
                         band_optimizer.reset();
+                        if (!launch_reparam) {
+                            if (config.verbose && log_rank == 0) {
+                                std::cout
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: redistribution lacks "
+                                       "measured tangential need or GP support"
+                                    << std::endl;
+                            }
+                            break;
+                        }
+                        detail::ProposalAcquisitionTarget unobserved_target =
+                            detail::selectUnobservedBandProposalTarget(
+                                proposed_positions,
+                                fixedPointTpePreferredImage(), reparam_support,
+                                [&](int, const Eigen::VectorXd& positions) {
+                                    return detail::hasPosition(training_obs,
+                                                               positions);
+                                });
                         if (unobserved_target) {
                             pending_fixed_point_acquisition =
                                 std::move(unobserved_target);

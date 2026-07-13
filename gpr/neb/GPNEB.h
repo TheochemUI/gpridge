@@ -1064,6 +1064,19 @@ struct ReparametrizationSupportMetric {
 using ReparametrizationObservationPredicate =
     std::function<bool(int, const Eigen::VectorXd&)>;
 
+/// True when the measured non-climbing band residual is dominated by the
+/// tangential spring component that redistribution can remove.
+[[nodiscard]] bool hasMeasuredReparametrizationNeed(
+    const NEBPath& path, int protected_image = -1);
+
+/// Admit fixed-point redistribution only when it addresses a measured
+/// tangential defect and every proposed image remains in current GP support.
+[[nodiscard]] bool shouldLaunchFixedPointReparametrization(
+    const NEBPath& path,
+    const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    int protected_image = -1);
+
 /// Build a redistributed-band proposal without mutating the accepted path.
 /// The optional anchor remains fixed in the proposal.
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeReparametrizedBand(
