@@ -733,9 +733,12 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     const MMFRunResult& burst, double current_threshold,
     double force_tolerance, bool current_saddle_stencil_certificate)
 {
+    const bool recovery_progress_advanced =
+        burst.force_improving_recovery_advanced ||
+        burst.certified_lower_saddle_advanced;
     return shouldImmediateRereleaseAfterOciRecovery(
-        burst.force_improving_recovery_advanced,
-        burst.trusted_recovery_advanced, burst.newForce, current_threshold,
+        recovery_progress_advanced, burst.trusted_recovery_advanced,
+        burst.newForce, current_threshold,
         force_tolerance, current_saddle_stencil_certificate ||
                              burst.recovery_saddle_certified);
 }
@@ -2604,6 +2607,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     selected_candidate->saddle_certified;
                 result.recovery_saddle_certified =
                     recovery_saddle_certified;
+                result.certified_lower_saddle_advanced =
+                    recovery_saddle_certified &&
+                    detail::isLowerValidSaddleEnergy(
+                        recovery_reference_energy, recovery_saddle_energy,
+                        reactant_E, product_E);
                 if (isRank0()) {
                     std::cout << "[ocineb] burst @ outer hook: "
                               << detail::trustedRecoveryAdvanceDiagnostic(
@@ -3251,13 +3259,19 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 [&](const MMFRunResult& accepted, double threshold) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
-                            << "[ocineb] immediate FI re-lease outer="
+                            << "[ocineb] immediate recovery re-lease outer="
                             << outer_iter << " ci=" << ci_image_idx
                             << " force=" << accepted.newForce
                             << " thr=" << threshold
                             << " tol=" << rerelease_force_tolerance
                             << " trusted="
                             << accepted.trusted_recovery_advanced
+                            << " force_progress="
+                            << accepted.force_improving_recovery_advanced
+                            << " lower_saddle_progress="
+                            << accepted.certified_lower_saddle_advanced
+                            << " saddle_cert="
+                            << accepted.recovery_saddle_certified
                             << std::endl;
                     }
                     auto next = controller->run(path, ci_image_idx, oracle,
