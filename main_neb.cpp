@@ -1876,7 +1876,9 @@ int main(int argc, char** argv)
                               bootstrapOracleSessionFromCheckpoint(
                                   *oracle_session_path_checkpoint, oracle,
                                   config.oracle_evaluation_context,
-                                  *session_owner)
+                                  *session_owner,
+                                  gpr::neb::detail::
+                                      OracleSessionBootstrapScope::FullPath)
                         : 0;
                 if (log_rank == 0) {
                     std::cout

@@ -977,11 +977,18 @@ void throwIfOracleSessionRestartRequested(
     const GPNEBConfig& config, const NEBPath& path,
     int focal_image_index = -1);
 
+enum class OracleSessionBootstrapScope {
+    FocalStencil,
+    FullPath,
+};
+
 [[nodiscard]] int bootstrapOracleSessionFromCheckpoint(
     const NEBOracleSessionCheckpoint& checkpoint, NEBOracle& oracle,
     const std::function<void(const NEBOracleEvaluationContext&)>&
         evaluation_context,
-    ActiveLearningSession& session);
+    ActiveLearningSession& session,
+    OracleSessionBootstrapScope scope =
+        OracleSessionBootstrapScope::FocalStencil);
 
 [[nodiscard]] bool activateOracleTransitionFocalClimbingImage(
     const GPNEBConfig& config, NEBPath& path,
