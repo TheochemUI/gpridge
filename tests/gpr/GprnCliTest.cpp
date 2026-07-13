@@ -145,3 +145,23 @@ TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
     EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
     EXPECT_EQ(config.oracle_transition_focal_image, 2);
 }
+
+TEST(GprnCliTest, OracleSurfaceTransitionRetainsInitializedPath)
+{
+    gpr::neb::NEBOracleSessionCheckpoint initialized;
+    initialized.positions = gpr::EigenMatrix::Zero(4, 6);
+    initialized.focal_image_index = 1;
+
+    auto optimized = initialized;
+    optimized.positions.row(1).array() = 3.0;
+    optimized.focal_image_index = 2;
+
+    OracleSurfaceTransitionPath transition_path;
+    EXPECT_TRUE(transition_path.observe(initialized));
+    EXPECT_FALSE(transition_path.observe(optimized));
+
+    const auto* checkpoint = transition_path.checkpoint();
+    ASSERT_NE(checkpoint, nullptr);
+    EXPECT_TRUE(checkpoint->positions.isApprox(initialized.positions));
+    EXPECT_EQ(checkpoint->focal_image_index, -1);
+}
