@@ -15,6 +15,7 @@
 
 #include <Eigen/Dense>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -104,6 +105,21 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
         return cert;
     }
     return cert;
+}
+
+/// A trusted negative-curvature MMF proposal must reduce the translated-force
+/// residual. Non-finite residuals terminate in every curvature regime. The
+/// strict comparison supplies condition-driven terminality without an
+/// iteration count or a fitted progress tolerance.
+[[nodiscard]] inline bool shouldTerminateDimerRelaxationForLostProgress(
+    double curvature, double current_residual,
+    double proposed_residual) noexcept
+{
+    if (!std::isfinite(current_residual) ||
+        !std::isfinite(proposed_residual)) {
+        return true;
+    }
+    return curvature < 0.0 && !(proposed_residual < current_residual);
 }
 
 /**
