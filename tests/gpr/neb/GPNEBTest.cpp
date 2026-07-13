@@ -9248,21 +9248,17 @@ TEST(GPNEBTest, GlobalLBFGSFirstStepMovesAlongForce)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
-TEST(GPNEBTest, GlobalLBFGSStopsAtCoordinateResolution)
+TEST(GPNEBTest, OieInnerRelaxationStopsAtCoordinateResolution)
 {
-    Eigen::VectorXd r(1), k(1);
-    r << 5.0e-5;
-    k << 1.0;
-    QuadraticBandObjective objective(r, k, 1);
+    Eigen::VectorXd accepted(1), unresolved(1), resolved(1);
+    accepted << 5.0e-5;
+    unresolved << 5.05e-5;
+    resolved << 5.0e-3;
 
-    gpr::neb::detail::GlobalLBFGSOptions options;
-    options.auto_scale = false;
-    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
-
-    EXPECT_FALSE(optimizer.step(objective, 1.0));
-    EXPECT_TRUE(objective.positions().isApprox(r, 0.0));
-    EXPECT_EQ(optimizer.iteration(), 0);
-    EXPECT_EQ(optimizer.historySize(), 0);
+    EXPECT_TRUE(gpr::neb::detail::shouldStopOieInnerAtCoordinateResolution(
+        accepted, unresolved));
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerAtCoordinateResolution(
+        accepted, resolved));
 }
 
 TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
