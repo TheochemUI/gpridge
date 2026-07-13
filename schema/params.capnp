@@ -453,10 +453,10 @@ struct NebMmf {
   useMmf @0 :Bool = false;               # --use-mmf
   triggerForce @1 :Float64 = 0.0;        # --mmf-trigger-force (0 = off)
   triggerFactor @2 :Float64 = 0.31;      # --mmf-trigger-factor (lambda_rel)
-  maxSteps @3 :Int64 = 1000;             # --mmf-max-steps
+  maxSteps @3 :Int64 = 0;                # --mmf-max-steps (0 = condition)
   ciStabilityCount @4 :Int64 = 5;        # --mmf-ci-stability-count
   angleTol @5 :Float64 = 0.85;           # --mmf-angle-tol
-  maxPhases @6 :Int32 = 1000;            # --mmf-max-phases (dimer outer)
+  maxPhases @6 :Int32 = 0;               # --mmf-max-phases (0 = condition)
   maxInnerIter @7 :Int32 = 25;           # --mmf-max-inner-iter (dimer inner)
   maxRotIter @8 :Int32 = 10;             # --mmf-max-rot-iter
   evalImage1 @9 :Bool = true;            # --mmf-eval-image1

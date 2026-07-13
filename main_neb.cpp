@@ -192,10 +192,10 @@ struct CliArgs {
     bool use_mmf = false;               // --use-mmf
     double mmf_trigger_force = 0.0;     // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;   // --mmf-trigger-factor (lambda_rel)
-    long mmf_max_steps = 1000;          // --mmf-max-steps
+    long mmf_max_steps = 0;             // --mmf-max-steps (0 = condition)
     long mmf_ci_stability = 5;          // --mmf-ci-stability-count
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol
-    int mmf_max_phases = 30;            // --mmf-max-phases (dimer outer)
+    int mmf_max_phases = 0;             // --mmf-max-phases (0 = condition)
     int mmf_max_inner_iter = 0;         // --mmf-max-inner-iter (dimer inner)
     int mmf_max_rot_iter = 10;          // --mmf-max-rot-iter
     bool mmf_eval_image1 = true;        // --mmf-eval-image1
