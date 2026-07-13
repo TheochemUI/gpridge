@@ -336,6 +336,23 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
     return tol;
 }
 
+void throwIfOracleSessionRestartRequested(
+    const std::function<bool()>& restart_requested)
+{
+    bool requested = restart_requested && restart_requested();
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        const int local = requested ? 1 : 0;
+        int global = 0;
+        MPI_Allreduce(&local, &global, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+        requested = global != 0;
+    }
+#endif
+    if (requested) throw OracleSessionRestartRequested{};
+}
+
 bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
 {
     const double tol = effectiveModelNoiseTolerance(config);
@@ -3903,7 +3920,8 @@ std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
-        {})
+        {},
+    const std::function<bool()>& session_restart_requested = {})
 {
     const int n_pts = static_cast<int>(points.size());
     std::vector<EvalResult> results(n_pts);
@@ -3964,6 +3982,7 @@ std::vector<EvalResult> parallelEvaluate(
         }
     }
 #endif
+    detail::throwIfOracleSessionRestartRequested(session_restart_requested);
     return results;
 }
 
@@ -4313,7 +4332,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 session->training_obs, path.image(path.numImages() - 1));
         if (!endpoints_restored) {
             std::vector<Eigen::VectorXd> endpoints = {initial, final_state};
-            auto res = parallelEvaluate(endpoints, oracle);
+            auto res = parallelEvaluate(
+                endpoints, oracle, nullptr, {},
+                config.oracle_session_restart_requested);
 
             path.image(0).energy = res[0].energy;
             path.image(0).gradient = res[0].gradient;
@@ -4360,7 +4381,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             pending_idx.push_back(i);
         }
         if (!intermediates.empty()) {
-            auto res = parallelEvaluate(intermediates, oracle);
+            auto res = parallelEvaluate(
+                intermediates, oracle, nullptr, {},
+                config.oracle_session_restart_requested);
             for (int k = 0; k < static_cast<int>(pending_idx.size()); ++k) {
                 const int i = pending_idx[k];
                 path.image(i).energy = res[k].energy;
@@ -7133,7 +7156,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const auto oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
-                    config.oracle_evaluation_context);
+                    config.oracle_evaluation_context,
+                    config.oracle_session_restart_requested);
                 result.oracle_calls +=
                     static_cast<int>(oracle_positions_batch.size());
                 result.oracle_calls_outer +=
@@ -7735,7 +7759,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             }
                             const auto rest_res = parallelEvaluate(
                                 rest_pos, oracle, &rest_ctx,
-                                config.oracle_evaluation_context);
+                                config.oracle_evaluation_context,
+                                config.oracle_session_restart_requested);
                             result.oracle_calls +=
                                 static_cast<int>(rest_targets.size());
                             result.oracle_calls_outer +=
@@ -7828,7 +7853,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     const auto stencil_results = parallelEvaluate(
                         stencil_positions, oracle, &stencil_contexts,
-                        config.oracle_evaluation_context);
+                        config.oracle_evaluation_context,
+                        config.oracle_session_restart_requested);
                     result.oracle_calls +=
                         static_cast<int>(missing_conv_stencil.size());
                     result.oracle_calls_outer +=
@@ -7932,7 +7958,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 }
                                 const auto rest_res = parallelEvaluate(
                                     rest_pos, oracle, &rest_ctx,
-                                    config.oracle_evaluation_context);
+                                    config.oracle_evaluation_context,
+                                    config.oracle_session_restart_requested);
                                 result.oracle_calls += static_cast<int>(
                                     rest_targets.size());
                                 result.oracle_calls_outer += static_cast<int>(
@@ -8163,6 +8190,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                            hook_converged, ci_gp_min_trap);
                 }
+                detail::throwIfOracleSessionRestartRequested(
+                    config.oracle_session_restart_requested);
                 hook_ran = true;
                 hook_added_training =
                     training_obs.R.rows() > pre_hook_training_rows;
@@ -8275,7 +8304,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         const auto stencil_results = parallelEvaluate(
                             stencil_positions, oracle, &stencil_contexts,
-                            config.oracle_evaluation_context);
+                            config.oracle_evaluation_context,
+                            config.oracle_session_restart_requested);
                         result.oracle_calls +=
                             static_cast<int>(hook_missing_stencil.size());
                         result.oracle_calls_outer +=
@@ -9030,7 +9060,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const Eigen::VectorXd saddle_pos =
                     path.image(gp_max_idx).positions;
                 const auto saddle_result =
-                    parallelEvaluate({saddle_pos}, oracle).front();
+                    parallelEvaluate(
+                        {saddle_pos}, oracle, nullptr, {},
+                        config.oracle_session_restart_requested)
+                        .front();
                 const double e_saddle = saddle_result.energy;
                 const Eigen::VectorXd g_saddle = saddle_result.gradient;
                 result.oracle_calls++;
@@ -9113,7 +9146,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pts.push_back(path.image(i).positions);
             }
             if (!pts.empty()) {
-                auto res = parallelEvaluate(pts, oracle);
+                auto res = parallelEvaluate(
+                    pts, oracle, nullptr, {},
+                    config.oracle_session_restart_requested);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -9272,7 +9307,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     pts.push_back(path.image(i).positions);
                 }
-                auto res = parallelEvaluate(pts, oracle);
+                auto res = parallelEvaluate(
+                    pts, oracle, nullptr, {},
+                    config.oracle_session_restart_requested);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -9365,7 +9402,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int idx: to_eval) {
                     pts_to_eval.push_back(path.image(idx).positions);
                 }
-                auto res = parallelEvaluate(pts_to_eval, oracle);
+                auto res = parallelEvaluate(
+                    pts_to_eval, oracle, nullptr, {},
+                    config.oracle_session_restart_requested);
                 for (int i = 0; i < static_cast<int>(to_eval.size()); ++i) {
                     int idx = to_eval[i];
                     path.image(idx).energy = res[i].energy;
