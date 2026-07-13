@@ -61,6 +61,12 @@ enum class NEBMode {
 };
 
 /**
+ * @brief Oracle function: positions -> (energy, gradient).
+ */
+using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
+    const Eigen::VectorXd& positions)>;
+
+/**
  * @brief Posterior variance estimator: positions -> scalar predictive
  *        variance of the energy (or any monotonic proxy for "how uncertain
  *        is my current surrogate at these positions"). Consumed by
@@ -91,6 +97,11 @@ struct NEBOracleOptimizationOutcome {
     bool true_pes_certified = false;
     bool certified_lower_saddle = false;
     bool converged = false;
+};
+
+struct NEBOracleSessionCheckpoint {
+    EigenMatrix positions;
+    int focal_image_index = -1;
 };
 
 [[nodiscard]] bool oracleContextRequestsAdaptiveSo3(
@@ -196,10 +207,11 @@ struct GPNEBConfig {
     // surface changes. GPNEB checks this collectively after oracle batches
     // and before retaining the returned observations.
     std::function<bool()> oracle_session_restart_requested;
-    // Geometry checkpoint for a clean oracle-surface transition. The driver
-    // may seed the replacement GP session from these path positions without
-    // mixing observations from two physical oracle surfaces.
-    std::function<void(const EigenMatrix&)> oracle_session_path_checkpoint;
+    // Path checkpoint for a clean oracle-surface transition. The focal image
+    // identifies the saddle neighborhood whose force stencil conditions the
+    // replacement GP without mixing observations from two oracle surfaces.
+    std::function<void(const NEBOracleSessionCheckpoint&)>
+        oracle_session_path_checkpoint;
     int max_outer_iter = 50;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
@@ -958,7 +970,14 @@ void throwIfOracleSessionRestartRequested(
     const std::function<bool()>& restart_requested);
 
 [[nodiscard]] bool publishOracleSessionPathCheckpoint(
-    const GPNEBConfig& config, const NEBPath& path);
+    const GPNEBConfig& config, const NEBPath& path,
+    int focal_image_index = -1);
+
+[[nodiscard]] int bootstrapOracleSessionFromCheckpoint(
+    const NEBOracleSessionCheckpoint& checkpoint, NEBOracle& oracle,
+    const std::function<void(const NEBOracleEvaluationContext&)>&
+        evaluation_context,
+    ActiveLearningSession& session);
 
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);
@@ -1687,12 +1706,6 @@ struct GPNEBResult {
                oracle_calls_outer;
     }
 };
-
-/**
- * @brief Oracle function: positions -> (energy, gradient).
- */
-using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
-    const Eigen::VectorXd& positions)>;
 
 /**
  * @brief Run GP-accelerated NEB.

@@ -113,13 +113,15 @@ MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
 }
 
 bool installOracleSessionPathCheckpoint(
-    gpr::neb::GPNEBConfig& config, const gpr::EigenMatrix& checkpoint)
+    gpr::neb::GPNEBConfig& config,
+    const gpr::neb::NEBOracleSessionCheckpoint& checkpoint)
 {
-    if (checkpoint.rows() < 2 || checkpoint.cols() <= 0 ||
-        !checkpoint.allFinite()) {
+    if (checkpoint.positions.rows() < 2 ||
+        checkpoint.positions.cols() <= 0 ||
+        !checkpoint.positions.allFinite()) {
         return false;
     }
-    config.initial_path = checkpoint;
+    config.initial_path = checkpoint.positions;
     config.has_initial_path = true;
     return true;
 }
@@ -1605,10 +1607,11 @@ int main(int argc, char** argv)
             adaptive_so3_session->observeOptimizationOutcome(outcome);
         };
     auto oracle_session_path_checkpoint =
-        std::make_shared<gpr::EigenMatrix>();
+        std::make_shared<gpr::neb::NEBOracleSessionCheckpoint>();
     config.oracle_session_path_checkpoint =
-        [oracle_session_path_checkpoint](const gpr::EigenMatrix& positions) {
-            *oracle_session_path_checkpoint = positions;
+        [oracle_session_path_checkpoint](
+            const gpr::neb::NEBOracleSessionCheckpoint& checkpoint) {
+            *oracle_session_path_checkpoint = checkpoint;
         };
     if (adaptive_so3_transition_enabled) {
         config.oracle_session_restart_requested = [adaptive_so3_session] {
@@ -1866,6 +1869,14 @@ int main(int argc, char** argv)
                 oracle_noise_updates_enabled = true;
                 oracle = make_oracle();
                 session_owner = make_session();
+                const int bootstrap_oracle_calls =
+                    path_checkpoint_installed
+                        ? gpr::neb::detail::
+                              bootstrapOracleSessionFromCheckpoint(
+                                  *oracle_session_path_checkpoint, oracle,
+                                  config.oracle_evaluation_context,
+                                  *session_owner)
+                        : 0;
                 if (log_rank == 0) {
                     std::cout
                         << "[gprn] adaptive SO3 selected one averaged oracle "
@@ -1877,7 +1888,9 @@ int main(int argc, char** argv)
                                 ? " from the preserved path checkpoint"
                                 : " from the endpoint interpolation")
                         << " (prior_oracle_calls="
-                        << oracle_session_transition_calls << ")\n";
+                        << oracle_session_transition_calls
+                        << ", transition_bootstrap_oracle_calls="
+                        << bootstrap_oracle_calls << ")\n";
                 }
             }
         }
