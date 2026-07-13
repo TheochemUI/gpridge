@@ -6230,6 +6230,19 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         gpr::neb::MMFStatus::Skipped, /*force_improved=*/false,
         /*adaptive_threshold_seeded=*/true,
         gpr::neb::MMFRejectKind::UncertifiedPath));
+    // True-PES recovery portfolio exhaustion must not pure-lock (Baker 05).
+    EXPECT_FALSE(gpr::neb::detail::shouldPureLockAfterMmfReject(
+        gpr::neb::MMFStatus::Skipped, /*force_improved=*/false,
+        /*adaptive_threshold_seeded=*/true,
+        gpr::neb::MMFRejectKind::RecoveryPortfolioExhausted));
+    EXPECT_TRUE(gpr::neb::detail::isRecoveryPortfolioExhaustedReject(
+        /*recovery_selection_exhausted=*/true, /*accepted_candidates=*/0));
+    EXPECT_FALSE(gpr::neb::detail::isRecoveryPortfolioExhaustedReject(
+        /*recovery_selection_exhausted=*/true, /*accepted_candidates=*/1));
+    EXPECT_TRUE(gpr::neb::detail::isTruePesRecoverySaddleEnergyCertified(
+        /*true_energy=*/1.0, /*reactant_energy=*/0.0, /*product_energy=*/0.1));
+    EXPECT_FALSE(gpr::neb::detail::isTruePesRecoverySaddleEnergyCertified(
+        /*true_energy=*/-0.5, /*reactant_energy=*/0.0, /*product_energy=*/0.1));
 }
 
 TEST(OCINEBControllerTest, MmfLeaseIgnoresModelNoiseRaisedTolerance)
@@ -7868,8 +7881,9 @@ TEST(OCINEBControllerTest,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
 
-    // Without pure-lock, ordinary certified handoff paths apply.
-    EXPECT_FALSE(shouldLeaseAfterExhaustedQuietStall(
+    // RecoveryPortfolioExhausted skips pure-lock; quiet-stall still re-leases
+    // so Baker 05 is not frozen after an uncertified portfolio.
+    EXPECT_TRUE(shouldLeaseAfterExhaustedQuietStall(
         /*pure_reject_lock=*/false,
         /*exhausted_recovery_reject_applies=*/true,
         /*oie_quiet_handoff_stalled=*/true,
@@ -7887,6 +7901,32 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
+}
+
+TEST(OCINEBControllerTest, TruePesCertifiedLowerEnergySelectsRecoveryPhase)
+{
+    // Force does not improve, but true-PES certified lower valid saddle energy
+    // is an accepted recovery (classifyMmfRecovery lower_valid path). Uncertified
+    // lower energy alone is not.
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-1.2, /*recovery_force=*/2.0,
+         /*displacement=*/0.05, /*saddle_energy=*/0.25,
+         /*saddle_certified=*/true},
+        {/*phase=*/1, /*curvature=*/-0.5, /*recovery_force=*/2.1,
+         /*displacement=*/0.05, /*saddle_energy=*/0.20,
+         /*saddle_certified=*/false},
+    };
+    gpr::neb::detail::MmfRecoverySelectionStats stats;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.8, /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.5,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.40,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.05, &stats),
+              0);
+    EXPECT_EQ(stats.certified_lower_energy_candidates, 1);
+    EXPECT_EQ(stats.uncertified_lower_energy_candidates, 1);
+    EXPECT_EQ(stats.accepted_candidates, 1);
 }
 
 TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)

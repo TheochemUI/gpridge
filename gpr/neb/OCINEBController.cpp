@@ -627,8 +627,26 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
     // 02: alignment~0 under thr, then pure_lock+rejected_seed for 100 outers).
     // Keep the rejected-seed geometry guard; do not hard-lock the lease.
     if (reject_kind == MMFRejectKind::UncertifiedPath) return false;
+    // Recovery portfolio exhausted after true-PES scoring: soft-block + seed
+    // geometry + exhausted_recovery gate; pure-lock freezes re-lease above thr
+    // (Baker 05: 4 uncertified phases → pure_lock forever).
+    if (reject_kind == MMFRejectKind::RecoveryPortfolioExhausted) return false;
     // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
+}
+
+bool isRecoveryPortfolioExhaustedReject(bool recovery_selection_exhausted,
+                                        int accepted_candidates)
+{
+    return recovery_selection_exhausted && accepted_candidates == 0;
+}
+
+bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
+                                            double reactant_energy,
+                                            double product_energy)
+{
+    return isTruePesSaddleEnergyCandidate(true_energy, reactant_energy,
+                                          product_energy);
 }
 
 bool isMmfAdaptiveThresholdSeeded(double current_threshold)
@@ -660,10 +678,12 @@ bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
     // recovery portfolio does not immediately re-fire. Quiet-stall after that
     // block is a different certificate: OIE has already spent a quiet budget
     // without residual progress, so MMF is the only remaining action.
-    return pure_reject_lock && exhausted_recovery_reject_applies &&
-           oie_quiet_handoff_stalled && oie_acquisition_quiet &&
-           current_chain_certificate && ci_posterior_confident &&
-           ci_is_energy_maximum;
+    // pure_reject_lock is optional: RecoveryPortfolioExhausted deliberately
+    // skips pure-lock, and quiet-stall must still re-open the lease.
+    (void)pure_reject_lock;
+    return exhausted_recovery_reject_applies && oie_quiet_handoff_stalled &&
+           oie_acquisition_quiet && current_chain_certificate &&
+           ci_posterior_confident && ci_is_energy_maximum;
 }
 
 PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
@@ -2356,37 +2376,64 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     } else {
         // Alignment failure or step-budget exhaustion: recover through the
-        // negative-curvature phase that gives the largest accepted NEB-force
-        // improvement. Curvature is the saddle-mode filter; the handback
-        // objective is force progress on the chain.
+        // negative-curvature phase that gives the largest accepted force
+        // improvement under true-PES certificates. Curvature is the
+        // saddle-mode filter; acceptance uses true oracle E/F, not dimer-
+        // internal energies alone (Baker 05: all phases uncertified_lower).
         std::vector<detail::MmfRecoveryCandidate> recovery_candidates;
         recovery_candidates.reserve(history.size());
+        // Cache true-oracle (E, G) per accepted phase for handback commit.
+        std::vector<Eigen::VectorXd> true_phase_grad(history.size());
+        std::vector<double> true_phase_energy(
+            static_cast<std::size_t>(history.size()),
+            std::numeric_limits<double>::quiet_NaN());
+        const double reactant_E = path.image(0).energy;
+        const double product_E = path.image(path.numImages() - 1).energy;
         for (int h = 0; h < static_cast<int>(history.size()); ++h) {
             const auto& phase = history[h];
             if (!std::isfinite(phase.curvature) || !(phase.curvature < 0.0)) {
                 continue;
             }
             const Eigen::VectorXd phase_pos = coordToFlat(phase.position);
-            const Eigen::VectorXd phase_grad = coordToFlat(phase.gradient);
             if (phase_pos.size() != savedPositions.size() ||
                 phase_pos.size() == 0) {
                 continue;
             }
             const double phase_disp =
                 emdDistance(phase_pos, savedPositions, session.atoms_config);
+            // True-PES evaluation: proposal from dimer trajectory, certificate
+            // from the oracle. Replaces dimer-internal phase energy/gradient
+            // for recovery scoring and optional handback.
+            double true_E = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd true_G;
+            try {
+                const auto true_eval = oracle(phase_pos);
+                true_E = true_eval.first;
+                true_G = true_eval.second;
+                ++result.oracle_calls;
+            } catch (...) {
+                // Fall back to dimer phase bookkeeping if the oracle fails.
+                true_E = phase.energy + e0;
+                true_G = coordToFlat(phase.gradient);
+            }
+            if (!std::isfinite(true_E) || true_G.size() != phase_pos.size()) {
+                true_E = phase.energy + e0;
+                true_G = coordToFlat(phase.gradient);
+            }
+            true_phase_energy[static_cast<std::size_t>(h)] = true_E;
+            true_phase_grad[static_cast<std::size_t>(h)] = true_G;
             const double phase_neb_force = [&]() {
                 detail::ScopedImageState restore(path, ci_image_idx);
                 path.image(ci_image_idx).positions = phase_pos;
-                path.image(ci_image_idx).energy = phase.energy + e0;
-                path.image(ci_image_idx).gradient = phase_grad;
+                path.image(ci_image_idx).energy = true_E;
+                path.image(ci_image_idx).gradient = true_G;
                 path.image(ci_image_idx).evaluated = true;
                 path.computeNEBForces();
                 return path.nebForce(ci_image_idx).norm();
             }();
             const double phase_raw_force =
-                phase_grad.size() > 0
-                    ? phase_grad.norm()
-                    : std::numeric_limits<double>::infinity();
+                true_G.size() > 0 ? true_G.norm()
+                                  : std::numeric_limits<double>::infinity();
             // Best residual at the phase (min of NEB and raw). Baseline is
             // max(pre_neb, pre_raw); a phase that improves either metric can
             // beat that bar. NEB-only scoring rejected Baker 05 recoveries
@@ -2402,12 +2449,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                         ? std::min(phase_recovery_force, phase_raw_force)
                         : phase_raw_force;
             }
-            recovery_candidates.push_back({/*phase=*/h,
-                                           /*curvature=*/phase.curvature,
-                                           /*recovery_force=*/phase_recovery_force,
-                                           /*displacement=*/phase_disp,
-                                           /*saddle_energy=*/phase.energy + e0,
-                                           /*saddle_certified=*/false});
+            const bool phase_saddle_certified =
+                detail::isTruePesRecoverySaddleEnergyCertified(
+                    true_E, reactant_E, product_E);
+            recovery_candidates.push_back(
+                {/*phase=*/h,
+                 /*curvature=*/phase.curvature,
+                 /*recovery_force=*/phase_recovery_force,
+                 /*displacement=*/phase_disp,
+                 /*saddle_energy=*/true_E,
+                 /*saddle_certified=*/phase_saddle_certified});
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
@@ -2418,8 +2469,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
             recovery_candidates, recovery_baseline, recovery_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst,
-            recovery_reference_energy, path.image(0).energy,
-            path.image(path.numImages() - 1).energy,
+            recovery_reference_energy, reactant_E, product_E,
             &recovery_selection_stats,
             /*allow_directional_out_of_trust_recovery=*/true);
         has_cached_mode_ = false;
@@ -2427,7 +2477,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
         if (recovery_phase < 0) {
             result.recovery_selection_exhausted =
-                recovery_selection_stats.accepted_candidates == 0;
+                detail::isRecoveryPortfolioExhaustedReject(
+                    /*recovery_selection_exhausted=*/true,
+                    recovery_selection_stats.accepted_candidates);
+            if (result.recovery_selection_exhausted) {
+                result.reject_kind =
+                    MMFRejectKind::RecoveryPortfolioExhausted;
+            }
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
@@ -2459,6 +2515,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                  .uncertified_lower_energy_candidates
                           << ", accepted="
                           << recovery_selection_stats.accepted_candidates
+                          << ", true_oracle_phases="
+                          << recovery_candidates.size()
                           << "), restored "
                           << "CI position" << std::endl;
             }
@@ -2466,7 +2524,21 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const atmd::AtomicDimer::DimerPhaseRecord& best =
                 history[recovery_phase];
             const Eigen::VectorXd best_pos = coordToFlat(best.position);
-            const Eigen::VectorXd best_grad = coordToFlat(best.gradient);
+            // Prefer true-oracle gradient when available for the selected phase.
+            Eigen::VectorXd best_grad =
+                (recovery_phase >= 0 &&
+                 recovery_phase < static_cast<int>(true_phase_grad.size()) &&
+                 true_phase_grad[static_cast<std::size_t>(recovery_phase)]
+                         .size() == best_pos.size())
+                    ? true_phase_grad[static_cast<std::size_t>(recovery_phase)]
+                    : coordToFlat(best.gradient);
+            const double best_true_E =
+                (recovery_phase >= 0 &&
+                 recovery_phase < static_cast<int>(true_phase_energy.size()) &&
+                 std::isfinite(
+                     true_phase_energy[static_cast<std::size_t>(recovery_phase)]))
+                    ? true_phase_energy[static_cast<std::size_t>(recovery_phase)]
+                    : best.energy + e0;
             const auto selected_candidate = std::find_if(
                 recovery_candidates.begin(), recovery_candidates.end(),
                 [recovery_phase](const detail::MmfRecoveryCandidate& c) {
@@ -2506,7 +2578,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 }
             } else {
                 path.image(ci_image_idx).positions = best_pos;
-                path.image(ci_image_idx).energy = best.energy + e0;
+                path.image(ci_image_idx).energy = best_true_E;
                 path.image(ci_image_idx).gradient = best_grad;
                 path.image(ci_image_idx).evaluated = true;
                 result.newForce = best_force;
@@ -2526,6 +2598,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 // (isMinModeAngleCertified).
                 result.min_mode_angle_certified = false;
                 result.final_mode_curvature = best.curvature;
+                const bool recovery_saddle_certified =
+                    selected_candidate != recovery_candidates.end() &&
+                    selected_candidate->saddle_certified;
                 if (isRank0()) {
                     std::cout << "[ocineb] burst @ outer hook: "
                               << detail::trustedRecoveryAdvanceDiagnostic(
@@ -2534,10 +2609,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                      recovery_baseline, recovery_neb_force,
                                      pre_force, best_force,
                                      recovery_reference_energy,
-                                     recovery_saddle_energy,
-                                     path.image(0).energy,
-                                     path.image(path.numImages() - 1).energy,
-                                     result.min_mode_angle_certified)
+                                     recovery_saddle_energy, reactant_E,
+                                     product_E, recovery_saddle_certified)
                               << std::endl;
                 }
             }
