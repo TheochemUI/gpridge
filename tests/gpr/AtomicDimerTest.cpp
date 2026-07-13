@@ -3155,5 +3155,26 @@ TEST(DimerRelaxationCycleCertificateTest,
     EXPECT_FALSE(empty_prec.terminate);
 }
 
+TEST(DimerRelaxationProgressCertificateTest,
+     NegativeCurvatureRequiresStrictResidualDescent)
+{
+    EXPECT_FALSE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/1.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/2.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/3.0));
+
+    EXPECT_FALSE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/3.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/std::numeric_limits<double>::infinity()));
+}
+
 } /* namespace tests */
 } /* namespace gpr */
