@@ -7390,9 +7390,9 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
 TEST(OCINEBControllerTest,
      PostRejectSoftQuietStallKeepsAdaptiveThreshold)
 {
-    // After a pure restore-reject, a quiet non-improvement at wall-scale
-    // force must not re-lease MMF. Soft quiet reopens only under the backoff
-    // bar; true freeze still uses band_information_exhausted.
+    // A quiet non-improvement at wall-scale force must not re-lease MMF.
+    // Noise-floor exhaustion can waive the adaptive bar only when the current
+    // chain carries a true-oracle certificate.
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
@@ -7433,13 +7433,20 @@ TEST(OCINEBControllerTest,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
-    // Noise-floor exhaustion still leases above the bar (arm=none freeze).
-    EXPECT_TRUE(controller.shouldTrigger(
+    EXPECT_FALSE(controller.shouldTrigger(
         quiet_stalled_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
         rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/true,
         /*oie_acquisition_quiet=*/true));
+    EXPECT_TRUE(controller.shouldTrigger(
+        quiet_stalled_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/false, /*trap_detected=*/false,
+        rejected_ntrain + 2, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true));
 }
 
 TEST(OCINEBControllerTest,
