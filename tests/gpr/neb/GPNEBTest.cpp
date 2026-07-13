@@ -4230,6 +4230,57 @@ TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
                                  /*force_tolerance=*/0.05));
 }
 
+TEST(GPNEBTest, ForceComponentRmsConvertsToSelectedConvergenceNorm)
+{
+    using gpr::ConvergenceNormType;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
+                         0.01, /*degrees_of_freedom=*/25,
+                         ConvergenceNormType::L2_NORM),
+                     0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
+                         0.01, /*degrees_of_freedom=*/48,
+                         ConvergenceNormType::LINF_NORM),
+                     0.01);
+    EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
+                         0.01, /*degrees_of_freedom=*/48,
+                         ConvergenceNormType::MAX_FORCE_ON_ATOM),
+                     std::sqrt(3.0) * 0.01);
+}
+
+TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
+{
+    using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
+    gpr::neb::AdaptiveSo3SessionPolicy session(
+        /*path_geometry_so3_sensitive=*/false,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48, gpr::ConvergenceNormType::L2_NORM);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.force_quality = true;
+    context.posterior_acquisition = true;
+
+    session.setEvaluationContext(context);
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
+    session.observeForceComponentRms(0.005);
+    EXPECT_FALSE(session.restartRequested());
+
+    // A low sample at one geometry does not suppress a later TPE probe.
+    session.setEvaluationContext({});
+    session.setEvaluationContext(context);
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
+
+    // Baker09 has 16 atoms: its observed per-component scatter maps above
+    // the L2 force resolution used by the MMF saddle search.
+    session.observeForceComponentRms(0.0152058);
+    EXPECT_TRUE(session.restartRequested());
+    EXPECT_GT(session.triggerForceNoise(), 0.0514221);
+
+    session.beginAveragedSession();
+    EXPECT_FALSE(session.restartRequested());
+    session.setEvaluationContext({});
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::Averaged);
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
     auto positions = [](std::initializer_list<double> values) {
