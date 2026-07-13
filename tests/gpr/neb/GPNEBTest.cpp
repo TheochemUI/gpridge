@@ -7364,6 +7364,53 @@ TEST(OCINEBControllerTest,
         /*exhausted_recovery_reject_active=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     ExhaustedQuietStallReleasesPureLockAboveAdaptiveBar)
+{
+    using gpr::neb::detail::shouldLeaseAfterExhaustedQuietStall;
+
+    // Deadlock class from Baker 03: pure_lock + exhausted recovery, residual
+    // above thr, OIE quiet-stalled with a current-chain certificate.
+    EXPECT_TRUE(shouldLeaseAfterExhaustedQuietStall(
+        /*pure_reject_lock=*/true,
+        /*exhausted_recovery_reject_applies=*/true,
+        /*oie_quiet_handoff_stalled=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*current_chain_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+
+    // Still needs quiet stall — mere quiet without stall keeps backoff.
+    EXPECT_FALSE(shouldLeaseAfterExhaustedQuietStall(
+        /*pure_reject_lock=*/true,
+        /*exhausted_recovery_reject_applies=*/true,
+        /*oie_quiet_handoff_stalled=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*current_chain_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+
+    // Without pure-lock, ordinary certified handoff paths apply.
+    EXPECT_FALSE(shouldLeaseAfterExhaustedQuietStall(
+        /*pure_reject_lock=*/false,
+        /*exhausted_recovery_reject_applies=*/true,
+        /*oie_quiet_handoff_stalled=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*current_chain_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+
+    // Without exhausted recovery, residual-progress pure-lock path applies.
+    EXPECT_FALSE(shouldLeaseAfterExhaustedQuietStall(
+        /*pure_reject_lock=*/true,
+        /*exhausted_recovery_reject_applies=*/false,
+        /*oie_quiet_handoff_stalled=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*current_chain_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+}
+
 TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)
 {
     using gpr::neb::detail::exhaustedRecoveryRejectAppliesToCi;
