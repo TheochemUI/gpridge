@@ -4321,6 +4321,69 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Averaged);
 }
 
+TEST(GPNEBTest,
+     AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
+{
+    using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
+    gpr::neb::AdaptiveSo3SessionPolicy session(
+        /*path_geometry_so3_sensitive=*/false,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.force_quality = true;
+    context.minimum_mode_search = true;
+
+    session.setEvaluationContext(context);
+    ASSERT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
+    session.observeForceComponentRms(0.0281);
+    ASSERT_TRUE(session.restartRequested());
+
+    gpr::neb::NEBOracleOptimizationOutcome outcome;
+    outcome.force_before = 11.2751;
+    outcome.force_after = 5.2375;
+    outcome.true_pes_certified = true;
+    session.observeOptimizationOutcome(outcome);
+
+    EXPECT_FALSE(session.restartRequested());
+    session.setEvaluationContext(context);
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::Raw);
+}
+
+TEST(GPNEBTest,
+     AdaptiveSo3SessionReprobesWhenRecoveryFallsInsideScatter)
+{
+    using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
+    gpr::neb::AdaptiveSo3SessionPolicy session(
+        /*path_geometry_so3_sensitive=*/false,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.force_quality = true;
+    context.minimum_mode_search = true;
+
+    session.setEvaluationContext(context);
+    session.observeForceComponentRms(0.0281);
+    gpr::neb::NEBOracleOptimizationOutcome outcome;
+    outcome.force_before = 11.2751;
+    outcome.force_after = 5.2375;
+    outcome.true_pes_certified = true;
+    session.observeOptimizationOutcome(outcome);
+    ASSERT_EQ(session.evaluationMode(), EvaluationMode::Raw);
+
+    outcome.force_before = 0.743431;
+    outcome.force_after = 0.724227;
+    session.observeOptimizationOutcome(outcome);
+    EXPECT_FALSE(session.restartRequested());
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
+
+    session.observeForceComponentRms(0.0279);
+    ASSERT_TRUE(session.restartRequested());
+    outcome.force_before = 0.724227;
+    outcome.force_after = 0.718;
+    session.observeOptimizationOutcome(outcome);
+    EXPECT_TRUE(session.restartRequested());
+}
+
 TEST(GPNEBTest, OracleSessionRestartGuardRaisesTypedTransition)
 {
     std::function<bool()> restart_requested = [] { return false; };
