@@ -1587,6 +1587,11 @@ int main(int argc, char** argv)
             }
             adaptive_so3_session->setEvaluationContext(context);
         };
+    config.oracle_optimization_outcome =
+        [adaptive_so3_session](
+            const gpr::neb::NEBOracleOptimizationOutcome& outcome) {
+            adaptive_so3_session->observeOptimizationOutcome(outcome);
+        };
     if (adaptive_so3_transition_enabled) {
         config.oracle_session_restart_requested = [adaptive_so3_session] {
             return adaptive_so3_session->restartRequested();
