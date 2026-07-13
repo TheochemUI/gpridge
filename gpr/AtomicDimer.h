@@ -45,6 +45,15 @@ namespace atmd {
 [[nodiscard]] bool shouldLogDimerFinalState(
     gpr::Index_t debug_level) noexcept;
 
+/// Nonpositive phase limits leave termination to the dimer's convergence,
+/// cycle, curvature, trust, and alignment certificates. Positive limits are
+/// explicit caller budgets.
+[[nodiscard]] inline bool dimerPhaseBudgetAllows(
+    gpr::Index_t phase, gpr::Index_t limit) noexcept
+{
+    return limit <= 0 || phase < limit;
+}
+
 /// Kind of repeated-state terminal certificate for condition-driven dimer
 /// inner relaxation. No iteration count or fitted tolerance is involved:
 /// the map either returns to the current geometry (period-one) or to the

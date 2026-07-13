@@ -2206,6 +2206,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const bool found_saddle_mode = (best_phase >= 0 && best_curv < 0.0);
     const bool hit_step_budget =
+        cfg_.max_steps > 0 &&
         dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps);
 
     const double helped_emd_disp =
