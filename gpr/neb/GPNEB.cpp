@@ -759,6 +759,12 @@ bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
     return shouldScheduleOiePathMotionReparam(config, hook_moved_chain);
 }
 
+bool shouldQueueOieHookReparamCandidate(
+    bool proposal_moves_band, bool all_candidate_images_observed) noexcept
+{
+    return proposal_moves_band && all_candidate_images_observed;
+}
+
 bool gpInnerIterationAllowed(int inner_iteration, int configured_limit)
 {
     return gpr::iterationAllowedByLimit(inner_iteration, configured_limit);
@@ -4860,10 +4866,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     case detail::OieRelaxationRestartSource::CurrentPath:
                         break;
                 }
-                // A retained hook motion can leave its neighbours poorly
-                // distributed. Build the redistribution as a trial band;
-                // oracle acquisition and measured-force acceptance below own
-                // every mutation of the accepted path.
+                // Hook redistribution is opportunistic: it may reorganize
+                // exact-supported images, but it does not open an acquisition
+                // campaign away from the measured path. Fixed-point recovery
+                // owns deliberate support expansion for a stalled band.
                 if (hook_reparam_pending) {
                     const Eigen::VectorXd current_signature =
                         interiorPositionSignature();
@@ -4878,6 +4884,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             detail::proposeReparametrizedBand(
                                 path, config, hook_reparam_anchor_idx);
                         bool proposal_moves_band = false;
+                        bool all_candidate_images_observed = true;
                         for (int i = 1; i < path.numImages() - 1; ++i) {
                             proposal_moves_band =
                                 proposal_moves_band ||
@@ -4885,8 +4892,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     path.image(i).positions,
                                     proposed_positions[static_cast<std::size_t>(
                                         i)]);
+                            all_candidate_images_observed =
+                                all_candidate_images_observed &&
+                                detail::hasPosition(
+                                    training_obs,
+                                    proposed_positions[static_cast<std::size_t>(
+                                        i)]);
                         }
-                        if (proposal_moves_band) {
+                        if (detail::shouldQueueOieHookReparamCandidate(
+                                proposal_moves_band,
+                                all_candidate_images_observed)) {
                             pending_fixed_point_source_signature =
                                 current_signature;
                             pending_fixed_point_candidate_positions =
