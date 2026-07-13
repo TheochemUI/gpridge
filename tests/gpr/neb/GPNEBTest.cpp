@@ -262,6 +262,19 @@ TEST(GPNEBConfigTest, HookReparamIsExplicitConfiguration)
         cfg, /*hook_moved_chain=*/true));
 }
 
+TEST(GPNEBConfigTest, HookReparamQueuesOnlyOracleSupportedRedistribution)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldQueueOieHookReparamCandidate(
+        /*proposal_moves_band=*/true,
+        /*all_candidate_images_observed=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldQueueOieHookReparamCandidate(
+        /*proposal_moves_band=*/true,
+        /*all_candidate_images_observed=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldQueueOieHookReparamCandidate(
+        /*proposal_moves_band=*/false,
+        /*all_candidate_images_observed=*/true));
+}
+
 TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
 {
     gpr::InputParameters params;
