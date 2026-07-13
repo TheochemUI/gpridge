@@ -43,6 +43,69 @@ namespace atmd {
 [[nodiscard]] bool shouldLogDimerFinalState(
     gpr::Index_t debug_level) noexcept;
 
+/// Kind of repeated-state terminal certificate for condition-driven dimer
+/// inner relaxation. No iteration count or fitted tolerance is involved:
+/// the map either returns to the current geometry (period-one) or to the
+/// preceding geometry (period-two) at coordinate resolution.
+enum class DimerRelaxationCycleKind : std::uint8_t {
+    None = 0,
+    PeriodOne = 1,
+    PeriodTwo = 2,
+};
+
+/// Decision produced by ~certifyDimerRelaxationCycle~. When ~terminate~ is
+/// true the inner relaxation must stop and expose the retained geometry to
+/// the outer oracle/refit loop via the stored stop point.
+struct DimerRelaxationCycleCertificate {
+    bool terminate = false;
+    DimerRelaxationCycleKind kind = DimerRelaxationCycleKind::None;
+    /// True: retain the current geometry. False (period-two only): retain
+    /// the preceding cycle member, which coincides with the proposal.
+    bool retain_current = true;
+};
+
+/// Coordinate-resolution geometry identity for dimer cycle certificates.
+/// Matches the GPNEB ~positionsCoincide~ threshold: squared Euclidean
+/// residual of 1e-12 on the flattened coordinate matrix.
+[[nodiscard]] inline bool dimerGeometriesCoincide(const gpr::Coord& a,
+                                                  const gpr::Coord& b) noexcept
+{
+    if (a.rows() != b.rows() || a.cols() != b.cols() || a.size() == 0) {
+        return false;
+    }
+    return (a - b).squaredNorm() <= 1e-12;
+}
+
+/// Terminal certificate for a condition-driven dimer relaxation step.
+/// ~proposed~ is the map image of ~current~. ~preceding~ is the geometry
+/// accepted on the previous inner step (null/empty on the first step).
+/// ~force_*~ are surrogate force scales (max abs component) used only to
+/// choose the lower-force member of a period-two cycle; ties keep current.
+[[nodiscard]] inline DimerRelaxationCycleCertificate
+certifyDimerRelaxationCycle(const gpr::Coord& current,
+                            const gpr::Coord& proposed,
+                            const gpr::Coord* preceding,
+                            double force_current,
+                            double force_preceding) noexcept
+{
+    DimerRelaxationCycleCertificate cert;
+    if (dimerGeometriesCoincide(proposed, current)) {
+        cert.terminate = true;
+        cert.kind = DimerRelaxationCycleKind::PeriodOne;
+        cert.retain_current = true;
+        return cert;
+    }
+    if (preceding != nullptr && preceding->size() != 0 &&
+        dimerGeometriesCoincide(proposed, *preceding)) {
+        cert.terminate = true;
+        cert.kind = DimerRelaxationCycleKind::PeriodTwo;
+        // Strict < keeps the current member on equal force (stable choice).
+        cert.retain_current = !(force_preceding < force_current);
+        return cert;
+    }
+    return cert;
+}
+
 /**
  * @brief Atomic dimer
  */
