@@ -4204,6 +4204,22 @@ TEST(GPNEBTest, AdaptiveSo3PolicyUsesObservedForceNoiseAtCertificateScale)
                                  /*force_tolerance=*/0.05));
 }
 
+TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
+{
+    const gpr::neb::AdaptiveSo3Policy policy(false);
+    gpr::neb::NEBOracleEvaluationContext context;
+    context.posterior_acquisition = true;
+
+    // Zero denotes that no orientation-scatter sample exists. The first
+    // posterior acquisition establishes the force-noise scale.
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.0,
+                                 /*force_tolerance=*/0.05));
+    EXPECT_FALSE(policy.shouldUse(context, /*force_noise_rms=*/0.04,
+                                  /*force_tolerance=*/0.05));
+    EXPECT_TRUE(policy.shouldUse(context, /*force_noise_rms=*/0.06,
+                                 /*force_tolerance=*/0.05));
+}
+
 TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
 {
     auto positions = [](std::initializer_list<double> values) {
