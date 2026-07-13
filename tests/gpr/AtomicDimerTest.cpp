@@ -3065,5 +3065,95 @@ TEST_F(AtomicDimerTest,
     EXPECT_EQ(orient_previous.size(), 0);
 }
 
+TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
+{
+    gpr::Coord current(1, 3);
+    current << 0.0681049, 0.0, 0.0;
+    const gpr::Coord proposed = current;
+
+    const auto cert = atmd::certifyDimerRelaxationCycle(
+        current, proposed, /*preceding=*/nullptr, /*force_current=*/0.1,
+        /*force_preceding=*/0.2);
+
+    EXPECT_TRUE(cert.terminate);
+    EXPECT_EQ(cert.kind, atmd::DimerRelaxationCycleKind::PeriodOne);
+    EXPECT_TRUE(cert.retain_current);
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     PeriodTwoSelectsLowerForceMember)
+{
+    // Baker03-style two-state relaxation: distances 0.0681049 <-> 0.0703296.
+    gpr::Coord preceding(1, 3);
+    preceding << 0.0681049, 0.0, 0.0;
+    gpr::Coord current(1, 3);
+    current << 0.0703296, 0.0, 0.0;
+    // Map of current returns to preceding.
+    const gpr::Coord proposed = preceding;
+
+    {
+        const auto prefer_current = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.05,
+            /*force_preceding=*/0.20);
+        EXPECT_TRUE(prefer_current.terminate);
+        EXPECT_EQ(prefer_current.kind,
+                  atmd::DimerRelaxationCycleKind::PeriodTwo);
+        EXPECT_TRUE(prefer_current.retain_current);
+    }
+    {
+        const auto prefer_preceding = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.20,
+            /*force_preceding=*/0.05);
+        EXPECT_TRUE(prefer_preceding.terminate);
+        EXPECT_EQ(prefer_preceding.kind,
+                  atmd::DimerRelaxationCycleKind::PeriodTwo);
+        EXPECT_FALSE(prefer_preceding.retain_current);
+    }
+    {
+        // Equal force: retain current (stable selection).
+        const auto tie = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.1,
+            /*force_preceding=*/0.1);
+        EXPECT_TRUE(tie.terminate);
+        EXPECT_TRUE(tie.retain_current);
+    }
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     ProgressingStateIsNotACycle)
+{
+    gpr::Coord preceding(1, 3);
+    preceding << 0.0, 0.0, 0.0;
+    gpr::Coord current(1, 3);
+    current << 0.1, 0.0, 0.0;
+    gpr::Coord proposed(1, 3);
+    proposed << 0.2, 0.0, 0.0;
+
+    const auto cert = atmd::certifyDimerRelaxationCycle(
+        current, proposed, &preceding, /*force_current=*/1.0,
+        /*force_preceding=*/1.0);
+
+    EXPECT_FALSE(cert.terminate);
+    EXPECT_EQ(cert.kind, atmd::DimerRelaxationCycleKind::None);
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     FirstStepWithoutPrecedingCannotBePeriodTwo)
+{
+    gpr::Coord current(1, 3);
+    current << 0.1, 0.0, 0.0;
+    gpr::Coord proposed(1, 3);
+    proposed << 0.2, 0.0, 0.0;
+    gpr::Coord empty;
+
+    const auto no_prec = atmd::certifyDimerRelaxationCycle(
+        current, proposed, /*preceding=*/nullptr, 1.0, 1.0);
+    EXPECT_FALSE(no_prec.terminate);
+
+    const auto empty_prec = atmd::certifyDimerRelaxationCycle(
+        current, proposed, &empty, 1.0, 1.0);
+    EXPECT_FALSE(empty_prec.terminate);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
