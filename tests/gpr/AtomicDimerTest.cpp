@@ -3177,6 +3177,23 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     ResidualBacktrackStartsAtComponentConvergenceScale)
+{
+    EXPECT_FALSE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/-1975.1, /*current_residual=*/11.615,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48));
+    EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/-1.0, /*current_residual=*/0.2,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48));
+    EXPECT_FALSE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/1.0, /*current_residual=*/0.2,
+        /*component_force_tolerance=*/0.0514221,
+        /*degrees_of_freedom=*/48));
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      BacktrackFindsFirstStrictResidualDecrease)
 {
     gpr::Coord current(1, 1);
