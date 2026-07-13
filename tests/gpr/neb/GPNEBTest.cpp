@@ -2086,6 +2086,22 @@ TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
         /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.05));
 }
 
+TEST(GPNEBTest, OieHookChemistryQuietUsesLiveModelNoiseTolerance)
+{
+    EXPECT_TRUE(gpr::neb::detail::oieHookChemistryQuietAtTolerance(
+        /*hook_converged=*/true, /*saddle_energy_ok=*/true,
+        /*ci_force=*/0.115971, /*effective_force_tol=*/0.181363));
+    EXPECT_FALSE(gpr::neb::detail::oieHookChemistryQuietAtTolerance(
+        /*hook_converged=*/true, /*saddle_energy_ok=*/true,
+        /*ci_force=*/0.181363, /*effective_force_tol=*/0.181363));
+    EXPECT_FALSE(gpr::neb::detail::oieHookChemistryQuietAtTolerance(
+        /*hook_converged=*/false, /*saddle_energy_ok=*/true,
+        /*ci_force=*/0.01, /*effective_force_tol=*/0.181363));
+    EXPECT_FALSE(gpr::neb::detail::oieHookChemistryQuietAtTolerance(
+        /*hook_converged=*/true, /*saddle_energy_ok=*/false,
+        /*ci_force=*/0.01, /*effective_force_tol=*/0.181363));
+}
+
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
 {
     Eigen::VectorXd init(1), final_state(1);
