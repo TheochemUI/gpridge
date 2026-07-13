@@ -4384,7 +4384,7 @@ int bootstrapOracleSessionFromCheckpoint(
     const NEBOracleSessionCheckpoint& checkpoint, NEBOracle& oracle,
     const std::function<void(const NEBOracleEvaluationContext&)>&
         evaluation_context,
-    ActiveLearningSession& session)
+    ActiveLearningSession& session, OracleSessionBootstrapScope scope)
 {
     const int n_images = static_cast<int>(checkpoint.positions.rows());
     const Eigen::Index coordinates = checkpoint.positions.cols();
@@ -4400,14 +4400,21 @@ int bootstrapOracleSessionFromCheckpoint(
             image_indices.push_back(image);
         }
     };
-    append_unique(0);
     const int focal = checkpoint.focal_image_index;
-    if (focal > 0 && focal < n_images - 1) {
-        append_unique(focal - 1);
-        append_unique(focal);
-        append_unique(focal + 1);
+    if (scope == OracleSessionBootstrapScope::FullPath) {
+        image_indices.reserve(static_cast<std::size_t>(n_images));
+        for (int image = 0; image < n_images; ++image) {
+            append_unique(image);
+        }
+    } else {
+        append_unique(0);
+        if (focal > 0 && focal < n_images - 1) {
+            append_unique(focal - 1);
+            append_unique(focal);
+            append_unique(focal + 1);
+        }
+        append_unique(n_images - 1);
     }
-    append_unique(n_images - 1);
 
     std::vector<Eigen::VectorXd> positions;
     std::vector<NEBOracleEvaluationContext> contexts;
@@ -4419,8 +4426,10 @@ int bootstrapOracleSessionFromCheckpoint(
         context.image_index = image;
         const bool force_stencil = focal > 0 && focal < n_images - 1 &&
                                    image >= focal - 1 && image <= focal + 1;
-        context.force_quality = force_stencil;
-        context.current_chain_certificate = force_stencil;
+        const bool current_chain =
+            scope == OracleSessionBootstrapScope::FullPath || force_stencil;
+        context.force_quality = current_chain;
+        context.current_chain_certificate = current_chain;
         context.force_stencil = force_stencil;
         contexts.push_back(context);
     }
@@ -4438,7 +4447,7 @@ int bootstrapOracleSessionFromCheckpoint(
                 "oracle session bootstrap returned a non-finite row");
         }
         const int image = image_indices[i];
-        if (contexts[i].force_stencil) {
+        if (contexts[i].current_chain_certificate) {
             session.appendCurrentChainObservation(
                 image, positions[i], result.energy, result.gradient);
         } else {
