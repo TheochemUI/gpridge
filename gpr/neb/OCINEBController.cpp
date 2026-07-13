@@ -698,6 +698,16 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     return isConvergenceScaleForce(post_force, force_tolerance);
 }
 
+bool shouldImmediateRereleaseAfterOciRecovery(
+    const MMFRunResult& burst, double current_threshold,
+    double force_tolerance)
+{
+    return shouldImmediateRereleaseAfterOciRecovery(
+        burst.force_improving_recovery_advanced,
+        burst.trusted_recovery_advanced, burst.newForce, current_threshold,
+        force_tolerance);
+}
+
 bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
     double current_threshold, double force_tolerance)
@@ -2579,6 +2589,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // Accepted recovery without Helped advances the chain but does not
         // certify the saddle. Keep the adaptive bar fixed and avoid recording
         // the saved CI as a restore-reject seed.
+        result.force_improving_recovery_advanced = force_improved;
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(observation_count_before));
         mmf_reject_ci_position_.resize(0);
@@ -3107,9 +3118,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double rerelease_force_tolerance =
                     detail::effectiveModelNoiseTolerance(neb_config);
                 if (detail::shouldImmediateRereleaseAfterOciRecovery(
-                        d.force_improving_recovery_active,
-                        d.trusted_recovery_active, burst.newForce,
-                        d.current_threshold, rerelease_force_tolerance)) {
+                        burst, d.current_threshold,
+                        rerelease_force_tolerance)) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
                             << "[ocineb] immediate FI re-lease outer="
@@ -3117,7 +3127,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             << " force=" << burst.newForce
                             << " thr=" << d.current_threshold
                             << " tol=" << rerelease_force_tolerance
-                            << " trusted=" << d.trusted_recovery_active
+                            << " trusted="
+                            << burst.trusted_recovery_advanced
                             << std::endl;
                     }
                     burst = controller->run(path, ci_image_idx, oracle,
