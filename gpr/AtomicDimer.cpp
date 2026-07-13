@@ -2730,6 +2730,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
+        bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
@@ -2752,6 +2753,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                        "midpoint with accurate force.\n";
             const bool certificate_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
+            midpoint_oracle_certified = true;
             final_force_converged = isFinalConvergenceReached(
                 middle_point, stop_citeria_dimer.force);
             if (!final_force_converged && !certificate_appended) {
@@ -2774,6 +2776,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             rec.energy =
                 (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
             rec.curvature = curvature;
+            rec.oracle_certified = midpoint_oracle_certified;
             phase_history_.push_back(rec);
         }
 

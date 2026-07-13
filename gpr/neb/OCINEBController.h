@@ -34,6 +34,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "gpr/AtomicDimer.h"
 #include "GPNEB.h"
 #include "Session.h"
 
@@ -133,6 +134,19 @@ struct MmfRecoverySelectionStats {
     int uncertified_lower_energy_candidates = 0;
     int accepted_candidates = 0;
 };
+
+struct MmfRecoveryPhaseEvidence {
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;
+    bool oracle_certified = false;
+};
+
+/// Convert a dimer phase's relative energy and row gradient into reusable
+/// absolute true-PES evidence. Invalid or surrogate-filled records return an
+/// uncertified result and must be evaluated by the recovery oracle.
+[[nodiscard]] MmfRecoveryPhaseEvidence recordedMmfRecoveryPhaseEvidence(
+    const atmd::AtomicDimer::DimerPhaseRecord& phase, double energy_zero,
+    Eigen::Index expected_dimension);
 
 struct MmfRecoveryAcceptanceDecision {
     bool accepted = false;
