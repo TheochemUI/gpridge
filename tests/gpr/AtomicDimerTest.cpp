@@ -3276,5 +3276,46 @@ TEST(DimerRelaxationProgressCertificateTest,
               atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
 }
 
+TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/0.04),
+              Action::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance,
+                  std::numeric_limits<double>::infinity()),
+              Action::OracleTrustedTrial);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     TrustedLocalForceBasinRequiresResidualDescentSearch)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/0.2,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::SearchLocalResidualDescent);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/1.0, /*current_residual=*/0.2,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/0.1,
+                  force_tolerance, /*proposed_force_variance=*/0.05),
+              Action::OracleTrustedTrial);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
