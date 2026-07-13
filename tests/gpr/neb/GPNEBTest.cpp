@@ -4695,6 +4695,67 @@ TEST(GPNEBTest, ReparametrizationCombinesGeometryAndPosteriorSupport)
     EXPECT_TRUE(target.positions.isApprox(proposed[2]));
 }
 
+TEST(GPNEBTest, MeasuredReparametrizationRequiresTangentialBandResidual)
+{
+    gpr::EigenMatrix image_positions(4, 2);
+    image_positions << 0.0, 0.0,
+        0.2, 0.0,
+        1.4, 0.0,
+        2.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+        path.image(i).evaluated = true;
+    }
+
+    EXPECT_TRUE(gpr::neb::detail::hasMeasuredReparametrizationNeed(path));
+
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient << 0.0, 10.0;
+    }
+    EXPECT_FALSE(gpr::neb::detail::hasMeasuredReparametrizationNeed(path));
+}
+
+TEST(GPNEBTest, FixedPointReparametrizationRejectsUnsupportedBand)
+{
+    gpr::EigenMatrix image_positions(4, 2);
+    image_positions << 0.0, 0.0,
+        0.2, 0.0,
+        1.4, 0.0,
+        2.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+        path.image(i).evaluated = true;
+    }
+
+    std::vector<Eigen::VectorXd> proposal(4, Eigen::VectorXd::Zero(2));
+    for (int i = 0; i < path.numImages(); ++i) {
+        proposal[static_cast<std::size_t>(i)] = path.image(i).positions;
+    }
+    proposal[1] << 0.5, 0.0;
+    proposal[2] << 1.0, 0.0;
+
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        unsupported = {
+            {1.0,
+             [](int image_index, const Eigen::VectorXd&) {
+                 return image_index == 2 ? 1.1 : 0.5;
+             }},
+        };
+    EXPECT_FALSE(gpr::neb::detail::shouldLaunchFixedPointReparametrization(
+        path, proposal, unsupported));
+
+    const std::vector<gpr::neb::detail::ReparametrizationSupportMetric>
+        supported = {
+            {1.0, [](int, const Eigen::VectorXd&) { return 0.5; }},
+        };
+    EXPECT_TRUE(gpr::neb::detail::shouldLaunchFixedPointReparametrization(
+        path, proposal, supported));
+}
+
 TEST(GPNEBTest, ReparametrizationRequiresExplicitCandidateObservation)
 {
     std::vector<Eigen::VectorXd> proposed(5, Eigen::VectorXd::Zero(2));
