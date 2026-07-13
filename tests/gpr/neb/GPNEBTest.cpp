@@ -6419,6 +6419,63 @@ TEST(OCINEBControllerTest, ImmediateRereleaseUsesCurrentBurstOutcome)
         /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest,
+     ImmediateRecoveryDriverRepeatsCertifiedForceProgress)
+{
+    using gpr::neb::MMFRunResult;
+    using gpr::neb::detail::continueImmediateOciRecovery;
+
+    MMFRunResult burst;
+    burst.newForce = 2.29023;
+    burst.trusted_recovery_advanced = true;
+    burst.force_improving_recovery_advanced = true;
+
+    bool current_stencil = true;
+    int rereleases = 0;
+    const auto final_burst = continueImmediateOciRecovery(
+        burst, /*force_tolerance=*/0.0514221,
+        [] { return 5.34571; }, [&] { return current_stencil; },
+        [&](const MMFRunResult&, double) {
+            MMFRunResult next;
+            next.newForce = rereleases == 0 ? 2.20135 : 2.105;
+            next.trusted_recovery_advanced = true;
+            next.force_improving_recovery_advanced = true;
+            ++rereleases;
+            if (rereleases == 2) current_stencil = false;
+            return next;
+        });
+
+    EXPECT_EQ(rereleases, 2);
+    EXPECT_DOUBLE_EQ(final_burst.newForce, 2.105);
+}
+
+TEST(OCINEBControllerTest, ImmediateRecoveryDriverStopsWithoutBurstProgress)
+{
+    using gpr::neb::MMFRunResult;
+    using gpr::neb::detail::continueImmediateOciRecovery;
+
+    MMFRunResult burst;
+    burst.newForce = 2.29023;
+    burst.trusted_recovery_advanced = true;
+    burst.force_improving_recovery_advanced = true;
+
+    int rereleases = 0;
+    const auto final_burst = continueImmediateOciRecovery(
+        burst, /*force_tolerance=*/0.0514221,
+        [] { return 5.34571; }, [] { return true; },
+        [&](const MMFRunResult&, double) {
+            MMFRunResult next;
+            next.newForce = 2.20135;
+            next.trusted_recovery_advanced = true;
+            next.force_improving_recovery_advanced = false;
+            ++rereleases;
+            return next;
+        });
+
+    EXPECT_EQ(rereleases, 1);
+    EXPECT_DOUBLE_EQ(final_burst.newForce, 2.20135);
+}
+
 TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
 {
     using gpr::neb::detail::shouldPreserveFiRecoveryGateAfterRetry;
