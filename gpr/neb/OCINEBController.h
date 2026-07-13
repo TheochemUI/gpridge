@@ -54,6 +54,9 @@ enum class MMFRejectKind {
     ForceOnlyBelowEndpoint,
     SeedEnergyDescent,
     Displacement,
+    /// Recovery portfolio had negative-curvature phases but none accepted
+    /// after true-PES certification (Baker 05 freeze).
+    RecoveryPortfolioExhausted,
 };
 
 /// Result of one ~OCINEBController::run~ invocation.
@@ -296,6 +299,11 @@ enum class MmfInformationGate : std::uint8_t {
     bool adaptive_threshold_seeded,
     MMFRejectKind reject_kind = MMFRejectKind::None);
 
+/// True when a recovery portfolio was scored and no phase accepted. Used to
+/// tag RecoveryPortfolioExhausted without pure-locking the whole run.
+[[nodiscard]] bool isRecoveryPortfolioExhaustedReject(
+    bool recovery_selection_exhausted, int accepted_candidates);
+
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
 
@@ -305,16 +313,21 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool pure_reject_lock, bool improved_under_backoff,
     bool improved_since_pure_reject = false);
 
-/// After pure-lock + exhausted recovery, OIE quiet-stall with a current-chain
-/// certificate is Bayesian evidence that acquisition alone cannot lower the
-/// residual. Re-lease MMF (voids the adaptive bar via certified handoff).
-/// Without this, force can thrash above thr forever while pure_lock and
-/// exhausted_recovery block every lease (Baker 03 period-2).
+/// After pure-lock or recovery-portfolio exhaustion, OIE quiet-stall with a
+/// current-chain certificate is Bayesian evidence that acquisition alone
+/// cannot lower the residual. Re-lease MMF (voids the adaptive bar). Pure-lock
+/// is not required: uncertified portfolio exhaustion intentionally skips
+/// pure-lock so quiet-stall can re-fire once the band certifies (Baker 05).
 [[nodiscard]] bool shouldLeaseAfterExhaustedQuietStall(
     bool pure_reject_lock, bool exhausted_recovery_reject_applies,
     bool oie_quiet_handoff_stalled, bool oie_acquisition_quiet,
     bool current_chain_certificate, bool ci_posterior_confident,
     bool ci_is_energy_maximum);
+
+/// True-PES energy certificate for a recovery phase: energy is finite and
+/// strictly above both endpoints (same floor as Helped / outer acceptance).
+[[nodiscard]] bool isTruePesRecoverySaddleEnergyCertified(
+    double true_energy, double reactant_energy, double product_energy);
 
 /// Climbing-image hop transition for pure-lock / FI-recovery state.
 /// Force-improving recovery pure-locks at an image-local post residual; that
