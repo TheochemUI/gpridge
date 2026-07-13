@@ -222,6 +222,11 @@ void AdaptiveSo3SessionPolicy::setEvaluationContext(
                                std::memory_order_release);
         return;
     }
+    if (raw_progress_lease_.load(std::memory_order_acquire)) {
+        evaluation_mode_.store(AdaptiveSo3EvaluationMode::Raw,
+                               std::memory_order_release);
+        return;
+    }
     evaluation_mode_.store(
         probe_policy_.shouldUse(context)
             ? AdaptiveSo3EvaluationMode::ScatterProbe
@@ -254,6 +259,39 @@ void AdaptiveSo3SessionPolicy::observeForceComponentRms(
     restart_requested_.store(true, std::memory_order_release);
 }
 
+void AdaptiveSo3SessionPolicy::observeOptimizationOutcome(
+    const NEBOracleOptimizationOutcome& outcome) noexcept
+{
+    if (averaged_session_.load(std::memory_order_acquire)) return;
+
+    const double force_noise =
+        trigger_force_noise_.load(std::memory_order_acquire);
+    const double force_progress = outcome.force_before - outcome.force_after;
+    const bool resolved_force_progress =
+        outcome.true_pes_certified && std::isfinite(force_progress) &&
+        force_progress > 0.0 &&
+        (!(std::isfinite(force_noise) && force_noise > 0.0) ||
+         force_progress > force_noise);
+    const bool productive = outcome.converged ||
+                            outcome.certified_lower_saddle ||
+                            resolved_force_progress;
+    if (productive) {
+        raw_progress_lease_.store(true, std::memory_order_release);
+        restart_requested_.store(false, std::memory_order_release);
+        evaluation_mode_.store(AdaptiveSo3EvaluationMode::Raw,
+                               std::memory_order_release);
+        return;
+    }
+
+    if (raw_progress_lease_.exchange(false, std::memory_order_acq_rel)) {
+        // The scatter estimate is geometry-dependent. Re-probe the current
+        // recovery basin before replacing the oracle surface.
+        restart_requested_.store(false, std::memory_order_release);
+        evaluation_mode_.store(AdaptiveSo3EvaluationMode::ScatterProbe,
+                               std::memory_order_release);
+    }
+}
+
 bool AdaptiveSo3SessionPolicy::restartRequested() const noexcept
 {
     return restart_requested_.load(std::memory_order_acquire);
@@ -267,6 +305,7 @@ double AdaptiveSo3SessionPolicy::triggerForceNoise() const noexcept
 void AdaptiveSo3SessionPolicy::beginAveragedSession() noexcept
 {
     averaged_session_.store(true, std::memory_order_release);
+    raw_progress_lease_.store(false, std::memory_order_release);
     evaluation_mode_.store(AdaptiveSo3EvaluationMode::Averaged,
                            std::memory_order_release);
     restart_requested_.store(false, std::memory_order_release);

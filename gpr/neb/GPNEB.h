@@ -85,6 +85,14 @@ struct NEBOracleEvaluationContext {
     bool force_stencil = false;
 };
 
+struct NEBOracleOptimizationOutcome {
+    double force_before = std::numeric_limits<double>::quiet_NaN();
+    double force_after = std::numeric_limits<double>::quiet_NaN();
+    bool true_pes_certified = false;
+    bool certified_lower_saddle = false;
+    bool converged = false;
+};
+
 [[nodiscard]] bool oracleContextRequestsAdaptiveSo3(
     const NEBOracleEvaluationContext& context);
 
@@ -138,6 +146,8 @@ public:
         const NEBOracleEvaluationContext& context) noexcept;
     [[nodiscard]] AdaptiveSo3EvaluationMode evaluationMode() const noexcept;
     void observeForceComponentRms(double component_rms) noexcept;
+    void observeOptimizationOutcome(
+        const NEBOracleOptimizationOutcome& outcome) noexcept;
     [[nodiscard]] bool restartRequested() const noexcept;
     [[nodiscard]] double triggerForceNoise() const noexcept;
     void beginAveragedSession() noexcept;
@@ -151,6 +161,7 @@ private:
     std::atomic<AdaptiveSo3EvaluationMode> evaluation_mode_{
         AdaptiveSo3EvaluationMode::Raw};
     std::atomic<bool> averaged_session_{false};
+    std::atomic<bool> raw_progress_lease_{false};
     std::atomic<bool> restart_requested_{false};
     std::atomic<double> trigger_force_noise_{0.0};
 };
@@ -179,6 +190,8 @@ struct GPNEBConfig {
     bool* oracle_noise_updates_enabled = nullptr;
     std::function<void(const NEBOracleEvaluationContext&)>
         oracle_evaluation_context;
+    std::function<void(const NEBOracleOptimizationOutcome&)>
+        oracle_optimization_outcome;
     // Oracle adapters request a clean training session when their physical
     // surface changes. GPNEB checks this collectively after oracle batches
     // and before retaining the returned observations.

@@ -63,6 +63,8 @@ enum class MMFRejectKind {
 
 /// Result of one ~OCINEBController::run~ invocation.
 struct MMFRunResult {
+    /// Oracle force at CI image before this MMF burst.
+    double previousForce = std::numeric_limits<double>::quiet_NaN();
     /// Oracle force at CI image AFTER MMF (= conv_force input if
     /// MMF was Skipped / PositiveCurvature).
     double newForce = 0.0;
