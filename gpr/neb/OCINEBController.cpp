@@ -745,6 +745,17 @@ PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
     return state;
 }
 
+double resolveMmfSeedDisplacement(double configured_displacement,
+                                  bool force_improving_recovery_active,
+                                  bool trusted_recovery_active)
+{
+    if (!std::isfinite(configured_displacement) ||
+        force_improving_recovery_active || trusted_recovery_active) {
+        return 0.0;
+    }
+    return configured_displacement;
+}
+
 bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
                                      double post_force,
                                      double current_threshold,
@@ -1955,8 +1966,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // ---- Kick CI position along the mode ----
     Eigen::VectorXd ci_pos = savedPositions;
-    if (cfg_.perturb_along_tangent != 0.0) {
-        ci_pos += cfg_.perturb_along_tangent * initialMode;
+    const double seed_displacement = detail::resolveMmfSeedDisplacement(
+        cfg_.perturb_along_tangent, force_improving_recovery_active_,
+        trusted_recovery_active_);
+    if (seed_displacement != 0.0) {
+        ci_pos += seed_displacement * initialMode;
     }
 
     // ---- Construct dimer ----
