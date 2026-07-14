@@ -1155,8 +1155,17 @@ bool activeMmfRecoveryOwnsClimbingImage(
 bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
                              bool trusted_recovery_active)
 {
-    return activeMmfRecoveryOwnsClimbingImage(
-        force_improving_recovery_active, trusted_recovery_active);
+    return shouldHoldOieFixedImage(force_improving_recovery_active,
+                                   trusted_recovery_active,
+                                   /*rejected_recovery_seed=*/false);
+}
+
+bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
+                             bool trusted_recovery_active,
+                             bool rejected_recovery_seed)
+{
+    return force_improving_recovery_active ||
+           (trusted_recovery_active && !rejected_recovery_seed);
 }
 
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
@@ -3253,9 +3262,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             controller->updateStabilityForOuter(
                 static_cast<long>(ci_image_idx), outer_iter);
             const auto diagnostics = controller->diagnostics();
+            const bool rejected_recovery_seed =
+                diagnostics.trusted_recovery_active &&
+                diagnostics.mmf_reject_climbing_image == ci_image_idx;
             if (detail::shouldHoldOieFixedImage(
                     diagnostics.force_improving_recovery_active,
-                    diagnostics.trusted_recovery_active)) {
+                    diagnostics.trusted_recovery_active,
+                    rejected_recovery_seed)) {
                 return ci_image_idx;
             }
             return caller_oie_fixed_image
