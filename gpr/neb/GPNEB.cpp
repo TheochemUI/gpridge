@@ -852,7 +852,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            double chain_certificate_deficit,
                                            bool saddle_handoff_needs_ci_oracle,
                                            bool ci_candidate_handover_needs_oracle,
-                                           bool ci_convergence_needs_oracle)
+                                           bool ci_convergence_needs_oracle,
+                                           int chain_certificate_idx)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding oracle certificate. Ordinary OIE progress uses the
@@ -882,7 +883,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
              ci_certificate_deficit >= chain_certificate_deficit)) {
             return ci_idx;
         }
-        return -1;
+        return chain_certificate_idx;
     }
     // Other CI-progress branches oracle the GP-predicted saddle image because
     // confirming that prediction on the true PES advances the climbing image
@@ -891,6 +892,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
         (!chain_unmet || ci_certificate_deficit >= chain_certificate_deficit)) {
         return ci_candidate_idx;
     }
+    if (chain_unmet) return chain_certificate_idx;
     // Confirmation: when both uncertainty certificates are met, still oracle
     // the climbing-image candidate so the true-PES saddle is bound before
     // posterior exploration may move the acquisition elsewhere.
@@ -1555,6 +1557,48 @@ bool oieCandidateVarianceCertified(const OieClimbingArmEvidence& evidence,
            evidence.variance <= variance_ceiling;
 }
 
+double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const auto& image = path.image(image_idx);
+    if (!image.evaluated || image.gradient.size() == 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    Eigen::VectorXd tangent = path.tangentAt(image_idx);
+    const double tangent_norm = tangent.norm();
+    Eigen::VectorXd perpendicular_force = -image.gradient;
+    if (tangent_norm > 0.0) {
+        tangent /= tangent_norm;
+        perpendicular_force -=
+            perpendicular_force.dot(tangent) * tangent;
+    }
+    return perpendicular_force.lpNorm<Eigen::Infinity>();
+}
+
+int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
+                                                      int ci_idx,
+                                                      double force_tol)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1 ||
+        !(std::isfinite(force_tol) && force_tol > 0.0)) {
+        return -1;
+    }
+    int selected = -1;
+    double selected_residual = force_tol;
+    for (int image_idx: {ci_idx - 1, ci_idx + 1}) {
+        const double residual =
+            ciPerpendicularForceResidual(path, image_idx);
+        if (!std::isfinite(residual) || residual < force_tol) continue;
+        if (selected < 0 || residual > selected_residual) {
+            selected = image_idx;
+            selected_residual = residual;
+        }
+    }
+    return selected;
+}
+
 bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
                                            double conv_tol)
 {
@@ -1573,17 +1617,8 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // refuting evidence; the saddle energy and MMF second-order certificates
     // carry the acceptance when the OIE stencil has not sampled the neighbors.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
-        if (j <= 0 || j >= path.numImages() - 1) continue;
-        const auto& img = path.image(j);
-        if (!img.evaluated || img.gradient.size() == 0) continue;
-        Eigen::VectorXd tau = path.tangentAt(j);
-        const double tn = tau.norm();
-        Eigen::VectorXd f_perp = -img.gradient;
-        if (tn > 0.0) {
-            tau /= tn;
-            f_perp -= f_perp.dot(tau) * tau;
-        }
-        if (!(f_perp.lpNorm<Eigen::Infinity>() < conv_tol)) return false;
+        const double residual = ciPerpendicularForceResidual(path, j);
+        if (std::isfinite(residual) && !(residual < conv_tol)) return false;
     }
     return true;
 }
@@ -1623,22 +1658,8 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
             : energy_force_tol;
     auto residual_at = [&](int image_idx) {
         Residual residual;
-        if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
-            return residual;
-        }
-        const auto& img = path.image(image_idx);
-        if (!img.evaluated || img.gradient.size() == 0) {
-            return residual;
-        }
-        Eigen::VectorXd tau = path.tangentAt(image_idx);
-        const double tn = tau.norm();
-        Eigen::VectorXd f_perp = -img.gradient;
-        if (tn > 0.0) {
-            tau /= tn;
-            f_perp -= f_perp.dot(tau) * tau;
-        }
-        residual.present = true;
-        residual.value = f_perp.lpNorm<Eigen::Infinity>();
+        residual.value = ciPerpendicularForceResidual(path, image_idx);
+        residual.present = std::isfinite(residual.value);
         return residual;
     };
     const Residual left = residual_at(saddle_index - 1);
@@ -5527,6 +5548,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
         Eigen::VectorXd hook_reparam_source_signature;
+        int adjacent_mep_recovery_ci_idx = -1;
+        int adjacent_mep_recovery_target_idx = -1;
+        double adjacent_mep_recovery_deficit = 0.0;
+        Eigen::VectorXd adjacent_mep_recovery_ci_position;
+        auto clearAdjacentMepRecovery = [&]() {
+            adjacent_mep_recovery_ci_idx = -1;
+            adjacent_mep_recovery_target_idx = -1;
+            adjacent_mep_recovery_deficit = 0.0;
+            adjacent_mep_recovery_ci_position.resize(0);
+        };
         int latest_climb_ci_idx = -1;
         int best_climb_ci_idx = -1;
         double latest_climb_barrier =
@@ -6338,6 +6369,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     fixed_point_applied_kind != FixedPointProposalKind::None);
             const bool measured_candidate_ready_for_recovery =
                 fixed_point_applied_kind != FixedPointProposalKind::None;
+            const int adjacent_mep_live_ci_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
+            const bool adjacent_mep_recovery_active =
+                adjacent_mep_recovery_ci_idx == adjacent_mep_live_ci_idx &&
+                adjacent_mep_recovery_target_idx > 0 &&
+                adjacent_mep_recovery_target_idx < path.numImages() - 1 &&
+                adjacent_mep_live_ci_idx > 0 &&
+                adjacent_mep_live_ci_idx < path.numImages() - 1 &&
+                detail::positionsCoincide(
+                    adjacent_mep_recovery_ci_position,
+                    path.image(adjacent_mep_live_ci_idx).positions);
+            if (!adjacent_mep_recovery_active &&
+                adjacent_mep_recovery_target_idx > 0) {
+                clearAdjacentMepRecovery();
+            }
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
@@ -6563,6 +6609,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 inner_exit = "transition_handoff";
             } else if (!skip_inner_for_pending_acquisition &&
                 !skip_inner_after_rejected_hook && !frozen_sweep &&
+                !adjacent_mep_recovery_active &&
                 config.oie_inner_handoff_priority && ci_active) {
                 const int handoff_ci_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
@@ -6954,7 +7001,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::selectRejectedProposalAcquisitionTarget(
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
-                            training_obs, acquisition_var_idx);
+                            training_obs,
+                            adjacent_mep_recovery_active
+                                ? adjacent_mep_recovery_target_idx
+                                : acquisition_var_idx);
                     if (!rejected_proposal_acquisition) {
                         rejected_proposal_acquisition =
                             std::move(inner_rejected_target);
@@ -7673,6 +7723,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     deficit = std::max(deficit,
                                        max_chain_var / uncertainty_threshold);
                 }
+                if (adjacent_mep_recovery_active &&
+                    std::isfinite(adjacent_mep_recovery_deficit)) {
+                    deficit =
+                        std::max(deficit, adjacent_mep_recovery_deficit);
+                }
                 return deficit;
             }();
             const int certificate_chain_priority_idx =
@@ -7685,7 +7740,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle,
-                    ci_convergence_needs_oracle);
+                    ci_convergence_needs_oracle,
+                    adjacent_mep_recovery_active
+                        ? adjacent_mep_recovery_target_idx
+                        : -1);
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
@@ -7941,6 +7999,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " ci_deficit=" << ci_certificate_deficit
                               << " chain_deficit="
                               << current_chain_certificate_deficit
+                              << " mep_priority="
+                              << (adjacent_mep_recovery_active
+                                      ? adjacent_mep_recovery_target_idx
+                                      : -1)
                               << " drift_priority="
                               << accepted_drift_priority_idx
                               << " tpe_idx=" << tpe_candidate_idx
@@ -8646,6 +8708,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_true_saddle_energy_ok);
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
+            if (adjacent_mep_recovery_target_idx > 0 &&
+                (!ci_active ||
+                 conv_ci_idx != adjacent_mep_recovery_ci_idx ||
+                 !ci_true_saddle_energy_ok || !std::isfinite(ci_force_now) ||
+                 ci_force_now >= model_noise_tol)) {
+                clearAdjacentMepRecovery();
+            }
             bool lower_barrier_checked = false;
             auto lower_barrier_action =
                 detail::OieLowerBarrierAction::KeepCurrent;
@@ -8894,6 +8963,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path, conv_ci_idx, model_noise_tol);
                 ci_adjacent_mep_checked = true;
                 ci_adjacent_mep_ok = adj_perp_ok;
+                const int adjacent_mep_target =
+                    detail::selectLargestFailingCiAdjacentPerpendicularForce(
+                        path, conv_ci_idx, model_noise_tol);
+                if (adjacent_mep_target > 0) {
+                    adjacent_mep_recovery_ci_idx = conv_ci_idx;
+                    adjacent_mep_recovery_target_idx = adjacent_mep_target;
+                    adjacent_mep_recovery_ci_position =
+                        path.image(conv_ci_idx).positions;
+                    adjacent_mep_recovery_deficit =
+                        detail::ciPerpendicularForceResidual(
+                            path, adjacent_mep_target) /
+                        model_noise_tol;
+                } else {
+                    clearAdjacentMepRecovery();
+                }
                 if (config.record_composition_trace) {
                     composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
                     composition_rec.certificates.ci_force_ok =

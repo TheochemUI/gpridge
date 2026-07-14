@@ -727,7 +727,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     double chain_certificate_deficit,
     bool saddle_handoff_needs_ci_oracle = false,
     bool ci_candidate_handover_needs_oracle = false,
-    bool ci_convergence_needs_oracle = false);
+    bool ci_convergence_needs_oracle = false,
+    int chain_certificate_idx = -1);
 
 [[nodiscard]] double oieSaddleCertificateDeficit(
     int saddle_candidate_idx, const NEBPath& path,
@@ -948,9 +949,15 @@ enum class OieRelaxationRestartSource {
                                                      bool force_quiet_adjacent =
                                                          false);
 
-/// MEP certificate: every interior CI-adjacent image must carry a current
-/// true-PES gradient whose perpendicular component is below ~conv_tol~.
-/// Missing true gradients fail the certificate (never vacuous by skip).
+/// MEP certificate over available exact CI-adjacent gradients. Callers that
+/// require an exhaustive certificate fill the adjacent stencil first;
+/// missing gradients provide no refuting evidence here.
+[[nodiscard]] double ciPerpendicularForceResidual(const NEBPath& path,
+                                                  int image_idx);
+
+[[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
+    const NEBPath& path, int ci_idx, double force_tol);
+
 [[nodiscard]] bool ciAdjacentPerpendicularForceConverged(const NEBPath& path,
                                                          int ci_idx,
                                                          double conv_tol);
