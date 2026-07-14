@@ -1097,6 +1097,21 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
     EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
 }
 
+TEST(GPNEBTest, ImageModelRevisionTracksDistinctLocalInformation)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    const Eigen::VectorXd positions = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Ones(2);
+
+    EXPECT_EQ(model.observationRevision(), 0U);
+    model.appendObservation(positions, /*energy=*/1.0, gradient,
+                            /*global_row_index=*/0);
+    EXPECT_EQ(model.observationRevision(), 1U);
+    model.appendObservation(positions, /*energy=*/1.0, gradient,
+                            /*global_row_index=*/0);
+    EXPECT_EQ(model.observationRevision(), 1U);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
 {
     gpr::neb::ActiveLearningSession session;
@@ -8448,6 +8463,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
     using gpr::neb::detail::isOieRecoveryModelGrowthReady;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
+    using gpr::neb::detail::mmfInformationSourceGrew;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldRequestOieRecoveryModelGrowth;
 
@@ -8525,6 +8541,19 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
                   /*force_improving_recovery_active=*/false,
                   /*trusted_recovery_active=*/false),
               -1);
+
+    EXPECT_FALSE(mmfInformationSourceGrew(
+        /*active_recovery=*/true, /*ntrain_now=*/53,
+        /*ntrain_at_request=*/52, /*model_revision_now=*/7,
+        /*model_revision_at_request=*/7));
+    EXPECT_TRUE(mmfInformationSourceGrew(
+        /*active_recovery=*/true, /*ntrain_now=*/52,
+        /*ntrain_at_request=*/52, /*model_revision_now=*/8,
+        /*model_revision_at_request=*/7));
+    EXPECT_TRUE(mmfInformationSourceGrew(
+        /*active_recovery=*/false, /*ntrain_now=*/53,
+        /*ntrain_at_request=*/52, /*model_revision_now=*/7,
+        /*model_revision_at_request=*/7));
 }
 
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
