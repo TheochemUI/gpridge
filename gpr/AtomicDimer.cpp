@@ -2940,6 +2940,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         const double trial_oracle_force =
             forceNormForConvergence(middle_point);
+        const bool measured_descent_certified =
+            midpoint_oracle_certified &&
+            std::isfinite(trial_oracle_force) &&
+            trial_oracle_force < best_oracle_force;
         const DimerOracleProgressAction oracle_progress_action =
             selectDimerOracleProgressAction(
                 path_leashed_recovery, midpoint_oracle_certified,
@@ -2956,12 +2960,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             orient = best_oracle_orientation;
             break;
         }
-        if (midpoint_oracle_certified &&
-            std::isfinite(trial_oracle_force) &&
-            trial_oracle_force < best_oracle_force) {
+        if (measured_descent_certified) {
             best_oracle_force = trial_oracle_force;
             best_oracle_midpoint = middle_point;
             best_oracle_orientation = orient;
+        }
+
+        double phase_reference_alignment =
+            std::numeric_limits<double>::quiet_NaN();
+        if (orient.cols() > 0 &&
+            orient.cols() == alignment_reference.cols()) {
+            const double dot =
+                gpr::field::flatDot(orient, alignment_reference);
+            const double norm_product =
+                orient.norm() * alignment_reference.norm();
+            if (std::isfinite(dot) && std::isfinite(norm_product) &&
+                norm_product > 0.0) {
+                phase_reference_alignment = std::abs(dot) / norm_product;
+            }
         }
 
         // Record this phase in the dimer trajectory history. The
@@ -2975,7 +2991,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             rec.energy =
                 (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
             rec.curvature = curvature;
+            rec.reference_alignment = phase_reference_alignment;
             rec.oracle_certified = midpoint_oracle_certified;
+            rec.measured_descent_certified = measured_descent_certified;
             phase_history_.push_back(rec);
         }
 
@@ -3110,17 +3128,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // OCI-NEB alignment-governed termination. The dimer axis stays
         // aligned with the active alignment reference; a low alignment
         // means the burst is following a different mode.
-        if (alignment_abort_tol_ > 0.0 && orient.cols() > 0 &&
-            orient.cols() == alignment_reference.cols()) {
-            double dot = 0.0, na = 0.0, nb = 0.0;
-            for (Eigen::Index j = 0; j < orient.cols(); ++j) {
-                dot += orient(0, j) * alignment_reference(0, j);
-                na += orient(0, j) * orient(0, j);
-                nb += alignment_reference(0, j) * alignment_reference(0, j);
-            }
-            const double align = (na > 0.0 && nb > 0.0)
-                                     ? std::abs(dot) / std::sqrt(na * nb)
-                                     : 1.0;
+        if (alignment_abort_tol_ > 0.0 &&
+            std::isfinite(phase_reference_alignment)) {
             // The controller suspends the band-tangent leash for this burst
             // only where the chain tangent is an unreliable saddle-mode seed:
             // the GP is over-confident-but-inaccurate at the CI, or the CI has
@@ -3130,8 +3139,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // discards a converging burst on a high-DOF system. Outside that
             // regime the leash holds, so a burst cannot wander onto a wrong
             // saddle.
-            if (align < alignment_abort_tol_ && !leash_relax_when_close_) {
-                log_man << "Alignment-governed termination: |d.tau| = " << align
+            if (phase_reference_alignment < alignment_abort_tol_ &&
+                !leash_relax_when_close_) {
+                log_man << "Alignment-governed termination: |d.tau| = "
+                        << phase_reference_alignment
                         << " < " << alignment_abort_tol_ << " after "
                         << outer_iter + 1 << " phases.\n";
                 break;

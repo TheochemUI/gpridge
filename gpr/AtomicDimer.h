@@ -436,9 +436,13 @@ public:
         gpr::Coord gradient;      ///< midpoint gradient (1 x D)
         double energy = 0.0;      ///< energy relative to E_zero_level
         double curvature = 0.0;   ///< dimer curvature estimate this phase
+        double reference_alignment =
+            std::numeric_limits<double>::quiet_NaN();
         /// Energy and gradient come from the accurate potential rather than the
         /// dimer surrogate, so downstream recovery can reuse their certificate.
         bool oracle_certified = false;
+        /// The true-PES force strictly improves the preceding accepted center.
+        bool measured_descent_certified = false;
     };
 
     /**
