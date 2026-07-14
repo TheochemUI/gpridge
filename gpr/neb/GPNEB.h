@@ -1045,6 +1045,13 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
     bool rejected_proposal, bool oracle_updates_current_path);
 
+[[nodiscard]] bool shouldUseFixedThetaRefreshForOracleBatch(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    std::size_t oracle_batch_size, double selected_imspe_score,
+    double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
+    bool rejected_proposal, bool oracle_updates_current_path,
+    bool model_boundary_evidence);
+
 /// OCI-MMF burst gate. Explicit controller ownership, stencil,
 /// CI-quiet/band-loud, and acquisition-idle residual legs. Idle handoff is
 /// force-certified rather than variance-tuned.
