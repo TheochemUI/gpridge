@@ -1203,9 +1203,9 @@ struct ProposalAcquisitionTarget {
     bool candidate_applied = false);
 
 [[nodiscard]] bool shouldForceAdmitOieOracleRow(
-    bool rejected_position, bool current_chain_certificate,
-    bool force_stencil, bool updates_current_path, double gradient_norm,
-    double conv_tol);
+    bool rejected_position, bool posterior_acquisition,
+    bool current_chain_certificate, bool force_stencil,
+    bool updates_current_path, double gradient_norm, double conv_tol);
 
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
