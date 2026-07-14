@@ -45,6 +45,19 @@ namespace atmd {
 [[nodiscard]] bool shouldLogDimerFinalState(
     gpr::Index_t debug_level) noexcept;
 
+enum class HssvdModeSelectionPolicy : std::uint8_t {
+    LowestCurvature = 0,
+    ReferenceConnectedNegative = 1,
+};
+
+/// Select an HS-SVD eigenmode. Reference-connected selection follows the
+/// negative-curvature mode with greatest overlap to the supplied mode; when
+/// no negative mode exists it returns the lowest-curvature mode.
+[[nodiscard]] Eigen::Index selectHssvdModeIndex(
+    const Eigen::VectorXd& eigenvalues, const Eigen::MatrixXd& eigenvectors,
+    const Eigen::VectorXd& reference,
+    HssvdModeSelectionPolicy policy) noexcept;
+
 /// Nonpositive phase limits leave termination to the dimer's convergence,
 /// cycle, curvature, trust, and alignment certificates. Positive limits are
 /// explicit caller budgets.
@@ -998,6 +1011,8 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
+        HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
     double gp_optimize_seconds_ = 0.0;
     double gp_predict_seconds_ = 0.0;
@@ -1233,6 +1248,11 @@ public:
     [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
     {
         return use_hssvd_analytic_curvature_;
+    }
+    void setHssvdModeSelectionPolicy(
+        HssvdModeSelectionPolicy policy) noexcept
+    {
+        hssvd_mode_selection_policy_ = policy;
     }
     // Active-frozen-set instrumentation accessors (CuH2-step demonstrator).
     [[nodiscard]] gpr::Index_t activeSetChangeCount() const noexcept

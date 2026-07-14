@@ -1817,6 +1817,40 @@ TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
     EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
 }
 
+TEST_F(AtomicDimerTest, ReferenceConnectedSelectionTracksNegativePathMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << -8.0, -1.0, 2.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::VectorXd reference(3);
+    reference << 0.01, 0.8, 0.6;
+    reference.normalize();
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::LowestCurvature),
+              0);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              1);
+}
+
+TEST_F(AtomicDimerTest,
+       ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << 0.5, 1.0, 2.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::VectorXd reference(3);
+    reference << 0.0, 1.0, 0.0;
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+}
+
 TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
 {
     gpr::Coord R(1, 6);
