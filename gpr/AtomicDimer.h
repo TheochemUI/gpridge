@@ -182,6 +182,17 @@ enum class DimerProposalGlobalizationAction {
     OracleTrustedTrial,
 };
 
+enum class DimerOracleProgressAction {
+    ContinueBurst,
+    RestoreBestAndHandBack,
+};
+
+/// A path-leashed recovery burst accepts only strict progress measured on the
+/// true PES. Standalone searches and surrogate-filled phases keep exploring.
+[[nodiscard]] DimerOracleProgressAction selectDimerOracleProgressAction(
+    bool path_leashed_recovery, bool oracle_certified,
+    double best_oracle_force, double trial_oracle_force) noexcept;
+
 /// Use posterior force resolution as the global trust certificate and reserve
 /// monotone residual line search for the local minimum-mode root basin. The
 /// same live force tolerance controls posterior resolution and convergence.

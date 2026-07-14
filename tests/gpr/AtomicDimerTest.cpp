@@ -3349,6 +3349,38 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     PathLeashedBurstHandsBackAtFirstMeasuredNonDescent)
+{
+    using Action = atmd::DimerOracleProgressAction;
+
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.4),
+              Action::ContinueBurst);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.5),
+              Action::RestoreBestAndHandBack);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::RestoreBestAndHandBack);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/false,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::ContinueBurst);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/false, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::ContinueBurst);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
 {
     using Action = atmd::DimerProposalGlobalizationAction;
