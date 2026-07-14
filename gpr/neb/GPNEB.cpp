@@ -671,10 +671,12 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
     int max_force_idx, double ci_force, double max_band_force, double conv_tol,
     double max_chain_energy_variance, double posterior_variance_threshold,
-    double inner_unc_relative, bool controller_requests_handoff)
+    double inner_unc_relative, bool controller_requests_handoff,
+    bool adjacent_mep_certificate_failed)
 {
     if (!ci_active) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    if (adjacent_mep_certificate_failed) return false;
     if (controller_requests_handoff) return true;
     const bool oracle_in_ci_stencil =
         oracle_idx >= hook_ci_idx - 1 && oracle_idx <= hook_ci_idx + 1;
@@ -9182,7 +9184,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_oracle_force, config.conv_tol, hook_max_chain_var,
                     uncertainty_threshold, config.inner_unc_relative,
                     static_cast<bool>(config.current_ci_oracle_priority) &&
-                        saddle_handoff_needs_ci_oracle)) {
+                        saddle_handoff_needs_ci_oracle,
+                    ci_adjacent_mep_checked && !ci_adjacent_mep_ok)) {
                 const Eigen::Index pre_hook_training_rows =
                     training_obs.R.rows();
                 {
@@ -9679,6 +9682,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  outer_wall_t0)
                                  .count();
                 std::cout << std::endl;
+                if (ci_adjacent_mep_checked && !ci_adjacent_mep_ok) {
+                    std::cout
+                        << "[gp_oie] outer=" << outer
+                        << " ci_certificate_reject: "
+                        << detail::oieHookConvergenceRejectionDiagnostic(
+                               path, conv_ci_idx, config.conv_tol,
+                               model_noise_tol)
+                        << std::endl;
+                }
             }
             // Non-converged outers still contribute one composition snapshot.
             push_composition_trace();
