@@ -618,6 +618,17 @@ MMFRunResult continueImmediateOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
     bool rejected_recovery_seed, MmfInformationGate info_gate);
 
+[[nodiscard]] bool shouldSuppressMmfRecoveryRetry(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    MmfInformationGate info_gate);
+
+[[nodiscard]] bool shouldReleaseOieRecoveryForCertifiedHandover(
+    bool active_recovery, MmfInformationGate info_gate,
+    bool recovery_model_growth_ready, int recovery_owner_image,
+    int candidate_image, bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate);
+
 [[nodiscard]] OieFixedImageLease makeOieRecoveryFixedImageLease(
     int ci_image_idx, bool force_improving_recovery_active,
     bool trusted_recovery_active, bool rejected_recovery_seed,
@@ -864,6 +875,11 @@ public:
         std::size_t ntrain_now,
         std::uint64_t recovery_model_revision_now = 0);
 
+    /// Retire a stale recovery owner after another saddle candidate carries
+    /// posterior confidence and an exact true-PES handover stencil.
+    void releaseRecoveryOwnerForCertifiedHandover(
+        const Eigen::VectorXd& owner_position, long owner_image);
+
     /// The chain posterior is everywhere at or below the likelihood
     /// noise floor: the OIE has no admissible information left to
     /// supply, so waiting for training growth is vacuous and the
@@ -877,6 +893,11 @@ public:
                                          long climbingImage = -1)
     {
         if (uncertified_hook_reject_active_) return;
+        if (detail::shouldSuppressMmfRecoveryRetry(
+                force_improving_recovery_active_, trusted_recovery_active_,
+                mmf_info_gate_)) {
+            return;
+        }
         if (rejectedMmfSeedPositionMatches(ci_position, nullptr,
                                            climbingImage)) {
             return;
