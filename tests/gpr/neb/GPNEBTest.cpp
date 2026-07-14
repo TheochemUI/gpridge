@@ -3880,14 +3880,16 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
     // resolvable force scale is sigma_E / lbfgs_max_move (eV/A).
     double oracle_noise_rms = 0.12;
     config.oracle_noise_rms = &oracle_noise_rms;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.12 / config.lbfgs_max_move);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::effectiveModelNoiseTolerance(config),
+        std::hypot(config.conv_tol, 0.12 / config.lbfgs_max_move));
     EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     oracle_noise_rms = 0.02 * config.lbfgs_max_move;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.05);
-    EXPECT_FALSE(
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::effectiveModelNoiseTolerance(config),
+        std::hypot(config.conv_tol, 0.02));
+    EXPECT_TRUE(
         gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     oracle_noise_rms = std::numeric_limits<double>::infinity();
@@ -3905,13 +3907,15 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesForceRmsDirectly)
     config.oracle_energy_noise_rms = &energy_noise_rms;
     config.oracle_force_noise_rms = &force_noise_rms;
 
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.056);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::effectiveModelNoiseTolerance(config),
+        std::hypot(config.conv_tol, force_noise_rms));
     EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     energy_noise_rms = 0.02;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.2);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::effectiveModelNoiseTolerance(config),
+        std::hypot(config.conv_tol, energy_noise_rms / config.lbfgs_max_move));
 
     force_noise_rms = std::numeric_limits<double>::infinity();
     energy_noise_rms = 0.001;
@@ -6296,11 +6300,14 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorPrefersLowerSaddleEnergy)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/4, /*curvature=*/-0.8, /*recovery_force=*/0.2,
-         /*displacement=*/0.1, /*saddle_energy=*/8.0},
+         /*displacement=*/0.1, /*saddle_energy=*/8.0,
+         /*saddle_certified=*/true},
         {/*phase=*/7, /*curvature=*/-0.4, /*recovery_force=*/0.6,
-         /*displacement=*/0.1, /*saddle_energy=*/2.0},
+         /*displacement=*/0.1, /*saddle_energy=*/2.0,
+         /*saddle_certified=*/true},
         {/*phase=*/9, /*curvature=*/-3.0, /*recovery_force=*/0.1,
-         /*displacement=*/0.7, /*saddle_energy=*/1.0},
+         /*displacement=*/0.7, /*saddle_energy=*/1.0,
+         /*saddle_certified=*/true},
     };
 
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
@@ -6308,6 +6315,50 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorPrefersLowerSaddleEnergy)
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
               7);
+}
+
+TEST(OCINEBControllerTest,
+     RecoveryPhaseSelectorRanksUncertifiedShouldersByResidual)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-146.218,
+         /*recovery_force=*/0.433999, /*displacement=*/0.1,
+         /*saddle_energy=*/-60.1782, /*saddle_certified=*/false},
+        {/*phase=*/37, /*curvature=*/-91.062,
+         /*recovery_force=*/0.224517, /*displacement=*/0.1,
+         /*saddle_energy=*/-60.1600, /*saddle_certified=*/false},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/0.591817,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.362517,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/-60.1857,
+                  /*reactant_energy=*/-60.5, /*product_energy=*/-60.4),
+              37);
+}
+
+TEST(OCINEBControllerTest,
+     RecoveryPhaseSelectorPrioritizesCertifiedSaddleOverShoulder)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-146.218,
+         /*recovery_force=*/0.18, /*displacement=*/0.1,
+         /*saddle_energy=*/-60.1782, /*saddle_certified=*/false},
+        {/*phase=*/37, /*curvature=*/-91.062,
+         /*recovery_force=*/0.19, /*displacement=*/0.1,
+         /*saddle_energy=*/-60.1600, /*saddle_certified=*/true},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/0.591817,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.362517,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/-60.1857,
+                  /*reactant_energy=*/-60.5, /*product_energy=*/-60.4),
+              37);
 }
 
 TEST(OCINEBControllerTest,
