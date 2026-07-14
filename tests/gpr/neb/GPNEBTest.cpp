@@ -11714,6 +11714,8 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
 TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 {
     auto path = makeHarmonicBand(3);
+    path.image(1).gradient(1) = 0.25;
+    path.computeNEBForces();
     std::vector<char> active_images(path.numImages(), 0);
     active_images[1] = 1;
     const std::vector<Eigen::VectorXd> initial = {
