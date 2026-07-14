@@ -605,6 +605,11 @@ MMFRunResult continueImmediateOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
     bool rejected_recovery_seed, MmfInformationGate info_gate);
 
+[[nodiscard]] OieFixedImageLease makeOieRecoveryFixedImageLease(
+    int ci_image_idx, bool force_improving_recovery_active,
+    bool trusted_recovery_active, bool rejected_recovery_seed,
+    MmfInformationGate info_gate);
+
 [[nodiscard]] bool isOieRecoveryModelGrowthReady(
     bool model_growth_requested, std::size_t ntrain_now,
     std::size_t ntrain_at_request);
