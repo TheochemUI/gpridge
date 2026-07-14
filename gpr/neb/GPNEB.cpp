@@ -1189,6 +1189,19 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
     return OieLowerBarrierAction::RestoreCertifiedBest;
 }
 
+const char* oieLowerBarrierActionName(OieLowerBarrierAction action) noexcept
+{
+    switch (action) {
+        case OieLowerBarrierAction::KeepCurrent:
+            return "keep_current";
+        case OieLowerBarrierAction::CompleteCurrentCertificate:
+            return "complete_certificate";
+        case OieLowerBarrierAction::RestoreCertifiedBest:
+            return "restore_best";
+    }
+    return "unknown";
+}
+
 bool shouldUseOieBestClimbRestart(bool ci_active,
                                   bool have_best_climb_positions,
                                   double best_climb_force,
@@ -8631,6 +8644,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_true_saddle_energy_ok);
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
+            bool lower_barrier_checked = false;
+            auto lower_barrier_action =
+                detail::OieLowerBarrierAction::KeepCurrent;
+            bool ci_adjacent_mep_checked = false;
+            bool ci_adjacent_mep_ok = false;
             // Composition-level outer-iter trace (opt-in golden harness).
             // Filled once per outer with deterministic decision-state fields;
             // pushed on every exit path of this outer (converge breaks + fall
@@ -8691,11 +8709,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::OieLowerBarrierEvidence current_evidence;
                 current_evidence.true_pes_local_max =
                     ci_true_saddle_energy_ok;
-                const auto lower_barrier_action =
-                    detail::selectOieLowerBarrierAction(
-                        have_best_climb_positions, best_climb_ci_idx,
-                        best_climb_barrier, best_climb_oracle_force,
-                        cur_bar_now, current_evidence);
+                lower_barrier_checked = true;
+                lower_barrier_action = detail::selectOieLowerBarrierAction(
+                    have_best_climb_positions, best_climb_ci_idx,
+                    best_climb_barrier, best_climb_oracle_force, cur_bar_now,
+                    current_evidence);
                 if (lower_barrier_action ==
                         detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                     detail::restoreOiePathPositions(
@@ -8872,6 +8890,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_force_now < model_noise_tol &&
                     detail::ciAdjacentPerpendicularForceConverged(
                         path, conv_ci_idx, model_noise_tol);
+                ci_adjacent_mep_checked = true;
+                ci_adjacent_mep_ok = adj_perp_ok;
                 if (config.record_composition_trace) {
                     composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
                     composition_rec.certificates.ci_force_ok =
@@ -8884,11 +8904,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_true_saddle_energy_ok;
                 current_evidence.adjacent_mep_checked = true;
                 current_evidence.adjacent_mep = adj_perp_ok;
-                const auto lower_barrier_action =
-                    detail::selectOieLowerBarrierAction(
-                        have_best_climb_positions, best_climb_ci_idx,
-                        best_climb_barrier, best_climb_oracle_force,
-                        current_accept_barrier, current_evidence);
+                lower_barrier_checked = true;
+                lower_barrier_action = detail::selectOieLowerBarrierAction(
+                    have_best_climb_positions, best_climb_ci_idx,
+                    best_climb_barrier, best_climb_oracle_force,
+                    current_accept_barrier, current_evidence);
                 if (adj_perp_ok &&
                     lower_barrier_action ==
                         detail::OieLowerBarrierAction::RestoreCertifiedBest &&
@@ -9536,6 +9556,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::cout << "[gp_oie] outer=" << outer << " inner=" << inner
                           << " max_gp_F=" << max_inner
                           << " ci_gp_F=" << ci_candidate_gp_force
+                          << " ci_true_Fmax=" << ci_force_now
+                          << " ci_oracle="
+                          << (current_ci_oracle_updates_path ? 1 : 0)
+                          << " ci_energy_cert="
+                          << (ci_true_saddle_energy_ok ? 1 : 0)
+                          << " ci_adj_checked="
+                          << (ci_adjacent_mep_checked ? 1 : 0)
+                          << " ci_adj_perp=" << (ci_adjacent_mep_ok ? 1 : 0)
+                          << " lower_barrier_checked="
+                          << (lower_barrier_checked ? 1 : 0)
+                          << " lower_barrier_action="
+                          << detail::oieLowerBarrierActionName(
+                                 lower_barrier_action)
                           << " max_oracle_F=" << max_oracle_force
                           << " max_var=" << max_chain_var
                           << " worst=" << worst_idx

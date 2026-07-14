@@ -834,6 +834,9 @@ enum class OieLowerBarrierAction {
     RestoreCertifiedBest,
 };
 
+[[nodiscard]] const char* oieLowerBarrierActionName(
+    OieLowerBarrierAction action) noexcept;
+
 /// Resolve a lower current barrier against a retained true-PES climb. A local
 /// maximum receives its adjacent MEP check before restoration; a completed MEP
 /// or second-order saddle certificate makes the lower branch authoritative.
