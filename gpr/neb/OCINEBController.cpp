@@ -1700,6 +1700,21 @@ bool OCINEBController::rejectedMmfSeedPositionMatches(
         cfg_.max_burst_displacement);
 }
 
+bool OCINEBController::rejectedMmfSeedReplay(
+    const Eigen::VectorXd& ci_position, detail::MmfInformationSource source,
+    std::size_t ntrain_now, std::uint64_t image_model_revision_now,
+    long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
+{
+    if (!rejectedMmfSeedPositionMatches(ci_position, atoms_config,
+                                        climbingImage)) {
+        return false;
+    }
+    return !detail::mmfInformationSourceGrew(
+        source, ntrain_now, ntrain_at_last_mmf_reject_,
+        image_model_revision_now,
+        recovery_model_revision_at_last_mmf_reject_);
+}
+
 void OCINEBController::saveAdaptiveState(long climbingImage)
 {
     if (climbingImage < 0) return;
@@ -2371,18 +2386,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // bursts, 70 percent of the budget, versus the ~35-call budget of a
     // whole standalone GP-dimer search). Escalate to the fresh fit on
     // EVIDENCE, not prediction: (a) trap_detected marks the session GP as
-    // over-confident-but-inaccurate at the CI, and (b) a rejected burst
-    // latched at this CI (rejectedMmfSeedPositionMatches) means the leased
-    // surrogate's local curvature already sent the dimer down a wrong or
-    // unproductive mode once -- the retry pays the fresh bootstrap because
-    // the cheap path demonstrably failed here. Boards with lease-always
+    // over-confident-but-inaccurate at the CI, and (b) a rejected burst with
+    // the same seed and unchanged surrogate information means the leased
+    // curvature already sent the dimer down a wrong or unproductive mode --
+    // that retry pays the fresh bootstrap. Boards with lease-always
     // lost the systems whose rescue WAS the sharp from-scratch curvature
     // (eboard3: 23/25 flipped to failure) while fresh-always burned 70
     // percent of the call budget; the failure-triggered escalation takes
     // each regime where the evidence points.
-    const bool reject_latched_here = rejectedMmfSeedPositionMatches(
-        savedPositions, &session.atoms_config,
-        static_cast<long>(ci_image_idx));
+    const detail::MmfInformationSource dimer_information_source =
+        per_image_ready ? detail::MmfInformationSource::ImageModel
+                        : detail::MmfInformationSource::GlobalModel;
+    const bool reject_latched_here = rejectedMmfSeedReplay(
+        savedPositions, dimer_information_source,
+        static_cast<std::size_t>(session.training_obs.R.rows()),
+        session.imageModelObservationRevision(ci_image_idx),
+        static_cast<long>(ci_image_idx), &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
     if (lease_session_gp) {
@@ -3422,11 +3441,28 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return false;
             }
             const auto diagnostics = controller->diagnostics();
+            const bool active_recovery =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    diagnostics.force_improving_recovery_active,
+                    diagnostics.trusted_recovery_active);
+            const bool image_model_eligible =
+                sess != nullptr &&
+                sess->imageModelEligibleForPrediction(ci_image_idx);
+            const detail::MmfInformationSource information_source =
+                detail::selectMmfInformationSource(active_recovery,
+                                                   image_model_eligible);
             const bool rejected_seed_replay =
-                controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions,
-                    sess != nullptr ? &sess->atoms_config : nullptr,
-                    static_cast<long>(ci_image_idx));
+                controller->rejectedMmfSeedReplay(
+                    path.image(ci_image_idx).positions, information_source,
+                    sess != nullptr
+                        ? static_cast<std::size_t>(
+                              sess->training_obs.R.rows())
+                        : 0,
+                    sess != nullptr
+                        ? sess->imageModelObservationRevision(ci_image_idx)
+                        : 0,
+                    static_cast<long>(ci_image_idx),
+                    sess != nullptr ? &sess->atoms_config : nullptr);
             const bool trusted_retry_progress_pending =
                 diagnostics.trusted_recovery_active &&
                 std::isfinite(diagnostics.trusted_retry_reject_force) &&
@@ -3582,9 +3618,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::selectMmfInformationSource(
                     active_recovery, recovery_image_model_eligible);
             const bool rejected_seed_replay =
-                controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions, &sess.atoms_config,
-                    static_cast<long>(ci_image_idx));
+                controller->rejectedMmfSeedReplay(
+                    path.image(ci_image_idx).positions,
+                    mmf_information_source, ntrain_now,
+                    recovery_model_revision_now,
+                    static_cast<long>(ci_image_idx), &sess.atoms_config);
             const bool recovery_model_growth_requested =
                 detail::shouldRequestOieRecoveryModelGrowth(
                     diagnostics_before_growth
