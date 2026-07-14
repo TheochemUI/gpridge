@@ -3919,8 +3919,9 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesForceRmsDirectly)
 
     force_noise_rms = std::numeric_limits<double>::infinity();
     energy_noise_rms = 0.001;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
-                     0.05);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::effectiveModelNoiseTolerance(config),
+        std::hypot(config.conv_tol, energy_noise_rms / config.lbfgs_max_move));
 }
 
 TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
