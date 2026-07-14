@@ -7624,6 +7624,25 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         /*product_energy=*/0.1));
 }
 
+TEST(OCINEBControllerTest,
+     CurvatureScanWithoutNegativeModeExhaustsRecoveryPortfolio)
+{
+    using gpr::neb::detail::isMmfRecoveryPortfolioExhausted;
+
+    EXPECT_TRUE(isMmfRecoveryPortfolioExhausted(
+        /*found_saddle_mode=*/false, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0));
+    EXPECT_TRUE(isMmfRecoveryPortfolioExhausted(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0));
+    EXPECT_FALSE(isMmfRecoveryPortfolioExhausted(
+        /*found_saddle_mode=*/true, /*selected_phase=*/3,
+        /*accepted_candidates=*/1));
+    EXPECT_FALSE(isMmfRecoveryPortfolioExhausted(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/1));
+}
+
 TEST(OCINEBControllerTest, MmfLeaseIgnoresModelNoiseRaisedTolerance)
 {
     using gpr::neb::detail::mmfLeaseForceTolerance;
