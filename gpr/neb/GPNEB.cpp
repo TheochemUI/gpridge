@@ -849,7 +849,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            double ci_certificate_deficit,
                                            double chain_certificate_deficit,
                                            bool saddle_handoff_needs_ci_oracle,
-                                           bool ci_candidate_handover_needs_oracle)
+                                           bool ci_candidate_handover_needs_oracle,
+                                           bool ci_convergence_needs_oracle)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding oracle certificate. Ordinary OIE progress uses the
@@ -861,17 +862,25 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // with the installed climbing marker. Confirm that peak on the true PES
     // before ranking force or uncertainty deficits on the current topology.
     if (ci_candidate_handover_needs_oracle) return ci_candidate_idx;
+    // A posterior-confident CI inside the live convergence tolerance needs an
+    // exact force certificate before replaceable acquisition can continue.
+    if (ci_convergence_needs_oracle) return ci_idx;
     const bool ci_unmet =
         std::isfinite(ci_certificate_deficit) && ci_certificate_deficit > 1.0;
     if (!std::isfinite(chain_certificate_deficit)) {
         chain_certificate_deficit = 0.0;
     }
     const bool chain_unmet = chain_certificate_deficit > 1.0;
-    // The saddle handoff consumes an exact current-CI certificate. A larger
-    // local-stencil deficit strengthens that request; it must not yield to a
-    // replaceable posterior-acquisition arm.
+    // The saddle handoff feeds the climbing image itself (the marker) to the
+    // dimer, so it oracles the marker only when the local saddle certificate
+    // is at least as binding as the chain certificate.
     if (saddle_handoff_needs_ci_oracle) {
-        return ci_idx;
+        if (!chain_unmet ||
+            (std::isfinite(ci_certificate_deficit) &&
+             ci_certificate_deficit >= chain_certificate_deficit)) {
+            return ci_idx;
+        }
+        return -1;
     }
     // Other CI-progress branches oracle the GP-predicted saddle image because
     // confirming that prediction on the true PES advances the climbing image
@@ -7440,23 +7449,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int ci_activation_priority_idx =
                 ci_activation_triplet_idx > 0 ? ci_activation_triplet_idx
                                               : ci_candidate_idx;
+            const bool valid_current_ci =
+                ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1;
+            const double current_ci_gp_force =
+                valid_current_ci
+                    ? path.nebForce(ci_idx).norm()
+                    : std::numeric_limits<double>::quiet_NaN();
             const bool saddle_handoff_needs_ci_oracle = [&]() {
-                if (!ci_active ||
-                    !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
+                if (!valid_current_ci) {
                     return false;
                 }
-                const double ci_force = path.nebForce(ci_idx).norm();
                 bool controller_requests_handoff =
                     config.outer_iter_hook != nullptr;
                 if (config.current_ci_oracle_priority) {
                     controller_requests_handoff =
                         config.current_ci_oracle_priority(path, ci_idx, outer,
-                                                          ci_force);
+                                                          current_ci_gp_force);
                 }
                 return detail::shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
                     controller_requests_handoff, ci_active, ci_idx,
-                    path.numImages(), ci_force, config.conv_tol, max_chain_var,
-                    uncertainty_threshold);
+                    path.numImages(), current_ci_gp_force, config.conv_tol,
+                    max_chain_var, uncertainty_threshold);
             }();
             double ci_certificate_deficit =
                 detail::oieSaddleCertificateDeficit(
@@ -7465,6 +7478,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_candidate_posterior_confident =
                 detail::ciPosteriorConfident(path, ci_candidate_idx,
                                              config.ucb_kappa);
+            const bool ci_convergence_needs_oracle =
+                valid_current_ci && config.climbing_image_converged_only &&
+                ci_candidate_idx == ci_idx &&
+                ci_candidate_posterior_confident &&
+                detail::shouldRequestOieSaddleForceConfirmation(
+                    current_ci_gp_force,
+                    detail::effectiveModelNoiseTolerance(config));
             const bool ci_candidate_observed =
                 ci_candidate_idx >= 0 &&
                 ci_candidate_idx <
@@ -7649,7 +7669,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_certificate_deficit,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
-                    ci_candidate_handover_needs_oracle);
+                    ci_candidate_handover_needs_oracle,
+                    ci_convergence_needs_oracle);
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
