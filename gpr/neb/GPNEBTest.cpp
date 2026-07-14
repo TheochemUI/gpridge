@@ -439,6 +439,18 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
         /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
+    // A measured adjacent-band defect remains under GP band ownership because
+    // a CI-only MMF burst cannot change either failing neighbor.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
+        /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/0.0,
+        /*posterior_variance_threshold=*/0.0,
+        /*inner_unc_relative=*/0.0,
+        /*controller_requests_handoff=*/true,
+        /*adjacent_mep_certificate_failed=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
         /*oracle_updates_current_path=*/false, /*n_images=*/18,
