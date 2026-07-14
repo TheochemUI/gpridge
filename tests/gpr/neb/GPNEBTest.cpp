@@ -8608,6 +8608,37 @@ TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)
         /*reject_climbing_image=*/16, /*climbing_image=*/16));
 }
 
+TEST(OCINEBControllerTest, MmfRecoveryOwnsMatchingClimbingImage)
+{
+    using gpr::neb::detail::shouldHoldOieFixedImage;
+
+    EXPECT_TRUE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/-1, /*climbing_image=*/9));
+    EXPECT_TRUE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/true,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/-1, /*climbing_image=*/9));
+    EXPECT_TRUE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9, /*climbing_image=*/9));
+    EXPECT_FALSE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9, /*climbing_image=*/10));
+    EXPECT_FALSE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/9, /*climbing_image=*/9));
+}
+
 TEST(OCINEBControllerTest,
      CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
 {
