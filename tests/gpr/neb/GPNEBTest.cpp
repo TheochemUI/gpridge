@@ -2550,6 +2550,84 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
         -1);
 }
 
+TEST(GPNEBTest, MeasuredResidualStepAcceptsCertifiedStrictDescent)
+{
+    Eigen::VectorXd source_position(1), source_force(1);
+    Eigen::VectorXd trial_position(1), trial_force(1);
+    source_position << 0.0;
+    source_force << 1.0;
+    trial_position << 2.0;
+    trial_force << -1.0;
+
+    const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
+        source_position, source_force, /*source_residual=*/1.0,
+        trial_position, trial_force, /*trial_residual=*/0.5,
+        /*trial_certificate=*/true);
+
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Accept);
+    EXPECT_FALSE(assessment.backtrack_fraction.has_value());
+}
+
+TEST(GPNEBTest, MeasuredResidualStepBacktracksOvershootByForceSecant)
+{
+    Eigen::VectorXd source_position(1), source_force(1);
+    Eigen::VectorXd trial_position(1), trial_force(1);
+    source_position << 0.0;
+    source_force << 1.0;
+    trial_position << 2.0;
+    trial_force << -1.0;
+
+    const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
+        source_position, source_force, /*source_residual=*/1.0,
+        trial_position, trial_force, /*trial_residual=*/1.5,
+        /*trial_certificate=*/true);
+
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Backtrack);
+    ASSERT_TRUE(assessment.backtrack_fraction.has_value());
+    EXPECT_DOUBLE_EQ(*assessment.backtrack_fraction, 0.5);
+}
+
+TEST(GPNEBTest, MeasuredResidualStepRequiresCertificateForAcceptance)
+{
+    Eigen::VectorXd source_position(1), source_force(1);
+    Eigen::VectorXd trial_position(1), trial_force(1);
+    source_position << 0.0;
+    source_force << 1.0;
+    trial_position << 2.0;
+    trial_force << -1.0;
+
+    const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
+        source_position, source_force, /*source_residual=*/1.0,
+        trial_position, trial_force, /*trial_residual=*/0.5,
+        /*trial_certificate=*/false);
+
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Backtrack);
+    ASSERT_TRUE(assessment.backtrack_fraction.has_value());
+    EXPECT_DOUBLE_EQ(*assessment.backtrack_fraction, 0.5);
+}
+
+TEST(GPNEBTest, MeasuredResidualStepRejectsNonsecantNonDescent)
+{
+    Eigen::VectorXd source_position(1), source_force(1);
+    Eigen::VectorXd trial_position(1), trial_force(1);
+    source_position << 0.0;
+    source_force << -1.0;
+    trial_position << 1.0;
+    trial_force << -0.5;
+
+    const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
+        source_position, source_force, /*source_residual=*/1.0,
+        trial_position, trial_force, /*trial_residual=*/1.1,
+        /*trial_certificate=*/true);
+
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
+    EXPECT_FALSE(assessment.backtrack_fraction.has_value());
+}
+
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
 {
     Eigen::VectorXd init(2), final_state(2);
