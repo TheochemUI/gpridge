@@ -6576,6 +6576,62 @@ TEST(OCINEBControllerTest,
               -1);
 }
 
+TEST(OCINEBControllerTest,
+     MeasuredPathContinuationRenewsRecoveryTrustCenter)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/2, /*curvature=*/-2.0, /*recovery_force=*/0.8,
+         /*displacement=*/0.2, /*saddle_energy=*/0.35,
+         /*saddle_certified=*/false, /*path_mode_certified=*/true,
+         /*measured_descent_certified=*/true},
+        {/*phase=*/9, /*curvature=*/-3.0, /*recovery_force=*/0.2,
+         /*displacement=*/0.7, /*saddle_energy=*/0.30,
+         /*saddle_certified=*/false, /*path_mode_certified=*/true,
+         /*measured_descent_certified=*/true},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.4,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              9);
+
+    candidates.back().measured_descent_certified = false;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.4,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              2);
+
+    candidates.back().measured_descent_certified = true;
+    candidates.back().path_mode_certified = false;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.4,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              2);
+
+    candidates.back().path_mode_certified = true;
+    candidates.back().saddle_energy = 0.05;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.4,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              2);
+}
+
 TEST(OCINEBControllerTest, RecoveryRejectsForceImprovingBelowEndpoint)
 {
     // A force-improving, in-trust, threshold-passing candidate whose energy
