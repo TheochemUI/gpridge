@@ -5943,7 +5943,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (fixed_image != active_oie_fixed_image) {
                 band_optimizer.reset();
                 active_oie_fixed_image = fixed_image;
-                if (config.verbose && isRank0()) {
+                if (config.verbose && log_rank == 0) {
                     std::cout << "[gp_oie] fixed-image lease outer=" << outer
                               << " image=" << fixed_image << std::endl;
                 }
