@@ -955,6 +955,9 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] double ciPerpendicularForceResidual(const NEBPath& path,
                                                   int image_idx);
 
+[[nodiscard]] Eigen::VectorXd ciPerpendicularForceVector(
+    const NEBPath& path, int image_idx);
+
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 
@@ -1211,6 +1214,57 @@ struct MeasuredResidualStepAssessment {
     const Eigen::VectorXd& trial_position,
     const Eigen::VectorXd& trial_force, double trial_residual,
     bool trial_certificate);
+
+struct AdjacentMepTrialAssessment {
+    MeasuredResidualStepAssessment step;
+    Eigen::VectorXd perpendicular_force;
+    double residual = std::numeric_limits<double>::quiet_NaN();
+    bool saddle_energy_certificate = false;
+};
+
+class AdjacentMepRecoveryState {
+public:
+    [[nodiscard]] bool arm(const NEBPath& path, int ci_idx, int target_idx,
+                           double force_tol);
+    void clear() noexcept;
+
+    [[nodiscard]] bool activeFor(const NEBPath& path, int ci_idx) const;
+    [[nodiscard]] int ciIndex() const noexcept { return ci_idx_; }
+    [[nodiscard]] int targetImage() const noexcept { return target_idx_; }
+    [[nodiscard]] double sourceResidual() const noexcept {
+        return source_residual_;
+    }
+    [[nodiscard]] double deficit() const noexcept;
+
+    [[nodiscard]] bool stageTrial(const NEBPath& path);
+    [[nodiscard]] bool setPendingTrialPosition(Eigen::VectorXd positions);
+    void clearPendingTrial() noexcept { pending_trial_position_.resize(0); }
+    [[nodiscard]] bool hasPendingTrial() const noexcept {
+        return pending_trial_position_.size() > 0;
+    }
+    [[nodiscard]] const Eigen::VectorXd& pendingTrialPosition() const noexcept {
+        return pending_trial_position_;
+    }
+
+    [[nodiscard]] bool restoreSource(NEBPath& path) const;
+    [[nodiscard]] AdjacentMepTrialAssessment assessPendingTrial(
+        const NEBPath& source_path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient,
+        double energy_force_tol) const;
+    [[nodiscard]] bool commitPendingTrial(
+        NEBPath& path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient) const;
+
+private:
+    int ci_idx_ = -1;
+    int target_idx_ = -1;
+    double force_tol_ = 0.0;
+    double source_residual_ = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd ci_position_;
+    Image source_image_;
+    Eigen::VectorXd source_perpendicular_force_;
+    Eigen::VectorXd pending_trial_position_;
+};
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
