@@ -2279,6 +2279,17 @@ bool AdjacentMepRecoveryState::setPendingTrialPosition(
     return true;
 }
 
+bool AdjacentMepRecoveryState::backtrackPendingTrial(double fraction)
+{
+    if (!hasPendingTrial() || !(fraction > 0.0 && fraction < 1.0) ||
+        !std::isfinite(fraction)) {
+        return false;
+    }
+    return setPendingTrialPosition(
+        source_image_.positions +
+        fraction * (pending_trial_position_ - source_image_.positions));
+}
+
 bool AdjacentMepRecoveryState::restoreSource(NEBPath& path) const
 {
     if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
@@ -5754,16 +5765,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool skip_next_inner_after_rejected_hook = false;
         int hook_reparam_anchor_idx = -1;
         Eigen::VectorXd hook_reparam_source_signature;
-        int adjacent_mep_recovery_ci_idx = -1;
-        int adjacent_mep_recovery_target_idx = -1;
-        double adjacent_mep_recovery_deficit = 0.0;
-        Eigen::VectorXd adjacent_mep_recovery_ci_position;
-        auto clearAdjacentMepRecovery = [&]() {
-            adjacent_mep_recovery_ci_idx = -1;
-            adjacent_mep_recovery_target_idx = -1;
-            adjacent_mep_recovery_deficit = 0.0;
-            adjacent_mep_recovery_ci_position.resize(0);
-        };
+        detail::AdjacentMepRecoveryState adjacent_mep_recovery;
         int latest_climb_ci_idx = -1;
         int best_climb_ci_idx = -1;
         double latest_climb_barrier =
@@ -6567,34 +6569,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int adjacent_mep_live_ci_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
             const bool adjacent_mep_recovery_active =
-                adjacent_mep_recovery_ci_idx == adjacent_mep_live_ci_idx &&
-                adjacent_mep_recovery_target_idx > 0 &&
-                adjacent_mep_recovery_target_idx < path.numImages() - 1 &&
-                adjacent_mep_live_ci_idx > 0 &&
-                adjacent_mep_live_ci_idx < path.numImages() - 1 &&
-                detail::positionsCoincide(
-                    adjacent_mep_recovery_ci_position,
-                    path.image(adjacent_mep_live_ci_idx).positions);
+                adjacent_mep_recovery.activeFor(path,
+                                                adjacent_mep_live_ci_idx);
             if (!adjacent_mep_recovery_active &&
-                adjacent_mep_recovery_target_idx > 0) {
-                clearAdjacentMepRecovery();
+                adjacent_mep_recovery.targetImage() > 0) {
+                adjacent_mep_recovery.clear();
             }
             std::vector<char> active_band_images;
             if (adjacent_mep_recovery_active) {
                 active_band_images.assign(
                     static_cast<std::size_t>(path.numImages()), 0);
                 active_band_images[static_cast<std::size_t>(
-                    adjacent_mep_recovery_target_idx)] = 1;
+                    adjacent_mep_recovery.targetImage())] = 1;
             }
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options),
                 fixed_image, std::move(active_band_images));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
                 pending_fixed_point_acquisition;
+            const bool adjacent_mep_trial_pending =
+                adjacent_mep_recovery_active &&
+                adjacent_mep_recovery.hasPendingTrial();
+            if (adjacent_mep_trial_pending) {
+                rejected_proposal_acquisition.image_index =
+                    adjacent_mep_recovery.targetImage();
+                rejected_proposal_acquisition.positions =
+                    adjacent_mep_recovery.pendingTrialPosition();
+            }
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
-                    fixed_point_applied_kind != FixedPointProposalKind::None);
+                    fixed_point_applied_kind != FixedPointProposalKind::None) ||
+                adjacent_mep_trial_pending;
             const bool measured_candidate_ready_for_recovery =
                 fixed_point_applied_kind != FixedPointProposalKind::None;
             const double inner_variance_tolerance =
@@ -6797,8 +6803,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 inner_exit = "hook_reject";
             }
             if (skip_inner_for_pending_acquisition) {
-                inner_exit =
-                    fixed_point_applied_kind ==
+                inner_exit = adjacent_mep_trial_pending
+                    ? "mep_trial"
+                    : fixed_point_applied_kind ==
                             FixedPointProposalKind::Reparameterization
                         ? "reparam_apply"
                     : fixed_point_applied_kind ==
@@ -7216,7 +7223,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             proposal_acquisition_score, proposal_eligible,
                             training_obs,
                             adjacent_mep_recovery_active
-                                ? adjacent_mep_recovery_target_idx
+                                ? adjacent_mep_recovery.targetImage()
                                 : acquisition_var_idx);
                     if (!rejected_proposal_acquisition) {
                         rejected_proposal_acquisition =
@@ -7230,6 +7237,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     break;
                 }
                 ++accepted_inner_steps;
+            }
+            if (adjacent_mep_recovery_active &&
+                !adjacent_mep_recovery.hasPendingTrial() &&
+                adjacent_mep_recovery.stageTrial(path)) {
+                rejected_proposal_acquisition.image_index =
+                    adjacent_mep_recovery.targetImage();
+                rejected_proposal_acquisition.positions =
+                    adjacent_mep_recovery.pendingTrialPosition();
+                (void)adjacent_mep_recovery.restoreSource(path);
+                accepted_drift_priority_idx = -1;
+                inner_exit = "mep_trial";
             }
             // True-force anchor update: the anchor moves ONLY to a band
             // whose forces are oracle-measured at every interior image
@@ -7937,9 +7955,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        max_chain_var / uncertainty_threshold);
                 }
                 if (adjacent_mep_recovery_active &&
-                    std::isfinite(adjacent_mep_recovery_deficit)) {
-                    deficit =
-                        std::max(deficit, adjacent_mep_recovery_deficit);
+                    std::isfinite(adjacent_mep_recovery.deficit())) {
+                    deficit = std::max(deficit,
+                                       adjacent_mep_recovery.deficit());
                 }
                 return deficit;
             }();
@@ -7955,7 +7973,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_candidate_handover_needs_oracle,
                     ci_convergence_needs_oracle,
                     adjacent_mep_recovery_active
-                        ? adjacent_mep_recovery_target_idx
+                        ? adjacent_mep_recovery.targetImage()
                         : -1);
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
@@ -8214,7 +8232,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << current_chain_certificate_deficit
                               << " mep_priority="
                               << (adjacent_mep_recovery_active
-                                      ? adjacent_mep_recovery_target_idx
+                                      ? adjacent_mep_recovery.targetImage()
                                       : -1)
                               << " drift_priority="
                               << accepted_drift_priority_idx
@@ -8247,6 +8265,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::numeric_limits<double>::infinity();
             Eigen::VectorXd current_ci_oracle_force_vector;
             Eigen::VectorXd current_ci_oracle_position;
+            bool adjacent_mep_trial_measured = false;
+            double adjacent_mep_trial_energy =
+                std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd adjacent_mep_trial_gradient;
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
             std::vector<char> oracle_off_path_position;
@@ -8467,6 +8489,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
                         oracle_results[k].gradient;
+                    if (adjacent_mep_recovery_active &&
+                        adjacent_mep_recovery.hasPendingTrial() &&
+                        image_idx == adjacent_mep_recovery.targetImage() &&
+                        detail::positionsCoincide(
+                            oracle_positions,
+                            adjacent_mep_recovery.pendingTrialPosition())) {
+                        adjacent_mep_trial_measured = true;
+                        adjacent_mep_trial_energy = e_oracle;
+                        adjacent_mep_trial_gradient = g_oracle;
+                    }
                     if (updates_current_path) {
                         path.image(image_idx).energy = e_oracle;
                         path.image(image_idx).gradient = g_oracle;
@@ -8533,6 +8565,70 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         any_oracle_path_update ||
                         (oracle_state_changes &&
                          detail::hasPosition(training_obs, oracle_positions));
+                }
+            }
+
+            if (adjacent_mep_trial_measured) {
+                const detail::AdjacentMepTrialAssessment assessment =
+                    adjacent_mep_recovery.assessPendingTrial(
+                        path, adjacent_mep_trial_energy,
+                        adjacent_mep_trial_gradient, config.conv_tol);
+                auto applied_action = assessment.step.action;
+                std::optional<double> backtrack_fraction =
+                    assessment.step.backtrack_fraction;
+                if (applied_action ==
+                    detail::MeasuredResidualStepAction::Accept) {
+                    if (adjacent_mep_recovery.commitPendingTrial(
+                            path, adjacent_mep_trial_energy,
+                            adjacent_mep_trial_gradient)) {
+                        adjacent_mep_recovery.clearPendingTrial();
+                        oracle_updates_current_path = true;
+                        any_oracle_path_update = true;
+                        recordLatestClimbRestartSnapshot(
+                            adjacent_mep_recovery.ciIndex(),
+                            /*from_drift=*/false);
+                    } else {
+                        applied_action =
+                            detail::MeasuredResidualStepAction::Reject;
+                        adjacent_mep_recovery.clearPendingTrial();
+                    }
+                } else if (applied_action ==
+                           detail::MeasuredResidualStepAction::Backtrack) {
+                    if (!backtrack_fraction ||
+                        !adjacent_mep_recovery.backtrackPendingTrial(
+                            *backtrack_fraction)) {
+                        applied_action =
+                            detail::MeasuredResidualStepAction::Reject;
+                        backtrack_fraction.reset();
+                        adjacent_mep_recovery.clearPendingTrial();
+                    }
+                } else {
+                    adjacent_mep_recovery.clearPendingTrial();
+                }
+                if (config.verbose && log_rank == 0) {
+                    const char* action_name =
+                        applied_action ==
+                                detail::MeasuredResidualStepAction::Accept
+                            ? "accept"
+                        : applied_action == detail::
+                                                  MeasuredResidualStepAction::
+                                                      Backtrack
+                            ? "backtrack"
+                            : "reject";
+                    std::cout
+                        << "[gp_oie] outer=" << outer
+                        << " mep_trial: image="
+                        << adjacent_mep_recovery.targetImage()
+                        << " source_perp_linf="
+                        << adjacent_mep_recovery.sourceResidual()
+                        << " trial_perp_linf=" << assessment.residual
+                        << " saddle_energy_ok="
+                        << assessment.saddle_energy_certificate
+                        << " action=" << action_name;
+                    if (backtrack_fraction) {
+                        std::cout << " fraction=" << *backtrack_fraction;
+                    }
+                    std::cout << std::endl;
                 }
             }
 
@@ -8921,12 +9017,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_true_saddle_energy_ok);
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
-            if (adjacent_mep_recovery_target_idx > 0 &&
+            if (adjacent_mep_recovery.targetImage() > 0 &&
                 (!ci_active ||
-                 conv_ci_idx != adjacent_mep_recovery_ci_idx ||
+                 conv_ci_idx != adjacent_mep_recovery.ciIndex() ||
                  !ci_true_saddle_energy_ok || !std::isfinite(ci_force_now) ||
                  ci_force_now >= model_noise_tol)) {
-                clearAdjacentMepRecovery();
+                adjacent_mep_recovery.clear();
             }
             bool lower_barrier_checked = false;
             auto lower_barrier_action =
@@ -9180,16 +9276,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::selectLargestFailingCiAdjacentPerpendicularForce(
                         path, conv_ci_idx, model_noise_tol);
                 if (adjacent_mep_target > 0) {
-                    adjacent_mep_recovery_ci_idx = conv_ci_idx;
-                    adjacent_mep_recovery_target_idx = adjacent_mep_target;
-                    adjacent_mep_recovery_ci_position =
-                        path.image(conv_ci_idx).positions;
-                    adjacent_mep_recovery_deficit =
-                        detail::ciPerpendicularForceResidual(
-                            path, adjacent_mep_target) /
-                        model_noise_tol;
+                    (void)adjacent_mep_recovery.arm(
+                        path, conv_ci_idx, adjacent_mep_target,
+                        model_noise_tol);
                 } else {
-                    clearAdjacentMepRecovery();
+                    adjacent_mep_recovery.clear();
                 }
                 if (config.record_composition_trace) {
                     composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
