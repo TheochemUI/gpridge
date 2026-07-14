@@ -223,6 +223,12 @@ const char* tpeObjectiveName(TpeObjective objective) noexcept
     return "unknown";
 }
 
+const char* tpeObjectiveLogName(bool evaluated,
+                                TpeObjective objective) noexcept
+{
+    return evaluated ? tpeObjectiveName(objective) : "inactive";
+}
+
 TpeObjective tpeObjectiveForSaddleState(bool ci_active,
                                         bool candidate_confident) noexcept
 {
