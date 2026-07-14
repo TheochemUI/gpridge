@@ -550,6 +550,14 @@ MMFRunResult continueImmediateOciRecovery(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
     long climbing_image);
 
+/// A moved, exactly measured saddle candidate provides new evidence after an
+/// exhausted recovery portfolio without waiting for whole-band variance.
+[[nodiscard]] bool isRefreshedExhaustedRecoveryHandoff(
+    bool exhausted_recovery_reject_applies,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate, bool rejected_seed_replay,
+    bool ci_posterior_confident, bool ci_is_energy_maximum);
+
 /// Active MMF recovery owns the climbing-image geometry while it has an
 /// improving or trusted candidate to continue.
 [[nodiscard]] bool activeMmfRecoveryOwnsClimbingImage(
