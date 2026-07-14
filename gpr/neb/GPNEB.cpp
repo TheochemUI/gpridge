@@ -2165,6 +2165,40 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
     return true;
 }
 
+bool imageWithinPredictionKernelSupport(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::FieldMatrixd& global_length_scale,
+    const gpr::Observation* local_observations,
+    const gpr::FieldMatrixd* local_length_scale)
+{
+    const bool use_local = local_observations && local_length_scale;
+    const gpr::Observation& observations =
+        use_local ? *local_observations : global_observations;
+    const gpr::FieldMatrixd& length_scale =
+        use_local ? *local_length_scale : global_length_scale;
+    if (length_scale.size() == 0) return true;
+    if (observations.R.rows() == 0 ||
+        observations.R.cols() != positions.size()) {
+        return false;
+    }
+
+    gpr::Coord probe_row(1, positions.size());
+    probe_row.row(0) = positions.transpose();
+    aux::Distance kernel_distance;
+    gpr::FieldMatrixd kernel_distance_matrix;
+    kernel_distance.dist_at(probe_row, observations.R, atoms_config,
+                            length_scale, kernel_distance_matrix);
+    for (Eigen::Index c = 0; c < kernel_distance_matrix.cols(); ++c) {
+        if (std::isfinite(kernel_distance_matrix(0, c)) &&
+            kernel_distance_matrix(0, c) <= 1.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace {
 
 bool validPoolingVariance(double variance)
@@ -6441,30 +6475,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // one outer riding exactly such an excursion).
                 int kernel_support_break_image = -1;
                 if (training_obs.R.rows() > 0) {
-                    const gpr::FieldMatrixd& ls_ref =
+                    const gpr::FieldMatrixd& global_ls_ref =
                         gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-                    if (ls_ref.size() > 0) {
-                        aux::Distance kernel_distance;
-                        gpr::Coord probe_row;
-                        gpr::FieldMatrixd kd;
-                        for (int i = 1; i < path.numImages() - 1; ++i) {
-                            probe_row.resize(
-                                1, path.image(i).positions.size());
-                            probe_row.row(0) =
-                                path.image(i).positions.transpose();
-                            kernel_distance.dist_at(probe_row,
-                                                    training_obs.R,
-                                                    atoms_config, ls_ref, kd);
-                            double kmin =
-                                std::numeric_limits<double>::infinity();
-                            for (Eigen::Index c = 0; c < kd.cols(); ++c) {
-                                if (std::isfinite(kd(0, c)))
-                                    kmin = std::min(kmin, kd(0, c));
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const gpr::Observation* local_observations = nullptr;
+                        const gpr::FieldMatrixd* local_ls_ref = nullptr;
+                        if (session && localEligible(i) &&
+                            i < static_cast<int>(session->image_models.size())) {
+                            const auto& image_model = session->image_models[i];
+                            if (const auto* local_gp = image_model.gp()) {
+                                local_observations = &image_model.observations();
+                                local_ls_ref = &local_gp
+                                                    ->getSexpAtCovarianceFunction()
+                                                    .getLengthScaleRef();
                             }
-                            if (!(kmin <= 1.0)) {
-                                kernel_support_break_image = i;
-                                break;
-                            }
+                        }
+                        if (!detail::imageWithinPredictionKernelSupport(
+                                path.image(i).positions, atoms_config,
+                                training_obs, global_ls_ref,
+                                local_observations, local_ls_ref)) {
+                            kernel_support_break_image = i;
+                            break;
                         }
                     }
                 }
