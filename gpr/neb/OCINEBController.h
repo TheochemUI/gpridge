@@ -170,6 +170,7 @@ struct MmfRecoveryAcceptanceDecision {
     bool within_displacement_trust = false;
     bool lower_valid_saddle_energy = false;
     bool uncertified_energy_descent = false;
+    bool measured_path_continuation = false;
     bool threshold_limited = false;
     bool threshold_passed = false;
 };
