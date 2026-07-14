@@ -139,6 +139,7 @@ struct MmfRecoverySelectionStats {
     int no_trust_threshold_rejected_candidates = 0;
     int certified_lower_energy_candidates = 0;
     int uncertified_lower_energy_candidates = 0;
+    int uncertified_energy_descent_candidates = 0;
     int accepted_candidates = 0;
 };
 
@@ -166,6 +167,7 @@ struct MmfRecoveryAcceptanceDecision {
     bool has_displacement_trust = false;
     bool within_displacement_trust = false;
     bool lower_valid_saddle_energy = false;
+    bool uncertified_energy_descent = false;
     bool threshold_limited = false;
     bool threshold_passed = false;
 };
