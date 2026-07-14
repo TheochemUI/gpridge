@@ -4986,6 +4986,10 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
     EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
                      gpr::neb::detail::OieOracleSelectionArm::None),
                  "none");
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::
+                         RecoveryModelGrowth),
+                 "recovery_growth");
 }
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
@@ -5118,6 +5122,36 @@ TEST(GPNEBTest, OieRecoveryGrowthSelectsDistinctCandidateCertificate)
                   /*model_growth_required=*/true, /*candidate_image=*/18,
                   /*candidate_handover_certified=*/false),
               -1);
+}
+
+TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
+{
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current,
+        posterior_certified_current, variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+    const auto recovery =
+        planner.selectRecoveryModelGrowthTarget(fallback, /*image_index=*/2);
+
+    ASSERT_EQ(recovery.image_index, 2);
+    ASSERT_EQ(recovery.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth);
+    EXPECT_FALSE(recovery.replaceableByPosteriorAcquisition());
+
+    const auto tpe = planner.selectPosteriorAcquisitionTarget(
+        recovery, /*image_index=*/3,
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_EQ(tpe.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth);
+    EXPECT_EQ(tpe.image_index, 2);
 }
 
 TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
@@ -11148,6 +11182,30 @@ TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
             i == selected_image ? proposal[i] : path.image(i).positions;
         EXPECT_TRUE(candidate[i].isApprox(expected, 1e-12));
     }
+}
+
+TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
+{
+    auto path = makeHarmonicBand(5);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.image(4).evaluated = false;
+    path.computeNEBForces();
+    const int selected_image = 2;
+    const Eigen::VectorXd source = path.image(selected_image).positions;
+    const Eigen::VectorXd force = path.nebForce(selected_image);
+
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    const auto proposal = gpr::neb::detail::proposeMeasuredNebStep(
+        path, config, selected_image);
+
+    ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
+    EXPECT_TRUE(proposal[selected_image].isApprox(source + 0.01 * force,
+                                                  1e-12));
 }
 
 TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)
