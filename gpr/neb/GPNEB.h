@@ -192,9 +192,9 @@ struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
     double conv_tol = 0.01;  // max force convergence
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
-    // the GP likelihood after conversion to variance. Force noise raises the
-    // force convergence tolerance directly. The legacy pointer is treated as
-    // energy noise for existing callers.
+    // the GP likelihood after conversion to variance. The larger force-scale
+    // oracle estimate smears the requested force tolerance in quadrature. The
+    // legacy pointer is treated as energy noise for existing callers.
     const double* oracle_energy_noise_rms = nullptr;
     const double* oracle_force_noise_rms = nullptr;
     const double* oracle_noise_rms = nullptr;
