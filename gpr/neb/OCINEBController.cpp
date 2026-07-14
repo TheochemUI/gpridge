@@ -717,6 +717,7 @@ bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
                                          bool oie_quiet_handoff_stalled,
                                          bool oie_acquisition_quiet,
                                          bool current_chain_certificate,
+                                         bool current_saddle_stencil_certificate,
                                          bool ci_posterior_confident,
                                          bool ci_is_energy_maximum)
 {
@@ -729,7 +730,8 @@ bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
     (void)pure_reject_lock;
     return exhausted_recovery_reject_applies && oie_quiet_handoff_stalled &&
            oie_acquisition_quiet && current_chain_certificate &&
-           ci_posterior_confident && ci_is_energy_maximum;
+           current_saddle_stencil_certificate && ci_posterior_confident &&
+           ci_is_energy_maximum;
 }
 
 bool shouldBlockRejectedSeedReplay(bool rejected_seed_replay,
@@ -1613,8 +1615,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::shouldLeaseAfterExhaustedQuietStall(
             pure_reject_lock_, exhausted_recovery_reject_applies,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet,
-            current_chain_certificate, ci_posterior_confident,
-            ci_is_energy_maximum);
+            current_chain_certificate, current_saddle_stencil_certificate,
+            ci_posterior_confident, ci_is_energy_maximum);
     // Rejected-seed replay blocks re-fire of the identical geometry. Under-thr
     // residual alone is not enough to re-lease the same seed: Baker 02 burned
     // ~30 Helped path-cert rejects at F_CI~0.135 on one geometry. Progress

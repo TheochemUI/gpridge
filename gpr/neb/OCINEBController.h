@@ -341,15 +341,16 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool improved_since_pure_reject = false);
 
 /// After pure-lock or recovery-portfolio exhaustion, OIE quiet-stall with a
-/// current-chain certificate is Bayesian evidence that acquisition alone
-/// cannot lower the residual. Re-lease MMF (voids the adaptive bar). Pure-lock
-/// is not required: uncertified portfolio exhaustion intentionally skips
-/// pure-lock so quiet-stall can re-fire once the band certifies (Baker 05).
+/// current-chain certificate and exact saddle stencil is Bayesian evidence
+/// that acquisition alone cannot lower the residual. Re-lease MMF (voids the
+/// adaptive bar). Pure-lock is not required: uncertified portfolio exhaustion
+/// intentionally skips pure-lock so quiet-stall can re-fire once the local
+/// saddle data is current.
 [[nodiscard]] bool shouldLeaseAfterExhaustedQuietStall(
     bool pure_reject_lock, bool exhausted_recovery_reject_applies,
     bool oie_quiet_handoff_stalled, bool oie_acquisition_quiet,
-    bool current_chain_certificate, bool ci_posterior_confident,
-    bool ci_is_energy_maximum);
+    bool current_chain_certificate, bool current_saddle_stencil_certificate,
+    bool ci_posterior_confident, bool ci_is_energy_maximum);
 
 /// Identical rejected seeds stay blocked unless independent evidence reopens
 /// the lease: a trap, measured residual progress, or a certified quiet stall
