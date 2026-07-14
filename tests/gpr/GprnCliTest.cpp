@@ -207,14 +207,8 @@ TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
 
     const auto dft = stanzas[0].getDft();
     EXPECT_EQ(std::string(dft.getXc().cStr()), "hyb_gga_xc_wb97x_v");
-    const auto directives = dft.getDirectives();
-    ASSERT_EQ(directives.size(), 1u);
-    EXPECT_EQ(std::string(directives[0].getKeyword().cStr()), "convergence");
-
-    const auto args = directives[0].getArgs();
-    ASSERT_EQ(args.size(), 2u);
-    EXPECT_EQ(std::string(args[0].cStr()), "energy");
-    EXPECT_DOUBLE_EQ(std::stod(std::string(args[1].cStr())), 1e-6);
+    EXPECT_DOUBLE_EQ(dft.getEnergyConv(), 1e-6);
+    EXPECT_EQ(dft.getDirectives().size(), 0u);
 }
 #endif
 
