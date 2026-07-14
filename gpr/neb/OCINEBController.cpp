@@ -1163,6 +1163,23 @@ bool shouldRequestOieRecoveryModelGrowth(
            shouldSuppressMmfUntilTrainingGrows(info_gate);
 }
 
+OieFixedImageLease makeOieRecoveryFixedImageLease(
+    int ci_image_idx, bool force_improving_recovery_active,
+    bool trusted_recovery_active, bool rejected_recovery_seed,
+    MmfInformationGate info_gate)
+{
+    if (ci_image_idx <= 0 ||
+        !shouldHoldOieFixedImage(force_improving_recovery_active,
+                                 trusted_recovery_active,
+                                 rejected_recovery_seed)) {
+        return {};
+    }
+    const bool model_growth_required = shouldRequestOieRecoveryModelGrowth(
+        force_improving_recovery_active, trusted_recovery_active,
+        rejected_recovery_seed, info_gate);
+    return {ci_image_idx, model_growth_required, model_growth_required};
+}
+
 bool isOieRecoveryModelGrowthReady(bool model_growth_requested,
                                    std::size_t ntrain_now,
                                    std::size_t ntrain_at_request)
@@ -3257,25 +3274,36 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 state, /*accepted_inner_steps=*/0);
         };
     auto caller_oie_fixed_image = neb_config.oie_fixed_image;
-    neb_cfg_with_hook.oie_fixed_image =
-        [controller, caller_oie_fixed_image](const NEBPath& path,
-                                             int ci_image_idx,
-                                             int outer_iter) {
+    auto caller_oie_fixed_image_lease = neb_config.oie_fixed_image_lease;
+    neb_cfg_with_hook.oie_fixed_image_lease =
+        [controller, caller_oie_fixed_image,
+         caller_oie_fixed_image_lease](const NEBPath& path, int ci_image_idx,
+                                       int outer_iter) {
             controller->updateStabilityForOuter(
                 static_cast<long>(ci_image_idx), outer_iter);
             const auto diagnostics = controller->diagnostics();
             const bool rejected_recovery_seed =
                 diagnostics.trusted_recovery_active &&
                 diagnostics.mmf_reject_climbing_image == ci_image_idx;
-            if (detail::shouldHoldOieFixedImage(
+            const OieFixedImageLease recovery_lease =
+                detail::makeOieRecoveryFixedImageLease(
+                    ci_image_idx,
                     diagnostics.force_improving_recovery_active,
                     diagnostics.trusted_recovery_active,
-                    rejected_recovery_seed)) {
-                return ci_image_idx;
+                    rejected_recovery_seed, diagnostics.info_gate);
+            if (recovery_lease.image_index > 0) {
+                return recovery_lease;
             }
-            return caller_oie_fixed_image
-                       ? caller_oie_fixed_image(path, ci_image_idx, outer_iter)
-                       : -1;
+            if (caller_oie_fixed_image_lease) {
+                return caller_oie_fixed_image_lease(path, ci_image_idx,
+                                                    outer_iter);
+            }
+            OieFixedImageLease caller_lease;
+            if (caller_oie_fixed_image) {
+                caller_lease.image_index =
+                    caller_oie_fixed_image(path, ci_image_idx, outer_iter);
+            }
+            return caller_lease;
         };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
@@ -3324,7 +3352,24 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             const std::size_t ntrain_now =
                 static_cast<std::size_t>(sess.training_obs.R.rows());
-            // OIE already ran this outer: advance two-step information gate.
+            const auto diagnostics_before_growth = controller->diagnostics();
+            const bool rejected_seed_replay =
+                controller->rejectedMmfSeedPositionMatches(
+                    path.image(ci_image_idx).positions, &sess.atoms_config,
+                    static_cast<long>(ci_image_idx));
+            const bool recovery_model_growth_requested =
+                detail::shouldRequestOieRecoveryModelGrowth(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active,
+                    rejected_seed_replay,
+                    diagnostics_before_growth.info_gate);
+            const bool recovery_model_growth_ready =
+                detail::isOieRecoveryModelGrowthReady(
+                    recovery_model_growth_requested, ntrain_now,
+                    diagnostics_before_growth.ntrain_at_last_mmf_reject);
+            // Publish measured row-count growth to the controller before
+            // evaluating the refreshed retry.
             controller->noteMmfTrainingGrowth(ntrain_now);
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
@@ -3353,15 +3398,20 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
+            const bool certified_recovery_model_growth =
+                recovery_model_growth_ready && current_chain_certificate &&
+                current_saddle_stencil_certificate;
             const bool transition_focal_handoff =
                 detail::isOracleTransitionFocalHandoff(
                     neb_config.oracle_transition_focal_image, ci_image_idx,
                     current_chain_certificate,
                     current_saddle_stencil_certificate);
             const bool handoff_ci_posterior_confident =
-                ci_posterior_confident || transition_focal_handoff;
+                ci_posterior_confident || transition_focal_handoff ||
+                certified_recovery_model_growth;
             const bool handoff_ci_is_energy_max =
-                ci_is_energy_max || transition_focal_handoff;
+                ci_is_energy_max || transition_focal_handoff ||
+                certified_recovery_model_growth;
             const bool handoff_data_ready =
                 detail::isOciMmfHandoffDataReady(
                     band_acquisition_quiet,
@@ -3373,10 +3423,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(ci_image_idx).positions,
                     static_cast<long>(ci_image_idx));
             }
-            const bool rejected_seed_replay =
-                controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions, &sess.atoms_config,
-                    static_cast<long>(ci_image_idx));
             // Adaptive handoff trap: GP residual under the MMF bar while the
             // true CI force remains above it (same predicate as
             // GPNEB::detail::shouldFlagMmfHandoffTrap). The pick callback and
@@ -3390,7 +3436,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     handoff_trap_state->gp_force, conv_force,
                     handoff_trap_state->threshold);
             const bool effective_trap =
-                trap_detected || adaptive_handoff_trap;
+                trap_detected || adaptive_handoff_trap ||
+                certified_recovery_model_growth;
 
             // Lease residual: when handoff data is ready (quiet band or exact
             // saddle stencil + confident energy-max CI), use the CI force —
@@ -3473,6 +3520,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " confident=" << ci_posterior_confident
                               << " transition_focal="
                               << transition_focal_handoff
+                              << " recovery_growth_requested="
+                              << recovery_model_growth_requested
+                              << " recovery_growth_ready="
+                              << recovery_model_growth_ready
+                              << " recovery_growth_certified="
+                              << certified_recovery_model_growth
                               << " trap=" << effective_trap
                               << " adaptive_trap=" << adaptive_handoff_trap
                               << " gp_handoff_force="
@@ -3539,6 +3592,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " confident=" << ci_posterior_confident
                           << " transition_focal="
                           << transition_focal_handoff
+                          << " recovery_growth_requested="
+                          << recovery_model_growth_requested
+                          << " recovery_growth_ready="
+                          << recovery_model_growth_ready
+                          << " recovery_growth_certified="
+                          << certified_recovery_model_growth
                           << " trap=" << effective_trap
                           << " adaptive_trap=" << adaptive_handoff_trap
                           << " gp_handoff_force="
