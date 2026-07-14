@@ -949,6 +949,14 @@ public:
         const gpr::AtomsConfiguration* atoms_config = nullptr,
         long climbingImage = -1) const;
 
+    /// A deterministic replay requires both the rejected seed geometry and
+    /// the surrogate information consumed by MMF to be unchanged.
+    [[nodiscard]] bool rejectedMmfSeedReplay(
+        const Eigen::VectorXd& ci_position, detail::MmfInformationSource source,
+        std::size_t ntrain_now, std::uint64_t image_model_revision_now,
+        long climbingImage = -1,
+        const gpr::AtomsConfiguration* atoms_config = nullptr) const;
+
     /// Record the seed geometry of a rejected burst (see
     /// ~openInformationGateAtNoiseFloor~).
     void noteMmfRejectCiPosition(const Eigen::VectorXd& ci_position,
