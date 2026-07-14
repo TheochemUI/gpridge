@@ -100,6 +100,10 @@ struct MMFRunResult {
     /// The accepted recovery has negative curvature and a true-PES energy
     /// above both endpoints, so it can renew its local saddle lease.
     bool recovery_saddle_certified = false;
+    /// The accepted phase advances the chain without a terminal saddle
+    /// certificate. The outer band must refresh path topology before another
+    /// local MMF lease can consume the geometry.
+    bool requires_outer_path_refresh = false;
     /// The accepted recovery strictly lowers a certified true-PES saddle
     /// energy, independently of its instantaneous force change.
     bool certified_lower_saddle_advanced = false;
