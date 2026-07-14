@@ -692,6 +692,10 @@ namespace detail {
     bool local_recovery_owns_replaceable_work,
     bool model_growth_required);
 
+[[nodiscard]] int selectOieRecoveryCandidateCertificateImage(
+    int n_images, int recovery_owner, bool model_growth_required,
+    int candidate_image, bool candidate_handover_certified);
+
 [[nodiscard]] bool shouldDeferOieFixedPointRecovery(
     bool local_recovery_owns_replaceable_work,
     bool oracle_target_selected);
@@ -1342,6 +1346,7 @@ struct OieOracleTargetDecision {
 
     [[nodiscard]] bool selectedByRejectedProposal() const;
     [[nodiscard]] bool selectedByPosteriorAcquisition() const;
+    [[nodiscard]] bool replaceableByPosteriorAcquisition() const;
 };
 
 class OieOracleTargetPlanner {
