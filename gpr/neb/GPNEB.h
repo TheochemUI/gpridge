@@ -663,6 +663,15 @@ namespace detail {
                                        const NEBPath& path,
                                        int ci_image_idx, int outer_iter);
 
+[[nodiscard]] int resolveOieLocalRecoveryImage(
+    int fixed_image, int ci_candidate_idx,
+    bool ci_candidate_posterior_confident);
+
+[[nodiscard]] bool oieLocalRecoveryOwnsReplaceableWork(
+    int n_images, int local_recovery_image,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current);
+
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
                                                double band_force, double f0,
