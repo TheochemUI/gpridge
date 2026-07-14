@@ -1052,15 +1052,27 @@ bool shouldRequestCurrentCiOracleForExhaustedRecovery(
         climbing_image);
 }
 
+bool mmfRecoveryOwnsClimbingImage(bool force_improving_recovery_active,
+                                  bool trusted_recovery_active,
+                                  bool exhausted_recovery_reject_active,
+                                  long reject_climbing_image,
+                                  long climbing_image)
+{
+    return force_improving_recovery_active || trusted_recovery_active ||
+           shouldRequestCurrentCiOracleForExhaustedRecovery(
+               exhausted_recovery_reject_active, reject_climbing_image,
+               climbing_image);
+}
+
 bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
                              bool trusted_recovery_active,
                              bool exhausted_recovery_reject_active,
                              long reject_climbing_image, long climbing_image)
 {
-    return force_improving_recovery_active || trusted_recovery_active ||
-           exhaustedRecoveryRejectAppliesToCi(
-               exhausted_recovery_reject_active, reject_climbing_image,
-               climbing_image);
+    return mmfRecoveryOwnsClimbingImage(
+        force_improving_recovery_active, trusted_recovery_active,
+        exhausted_recovery_reject_active, reject_climbing_image,
+        climbing_image);
 }
 
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
@@ -1828,7 +1840,8 @@ bool OCINEBController::wantsCurrentCiOracle(
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
     if (climbingImage > 0 && climbingImage <= numImages &&
-        detail::shouldRequestCurrentCiOracleForExhaustedRecovery(
+        detail::mmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_,
             exhausted_recovery_reject_active_, mmf_reject_climbing_image_,
             climbingImage)) {
         return true;
