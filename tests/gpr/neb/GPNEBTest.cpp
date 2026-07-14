@@ -3649,6 +3649,21 @@ TEST(GPNEBTest, OieCurrentObservationStateRequiresTrueTripletForHandover)
     EXPECT_EQ(state.ci_idx, 3);
     EXPECT_FALSE(path.image(1).is_climbing);
     EXPECT_TRUE(path.image(3).is_climbing);
+
+    path.image(1).is_climbing = true;
+    path.image(3).is_climbing = false;
+    state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true,
+        /*posterior_candidate_idx=*/3, /*certified_ci_idx=*/1, variances,
+        /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true,
+        /*protected_ci_idx=*/1);
+
+    EXPECT_EQ(state.ci_idx, 1);
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
 }
 
 TEST(GPNEBTest, OieCurrentObservationRestoreUsesCertifiedOuterMarker)
