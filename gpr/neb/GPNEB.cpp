@@ -2426,6 +2426,16 @@ bool shouldLatchRejectedProposalAcquisition(bool step_certified, bool)
     return !step_certified;
 }
 
+int selectAcceptedDriftCurrentChainPriority(bool step_certified,
+                                            bool drift_break,
+                                            int drift_image,
+                                            int n_images) noexcept
+{
+    if (!step_certified || !drift_break) return -1;
+    if (drift_image <= 0 || drift_image >= n_images - 1) return -1;
+    return drift_image;
+}
+
 bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
     const std::vector<double>& proposed_step_travel, double trust_threshold)
@@ -6230,6 +6240,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const char* inner_exit =
                 config.max_inner_iter_gp > 0 ? "itercap" : "condition";
             int accepted_inner_steps = 0;
+            int accepted_drift_priority_idx = -1;
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
@@ -6516,6 +6527,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 Eigen::VectorXd certified_drift_positions;
                 if (keep_certified_drift_advance) {
                     certified_drift_positions = band_objective.positions();
+                    accepted_drift_priority_idx =
+                        detail::selectAcceptedDriftCurrentChainPriority(
+                            certified, drift_break, max_drift_image,
+                            path.numImages());
                 }
                 if (keep_certified_drift_advance &&
                     !detail::shouldLatchRejectedProposalAcquisition(
@@ -7246,7 +7261,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return deficit;
             }();
-            const int current_chain_priority_idx =
+            const int certificate_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
                     ci_candidate_handover_needs_oracle
@@ -7256,6 +7271,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle);
+            const int current_chain_priority_idx =
+                accepted_drift_priority_idx > 0
+                    ? accepted_drift_priority_idx
+                    : certificate_chain_priority_idx;
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
@@ -7432,6 +7451,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " ci_deficit=" << ci_certificate_deficit
                               << " chain_deficit="
                               << current_chain_certificate_deficit
+                              << " drift_priority="
+                              << accepted_drift_priority_idx
                               << " maxVar=" << max_chain_var
                               << " uncTol=" << uncertainty_threshold
                               << " max_var_idx=" << max_var_idx << std::endl;
