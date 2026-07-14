@@ -371,6 +371,8 @@ void AtomicDimer::clear()
 
     E_zero_level.resize(0, 0);
     phase_history_.clear();
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
     stop_citeria_dimer.clear();
     stop_citeria_gpr.clear();
 
@@ -2835,6 +2837,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_ &&
         !preserve_initial_alignment_reference_;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
@@ -2958,6 +2962,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                        "path refresh.\n";
             middle_point = best_oracle_midpoint;
             orient = best_oracle_orientation;
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::MeasuredNonDescent;
             break;
         }
         if (measured_descent_certified) {
@@ -3041,6 +3047,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         : std::numeric_limits<double>::infinity();
             }
             latest_mode_curvature_ = curvature;
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::ForceConverged;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
@@ -3098,6 +3106,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
         if (shouldAbortDegenerateProbeBurst()) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::DegenerateProbe;
             log_man << "Degenerate-probe handback: "
                     << consecutive_degenerate_probes_
                     << " consecutive EMD near-duplicate probes after "
@@ -3117,6 +3127,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // criteria.
         if (consecutive_uninformative_rotations_ >=
             kMaxUninformativeRotations) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::UninformativeRotation;
             log_man << "Uninformative-rotation handback: "
                     << consecutive_uninformative_rotations_
                     << " phases with no negative-curvature GP mode after "
@@ -3141,6 +3153,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // saddle.
             if (phase_reference_alignment < alignment_abort_tol_ &&
                 !leash_relax_when_close_) {
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::AlignmentLoss;
                 log_man << "Alignment-governed termination: |d.tau| = "
                         << phase_reference_alignment
                         << " < " << alignment_abort_tol_ << " after "
@@ -3152,6 +3166,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
     if (max_iter_new_pairs.outer > 0 &&
         outer_iter == max_iter_new_pairs.outer) {
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::PhaseBudget;
         log_man << "Maximum number of outer iterations ("
                 << max_iter_new_pairs.outer << ") reached.\n";
     }

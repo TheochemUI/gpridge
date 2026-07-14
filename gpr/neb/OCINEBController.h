@@ -233,11 +233,11 @@ struct MmfRecoveryAcceptanceDecision {
     double dimer_final_energy, double reactant_energy, double product_energy);
 
 [[nodiscard]] std::string trustedRecoveryAdvanceDiagnostic(
-    bool step_budget_termination, int recovery_phase, std::size_t phase_count,
-    double curvature, double recovery_baseline, double recovery_force,
-    double raw_pre_force, double raw_force, double reference_energy,
-    double candidate_energy, double reactant_energy, double product_energy,
-    bool saddle_certified);
+    atmd::DimerRelaxationTerminationReason termination_reason,
+    int recovery_phase, std::size_t phase_count, double curvature,
+    double recovery_baseline, double recovery_force, double raw_pre_force,
+    double raw_force, double reference_energy, double candidate_energy,
+    double reactant_energy, double product_energy, bool saddle_certified);
 
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
