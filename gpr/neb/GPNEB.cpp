@@ -8574,8 +8574,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path, adjacent_mep_trial_energy,
                         adjacent_mep_trial_gradient, config.conv_tol);
                 auto applied_action = assessment.step.action;
-                std::optional<double> backtrack_fraction =
-                    assessment.step.backtrack_fraction;
+                const double backtrack_fraction =
+                    assessment.step.backtrack_fraction.value_or(
+                        std::numeric_limits<double>::quiet_NaN());
                 if (applied_action ==
                     detail::MeasuredResidualStepAction::Accept) {
                     if (adjacent_mep_recovery.commitPendingTrial(
@@ -8594,12 +8595,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 } else if (applied_action ==
                            detail::MeasuredResidualStepAction::Backtrack) {
-                    if (!backtrack_fraction ||
+                    if (!std::isfinite(backtrack_fraction) ||
                         !adjacent_mep_recovery.backtrackPendingTrial(
-                            *backtrack_fraction)) {
+                            backtrack_fraction)) {
                         applied_action =
                             detail::MeasuredResidualStepAction::Reject;
-                        backtrack_fraction.reset();
                         adjacent_mep_recovery.clearPendingTrial();
                     }
                 } else {
@@ -8625,8 +8625,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " saddle_energy_ok="
                         << assessment.saddle_energy_certificate
                         << " action=" << action_name;
-                    if (backtrack_fraction) {
-                        std::cout << " fraction=" << *backtrack_fraction;
+                    if (applied_action ==
+                        detail::MeasuredResidualStepAction::Backtrack) {
+                        std::cout << " fraction=" << backtrack_fraction;
                     }
                     std::cout << std::endl;
                 }
