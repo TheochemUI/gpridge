@@ -874,6 +874,14 @@ bool shouldImmediateRereleaseAfterOciRecovery(
                              burst.recovery_saddle_certified);
 }
 
+bool mmfAttemptConsumedAfterRecovery(bool mmf_attempted,
+                                     bool trusted_recovery_advanced,
+                                     bool requires_outer_path_refresh)
+{
+    return mmf_attempted &&
+           !(trusted_recovery_advanced && requires_outer_path_refresh);
+}
+
 bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
     double current_threshold, double force_tolerance,
@@ -3023,6 +3031,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
     }
+
+    mmf_attempted_ = detail::mmfAttemptConsumedAfterRecovery(
+        mmf_attempted_, result.trusted_recovery_advanced,
+        result.requires_outer_path_refresh);
 
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
