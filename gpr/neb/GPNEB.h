@@ -685,7 +685,8 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
     double chain_certificate_deficit,
-    bool saddle_handoff_needs_ci_oracle = false);
+    bool saddle_handoff_needs_ci_oracle = false,
+    bool ci_candidate_handover_needs_oracle = false);
 
 [[nodiscard]] double oieSaddleCertificateDeficit(
     int saddle_candidate_idx, const NEBPath& path,

@@ -753,7 +753,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            int ci_candidate_idx,
                                            double ci_certificate_deficit,
                                            double chain_certificate_deficit,
-                                           bool saddle_handoff_needs_ci_oracle)
+                                           bool saddle_handoff_needs_ci_oracle,
+                                           bool ci_candidate_handover_needs_oracle)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding oracle certificate. Ordinary OIE progress uses the
@@ -761,6 +762,10 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // CI-neighborhood certificate because the dimer consumes the local true
     // force stencil.
     if (!ci_active) return -1;
+    // A posterior-confident peak at another image invalidates forces computed
+    // with the installed climbing marker. Confirm that peak on the true PES
+    // before ranking force or uncertainty deficits on the current topology.
+    if (ci_candidate_handover_needs_oracle) return ci_candidate_idx;
     const bool ci_unmet =
         std::isfinite(ci_certificate_deficit) && ci_certificate_deficit > 1.0;
     if (!std::isfinite(chain_certificate_deficit)) {
@@ -7132,6 +7137,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<int>(image_observed_current.size()) &&
                 image_observed_current[static_cast<std::size_t>(
                     ci_candidate_idx)];
+            const bool ci_candidate_handover_needs_oracle =
+                ci_active && ci_candidate_idx != ci_idx &&
+                ci_candidate_posterior_confident && !ci_candidate_observed;
             if (ci_active && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 const double candidate_force =
@@ -7182,7 +7190,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_active, ci_idx, ci_activation_needs_oracle,
                     ci_activation_priority_idx, ci_certificate_deficit,
                     current_chain_certificate_deficit,
-                    saddle_handoff_needs_ci_oracle);
+                    saddle_handoff_needs_ci_oracle,
+                    ci_candidate_handover_needs_oracle);
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
