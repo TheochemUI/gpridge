@@ -2154,6 +2154,29 @@ std::optional<double> measuredSecantBacktrackFraction(
     return fraction;
 }
 
+MeasuredResidualStepAssessment assessMeasuredResidualStep(
+    const Eigen::VectorXd& source_position,
+    const Eigen::VectorXd& source_force, double source_residual,
+    const Eigen::VectorXd& trial_position,
+    const Eigen::VectorXd& trial_force, double trial_residual,
+    bool trial_certificate)
+{
+    MeasuredResidualStepAssessment assessment;
+    if (trial_certificate && std::isfinite(source_residual) &&
+        std::isfinite(trial_residual) && source_residual >= 0.0 &&
+        trial_residual < source_residual) {
+        assessment.action = MeasuredResidualStepAction::Accept;
+        return assessment;
+    }
+
+    assessment.backtrack_fraction = measuredSecantBacktrackFraction(
+        source_position, source_force, trial_position, trial_force);
+    if (assessment.backtrack_fraction) {
+        assessment.action = MeasuredResidualStepAction::Backtrack;
+    }
+    return assessment;
+}
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
