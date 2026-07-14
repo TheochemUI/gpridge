@@ -8837,6 +8837,43 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*owner_is_energy_maximum=*/false));
 }
 
+TEST(OCINEBControllerTest,
+     RejectedSeedReplayRequiresUnchangedSurrogateInformation)
+{
+    using gpr::neb::detail::MmfInformationSource;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Eigen::VectorXd seed(2);
+    seed << 1.0, 2.0;
+    constexpr std::size_t reject_ntrain = 113;
+    constexpr std::uint64_t reject_image_revision = 23;
+    controller.noteMmfRejectTrainingSnapshot(reject_ntrain,
+                                             reject_image_revision);
+    controller.noteMmfRejectCiPosition(seed, /*climbingImage=*/5);
+
+    EXPECT_TRUE(controller.rejectedMmfSeedReplay(
+        seed, MmfInformationSource::GlobalModel, reject_ntrain,
+        reject_image_revision, /*climbingImage=*/5));
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(
+        seed, MmfInformationSource::GlobalModel, reject_ntrain + 1,
+        reject_image_revision, /*climbingImage=*/5));
+    EXPECT_TRUE(controller.rejectedMmfSeedReplay(
+        seed, MmfInformationSource::ImageModel, reject_ntrain + 1,
+        reject_image_revision, /*climbingImage=*/5));
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(
+        seed, MmfInformationSource::ImageModel, reject_ntrain + 1,
+        reject_image_revision + 1, /*climbingImage=*/5));
+
+    Eigen::VectorXd moved_seed = seed;
+    moved_seed(1) += 0.5;
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(
+        moved_seed, MmfInformationSource::GlobalModel, reject_ntrain,
+        reject_image_revision, /*climbingImage=*/5));
+}
+
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
 {
     gpr::neb::OCINEBConfig cfg;
