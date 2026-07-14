@@ -382,6 +382,21 @@ bool oieLocalRecoverySuppressesReplaceableWork(
     return local_recovery_owns_replaceable_work && !model_growth_required;
 }
 
+int selectOieRecoveryCandidateCertificateImage(
+    int n_images, int recovery_owner, bool model_growth_required,
+    int candidate_image, bool candidate_handover_certified)
+{
+    const auto interior = [n_images](int image) {
+        return image > 0 && image < n_images - 1;
+    };
+    return model_growth_required && interior(recovery_owner) &&
+                   interior(candidate_image) &&
+                   candidate_image != recovery_owner &&
+                   !candidate_handover_certified
+               ? candidate_image
+               : -1;
+}
+
 bool shouldDeferOieFixedPointRecovery(
     bool local_recovery_owns_replaceable_work, bool oracle_target_selected)
 {
@@ -3212,6 +3227,11 @@ bool OieOracleTargetDecision::selectedByRejectedProposal() const
 bool OieOracleTargetDecision::selectedByPosteriorAcquisition() const
 {
     return isPosteriorAcquisitionArm(arm);
+}
+
+bool OieOracleTargetDecision::replaceableByPosteriorAcquisition() const
+{
+    return isPosteriorAcquisitionReplaceableArm(arm);
 }
 
 OieOracleTargetPlanner::OieOracleTargetPlanner(
@@ -7366,9 +7386,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_candidate_handover_certified =
                 detail::hasTrueClimbingImageHandoverCertificate(
                     path, ci_candidate_idx);
+            const int recovery_candidate_certificate_image =
+                detail::selectOieRecoveryCandidateCertificateImage(
+                    path.numImages(), fixed_image,
+                    fixed_image_lease.model_growth_required,
+                    ci_candidate_idx, ci_candidate_handover_certified);
             std::vector<int> ci_candidate_handover_targets;
             if (ci_active && ci_candidate_idx != ci_idx &&
-                ci_candidate_posterior_confident &&
+                (ci_candidate_posterior_confident ||
+                 recovery_candidate_certificate_image == ci_candidate_idx) &&
                 !ci_candidate_handover_certified) {
                 ci_candidate_handover_targets = session
                     ? detail::selectOciHandoffCertificateOracleTargets(
@@ -7477,7 +7503,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
-                !local_oracle_decision.selectedByRejectedProposal()) {
+                local_oracle_decision.replaceableByPosteriorAcquisition()) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
                 std::vector<double> tpe_force(n_im_tpe, 0.0);
@@ -7542,7 +7568,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // -- no new GP infrastructure.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
-                !local_oracle_decision.selectedByRejectedProposal()) {
+                local_oracle_decision.replaceableByPosteriorAcquisition()) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
                     EigenMatrix chain_pos(n_im_ps - 2,
@@ -7639,6 +7665,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " recovery_growth="
                               << fixed_image_lease.model_growth_required
                               << " recovery_image=" << local_recovery_image
+                              << " recovery_candidate_cert="
+                              << recovery_candidate_certificate_image
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " cand_confident="
