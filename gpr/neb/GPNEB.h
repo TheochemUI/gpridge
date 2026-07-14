@@ -1313,13 +1313,17 @@ public:
     /// yields a row the admission gate drops, so the exploration arms
     /// skip it; certificate arms are unaffected. Non-positive
     /// disables the floor.
+    /// ~local_recovery_image~ identifies a confident fixed-image MMF lease.
+    /// Replaceable posterior arms yield to that lease once it has current true
+    /// data; certificate and rejected-proposal arms retain priority.
     OieOracleTargetPlanner(
         int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
         const std::vector<char>& image_evaluated,
         const std::vector<char>& image_observed_current,
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
-        double acquisition_noise_floor = 0.0);
+        double acquisition_noise_floor = 0.0,
+        int local_recovery_image = -1);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -1352,6 +1356,7 @@ private:
     const std::vector<char>& image_posterior_certified_current_;
     const std::vector<double>& per_image_var_;
     double acquisition_noise_floor_ = 0.0;
+    int local_recovery_image_ = -1;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
