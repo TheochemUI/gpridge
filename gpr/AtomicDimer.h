@@ -58,6 +58,14 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
     const Eigen::VectorXd& reference,
     HssvdModeSelectionPolicy policy) noexcept;
 
+/// Reference-connected OCI mode tracking uses the immutable path axis at each
+/// rotation phase. Other dimer policies continue from the current orientation.
+[[nodiscard]] const gpr::Coord& selectHssvdModeReference(
+    const gpr::Coord& initial_reference,
+    const gpr::Coord& current_orientation,
+    HssvdModeSelectionPolicy policy,
+    bool preserve_initial_reference) noexcept;
+
 /// Nonpositive phase limits leave termination to the dimer's convergence,
 /// cycle, curvature, trust, and alignment certificates. Positive limits are
 /// explicit caller budgets.

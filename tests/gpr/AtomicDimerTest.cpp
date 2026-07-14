@@ -1851,6 +1851,32 @@ TEST_F(AtomicDimerTest,
               0);
 }
 
+TEST_F(AtomicDimerTest,
+       ReferenceConnectedSelectionDoesNotDriftFromInitialPathMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << -4.0, -2.0, 1.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+
+    gpr::Coord initial_path_mode(1, 3);
+    initial_path_mode << 1.0, 0.0, 0.0;
+    gpr::Coord current_mode(1, 3);
+    current_mode << 0.2, 0.98, 0.0;
+    current_mode.normalize();
+
+    const gpr::Coord& reference = atmd::selectHssvdModeReference(
+        initial_path_mode, current_mode,
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative, true);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference.transpose(),
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, current_mode.transpose(),
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              1);
+}
+
 TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
 {
     gpr::Coord R(1, 6);
