@@ -1194,6 +1194,24 @@ private:
     const Eigen::VectorXd& trial_position,
     const Eigen::VectorXd& trial_force);
 
+enum class MeasuredResidualStepAction {
+    Accept,
+    Backtrack,
+    Reject,
+};
+
+struct MeasuredResidualStepAssessment {
+    MeasuredResidualStepAction action = MeasuredResidualStepAction::Reject;
+    std::optional<double> backtrack_fraction;
+};
+
+[[nodiscard]] MeasuredResidualStepAssessment assessMeasuredResidualStep(
+    const Eigen::VectorXd& source_position,
+    const Eigen::VectorXd& source_force, double source_residual,
+    const Eigen::VectorXd& trial_position,
+    const Eigen::VectorXd& trial_force, double trial_residual,
+    bool trial_certificate);
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
