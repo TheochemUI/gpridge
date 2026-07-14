@@ -613,6 +613,24 @@ TEST(GPNEBTest, TpeDriftBoundaryEvidenceRefitsHyperparameters)
             /*model_boundary_evidence=*/true));
 }
 
+TEST(GPNEBTest, RecoveryModelGrowthUsesFixedThetaPosteriorRefresh)
+{
+    gpr::neb::GPNEBConfig cfg;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*oracle_batch_size=*/1,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/false,
+            /*model_boundary_evidence=*/false,
+            /*recovery_model_growth=*/true));
+}
+
 TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
