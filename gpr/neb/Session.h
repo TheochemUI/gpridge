@@ -210,7 +210,7 @@ struct ActiveLearningSession {
 
         std::uint64_t synchronizeSurrogateRevision(
             const Eigen::VectorXd& theta_global,
-            double likelihood_noise_floor_sigma2)
+            double likelihood_noise_floor_sigma2) const
         {
             if (!surrogate_inputs_initialized_ ||
                 !surrogateInputsMatch(
@@ -410,10 +410,10 @@ struct ActiveLearningSession {
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
-        std::uint64_t surrogate_revision_ = 0;
-        bool surrogate_inputs_initialized_ = false;
-        Eigen::VectorXd surrogate_theta_;
-        double surrogate_noise_floor_sigma2_ =
+        mutable std::uint64_t surrogate_revision_ = 0;
+        mutable bool surrogate_inputs_initialized_ = false;
+        mutable Eigen::VectorXd surrogate_theta_;
+        mutable double surrogate_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
             std::numeric_limits<std::uint64_t>::max();
@@ -427,7 +427,8 @@ struct ActiveLearningSession {
     /// sampled.
     std::vector<ImageModel> image_models;
 
-    [[nodiscard]] std::uint64_t imageModelSurrogateRevision(int image_idx)
+    [[nodiscard]] std::uint64_t imageModelSurrogateRevision(
+        int image_idx) const
     {
         if (image_idx < 0 ||
             image_idx >= static_cast<int>(image_models.size())) {
