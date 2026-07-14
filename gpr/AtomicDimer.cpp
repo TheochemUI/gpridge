@@ -2718,7 +2718,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
     bool use_first_hssvd_mode_as_alignment_reference =
-        use_hssvd_analytic_curvature_;
+        use_hssvd_analytic_curvature_ &&
+        !preserve_initial_alignment_reference_;
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);

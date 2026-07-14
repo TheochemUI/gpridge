@@ -2158,6 +2158,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // aligned with the tangent that seeds the burst; a positive explicit
         // phase budget remains an operator override.
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        dimer.setPreserveInitialAlignmentReference(true);
         // Posterior-variance acceptance gate + IMSPE soft-skip. The
         // variance gate is the primary control on dimer oracle traffic:
         // a dimer outer phase only queries the true potential where the
@@ -2260,6 +2261,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        dimer.setPreserveInitialAlignmentReference(true);
         // Relax the band-tangent leash near the saddle ONLY where the chain
         // tangent is an unreliable saddle-mode seed: the GP is over-confident-
         // but-inaccurate at the CI (trap_detected), or the CI has reached the
