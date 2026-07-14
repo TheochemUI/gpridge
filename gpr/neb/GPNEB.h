@@ -827,6 +827,9 @@ enum class OieRelaxationRestartSource {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
+[[nodiscard]] bool shouldPromoteOieHookRestartSnapshot(
+    bool hook_ran, bool hook_converged, bool hook_left_chain_moved);
+
 /// Restore pre-hook geometry when MMF claimed convergence but the hook did
 /// not satisfy the full on-path convergence certificate.
 [[nodiscard]] bool shouldRestoreRejectedOieHookConvergence(

@@ -1132,6 +1132,12 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
+bool shouldPromoteOieHookRestartSnapshot(bool hook_ran, bool hook_converged,
+                                         bool hook_left_chain_moved)
+{
+    return hook_ran && !hook_converged && hook_left_chain_moved;
+}
+
 bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
                                              bool hook_certified)
 {
@@ -8465,6 +8471,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             bool hook_ran = false;
             bool hook_converged = false;
             bool hook_added_training = false;
+            bool hook_left_chain_moved = false;
             const std::vector<Eigen::VectorXd> pre_hook_positions =
                 snapshotPathPositions();
             double hook_max_chain_var = std::numeric_limits<double>::infinity();
@@ -8797,7 +8804,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         band_optimizer.reset();
                     }
                 }
-                const bool hook_left_chain_moved =
+                hook_left_chain_moved =
                     !positions_match(pre_hook_positions,
                                      snapshotPathPositions());
                 if (detail::shouldSkipOieInnerAfterRejectedHookAttempt(
@@ -8833,7 +8840,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::shouldUseCiOnlyClimbMerit(
                         /*mmf_handoff_snapshot=*/true,
                         config.climbing_image_converged_only));
-                if (detail::shouldRetainOieBestClimbSnapshot(
+                const bool promote_hook_restart =
+                    detail::shouldPromoteOieHookRestartSnapshot(
+                        hook_ran, hook_converged, hook_left_chain_moved);
+                if (promote_hook_restart) {
+                    best_climb_oracle_force = hook_ci_merit_force;
+                    recordBestClimbRestartSnapshot(hook_ci_idx);
+                } else if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force, best_climb_oracle_force,
                         detail::hasTruePesSaddleEnergyCertificate(
                             path, hook_ci_idx, config.conv_tol),
