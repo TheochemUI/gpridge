@@ -6442,7 +6442,7 @@ TEST(OCINEBControllerTest, RecoveryRejectsForceImprovingBelowEndpoint)
               -1);
 
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> above = below;
-    above.front().saddle_energy = 0.25;
+    above.front().saddle_energy = 0.35;
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   above, /*pre_force=*/3.0, /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/1.0,
@@ -6458,6 +6458,35 @@ TEST(OCINEBControllerTest, RecoveryRejectsForceImprovingBelowEndpoint)
                   /*acceptance_force_threshold=*/1.0,
                   /*keep_force_improving_burst=*/true),
               0);
+}
+
+TEST(OCINEBControllerTest,
+     RecoveryRejectsUncertifiedEnergyDescentDespiteForceProgress)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/6, /*curvature=*/-838.959,
+         /*recovery_force=*/0.95828, /*displacement=*/0.1,
+         /*saddle_energy=*/-60.1555, /*saddle_certified=*/false},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/3.78953,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/2.38038,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/-59.9504,
+                  /*reactant_energy=*/-60.6, /*product_energy=*/-60.5),
+              -1);
+
+    candidates.front().saddle_certified = true;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/3.78953,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/2.38038,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/-59.9504,
+                  /*reactant_energy=*/-60.6, /*product_energy=*/-60.5),
+              6);
 }
 
 TEST(OCINEBControllerTest, RecoveryRejectsOutOfTrustConvergenceScaleHandback)
