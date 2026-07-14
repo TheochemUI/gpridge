@@ -591,6 +591,10 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] bool activeMmfRecoveryOwnsClimbingImage(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
+[[nodiscard]] int activeOieRecoveryOwnerImage(
+    int recorded_owner_image, int current_ci_image,
+    bool force_improving_recovery_active, bool trusted_recovery_active);
+
 /// OIE keeps an accepted MMF saddle candidate fixed while recovery continues.
 /// A rejected handback releases the restored geometry without discarding the
 /// controller's retry policy.
@@ -797,6 +801,7 @@ struct OCINEBDiagnostics {
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject = 0;
     long mmf_reject_climbing_image = -1;
+    int recovery_owner_image = -1;
 };
 
 /// Stateful controller. Persistent per-climbing-image state
@@ -945,7 +950,8 @@ public:
                 trusted_retry_reject_force_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
-                mmf_reject_climbing_image_};
+                mmf_reject_climbing_image_,
+                recovery_owner_image_};
     }
 
 private:
@@ -1003,6 +1009,7 @@ private:
     bool oie_quiet_handoff_stalled_ = false;
     bool force_improving_recovery_active_ = false;
     bool trusted_recovery_active_ = false;
+    int recovery_owner_image_ = -1;
     bool exhausted_recovery_reject_active_ = false;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();

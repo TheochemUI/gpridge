@@ -1137,6 +1137,19 @@ bool activeMmfRecoveryOwnsClimbingImage(
     return force_improving_recovery_active || trusted_recovery_active;
 }
 
+int activeOieRecoveryOwnerImage(int recorded_owner_image,
+                                int current_ci_image,
+                                bool force_improving_recovery_active,
+                                bool trusted_recovery_active)
+{
+    if (!activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active, trusted_recovery_active)) {
+        return -1;
+    }
+    if (recorded_owner_image > 0) return recorded_owner_image;
+    return current_ci_image > 0 ? current_ci_image : -1;
+}
+
 bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
                              bool trusted_recovery_active)
 {
@@ -1936,6 +1949,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     }
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
+    recovery_owner_image_ = -1;
     noteMmfRejectTrainingSnapshot(ntrain);
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
@@ -2011,6 +2025,10 @@ void OCINEBController::updateStability(long climbingImage)
     pure_reject_force_ = hop.pure_reject_force;
     force_improving_recovery_active_ = hop.force_improving_recovery_active;
     trusted_recovery_active_ = hop.trusted_recovery_active;
+    if (!detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_)) {
+        recovery_owner_image_ = -1;
+    }
 }
 
 void OCINEBController::updateStabilityForOuter(long climbingImage,
@@ -2037,6 +2055,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     pure_reject_lock_ = false;
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
+    recovery_owner_image_ = -1;
     exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
@@ -2056,6 +2075,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
     force_improving_recovery_active_ = false;
+    recovery_owner_image_ = -1;
     exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
@@ -3023,6 +3043,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         trusted_recovery_active_ =
             detail::shouldKeepTrustedRecoveryGateAfterAdvance(
                 result.trusted_recovery_advanced, force_improved);
+        recovery_owner_image_ =
+            detail::activeMmfRecoveryOwnsClimbingImage(
+                force_improving_recovery_active_, trusted_recovery_active_)
+                ? ci_image_idx
+                : -1;
         exhausted_recovery_reject_active_ = false;
         trusted_retry_reject_force_ =
             std::numeric_limits<double>::quiet_NaN();
@@ -3069,6 +3094,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             soft_quiet_blocked_after_reject_ = true;
             force_improving_recovery_active_ = preserve_fi_recovery_gate;
             trusted_recovery_active_ = preserve_trusted_recovery_gate;
+            if (recovery_owner_image_ < 1) {
+                recovery_owner_image_ = ci_image_idx;
+            }
             exhausted_recovery_reject_active_ = false;
             pure_reject_lock_ = preserve_fi_recovery_gate;
             trusted_retry_reject_force_ =
@@ -3078,6 +3106,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
             trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
             exhausted_recovery_reject_active_ =
                 result.recovery_selection_exhausted;
             trusted_retry_reject_force_ =
@@ -3279,15 +3308,31 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         [controller, caller_oie_fixed_image,
          caller_oie_fixed_image_lease](const NEBPath& path, int ci_image_idx,
                                        int outer_iter) {
+            const auto diagnostics_before_stability =
+                controller->diagnostics();
+            const int owner_before_stability =
+                detail::activeOieRecoveryOwnerImage(
+                    diagnostics_before_stability.recovery_owner_image,
+                    ci_image_idx,
+                    diagnostics_before_stability
+                        .force_improving_recovery_active,
+                    diagnostics_before_stability.trusted_recovery_active);
             controller->updateStabilityForOuter(
-                static_cast<long>(ci_image_idx), outer_iter);
+                static_cast<long>(owner_before_stability > 0
+                                      ? owner_before_stability
+                                      : ci_image_idx),
+                outer_iter);
             const auto diagnostics = controller->diagnostics();
+            const int recovery_owner = detail::activeOieRecoveryOwnerImage(
+                diagnostics.recovery_owner_image, ci_image_idx,
+                diagnostics.force_improving_recovery_active,
+                diagnostics.trusted_recovery_active);
             const bool rejected_recovery_seed =
                 diagnostics.trusted_recovery_active &&
-                diagnostics.mmf_reject_climbing_image == ci_image_idx;
+                diagnostics.mmf_reject_climbing_image == recovery_owner;
             const OieFixedImageLease recovery_lease =
                 detail::makeOieRecoveryFixedImageLease(
-                    ci_image_idx,
+                    recovery_owner,
                     diagnostics.force_improving_recovery_active,
                     diagnostics.trusted_recovery_active,
                     rejected_recovery_seed, diagnostics.info_gate);
@@ -3493,6 +3538,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.force_improving_recovery_active
                               << " trusted_recovery="
                               << diagnostics.trusted_recovery_active
+                              << " recovery_owner="
+                              << diagnostics.recovery_owner_image
                               << " exhausted_recovery_reject="
                               << diagnostics
                                      .exhausted_recovery_reject_active
@@ -3569,6 +3616,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.force_improving_recovery_active
                           << " trusted_recovery="
                           << diagnostics.trusted_recovery_active
+                          << " recovery_owner="
+                          << diagnostics.recovery_owner_image
                           << " exhausted_recovery_reject="
                           << diagnostics.exhausted_recovery_reject_active
                           << " exhausted_recovery_gate="
