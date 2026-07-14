@@ -1130,6 +1130,42 @@ TEST(GPNEBTest, ImageModelRevisionTracksDistinctLocalInformation)
     EXPECT_EQ(model.observationRevision(), 1U);
 }
 
+TEST(GPNEBTest, ImageModelSurrogateRevisionTracksAllPredictionInputs)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    model.replaceNeighborhood(makeRows(2, 2), std::vector<int>{0, 1});
+
+    Eigen::VectorXd theta0(2);
+    theta0 << 1.0, 2.0;
+    Eigen::VectorXd theta1(2);
+    theta1 << 1.0, 3.0;
+    constexpr double floor0 = 0.04;
+    constexpr double floor1 = 0.09;
+
+    const std::uint64_t initial =
+        model.synchronizeSurrogateRevision(theta0, floor0);
+    EXPECT_GT(initial, 0U);
+    EXPECT_EQ(model.synchronizeSurrogateRevision(theta0, floor0), initial);
+
+    const std::uint64_t theta_changed =
+        model.synchronizeSurrogateRevision(theta1, floor0);
+    EXPECT_GT(theta_changed, initial);
+    EXPECT_EQ(model.synchronizeSurrogateRevision(theta1, floor0),
+              theta_changed);
+
+    const std::uint64_t floor_changed =
+        model.synchronizeSurrogateRevision(theta1, floor1);
+    EXPECT_GT(floor_changed, theta_changed);
+
+    Eigen::VectorXd positions(2);
+    Eigen::VectorXd gradient(2);
+    positions << 0.25, -0.5;
+    gradient << 1.5, -2.0;
+    model.appendObservation(positions, /*energy=*/3.0, gradient,
+                            /*global_row_index=*/2);
+    EXPECT_GT(model.surrogateRevision(), floor_changed);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRollbackDropsAppendedRows)
 {
     gpr::neb::ActiveLearningSession session;
