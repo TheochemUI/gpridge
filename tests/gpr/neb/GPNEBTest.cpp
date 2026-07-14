@@ -5284,10 +5284,15 @@ TEST(GPNEBTest, OieLocalRecoverySuppressesOnlyWithoutGrowthRequest)
     using gpr::neb::detail::shouldAcquireOieOwnerModelGrowth;
     using gpr::neb::detail::oieLocalRecoverySuppressesReplaceableWork;
 
-    EXPECT_TRUE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/true));
     EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/false));
+        /*model_growth_required=*/true,
+        /*dimer_use_global_gp=*/true));
+    EXPECT_TRUE(shouldAcquireOieOwnerModelGrowth(
+        /*model_growth_required=*/true,
+        /*dimer_use_global_gp=*/false));
+    EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
+        /*model_growth_required=*/false,
+        /*dimer_use_global_gp=*/false));
 
     EXPECT_TRUE(oieLocalRecoverySuppressesReplaceableWork(
         /*local_recovery_owns_replaceable_work=*/true,
