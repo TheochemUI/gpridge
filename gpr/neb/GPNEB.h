@@ -1145,6 +1145,14 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                          const gpr::TrustRadius& trust,
                                          double trust_threshold);
 
+[[nodiscard]] bool imageWithinPredictionKernelSupport(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::FieldMatrixd& global_length_scale,
+    const gpr::Observation* local_observations = nullptr,
+    const gpr::FieldMatrixd* local_length_scale = nullptr);
+
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
     double global_variance, double local_energy,
