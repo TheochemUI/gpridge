@@ -571,6 +571,22 @@ bool shouldUseFixedThetaRefreshAfterAcquisition(
         oracle_updates_current_path);
 }
 
+bool shouldUseFixedThetaRefreshForOracleBatch(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    std::size_t oracle_batch_size, double selected_imspe_score,
+    double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
+    bool rejected_proposal, bool oracle_updates_current_path)
+{
+    if (oracle_batch_size == 0) return false;
+    if (oracle_batch_size > 1 && acquisition != AcquisitionType::TPE) {
+        return false;
+    }
+    return shouldUseFixedThetaRefreshAfterAcquisition(
+        config, acquisition, selected_imspe_score, imspe_chain_trace,
+        reinit_hyperparams, frozen_sweep, rejected_proposal,
+        oracle_updates_current_path);
+}
+
 bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
@@ -7760,11 +7776,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
             const bool fixed_theta_refresh =
-                oracle_positions_batch.size() == 1 &&
-                detail::shouldUseFixedThetaRefreshAfterAcquisition(
-                    config, config.acquisition, selected_imspe_score,
-                    imspe_chain_trace, reinit_hyperparams, frozen_sweep,
-                    oracle_uses_rejected_proposal, oracle_updates_current_path);
+                detail::shouldUseFixedThetaRefreshForOracleBatch(
+                    config, config.acquisition, oracle_positions_batch.size(),
+                    selected_imspe_score, imspe_chain_trace,
+                    reinit_hyperparams, frozen_sweep,
+                    oracle_uses_rejected_proposal,
+                    oracle_updates_current_path);
             if (!oracle_positions_batch.empty()) {
                 if (fixed_theta_refresh) {
                     if (session) {
