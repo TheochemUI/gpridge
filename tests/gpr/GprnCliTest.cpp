@@ -122,6 +122,40 @@ TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
     EXPECT_EQ(cli.nwchem_scf_type, "rhf");
 }
 
+TEST(GprnCliTest, NwchemDftBenchmarkOptionsAreParsed)
+{
+    std::array<char*, 19> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("def2-tzvp"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("dft"),
+        const_cast<char*>("--nwchem-dft-xc"),
+        const_cast<char*>("hyb_gga_xc_wb97x_v"),
+        const_cast<char*>("--nwchem-dft-energy-convergence"),
+        const_cast<char*>("1e-6"),
+        const_cast<char*>("--nwchem-charge"),
+        const_cast<char*>("-1"),
+        const_cast<char*>("--nwchem-multiplicity"),
+        const_cast<char*>("2"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.nwchem_basis, "def2-tzvp");
+    EXPECT_EQ(cli.nwchem_theory, "dft");
+    EXPECT_EQ(cli.nwchem_dft_xc, "hyb_gga_xc_wb97x_v");
+    EXPECT_DOUBLE_EQ(cli.nwchem_dft_energy_convergence, 1e-6);
+    EXPECT_EQ(cli.nwchem_charge, -1);
+    EXPECT_EQ(cli.nwchem_multiplicity, 2);
+}
+
 TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
 {
     gpr::neb::GPNEBConfig config;
