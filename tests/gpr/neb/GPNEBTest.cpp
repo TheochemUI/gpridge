@@ -8669,7 +8669,34 @@ TEST(OCINEBControllerTest,
 
 TEST(OCINEBControllerTest, MmfRecoveryOwnsMatchingClimbingImage)
 {
+    using gpr::neb::detail::mmfRecoveryOwnsClimbingImage;
     using gpr::neb::detail::shouldHoldOieFixedImage;
+
+    EXPECT_TRUE(mmfRecoveryOwnsClimbingImage(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/-1, /*climbing_image=*/9));
+    EXPECT_TRUE(mmfRecoveryOwnsClimbingImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/true,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/-1, /*climbing_image=*/9));
+    EXPECT_TRUE(mmfRecoveryOwnsClimbingImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9, /*climbing_image=*/9));
+    EXPECT_FALSE(mmfRecoveryOwnsClimbingImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9, /*climbing_image=*/10));
+    EXPECT_FALSE(mmfRecoveryOwnsClimbingImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/false,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/9, /*climbing_image=*/9));
 
     EXPECT_TRUE(shouldHoldOieFixedImage(
         /*force_improving_recovery_active=*/true,
