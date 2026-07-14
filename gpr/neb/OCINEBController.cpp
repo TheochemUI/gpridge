@@ -68,6 +68,21 @@ MmfRecoveryPhaseEvidence recordedMmfRecoveryPhaseEvidence(
     return evidence;
 }
 
+void appendAcceptedMmfRecoveryObservation(ActiveLearningSession& session,
+                                          int image_idx,
+                                          const Image& accepted)
+{
+    if (image_idx < 0 || !accepted.evaluated ||
+        accepted.positions.size() == 0 || accepted.gradient.size() == 0 ||
+        accepted.positions.size() != accepted.gradient.size() ||
+        !accepted.positions.allFinite() || !accepted.gradient.allFinite() ||
+        !std::isfinite(accepted.energy)) {
+        return;
+    }
+    session.appendCurrentChainObservation(
+        image_idx, accepted.positions, accepted.energy, accepted.gradient);
+}
+
 MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     double pre_force, double recovery_force, double recovery_displacement,
     double max_displacement, double acceptance_force_threshold,
@@ -2726,13 +2741,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
         const auto& accepted = path.image(ci_image_idx);
-        if (accepted.positions.size() > 0 && accepted.gradient.size() > 0 &&
-            accepted.positions.size() == accepted.gradient.size() &&
-            std::isfinite(accepted.energy)) {
-            session.appendObservation(ci_image_idx, accepted.positions,
-                                      accepted.energy, accepted.gradient,
-                                      /*certificate_row=*/true);
-        }
+        detail::appendAcceptedMmfRecoveryObservation(session, ci_image_idx,
+                                                     accepted);
     } else {
         for (const StagedDimerObservation& staged:
              staged_dimer_observations) {
