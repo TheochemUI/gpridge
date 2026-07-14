@@ -4342,8 +4342,7 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
 
     const auto tpe = planner.selectPosteriorAcquisitionTarget(
         cascade, /*image_index=*/2,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
     EXPECT_EQ(tpe.image_index, 2);
     EXPECT_EQ(tpe.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
     EXPECT_TRUE(tpe.requires_force_quality);
@@ -4933,8 +4932,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/2,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
 
     EXPECT_EQ(decision.image_index, 3);
     EXPECT_FALSE(decision.selectedByPosteriorAcquisition());
@@ -4961,8 +4959,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/3,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
 
     EXPECT_EQ(decision.image_index, 2);
     EXPECT_EQ(decision.arm,
@@ -4991,8 +4988,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionReplacesAcceptedDriftEvidence)
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/3,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
 
     EXPECT_EQ(decision.image_index, 3);
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
@@ -5042,8 +5038,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceCurrentCiConfirmation)
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/3,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
 
     EXPECT_EQ(decision.image_index, 2);
     EXPECT_EQ(decision.arm,
@@ -5064,18 +5059,18 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
         variances);
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/-1);
-    ASSERT_EQ(fallback.image_index, 3);
-    ASSERT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
+        /*current_chain_priority_idx=*/2);
+    ASSERT_EQ(fallback.image_index, 2);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/1,
-        gpr::neb::detail::OieOracleSelectionArm::TPE,
-        /*ci_activation_needs_oracle=*/false,
-        /*saddle_handoff_needs_ci_oracle=*/true);
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
 
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
+    EXPECT_EQ(decision.image_index, 2);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
