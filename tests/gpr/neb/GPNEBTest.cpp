@@ -8529,6 +8529,7 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true,
         /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
 
@@ -8539,6 +8540,7 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/false,
         /*oie_acquisition_quiet=*/true,
         /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
 
@@ -8550,6 +8552,19 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true,
         /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+
+    // Replaying an identical rejected seed needs the exact local rows consumed
+    // by the dimer, not only a current force row at the climbing image.
+    EXPECT_FALSE(shouldLeaseAfterExhaustedQuietStall(
+        /*pure_reject_lock=*/false,
+        /*exhausted_recovery_reject_applies=*/true,
+        /*oie_quiet_handoff_stalled=*/true,
+        /*oie_acquisition_quiet=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
 
@@ -8560,6 +8575,7 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/true,
         /*oie_acquisition_quiet=*/true,
         /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
 }
