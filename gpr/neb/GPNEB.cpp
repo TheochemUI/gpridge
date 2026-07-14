@@ -6241,6 +6241,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.max_inner_iter_gp > 0 ? "itercap" : "condition";
             int accepted_inner_steps = 0;
             int accepted_drift_priority_idx = -1;
+            int drift_diagnostic_image = -1;
+            double drift_diagnostic_distance =
+                std::numeric_limits<double>::quiet_NaN();
+            bool drift_diagnostic_radius = false;
+            bool drift_diagnostic_cycle = false;
+            bool drift_diagnostic_kernel = false;
             const bool skip_inner_after_rejected_hook =
                 skip_next_inner_after_rejected_hook;
             skip_next_inner_after_rejected_hook = false;
@@ -6474,6 +6480,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                       max_drift_image > 0) ||
                      cumulative_travel_break ||
                      kernel_support_break_image > 0);
+                if (drift_break) {
+                    drift_diagnostic_image = max_drift_image;
+                    drift_diagnostic_distance = max_cumulative_drift;
+                    drift_diagnostic_radius =
+                        trust_threshold > 0.0 &&
+                        max_cumulative_drift > trust_threshold &&
+                        max_drift_image > 0;
+                    drift_diagnostic_cycle = cumulative_travel_break;
+                    drift_diagnostic_kernel =
+                        kernel_support_break_image > 0;
+                }
                 // No variance-based inner halt: the posterior variance says
                 // nothing about force-direction error, and every halt
                 // criterion tried on it froze the band at zero inner steps
@@ -9047,6 +9064,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " asteps=" << accepted_inner_steps
                           << " bms=" << band_max_step
                           << " kappa=" << band_optimizer.lastCurvatureScale();
+                if (std::strcmp(inner_exit, "drift") == 0) {
+                    std::cout << " drift_img=" << drift_diagnostic_image
+                              << " drift_d=" << drift_diagnostic_distance
+                              << " drift_radius=" << drift_diagnostic_radius
+                              << " drift_cycle=" << drift_diagnostic_cycle
+                              << " drift_kernel=" << drift_diagnostic_kernel;
+                }
                 if (config.rho_trust) {
                     std::cout << " rtr=" << rho_trust_radius;
                 }
