@@ -8564,6 +8564,32 @@ TEST(OCINEBControllerTest,
         /*ci_is_energy_maximum=*/true));
 }
 
+TEST(OCINEBControllerTest, ExhaustedQuietStallOverridesRejectedSeedReplay)
+{
+    using gpr::neb::detail::shouldBlockRejectedSeedReplay;
+
+    EXPECT_TRUE(shouldBlockRejectedSeedReplay(
+        /*rejected_seed_replay=*/true, /*trap_detected=*/false,
+        /*improved_since_pure_reject=*/false,
+        /*exhausted_quiet_stall_lease=*/false));
+    EXPECT_FALSE(shouldBlockRejectedSeedReplay(
+        /*rejected_seed_replay=*/true, /*trap_detected=*/false,
+        /*improved_since_pure_reject=*/false,
+        /*exhausted_quiet_stall_lease=*/true));
+    EXPECT_FALSE(shouldBlockRejectedSeedReplay(
+        /*rejected_seed_replay=*/true, /*trap_detected=*/true,
+        /*improved_since_pure_reject=*/false,
+        /*exhausted_quiet_stall_lease=*/false));
+    EXPECT_FALSE(shouldBlockRejectedSeedReplay(
+        /*rejected_seed_replay=*/true, /*trap_detected=*/false,
+        /*improved_since_pure_reject=*/true,
+        /*exhausted_quiet_stall_lease=*/false));
+    EXPECT_FALSE(shouldBlockRejectedSeedReplay(
+        /*rejected_seed_replay=*/false, /*trap_detected=*/false,
+        /*improved_since_pure_reject=*/false,
+        /*exhausted_quiet_stall_lease=*/false));
+}
+
 TEST(OCINEBControllerTest, TruePesCertifiedLowerEnergySelectsRecoveryPhase)
 {
     // Force does not improve, but true-PES certified lower valid saddle energy
