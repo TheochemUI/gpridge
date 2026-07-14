@@ -6,6 +6,10 @@
 #include "../../main_neb.cpp"
 #undef main
 
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+#include <capnp/serialize.h>
+#endif
+
 TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 {
     std::array<char*, 5> argv = {
@@ -155,6 +159,64 @@ TEST(GprnCliTest, NwchemDftBenchmarkOptionsAreParsed)
     EXPECT_EQ(cli.nwchem_charge, -1);
     EXPECT_EQ(cli.nwchem_multiplicity, 2);
 }
+
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
+{
+    std::array<char*, 19> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("def2-tzvp"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("dft"),
+        const_cast<char*>("--nwchem-dft-xc"),
+        const_cast<char*>("hyb_gga_xc_wb97x_v"),
+        const_cast<char*>("--nwchem-dft-energy-convergence"),
+        const_cast<char*>("1e-6"),
+        const_cast<char*>("--nwchem-charge"),
+        const_cast<char*>("-1"),
+        const_cast<char*>("--nwchem-multiplicity"),
+        const_cast<char*>("2"),
+    };
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    ::capnp::MallocMessageBuilder message;
+    auto params = message.initRoot<::NWChemParams>();
+    populateNwchemParams(params, makeNwchemPotentialConfig(cli));
+
+    auto words = ::capnp::messageToFlatArray(message);
+    const kj::ArrayPtr<const ::capnp::word> serialized(words.begin(),
+                                                       words.size());
+    ::capnp::FlatArrayMessageReader reader(serialized);
+    const auto restored = reader.getRoot<::NWChemParams>();
+
+    EXPECT_EQ(std::string(restored.getTheory().cStr()), "dft");
+    EXPECT_EQ(std::string(restored.getBasis().cStr()), "def2-tzvp");
+    EXPECT_EQ(restored.getCharge(), -1);
+    EXPECT_EQ(restored.getMultiplicity(), 2);
+
+    const auto stanzas = restored.getInputStanzas();
+    ASSERT_EQ(stanzas.size(), 1u);
+    EXPECT_EQ(stanzas[0].getKind(), ::NWChemInputStanza::Kind::DFT);
+
+    const auto dft = stanzas[0].getDft();
+    EXPECT_EQ(std::string(dft.getXc().cStr()), "hyb_gga_xc_wb97x_v");
+    const auto directives = dft.getDirectives();
+    ASSERT_EQ(directives.size(), 1u);
+    EXPECT_EQ(std::string(directives[0].getKeyword().cStr()), "convergence");
+
+    const auto args = directives[0].getArgs();
+    ASSERT_EQ(args.size(), 2u);
+    EXPECT_EQ(std::string(args[0].cStr()), "energy");
+    EXPECT_DOUBLE_EQ(std::stod(std::string(args[1].cStr())), 1e-6);
+}
+#endif
 
 TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
 {
