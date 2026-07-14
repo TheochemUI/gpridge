@@ -3048,6 +3048,22 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*hook_converged=*/true));
 }
 
+TEST(GPNEBTest, OieHookRestartPromotesRetainedMmfGeometry)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldPromoteOieHookRestartSnapshot(
+        /*hook_ran=*/true, /*hook_converged=*/false,
+        /*hook_left_chain_moved=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldPromoteOieHookRestartSnapshot(
+        /*hook_ran=*/false, /*hook_converged=*/false,
+        /*hook_left_chain_moved=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldPromoteOieHookRestartSnapshot(
+        /*hook_ran=*/true, /*hook_converged=*/true,
+        /*hook_left_chain_moved=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldPromoteOieHookRestartSnapshot(
+        /*hook_ran=*/true, /*hook_converged=*/false,
+        /*hook_left_chain_moved=*/false));
+}
+
 TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
