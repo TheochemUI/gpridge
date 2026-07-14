@@ -288,7 +288,7 @@ enum class MmfInformationGate : std::uint8_t {
     AwaitingSecondTrainingGrowth = 2,
 };
 
-/// Surrogate whose revision controls an MMF information lease.
+/// Posterior revision whose growth can reopen an MMF information lease.
 enum class MmfInformationSource : std::uint8_t {
     GlobalModel = 0,
     ImageModel = 1,
@@ -301,9 +301,10 @@ enum class MmfInformationSource : std::uint8_t {
     std::uint64_t information_revision_at_last_reject,
     bool* refresh_snapshot);
 
-/// Match the information lease to the surrogate selected for the dimer.
+/// Active recovery requires owner-image evidence; ordinary MMF can advance on
+/// global posterior growth even when an eligible image model exists.
 [[nodiscard]] MmfInformationSource selectMmfInformationSource(
-    bool dimer_use_global_gp, bool image_model_eligible);
+    bool active_recovery, bool image_model_eligible);
 
 /// Test whether the surrogate consumed by MMF has gained observations.
 [[nodiscard]] bool mmfInformationSourceGrew(
@@ -886,7 +887,7 @@ public:
         std::size_t ntrain,
         std::uint64_t recovery_model_revision = 0);
 
-    /// Advance the information gate when the model consumed by MMF changes.
+    /// Advance the information gate when its selected evidence source changes.
     void noteMmfTrainingGrowth(
         std::size_t ntrain_now,
         std::uint64_t image_model_revision_now = 0,
