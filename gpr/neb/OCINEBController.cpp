@@ -1043,6 +1043,15 @@ bool exhaustedRecoveryRejectAppliesToCi(
            reject_climbing_image == climbing_image;
 }
 
+bool shouldRequestCurrentCiOracleForExhaustedRecovery(
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image)
+{
+    return exhaustedRecoveryRejectAppliesToCi(
+        exhausted_recovery_reject_active, reject_climbing_image,
+        climbing_image);
+}
+
 bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
                              bool trusted_recovery_active,
                              bool exhausted_recovery_reject_active,
@@ -1818,6 +1827,12 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
+    if (climbingImage > 0 && climbingImage <= numImages &&
+        detail::shouldRequestCurrentCiOracleForExhaustedRecovery(
+            exhausted_recovery_reject_active_, mmf_reject_climbing_image_,
+            climbingImage)) {
+        return true;
+    }
     // An unseeded confident saddle requests the exact local data needed to
     // decide whether the dimer can consume this geometry. The request builds
     // a certificate; it does not itself lease an MMF burst.
