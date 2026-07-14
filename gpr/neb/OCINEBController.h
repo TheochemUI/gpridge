@@ -591,8 +591,9 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] bool activeMmfRecoveryOwnsClimbingImage(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
-/// OIE keeps the active MMF saddle candidate fixed while recovery continues.
-/// Exhausted recovery releases the geometry while requesting fresh data.
+/// OIE keeps an accepted MMF saddle candidate fixed while recovery continues.
+/// A rejected handback releases the restored geometry without discarding the
+/// controller's retry policy.
 [[nodiscard]] bool shouldHoldOieFixedImage(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
