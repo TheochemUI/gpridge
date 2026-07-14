@@ -1034,8 +1034,9 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     bool reinit_hyperparams, bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
-/// OCI-MMF burst gate. Stencil, CI-quiet/band-loud, and acquisition-idle
-/// residual legs. Idle handoff is force-certified rather than variance-tuned.
+/// OCI-MMF burst gate. Explicit controller ownership, stencil,
+/// CI-quiet/band-loud, and acquisition-idle residual legs. Idle handoff is
+/// force-certified rather than variance-tuned.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
@@ -1044,7 +1045,8 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     double max_band_force = 0.0, double conv_tol = 0.0,
     double max_chain_energy_variance = std::numeric_limits<double>::infinity(),
     double posterior_variance_threshold = 0.0,
-    double inner_unc_relative = 0.0);
+    double inner_unc_relative = 0.0,
+    bool controller_requests_handoff = false);
 
 [[nodiscard]] bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     bool controller_requests_handoff, bool ci_active, int ci_idx, int n_images,

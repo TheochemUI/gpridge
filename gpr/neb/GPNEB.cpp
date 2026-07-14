@@ -566,10 +566,11 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
     int max_force_idx, double ci_force, double max_band_force, double conv_tol,
     double max_chain_energy_variance, double posterior_variance_threshold,
-    double inner_unc_relative)
+    double inner_unc_relative, bool controller_requests_handoff)
 {
     if (!ci_active) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    if (controller_requests_handoff) return true;
     const bool oracle_in_ci_stencil =
         oracle_idx >= hook_ci_idx - 1 && oracle_idx <= hook_ci_idx + 1;
     const bool current_true_ci_stencil =
@@ -8490,7 +8491,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     oracle_updates_current_path, path.numImages(),
                     hook_ci_evaluated, max_oracle_force_idx, ci_force_now,
                     max_oracle_force, config.conv_tol, hook_max_chain_var,
-                    uncertainty_threshold, config.inner_unc_relative)) {
+                    uncertainty_threshold, config.inner_unc_relative,
+                    static_cast<bool>(config.current_ci_oracle_priority) &&
+                        saddle_handoff_needs_ci_oracle)) {
                 const Eigen::Index pre_hook_training_rows =
                     training_obs.R.rows();
                 {
