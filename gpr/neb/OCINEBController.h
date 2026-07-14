@@ -288,6 +288,12 @@ enum class MmfInformationGate : std::uint8_t {
     AwaitingSecondTrainingGrowth = 2,
 };
 
+/// Surrogate whose revision controls an MMF information lease.
+enum class MmfInformationSource : std::uint8_t {
+    GlobalModel = 0,
+    ImageModel = 1,
+};
+
 /// Advance on information-source growth; refresh_snapshot is reserved for a
 /// multi-stage policy.
 [[nodiscard]] MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
@@ -295,11 +301,13 @@ enum class MmfInformationGate : std::uint8_t {
     std::uint64_t information_revision_at_last_reject,
     bool* refresh_snapshot);
 
-/// Select the information source that can change an MMF retry. Recovery
-/// leases consume the owner image's local model; ordinary rejected leases
-/// consume the global GP and therefore use global training growth.
+/// Match the information lease to the surrogate selected for the dimer.
+[[nodiscard]] MmfInformationSource selectMmfInformationSource(
+    bool dimer_use_global_gp, bool image_model_eligible);
+
+/// Test whether the surrogate consumed by MMF has gained observations.
 [[nodiscard]] bool mmfInformationSourceGrew(
-    bool active_recovery, std::size_t ntrain_now,
+    MmfInformationSource source, std::size_t ntrain_now,
     std::size_t ntrain_at_request, std::uint64_t model_revision_now,
     std::uint64_t model_revision_at_request);
 
@@ -639,8 +647,10 @@ MMFRunResult continueImmediateOciRecovery(
     MmfInformationGate info_gate);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthReady(
-    bool model_growth_requested, std::uint64_t model_revision_now,
-    std::uint64_t model_revision_at_request);
+    bool model_growth_requested, MmfInformationSource source,
+    std::size_t ntrain_now, std::size_t ntrain_at_request,
+    std::uint64_t image_revision_now,
+    std::uint64_t image_revision_at_request);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthCertified(
     bool recovery_model_growth_ready, bool current_chain_certificate,
@@ -873,8 +883,7 @@ public:
     /// posterior used by the trap decision.
     void recordMmfPosteriorUpdate();
 
-    /// Enter AwaitingFirstTrainingGrowth with global and recovery-owner model
-    /// snapshots. The local revision is ignored outside active recovery.
+    /// Enter AwaitingFirstTrainingGrowth with global and image-model snapshots.
     void noteMmfRejectTrainingSnapshot(
         std::size_t ntrain,
         std::uint64_t recovery_model_revision = 0);
@@ -882,7 +891,9 @@ public:
     /// Advance the information gate when the model consumed by MMF changes.
     void noteMmfTrainingGrowth(
         std::size_t ntrain_now,
-        std::uint64_t recovery_model_revision_now = 0);
+        std::uint64_t image_model_revision_now = 0,
+        detail::MmfInformationSource source =
+            detail::MmfInformationSource::GlobalModel);
 
     /// Retire a stale recovery owner after another saddle candidate carries
     /// posterior confidence and an exact true-PES handover stencil.
