@@ -2736,6 +2736,40 @@ TEST(GPNEBTest, AdjacentMepRecoveryRearmPreservesPendingSecantTrial)
     EXPECT_DOUBLE_EQ(recovery.deficit(), 4.0);
 }
 
+TEST(GPNEBTest, AdjacentMepRecoveryRestoresCertifiedSourceBand)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, -1.0;
+    std::vector<Eigen::VectorXd> source_positions;
+    for (int i = 0; i < path.numImages(); ++i) {
+        source_positions.push_back(path.image(i).positions);
+    }
+
+    gpr::neb::detail::AdjacentMepRecoveryState recovery;
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.2));
+    path.image(1).positions(1) += 0.2;
+    ASSERT_TRUE(recovery.stageTrial(path));
+    path.image(2).positions(1) += 0.3;
+    path.image(3).positions(1) -= 0.4;
+
+    ASSERT_TRUE(recovery.restoreSource(path));
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE(path.image(i).positions.isApprox(
+            source_positions[static_cast<std::size_t>(i)], 0.0));
+    }
+}
+
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
 {
     Eigen::VectorXd init(2), final_state(2);
