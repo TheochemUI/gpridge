@@ -1244,6 +1244,16 @@ bool isOieRecoveryModelGrowthReady(bool model_growth_requested,
            model_revision_now > model_revision_at_request;
 }
 
+bool isOieRecoveryModelGrowthCertified(
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum)
+{
+    return recovery_model_growth_ready && current_chain_certificate &&
+           current_saddle_stencil_certificate &&
+           recovery_owner_is_energy_maximum;
+}
+
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
@@ -3564,8 +3574,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, candidate_image);
             const bool certified_recovery_model_growth =
-                recovery_model_growth_ready && current_chain_certificate &&
-                current_saddle_stencil_certificate;
+                detail::isOieRecoveryModelGrowthCertified(
+                    recovery_model_growth_ready, current_chain_certificate,
+                    current_saddle_stencil_certificate,
+                    ci_is_energy_max);
             const bool active_recovery =
                 detail::activeMmfRecoveryOwnsClimbingImage(
                     diagnostics_before_growth
