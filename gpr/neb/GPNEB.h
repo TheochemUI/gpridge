@@ -647,9 +647,21 @@ struct GPNEBConfig {
         bool current_chain_certificate, bool planned_current_chain_or_ci,
         const ActiveLearningSession* session)>;
     OieInnerHandoffPriority oie_inner_handoff_priority;
+
+    /// Optional block-coordinate ownership for one interior image during an
+    /// OIE inner relaxation. The provider is evaluated once per outer step;
+    /// an invalid or endpoint index leaves the full band mobile.
+    using OieFixedImage =
+        std::function<int(const NEBPath& path, int ci_image_idx,
+                          int outer_iter)>;
+    OieFixedImage oie_fixed_image;
 };
 
 namespace detail {
+
+[[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
+                                       const NEBPath& path,
+                                       int ci_image_idx, int outer_iter);
 
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
@@ -1475,7 +1487,8 @@ public:
 class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
     explicit NEBBandObjective(NEBPath& path, std::function<bool()> refresh = {},
-                              NEBBandObjectiveGeodesicOptions geodesic = {});
+                              NEBBandObjectiveGeodesicOptions geodesic = {},
+                              int fixed_image_index = -1);
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
@@ -1490,6 +1503,7 @@ private:
     NEBPath& path_;
     std::function<bool()> refresh_;
     NEBBandObjectiveGeodesicOptions geodesic_;
+    int fixed_image_index_ = -1;
     bool clean_ = false;
 };
 
