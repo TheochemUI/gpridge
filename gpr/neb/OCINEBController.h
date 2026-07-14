@@ -642,6 +642,11 @@ MMFRunResult continueImmediateOciRecovery(
     bool model_growth_requested, std::uint64_t model_revision_now,
     std::uint64_t model_revision_at_request);
 
+[[nodiscard]] bool isOieRecoveryModelGrowthCertified(
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum);
+
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
