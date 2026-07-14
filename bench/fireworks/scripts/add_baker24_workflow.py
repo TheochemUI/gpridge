@@ -30,6 +30,7 @@ def main() -> int:
     ap.add_argument("--np", type=int, default=1)
     ap.add_argument("--wall-seconds", type=int, default=3600)
     ap.add_argument("--labels", nargs="+")
+    ap.add_argument("--metatomic-rotations", type=int, default=8)
     ap.add_argument(
         "--metatomic-so3-policy",
         choices=METATOMIC_SO3_POLICIES,
@@ -65,6 +66,7 @@ def main() -> int:
         np=args.np,
         wall_seconds=args.wall_seconds,
         labels=args.labels,
+        metatomic_rotations=args.metatomic_rotations,
         metatomic_so3_policy=args.metatomic_so3_policy,
         metatomic_uncertainty=args.metatomic_uncertainty,
         metatomic_deterministic=args.metatomic_deterministic,
@@ -77,7 +79,8 @@ def main() -> int:
     lp.add_wf(wf)
     print(
         f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} "
-        f"nimages={args.nimages} so3={args.metatomic_so3_policy} "
+        f"nimages={args.nimages} rotations={args.metatomic_rotations} "
+        f"so3={args.metatomic_so3_policy} "
         f"uncertainty={args.metatomic_uncertainty} "
         f"deterministic={args.metatomic_deterministic} "
         f"acquisition={args.acquisition} rho_trust={args.rho_trust}"
