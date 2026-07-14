@@ -866,12 +866,31 @@ bool shouldExpandOciHandoffStencil(bool ci_active,
            local_certificate_deficit > 1.0;
 }
 
+namespace {
+
+template <typename HasCurrentData>
+std::vector<int> selectOciHandoffStencilTargets(
+    int ci_idx, int n_images, HasCurrentData&& has_current_data)
+{
+    std::vector<int> targets;
+    if (ci_idx <= 0 || ci_idx >= n_images - 1) return targets;
+    auto add_if_missing = [&](int idx) {
+        if (idx <= 0 || idx >= n_images - 1) return;
+        if (has_current_data(idx)) return;
+        targets.push_back(idx);
+    };
+    add_if_missing(ci_idx);
+    add_if_missing(ci_idx - 1);
+    add_if_missing(ci_idx + 1);
+    return targets;
+}
+
+}  // namespace
+
 std::vector<int> selectOciHandoffStencilOracleTargets(
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current)
 {
-    std::vector<int> targets;
-    if (ci_idx <= 0 || ci_idx >= n_images - 1) return targets;
     auto has_true_current_data = [&](int idx) {
         const bool evaluated = idx >= 0 &&
                                idx < static_cast<int>(image_evaluated.size()) &&
@@ -881,15 +900,18 @@ std::vector<int> selectOciHandoffStencilOracleTargets(
             image_observed_current[idx] != 0;
         return evaluated || observed;
     };
-    auto add_if_missing = [&](int idx) {
-        if (idx <= 0 || idx >= n_images - 1) return;
-        if (has_true_current_data(idx)) return;
-        targets.push_back(idx);
-    };
-    add_if_missing(ci_idx);
-    add_if_missing(ci_idx - 1);
-    add_if_missing(ci_idx + 1);
-    return targets;
+    return selectOciHandoffStencilTargets(ci_idx, n_images,
+                                          has_true_current_data);
+}
+
+std::vector<int> selectOciHandoffCertificateOracleTargets(
+    int ci_idx, const NEBPath& path, const ActiveLearningSession& session)
+{
+    return selectOciHandoffStencilTargets(
+        ci_idx, path.numImages(), [&](int image_idx) {
+            return session.hasCurrentChainCertificate(
+                image_idx, path.image(image_idx).positions);
+        });
 }
 
 std::vector<int> selectOieActivationTripletOracleTargets(
@@ -7406,10 +7428,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (detail::shouldExpandOciHandoffStencil(
                     ci_active, saddle_handoff_needs_ci_oracle,
                     current_chain_certificate_deficit)) {
-                const auto stencil_targets =
-                    detail::selectOciHandoffStencilOracleTargets(
-                        ci_idx, path.numImages(), image_evaluated,
-                        image_observed_current);
+                const auto stencil_targets = session
+                    ? detail::selectOciHandoffCertificateOracleTargets(
+                          ci_idx, path, *session)
+                    : detail::selectOciHandoffStencilOracleTargets(
+                          ci_idx, path.numImages(), image_evaluated,
+                          image_observed_current);
                 for (const int stencil_idx: stencil_targets) {
                     appendOracleTarget(stencil_idx,
                                        path.image(stencil_idx).positions,
