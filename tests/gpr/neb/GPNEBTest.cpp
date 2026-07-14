@@ -1898,15 +1898,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*chain_deficit=*/0.5,
                   /*saddle_handoff_needs_ci_oracle=*/false),
               4);
-    // A harder local handoff certificate strengthens the request for the
-    // current CI: that oracle evaluation supplies the missing certificate.
+    // A saddle handoff does not override a harder local chain certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
                   /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
-              7);
+              -1);
     // Handoff requests still select the current CI when the handoff
     // certificate is the binding uncertainty.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1916,15 +1915,15 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*chain_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               7);
-    // A met GP-side certificate cannot starve the exact local certificate
-    // requested by the MMF handoff.
+    // Handoff requests wait when the GP-side CI certificate is met but
+    // the chain uncertainty certificate is still unmet.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
                   /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
-              7);
+              -1);
     // Both certificates met: still confirm the climbing-image candidate on
     // the true PES before free posterior acquisition (Baker 01 mat26 path).
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1940,6 +1939,19 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/5.0,
                   /*chain_deficit=*/20.0),
               -1);
+}
+
+TEST(GPNEBTest, OieConvergenceCertificatePreemptsPosteriorAcquisition)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/7, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/1000.0,
+                  /*saddle_handoff_needs_ci_oracle=*/true,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/true),
+              7);
 }
 
 TEST(GPNEBTest, OieActivationTripletOracleTargetsCompleteCandidateStencil)
@@ -2097,7 +2109,7 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
               ci_idx);
 }
 
-TEST(GPNEBTest, OieSaddleNeighborhoodCertificateRequestsUntrustedNeighbor)
+TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
@@ -2130,7 +2142,7 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateRequestsUntrustedNeighbor)
                   /*ci_candidate_idx=*/ci_idx,
                   /*ci_deficit=*/3.0, local_deficit,
                   /*saddle_handoff_needs_ci_oracle=*/true),
-              ci_idx);
+              -1);
 }
 
 TEST(GPNEBTest, OieSaddleCertificateDeficitKeepsForceOutOfVarianceDeficit)
