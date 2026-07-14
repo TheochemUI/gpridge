@@ -6718,6 +6718,18 @@ TEST(OCINEBControllerTest, ForceImprovingRecoveryDoesNotPureLock)
         /*true_energy=*/1.0, /*reactant_energy=*/0.0, /*product_energy=*/0.1));
     EXPECT_FALSE(gpr::neb::detail::isTruePesRecoverySaddleEnergyCertified(
         /*true_energy=*/-0.5, /*reactant_energy=*/0.0, /*product_energy=*/0.1));
+    EXPECT_TRUE(gpr::neb::detail::isTruePesRecoverySaddleCertified(
+        /*true_energy=*/1.0, /*recovery_force=*/0.15,
+        /*force_tolerance=*/0.2, /*reactant_energy=*/0.0,
+        /*product_energy=*/0.1));
+    EXPECT_FALSE(gpr::neb::detail::isTruePesRecoverySaddleCertified(
+        /*true_energy=*/1.0, /*recovery_force=*/0.25,
+        /*force_tolerance=*/0.2, /*reactant_energy=*/0.0,
+        /*product_energy=*/0.1));
+    EXPECT_FALSE(gpr::neb::detail::isTruePesRecoverySaddleCertified(
+        /*true_energy=*/-0.5, /*recovery_force=*/0.15,
+        /*force_tolerance=*/0.2, /*reactant_energy=*/0.0,
+        /*product_energy=*/0.1));
 }
 
 TEST(OCINEBControllerTest, MmfLeaseIgnoresModelNoiseRaisedTolerance)
