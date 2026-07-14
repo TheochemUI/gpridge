@@ -225,6 +225,7 @@ def run_guide_argv(
     device: str = "cuda",
     nimages: int = 18,
     np: int = 1,
+    metatomic_rotations: int = 8,
     metatomic_so3_policy: str = "adaptive",
     metatomic_uncertainty: float = 1.0,
     metatomic_deterministic: bool = False,
@@ -266,7 +267,7 @@ def run_guide_argv(
         "--device",
         device,
         "--metatomic-rotations",
-        "8",
+        str(metatomic_rotations),
         "--metatomic-so3-policy",
         metatomic_so3_policy,
         "--metatomic-uncertainty",
@@ -337,6 +338,7 @@ class GprnBakerNebTask(FiretaskBase):
         "nimages",
         "np",
         "wall_seconds",
+        "metatomic_rotations",
         "metatomic_so3_policy",
         "metatomic_uncertainty",
         "metatomic_deterministic",
@@ -354,6 +356,7 @@ class GprnBakerNebTask(FiretaskBase):
         nimages = int(self.get("nimages", 18))
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
+        metatomic_rotations = int(self.get("metatomic_rotations", 8))
         metatomic_so3_policy = str(
             self.get("metatomic_so3_policy", "adaptive")
         )
@@ -417,6 +420,7 @@ class GprnBakerNebTask(FiretaskBase):
             device=device,
             nimages=nimages,
             np=np_ranks,
+            metatomic_rotations=metatomic_rotations,
             metatomic_so3_policy=metatomic_so3_policy,
             metatomic_uncertainty=metatomic_uncertainty,
             metatomic_deterministic=metatomic_deterministic,
@@ -485,6 +489,7 @@ class GprnBakerNebTask(FiretaskBase):
             "np": np_ranks,
             "device": device,
             "nimages": nimages,
+            "metatomic_rotations": metatomic_rotations,
             "metatomic_so3_policy": metatomic_so3_policy,
             "metatomic_uncertainty": metatomic_uncertainty,
             "metatomic_deterministic": metatomic_deterministic,
