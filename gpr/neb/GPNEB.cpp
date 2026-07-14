@@ -7123,6 +7123,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::oieSaddleCertificateDeficit(
                     ci_candidate_idx, path, per_image_var, config.conv_tol,
                     uncertainty_threshold);
+            const bool ci_candidate_posterior_confident =
+                detail::ciPosteriorConfident(path, ci_candidate_idx,
+                                             config.ucb_kappa);
+            const bool ci_candidate_observed =
+                ci_candidate_idx >= 0 &&
+                ci_candidate_idx <
+                    static_cast<int>(image_observed_current.size()) &&
+                image_observed_current[static_cast<std::size_t>(
+                    ci_candidate_idx)];
             if (ci_active && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 const double candidate_force =
@@ -7339,6 +7348,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      local_oracle_decision.arm)
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
+                              << " cand_confident="
+                              << ci_candidate_posterior_confident
+                              << " cand_observed="
+                              << ci_candidate_observed
+                              << " ci_deficit=" << ci_certificate_deficit
+                              << " chain_deficit="
+                              << current_chain_certificate_deficit
                               << " maxVar=" << max_chain_var
                               << " uncTol=" << uncertainty_threshold
                               << " max_var_idx=" << max_var_idx << std::endl;
