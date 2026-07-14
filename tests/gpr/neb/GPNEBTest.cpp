@@ -8431,6 +8431,7 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
     using gpr::neb::detail::isOieRecoveryModelGrowthReady;
+    using gpr::neb::detail::makeOieRecoveryFixedImageLease;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldRequestOieRecoveryModelGrowth;
 
@@ -8468,6 +8469,30 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(isOieRecoveryModelGrowthReady(
         /*model_growth_requested=*/false, /*ntrain_now=*/53,
         /*ntrain_at_request=*/52));
+
+    const auto growth_lease = makeOieRecoveryFixedImageLease(
+        /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*rejected_recovery_seed=*/false,
+        MmfInformationGate::AwaitingFirstTrainingGrowth);
+    EXPECT_EQ(growth_lease.image_index, 2);
+    EXPECT_TRUE(growth_lease.retain_climbing_marker);
+    EXPECT_TRUE(growth_lease.model_growth_required);
+
+    const auto exclusive_lease = makeOieRecoveryFixedImageLease(
+        /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*rejected_recovery_seed=*/false, MmfInformationGate::Open);
+    EXPECT_EQ(exclusive_lease.image_index, 2);
+    EXPECT_FALSE(exclusive_lease.retain_climbing_marker);
+    EXPECT_FALSE(exclusive_lease.model_growth_required);
+
+    const auto released_lease = makeOieRecoveryFixedImageLease(
+        /*ci_image_idx=*/2, /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/true,
+        /*rejected_recovery_seed=*/true,
+        MmfInformationGate::AwaitingFirstTrainingGrowth);
+    EXPECT_EQ(released_lease.image_index, -1);
 }
 
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
