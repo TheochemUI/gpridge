@@ -623,6 +623,28 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*ci_force=*/0.01, /*max_band_force=*/0.02, /*conv_tol=*/0.051));
 }
 
+TEST(GPNEBTest, OciMmfHookHonorsExplicitControllerHandoff)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/2, /*oracle_idx=*/4,
+        /*oracle_updates_current_path=*/true, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/4,
+        /*ci_force=*/4.59633, /*max_band_force=*/6.9, /*conv_tol=*/0.0514221,
+        /*max_chain_energy_variance=*/0.04,
+        /*posterior_variance_threshold=*/0.013,
+        /*inner_unc_relative=*/0.5,
+        /*controller_requests_handoff=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/2, /*oracle_idx=*/4,
+        /*oracle_updates_current_path=*/true, /*n_images=*/18,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/4,
+        /*ci_force=*/4.59633, /*max_band_force=*/6.9, /*conv_tol=*/0.0514221,
+        /*max_chain_energy_variance=*/0.04,
+        /*posterior_variance_threshold=*/0.013,
+        /*inner_unc_relative=*/0.5,
+        /*controller_requests_handoff=*/true));
+}
+
 TEST(GPNEBTest, OieQuietMmfHandoffPrioritizesCurrentCiOracle)
 {
     using gpr::neb::detail::shouldPrioritizeCurrentCiOracleForOciMmfHandoff;
