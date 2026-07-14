@@ -7344,6 +7344,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective =
                 oie::TpeObjective::ForceAccuracy;
+            bool tpe_objective_evaluated = false;
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // the adaptive acquisition tier, including accepted drift evidence;
             // the rejected-trust latch and the CI-activation / frozen-sweep
@@ -7390,6 +7391,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 tpe_objective = oie::tpeObjectiveForSaddleState(
                     ci_active, ci_candidate_posterior_confident);
+                tpe_objective_evaluated = true;
                 const oie::AcquisitionPolicy tpe_policy(
                     std::move(tpe_eligible), tpe_objective);
                 const oie::TpePickResult tpe =
@@ -7522,7 +7524,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " tpe_idx=" << tpe_candidate_idx
                               << " tpe_eligible=" << tpe_eligible_count
                               << " tpe_obj="
-                              << oie::tpeObjectiveName(tpe_objective)
+                              << oie::tpeObjectiveLogName(
+                                     tpe_objective_evaluated, tpe_objective)
                               << " model_boundary="
                               << model_boundary_evidence
                               << " maxVar=" << max_chain_var
