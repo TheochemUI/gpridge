@@ -575,9 +575,11 @@ bool shouldUseFixedThetaRefreshForOracleBatch(
     const GPNEBConfig& config, AcquisitionType acquisition,
     std::size_t oracle_batch_size, double selected_imspe_score,
     double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
-    bool rejected_proposal, bool oracle_updates_current_path)
+    bool rejected_proposal, bool oracle_updates_current_path,
+    bool model_boundary_evidence)
 {
     if (oracle_batch_size == 0) return false;
+    if (model_boundary_evidence) return false;
     if (oracle_batch_size > 1 && acquisition != AcquisitionType::TPE) {
         return false;
     }
@@ -7467,6 +7469,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int worst_idx = oracle_consensus.image_index;
             const bool oracle_uses_rejected_proposal =
                 oracle_consensus.from_rejected;
+            const bool model_boundary_evidence =
+                accepted_drift_priority_idx > 0 &&
+                worst_idx == accepted_drift_priority_idx &&
+                !oracle_uses_rejected_proposal &&
+                detail::positionsCoincide(
+                    oracle_consensus.positions,
+                    path.image(accepted_drift_priority_idx).positions);
             if (oracle_uses_rejected_proposal) {
                 rejected_proposal_acquisition.clear();
             }
@@ -7501,6 +7510,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << current_chain_certificate_deficit
                               << " drift_priority="
                               << accepted_drift_priority_idx
+                              << " model_boundary="
+                              << model_boundary_evidence
                               << " maxVar=" << max_chain_var
                               << " uncTol=" << uncertainty_threshold
                               << " max_var_idx=" << max_var_idx << std::endl;
@@ -7853,7 +7864,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     selected_imspe_score, imspe_chain_trace,
                     reinit_hyperparams, frozen_sweep,
                     oracle_uses_rejected_proposal,
-                    oracle_updates_current_path);
+                    oracle_updates_current_path, model_boundary_evidence);
             if (!oracle_positions_batch.empty()) {
                 if (fixed_theta_refresh) {
                     if (session) {
