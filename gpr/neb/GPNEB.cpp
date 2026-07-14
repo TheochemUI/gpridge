@@ -361,12 +361,15 @@ double effectivePosteriorVarianceThreshold(
 
 double effectiveModelNoiseTolerance(const GPNEBConfig& config)
 {
-    double tol = config.conv_tol;
-    if (!(std::isfinite(tol) && tol >= 0.0)) return tol;
+    const double requested_tol = config.conv_tol;
+    if (!(std::isfinite(requested_tol) && requested_tol >= 0.0)) {
+        return requested_tol;
+    }
+    double noise_floor = 0.0;
     if (config.oracle_force_noise_rms &&
         std::isfinite(*config.oracle_force_noise_rms) &&
-        *config.oracle_force_noise_rms > tol) {
-        tol = *config.oracle_force_noise_rms;
+        *config.oracle_force_noise_rms > 0.0) {
+        noise_floor = *config.oracle_force_noise_rms;
     }
     const double* energy_noise_rms = oracleEnergyNoiseRmsPtr(config);
     if (energy_noise_rms && std::isfinite(*energy_noise_rms) &&
@@ -381,9 +384,16 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
                                   ? config.lbfgs_max_move
                                   : 1.0;
         const double force_floor = *energy_noise_rms / l_char;
-        if (force_floor > tol) tol = force_floor;
+        if (std::isfinite(force_floor) && force_floor > noise_floor) {
+            noise_floor = force_floor;
+        }
     }
-    return tol;
+    // The requested force criterion and the oracle RMS are independent
+    // resolution scales. Their Gaussian convolution is a quadrature smear,
+    // while force- and energy-derived oracle streams are alternate estimates
+    // of the same PES floor and therefore contribute through their maximum.
+    return noise_floor > 0.0 ? std::hypot(requested_tol, noise_floor)
+                             : requested_tol;
 }
 
 void throwIfOracleSessionRestartRequested(

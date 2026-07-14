@@ -338,6 +338,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
 {
     int best_phase = -1;
     int best_acceptance_rank = std::numeric_limits<int>::max();
+    int best_certificate_rank = std::numeric_limits<int>::max();
     double best_energy = std::numeric_limits<double>::infinity();
     double best_force = std::numeric_limits<double>::infinity();
     double best_curvature = std::numeric_limits<double>::infinity();
@@ -400,27 +401,43 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             continue;
         }
         if (stats) ++stats->accepted_candidates;
+        const int certificate_rank = candidate.saddle_certified ? 0 : 1;
         const bool candidate_has_energy =
             std::isfinite(candidate.saddle_energy);
         const bool best_has_energy = std::isfinite(best_energy);
         bool prefer_candidate = false;
         if (acceptance_rank != best_acceptance_rank) {
             prefer_candidate = acceptance_rank < best_acceptance_rank;
+        } else if (certificate_rank != best_certificate_rank) {
+            prefer_candidate = certificate_rank < best_certificate_rank;
+        } else if (candidate.saddle_certified) {
+            if (candidate_has_energy != best_has_energy) {
+                prefer_candidate = candidate_has_energy;
+            } else if (candidate_has_energy &&
+                       candidate.saddle_energy != best_energy) {
+                prefer_candidate = candidate.saddle_energy < best_energy;
+            } else if (candidate.recovery_force != best_force) {
+                prefer_candidate = candidate.recovery_force < best_force;
+            } else {
+                prefer_candidate = candidate.curvature < best_curvature;
+            }
+        } else if (candidate.recovery_force != best_force) {
+            prefer_candidate = candidate.recovery_force < best_force;
         } else if (candidate_has_energy != best_has_energy) {
             prefer_candidate = candidate_has_energy;
         } else if (candidate_has_energy &&
                    candidate.saddle_energy != best_energy) {
             prefer_candidate = candidate.saddle_energy < best_energy;
-        } else if (candidate.recovery_force != best_force) {
-            prefer_candidate = candidate.recovery_force < best_force;
         } else {
             prefer_candidate = candidate.curvature < best_curvature;
         }
-        // The force/adaptive gates decide whether a phase is usable. Rank
-        // force-safe handbacks by saddle energy first so a lower valid branch
-        // is preserved; residual and curvature refine same-energy candidates.
+        // Trust gates decide whether a phase is usable. Within one trust tier,
+        // a certified saddle outranks an uncertified shoulder. Certified
+        // saddles retain the lower-energy branch; trajectory shoulders rank by
+        // true residual because their energies are not saddle energies.
         if (prefer_candidate) {
             best_acceptance_rank = acceptance_rank;
+            best_certificate_rank = certificate_rank;
             best_phase = candidate.phase;
             best_energy = candidate.saddle_energy;
             best_force = candidate.recovery_force;
