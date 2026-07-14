@@ -1173,6 +1173,10 @@ class GlobalLBFGSObjective;
 [[nodiscard]] bool shouldLatchRejectedProposalAcquisition(
     bool step_certified, bool drift_break);
 
+[[nodiscard]] int selectAcceptedDriftCurrentChainPriority(
+    bool step_certified, bool drift_break, int drift_image,
+    int n_images) noexcept;
+
 [[nodiscard]] bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
     const std::vector<double>& proposed_step_travel, double trust_threshold);
