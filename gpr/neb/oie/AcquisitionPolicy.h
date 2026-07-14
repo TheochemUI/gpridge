@@ -56,6 +56,29 @@ struct TpePickResult {
 };
 
 /**
+ * @brief OIE acquisition over the currently informative band images.
+ *
+ * The eligibility mask uses whole-band indexing. Empty means every interior
+ * image is eligible; otherwise only nonzero interior entries participate in
+ * saddle exploitation or the TPE good/bad density model.
+ */
+class AcquisitionPolicy {
+public:
+    explicit AcquisitionPolicy(std::vector<char> eligible_images = {});
+
+    [[nodiscard]] TpePickResult selectTpeOracleTarget(
+        const std::vector<double>& energies,
+        const std::vector<double>& posterior_energy_variance,
+        const std::vector<double>& force_norm,
+        const std::vector<double>& force_variance, int outer_iter) const;
+
+private:
+    [[nodiscard]] bool eligible(int image_index, int n_images) const;
+
+    std::vector<char> eligible_images_;
+};
+
+/**
  * @brief Result of a PS-BAX acquisition pick over the interior band.
  */
 struct PsBaxPickResult {
@@ -140,7 +163,8 @@ std::vector<double> oieUtility(
 int tpePick(const std::vector<double>& interior_utility);
 
 /**
- * @brief Full OIE target decision with the strict-saddle CI constraint.
+ * @brief Full OIE target decision with the strict-saddle CI constraint and
+ * every interior image eligible.
  *
  * Implements the control flow of the design doc: confident + saddle_exists ->
  * the true interior energy maximum (CI candidate); otherwise the TPE density

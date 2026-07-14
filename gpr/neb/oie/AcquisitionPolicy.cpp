@@ -22,6 +22,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace gpr {
@@ -292,26 +293,38 @@ std::vector<double> oieUtility(
     return util;
 }
 
-int tpePick(const std::vector<double>& interior_utility)
+namespace {
+
+int tpePickEligible(const std::vector<double>& interior_utility,
+                    const std::vector<char>& eligible)
 {
     const int m = static_cast<int>(interior_utility.size());
     if (m <= 0) return -1;
-    if (m == 1) return 0;
+    std::vector<int> idx;
+    idx.reserve(static_cast<std::size_t>(m));
+    for (int i = 0; i < m; ++i) {
+        if (eligible.empty() ||
+            (i < static_cast<int>(eligible.size()) && eligible[i] != 0)) {
+            idx.push_back(i);
+        }
+    }
+    if (idx.empty()) return -1;
+    if (idx.size() == 1) return idx.front();
+    const std::vector<int> candidate_indices = idx;
     const double low = 0.0;
     const double high = static_cast<double>(m - 1);
 
     // descending-utility order
-    std::vector<int> idx(m);
-    std::iota(idx.begin(), idx.end(), 0);
     std::sort(idx.begin(), idx.end(), [&](int a, int b) {
         return interior_utility[a] > interior_utility[b];
     });
-    const int n_below = std::max(defaultGamma(m), 1);
+    const int n_eligible = static_cast<int>(idx.size());
+    const int n_below = std::max(defaultGamma(n_eligible), 1);
 
     std::vector<double> good;
     std::vector<double> good_util;
     std::vector<double> bad;
-    for (int r = 0; r < m; ++r) {
+    for (int r = 0; r < n_eligible; ++r) {
         if (r < n_below) {
             good.push_back(static_cast<double>(idx[r]));
             good_util.push_back(interior_utility[idx[r]]);
@@ -330,31 +343,53 @@ int tpePick(const std::vector<double>& interior_utility)
             gw[i] = std::exp(good_util[i] - gmax);
     }
 
-    std::vector<double> candidates(m);
-    std::iota(candidates.begin(), candidates.end(), 0.0);
+    std::vector<double> candidates;
+    candidates.reserve(candidate_indices.size());
+    for (int image_index: candidate_indices)
+        candidates.push_back(static_cast<double>(image_index));
     const std::vector<double> log_l = parzenLogPdf(
         candidates, good, low, high, gw, /*consider_endpoints=*/false);
     const std::vector<double> log_g =
         parzenLogPdf(candidates, bad, low, high, /*kernel_weights=*/{},
                      /*consider_endpoints=*/true);
 
-    int best = 0;
+    int best = candidate_indices.front();
     double best_score = -std::numeric_limits<double>::infinity();
-    for (int x = 0; x < m; ++x) {
+    for (std::size_t x = 0; x < candidates.size(); ++x) {
         const double score = log_l[x] - log_g[x];
         if (score > best_score) {
             best_score = score;
-            best = x;
+            best = static_cast<int>(candidates[x]);
         }
     }
     return best;
 }
 
-TpePickResult selectTpeOracleTarget(
+}  // namespace
+
+int tpePick(const std::vector<double>& interior_utility)
+{
+    return tpePickEligible(interior_utility, {});
+}
+
+AcquisitionPolicy::AcquisitionPolicy(std::vector<char> eligible_images)
+    : eligible_images_(std::move(eligible_images))
+{
+}
+
+bool AcquisitionPolicy::eligible(int image_index, int n_images) const
+{
+    if (image_index <= 0 || image_index >= n_images - 1) return false;
+    if (eligible_images_.empty()) return true;
+    return static_cast<int>(eligible_images_.size()) == n_images &&
+           eligible_images_[static_cast<std::size_t>(image_index)] != 0;
+}
+
+TpePickResult AcquisitionPolicy::selectTpeOracleTarget(
     const std::vector<double>& energies,
     const std::vector<double>& posterior_energy_variance,
     const std::vector<double>& force_norm,
-    const std::vector<double>& force_variance, int outer_iter)
+    const std::vector<double>& force_variance, int outer_iter) const
 {
     TpePickResult res;
     const int n_images = static_cast<int>(energies.size());
@@ -378,15 +413,35 @@ TpePickResult selectTpeOracleTarget(
                 imax = static_cast<int>(i);
             }
         }
-        res.image_index = imax + 1;
-        res.from_ci_saddle = true;
-        return res;
+        if (eligible(imax + 1, n_images)) {
+            res.image_index = imax + 1;
+            res.from_ci_saddle = true;
+            return res;
+        }
     }
 
-    const int interior_idx = tpePick(res.interior_utility);
+    std::vector<char> eligible_interior(
+        static_cast<std::size_t>(n_images - 2), 0);
+    for (int i = 1; i < n_images - 1; ++i) {
+        eligible_interior[static_cast<std::size_t>(i - 1)] =
+            eligible(i, n_images) ? 1 : 0;
+    }
+    const int interior_idx =
+        tpePickEligible(res.interior_utility, eligible_interior);
     res.image_index = interior_idx >= 0 ? interior_idx + 1 : -1;
     res.from_ci_saddle = false;
     return res;
+}
+
+TpePickResult selectTpeOracleTarget(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance,
+    const std::vector<double>& force_norm,
+    const std::vector<double>& force_variance, int outer_iter)
+{
+    return AcquisitionPolicy{}.selectTpeOracleTarget(
+        energies, posterior_energy_variance, force_norm, force_variance,
+        outer_iter);
 }
 
 PsBaxPickResult selectPsBaxOracleTarget(
