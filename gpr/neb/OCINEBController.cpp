@@ -546,17 +546,18 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
-MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
-    MmfInformationGate gate, std::uint64_t information_revision_now,
-    std::uint64_t information_revision_at_last_reject,
+MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
+    MmfInformationGate gate,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject,
     bool* refresh_snapshot)
 {
     if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
-    if (!(information_revision_now > information_revision_at_last_reject)) {
+    if (!mmfSurrogateChanged(surrogate_now, surrogate_at_last_reject)) {
         return gate;
     }
-    // One subsequent information-source change reopens the lease. Both
+    // One subsequent surrogate change reopens the lease. Both
     // waiting states share this transition so persisted states remain
     // compatible with the single-growth policy.
     if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
@@ -566,24 +567,11 @@ MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     return gate;
 }
 
-MmfInformationSource selectMmfInformationSource(bool active_recovery,
-                                                bool image_model_eligible)
+bool mmfSurrogateChanged(
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject)
 {
-    return active_recovery && image_model_eligible
-               ? MmfInformationSource::ImageModel
-               : MmfInformationSource::GlobalModel;
-}
-
-bool mmfInformationSourceGrew(MmfInformationSource source,
-                              std::size_t ntrain_now,
-                              std::size_t ntrain_at_request,
-                              std::uint64_t model_revision_now,
-                              std::uint64_t model_revision_at_request)
-{
-    if (source == MmfInformationSource::ImageModel) {
-        return model_revision_now > model_revision_at_request;
-    }
-    return ntrain_now > ntrain_at_request;
+    return surrogate_now != surrogate_at_last_reject;
 }
 
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
@@ -1276,11 +1264,12 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
 }
 
 bool isOieRecoveryOwnerModelGrowthReady(
-    bool model_growth_requested, std::uint64_t image_revision_now,
-    std::uint64_t image_revision_at_request)
+    bool model_growth_requested,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_request)
 {
     return model_growth_requested &&
-           image_revision_now > image_revision_at_request;
+           mmfSurrogateChanged(surrogate_now, surrogate_at_request);
 }
 
 bool isOieRecoveryModelGrowthCertified(
@@ -1617,15 +1606,10 @@ const char* mmfInformationGateName(detail::MmfInformationGate gate)
     return "unknown";
 }
 
-const char* mmfInformationSourceName(detail::MmfInformationSource source)
+const char* mmfSurrogateOwnerName(
+    const detail::MmfSurrogateFingerprint& surrogate)
 {
-    switch (source) {
-        case detail::MmfInformationSource::GlobalModel:
-            return "global";
-        case detail::MmfInformationSource::ImageModel:
-            return "image";
-    }
-    return "unknown";
+    return surrogate.owner >= 0 ? "image" : "global";
 }
 
 }  // namespace
@@ -1701,18 +1685,16 @@ bool OCINEBController::rejectedMmfSeedPositionMatches(
 }
 
 bool OCINEBController::rejectedMmfSeedReplay(
-    const Eigen::VectorXd& ci_position, detail::MmfInformationSource source,
-    std::size_t ntrain_now, std::uint64_t image_model_revision_now,
+    const Eigen::VectorXd& ci_position,
+    detail::MmfSurrogateFingerprint surrogate,
     long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
 {
     if (!rejectedMmfSeedPositionMatches(ci_position, atoms_config,
                                         climbingImage)) {
         return false;
     }
-    return !detail::mmfInformationSourceGrew(
-        source, ntrain_now, ntrain_at_last_mmf_reject_,
-        image_model_revision_now,
-        recovery_model_revision_at_last_mmf_reject_);
+    return !detail::mmfSurrogateChanged(
+        surrogate, mmf_surrogate_at_last_reject_);
 }
 
 void OCINEBController::saveAdaptiveState(long climbingImage)
@@ -1854,7 +1836,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool current_saddle_stencil_certificate)
     const
 {
-    (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    (void)ntrain_now;  // gate advances from the leased-model fingerprint
     if (detail::shouldSuppressMmfRecoveryRetry(
             force_improving_recovery_active_, trusted_recovery_active_,
             mmf_info_gate_)) {
@@ -2031,48 +2013,30 @@ void OCINEBController::recordMmfPosteriorUpdate()
     trap_surface_updated_ = true;
 }
 
-void OCINEBController::noteMmfRejectTrainingSnapshot(
-    std::size_t ntrain, std::uint64_t recovery_model_revision)
+void OCINEBController::noteMmfRejectSurrogateSnapshot(
+    detail::MmfSurrogateFingerprint surrogate)
 {
     mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
-    ntrain_at_last_mmf_reject_ = ntrain;
-    recovery_model_revision_at_last_mmf_reject_ = recovery_model_revision;
+    mmf_surrogate_at_last_reject_ = surrogate;
 }
 
-void OCINEBController::noteMmfTrainingGrowth(
-    std::size_t ntrain_now, std::uint64_t image_model_revision_now,
-    detail::MmfInformationSource source)
+void OCINEBController::noteMmfSurrogateChange(
+    detail::MmfSurrogateFingerprint surrogate)
 {
-    const bool grew_past_reject = detail::mmfInformationSourceGrew(
-        source, ntrain_now, ntrain_at_last_mmf_reject_,
-        image_model_revision_now,
-        recovery_model_revision_at_last_mmf_reject_);
+    const bool changed_since_reject = detail::mmfSurrogateChanged(
+        surrogate, mmf_surrogate_at_last_reject_);
     const bool was_waiting =
         mmf_info_gate_ != detail::MmfInformationGate::Open;
-    const std::uint64_t information_revision_now =
-        source == detail::MmfInformationSource::ImageModel
-            ? image_model_revision_now
-            : static_cast<std::uint64_t>(ntrain_now);
-    const std::uint64_t information_revision_at_last_reject =
-        source == detail::MmfInformationSource::ImageModel
-            ? recovery_model_revision_at_last_mmf_reject_
-            : static_cast<std::uint64_t>(ntrain_at_last_mmf_reject_);
     bool refresh = false;
-    mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
-        mmf_info_gate_, information_revision_now,
-        information_revision_at_last_reject, &refresh);
+    mmf_info_gate_ = detail::advanceMmfInformationGateOnSurrogateChange(
+        mmf_info_gate_, surrogate, mmf_surrogate_at_last_reject_, &refresh);
     if (refresh) {
-        if (source == detail::MmfInformationSource::ImageModel) {
-            recovery_model_revision_at_last_mmf_reject_ =
-                image_model_revision_now;
-        } else {
-            ntrain_at_last_mmf_reject_ = ntrain_now;
-        }
+        mmf_surrogate_at_last_reject_ = surrogate;
     }
     if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
         uncertified_hook_reject_active_ = false;
     }
-    if (was_waiting && grew_past_reject &&
+    if (was_waiting && changed_since_reject &&
         mmf_info_gate_ == detail::MmfInformationGate::Open) {
         trap_surface_updated_ = true;
         for (auto& [_, state] : ci_adaptive_state_) {
@@ -2101,15 +2065,14 @@ void OCINEBController::releaseRecoveryOwnerForCertifiedHandover(
         std::numeric_limits<double>::quiet_NaN();
     trap_surface_updated_ = false;
     mmf_info_gate_ = detail::MmfInformationGate::Open;
-    ntrain_at_last_mmf_reject_ = 0;
-    recovery_model_revision_at_last_mmf_reject_ = 0;
+    mmf_surrogate_at_last_reject_ = {};
     exhausted_recovery_reject_active_ = true;
     noteMmfRejectCiPosition(owner_position, owner_image);
 }
 
 void OCINEBController::recordUncertifiedMmfHookReject(
-    double convForce, const Eigen::VectorXd& ci_position, std::size_t ntrain,
-    long climbingImage)
+    double convForce, const Eigen::VectorXd& ci_position,
+    detail::MmfSurrogateFingerprint surrogate, long climbingImage)
 {
     if (baselineSet()) {
         updateThresholdBackoff(convForce);
@@ -2121,7 +2084,7 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
     recovery_owner_image_ = -1;
-    noteMmfRejectTrainingSnapshot(ntrain);
+    noteMmfRejectSurrogateSnapshot(surrogate);
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
     // Hook-rejected Helped restores the CI (side saddle / below-endpoint): a
@@ -2232,8 +2195,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
     mmf_info_gate_ = detail::MmfInformationGate::Open;
-    ntrain_at_last_mmf_reject_ = 0;
-    recovery_model_revision_at_last_mmf_reject_ = 0;
+    mmf_surrogate_at_last_reject_ = {};
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
@@ -2252,8 +2214,8 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
-    // Training snapshot is set by the caller (run / outer hook) via
-    // noteMmfRejectTrainingSnapshot — gate transitions there.
+    // The surrogate snapshot is set by the caller; gate transitions compare
+    // the exact model lease MMF would consume.
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
@@ -2371,9 +2333,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // theta afterward, so the only stated reason for the per-image route
     // (re-anchoring the global theta on burst rows) is already protected. Route
     // to the global GP by default; per-image stays an explicit opt-in.
-    const bool per_image_ready =
-        !neb_config.dimer_use_global_gp &&
-        session.imageModelEligibleForPrediction(ci_image_idx);
+    const int dimer_model_owner =
+        session.mmfModelOwner(ci_image_idx, neb_config.dimer_use_global_gp);
+    const bool per_image_ready = dimer_model_owner >= 0;
 
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
@@ -2394,13 +2356,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // (eboard3: 23/25 flipped to failure) while fresh-always burned 70
     // percent of the call budget; the failure-triggered escalation takes
     // each regime where the evidence points.
-    const detail::MmfInformationSource dimer_information_source =
-        per_image_ready ? detail::MmfInformationSource::ImageModel
-                        : detail::MmfInformationSource::GlobalModel;
+    const detail::MmfSurrogateFingerprint dimer_surrogate =
+        session.surrogateFingerprint(dimer_model_owner);
     const bool reject_latched_here = rejectedMmfSeedReplay(
-        savedPositions, dimer_information_source,
-        static_cast<std::size_t>(session.training_obs.R.rows()),
-        session.imageModelSurrogateRevision(ci_image_idx),
+        savedPositions, dimer_surrogate,
         static_cast<long>(ci_image_idx), &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
@@ -3216,9 +3175,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // certify the saddle. Keep the adaptive bar fixed and avoid recording
         // the saved CI as a restore-reject seed.
         result.force_improving_recovery_advanced = force_improved;
-        noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(session.training_obs.R.rows()),
-            session.imageModelSurrogateRevision(ci_image_idx));
+        noteMmfRejectSurrogateSnapshot(
+            session.surrogateFingerprint(dimer_model_owner));
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
@@ -3262,9 +3220,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // The retry baseline includes every retained row from this burst.
         // Only a subsequent change to the model consumed by MMF reopens the
         // information gate.
-        noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(session.training_obs.R.rows()),
-            session.imageModelSurrogateRevision(ci_image_idx));
+        noteMmfRejectSurrogateSnapshot(
+            session.surrogateFingerprint(dimer_model_owner));
         if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
             if (detail::shouldRecordRejectedSeedForRecoveryGate(
                     preserve_fi_recovery_gate,
@@ -3428,7 +3385,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return wants_current_ci;
         };
     neb_cfg_with_hook.oie_inner_handoff_priority =
-        [controller, kappa = neb_config.ucb_kappa](
+        [controller, kappa = neb_config.ucb_kappa,
+         dimer_use_global_gp = neb_config.dimer_use_global_gp](
             const NEBPath& path, int ci_image_idx, int outer_iter,
             double ci_force, double max_chain_energy_variance,
             double posterior_variance_threshold, bool current_chain_certificate,
@@ -3441,26 +3399,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return false;
             }
             const auto diagnostics = controller->diagnostics();
-            const bool active_recovery =
-                detail::activeMmfRecoveryOwnsClimbingImage(
-                    diagnostics.force_improving_recovery_active,
-                    diagnostics.trusted_recovery_active);
-            const bool image_model_eligible =
-                sess != nullptr &&
-                sess->imageModelEligibleForPrediction(ci_image_idx);
-            const detail::MmfInformationSource information_source =
-                detail::selectMmfInformationSource(active_recovery,
-                                                   image_model_eligible);
+            const detail::MmfSurrogateFingerprint surrogate =
+                sess != nullptr
+                    ? sess->mmfSurrogateFingerprint(ci_image_idx,
+                                                    dimer_use_global_gp)
+                    : detail::MmfSurrogateFingerprint::global(0);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedReplay(
-                    path.image(ci_image_idx).positions, information_source,
-                    sess != nullptr
-                        ? static_cast<std::size_t>(
-                              sess->training_obs.R.rows())
-                        : 0,
-                    sess != nullptr
-                        ? sess->imageModelSurrogateRevision(ci_image_idx)
-                        : 0,
+                    path.image(ci_image_idx).positions, surrogate,
                     static_cast<long>(ci_image_idx),
                     sess != nullptr ? &sess->atoms_config : nullptr);
             const bool trusted_retry_progress_pending =
@@ -3552,9 +3498,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
-        [controller, caller_hook_reject](const NEBPath& path,
-                                         int ci_image_idx, int outer_iter,
-                                         ActiveLearningSession& sess) {
+        [controller, caller_hook_reject,
+         dimer_use_global_gp = neb_config.dimer_use_global_gp](
+            const NEBPath& path, int ci_image_idx, int outer_iter,
+            ActiveLearningSession& sess) {
             if (caller_hook_reject) {
                 caller_hook_reject(path, ci_image_idx, outer_iter, sess);
             }
@@ -3564,7 +3511,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double ci_force = path.nebForce(ci_image_idx).norm();
             controller->recordUncertifiedMmfHookReject(
                 ci_force, path.image(ci_image_idx).positions,
-                static_cast<std::size_t>(sess.training_obs.R.rows()),
+                sess.mmfSurrogateFingerprint(ci_image_idx,
+                                             dimer_use_global_gp),
                 static_cast<long>(ci_image_idx));
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
@@ -3603,25 +3551,20 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 ci_image_idx,
                 diagnostics_before_growth.force_improving_recovery_active,
                 diagnostics_before_growth.trusted_recovery_active);
-            const std::uint64_t recovery_model_revision_now =
-                sess.imageModelSurrogateRevision(
-                    recovery_owner > 0 ? recovery_owner : ci_image_idx);
-            const bool recovery_image_model_eligible =
-                sess.imageModelEligibleForPrediction(
-                    recovery_owner > 0 ? recovery_owner : ci_image_idx);
+            const int recovery_model_image =
+                recovery_owner > 0 ? recovery_owner : ci_image_idx;
+            const detail::MmfSurrogateFingerprint mmf_surrogate_now =
+                sess.mmfSurrogateFingerprint(
+                    recovery_model_image, neb_config.dimer_use_global_gp);
             const bool active_recovery =
                 detail::activeMmfRecoveryOwnsClimbingImage(
                     diagnostics_before_growth
                         .force_improving_recovery_active,
                     diagnostics_before_growth.trusted_recovery_active);
-            const detail::MmfInformationSource mmf_information_source =
-                detail::selectMmfInformationSource(
-                    active_recovery, recovery_image_model_eligible);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedReplay(
                     path.image(ci_image_idx).positions,
-                    mmf_information_source, ntrain_now,
-                    recovery_model_revision_now,
+                    mmf_surrogate_now,
                     static_cast<long>(ci_image_idx), &sess.atoms_config);
             const bool recovery_model_growth_requested =
                 detail::shouldRequestOieRecoveryModelGrowth(
@@ -3633,9 +3576,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool recovery_model_growth_ready =
                 detail::isOieRecoveryOwnerModelGrowthReady(
                     recovery_model_growth_requested,
-                    recovery_model_revision_now,
-                    diagnostics_before_growth
-                        .recovery_model_revision_at_last_mmf_reject);
+                    mmf_surrogate_now,
+                    diagnostics_before_growth.mmf_surrogate_at_last_reject);
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
             // while keeping the near-saddle force bound.
@@ -3698,8 +3640,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << candidate_chain_certificate
                         << " candidate_stencil_cert="
                         << candidate_saddle_stencil_certificate
-                        << " recovery_model_revision="
-                        << recovery_model_revision_now << std::endl;
+                        << " mmf_surrogate_owner="
+                        << mmf_surrogate_now.owner
+                        << " mmf_surrogate_revision="
+                        << mmf_surrogate_now.revision << std::endl;
                 }
                 return;
             }
@@ -3724,8 +3668,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << current_saddle_stencil_certificate
                         << " owner_confident=" << ci_posterior_confident
                         << " owner_energy_max=" << ci_is_energy_max
-                        << " recovery_model_revision="
-                        << recovery_model_revision_now << std::endl;
+                        << " mmf_surrogate_owner="
+                        << mmf_surrogate_now.owner
+                        << " mmf_surrogate_revision="
+                        << mmf_surrogate_now.revision << std::endl;
                 }
                 return;
             }
@@ -3748,9 +3694,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return;
             }
-            controller->noteMmfTrainingGrowth(
-                ntrain_now, recovery_model_revision_now,
-                mmf_information_source);
+            controller->noteMmfSurrogateChange(mmf_surrogate_now);
             const bool certified_recovery_model_growth =
                 detail::isOieRecoveryModelGrowthCertified(
                     recovery_owner, ci_image_idx,
@@ -3863,9 +3807,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " info_gate="
                               << mmfInformationGateName(
                                      diagnostics.info_gate)
-                              << " mmf_evidence="
-                              << mmfInformationSourceName(
-                                     mmf_information_source)
+                              << " mmf_surrogate="
+                              << mmfSurrogateOwnerName(mmf_surrogate_now)
                               << " reject_ci="
                               << diagnostics.mmf_reject_climbing_image
                               << " rejected_seed="
@@ -3899,13 +3842,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                       : std::numeric_limits<double>::quiet_NaN())
                               << " energy_max=" << ci_is_energy_max
                               << " ntrain=" << ntrain_now
-                              << " reject_ntrain="
-                              << diagnostics.ntrain_at_last_mmf_reject
-                              << " recovery_model_revision="
-                              << recovery_model_revision_now
-                              << " reject_recovery_model_revision="
-                              << diagnostics
-                                     .recovery_model_revision_at_last_mmf_reject
+                              << " mmf_surrogate_owner="
+                              << mmf_surrogate_now.owner
+                              << " mmf_surrogate_revision="
+                              << mmf_surrogate_now.revision
+                              << " reject_mmf_surrogate_owner="
+                              << diagnostics.mmf_surrogate_at_last_reject.owner
+                              << " reject_mmf_surrogate_revision="
+                              << diagnostics.mmf_surrogate_at_last_reject
+                                     .revision
                               << " chain_var=" << chain_var
                               << " noise_floor=" << noise_floor
                               << " posterior_threshold="
@@ -3947,9 +3892,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.uncertified_hook_reject_active
                           << " info_gate="
                           << mmfInformationGateName(diagnostics.info_gate)
-                          << " mmf_evidence="
-                          << mmfInformationSourceName(
-                                 mmf_information_source)
+                          << " mmf_surrogate="
+                          << mmfSurrogateOwnerName(mmf_surrogate_now)
                           << " reject_ci="
                           << diagnostics.mmf_reject_climbing_image
                           << " rejected_seed=" << rejected_seed_replay
@@ -3981,13 +3925,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   : std::numeric_limits<double>::quiet_NaN())
                           << " energy_max=" << ci_is_energy_max
                           << " ntrain=" << ntrain_now
-                          << " reject_ntrain="
-                          << diagnostics.ntrain_at_last_mmf_reject
-                          << " recovery_model_revision="
-                          << recovery_model_revision_now
-                          << " reject_recovery_model_revision="
-                          << diagnostics
-                                 .recovery_model_revision_at_last_mmf_reject
+                          << " mmf_surrogate_owner="
+                          << mmf_surrogate_now.owner
+                          << " mmf_surrogate_revision="
+                          << mmf_surrogate_now.revision
+                          << " reject_mmf_surrogate_owner="
+                          << diagnostics.mmf_surrogate_at_last_reject.owner
+                          << " reject_mmf_surrogate_revision="
+                          << diagnostics.mmf_surrogate_at_last_reject.revision
                           << " chain_var=" << chain_var
                           << " noise_floor=" << noise_floor
                           << " posterior_threshold=" << posterior_threshold

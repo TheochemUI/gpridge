@@ -382,9 +382,10 @@ bool oieLocalRecoverySuppressesReplaceableWork(
     return local_recovery_owns_replaceable_work && !model_growth_required;
 }
 
-bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required)
+bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required,
+                                      bool dimer_use_global_gp)
 {
-    return model_growth_required;
+    return model_growth_required && !dimer_use_global_gp;
 }
 
 int selectOieRecoveryCandidateCertificateImage(
@@ -7505,7 +7506,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double recovery_growth_trust_distance =
                 std::numeric_limits<double>::quiet_NaN();
             if (detail::shouldAcquireOieOwnerModelGrowth(
-                    fixed_image_lease.model_growth_required) &&
+                    fixed_image_lease.model_growth_required,
+                    config.dimer_use_global_gp) &&
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
                 const std::vector<Eigen::VectorXd> measured_proposal =

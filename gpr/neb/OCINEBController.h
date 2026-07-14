@@ -288,29 +288,20 @@ enum class MmfInformationGate : std::uint8_t {
     AwaitingSecondTrainingGrowth = 2,
 };
 
-/// Posterior revision whose growth can reopen an MMF information lease.
-enum class MmfInformationSource : std::uint8_t {
-    GlobalModel = 0,
-    ImageModel = 1,
-};
+using MmfSurrogateFingerprint =
+    ActiveLearningSession::SurrogateFingerprint;
 
-/// Advance on information-source growth; refresh_snapshot is reserved for a
-/// multi-stage policy.
-[[nodiscard]] MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
-    MmfInformationGate gate, std::uint64_t information_revision_now,
-    std::uint64_t information_revision_at_last_reject,
+/// Advance when the model lease MMF would consume differs from the rejected
+/// lease snapshot; refresh_snapshot is reserved for a multi-stage policy.
+[[nodiscard]] MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
+    MmfInformationGate gate,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject,
     bool* refresh_snapshot);
 
-/// Active recovery requires owner-image surrogate evidence; ordinary MMF can
-/// advance on global posterior growth even when an image model is eligible.
-[[nodiscard]] MmfInformationSource selectMmfInformationSource(
-    bool active_recovery, bool image_model_eligible);
-
-/// Test whether the surrogate consumed by MMF has changed.
-[[nodiscard]] bool mmfInformationSourceGrew(
-    MmfInformationSource source, std::size_t ntrain_now,
-    std::size_t ntrain_at_request, std::uint64_t model_revision_now,
-    std::uint64_t model_revision_at_request);
+[[nodiscard]] bool mmfSurrogateChanged(
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject);
 
 [[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate);
 
@@ -661,8 +652,9 @@ MMFRunResult continueImmediateOciRecovery(
     MmfInformationGate info_gate);
 
 [[nodiscard]] bool isOieRecoveryOwnerModelGrowthReady(
-    bool model_growth_requested, std::uint64_t image_revision_now,
-    std::uint64_t image_revision_at_request);
+    bool model_growth_requested,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_request);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthCertified(
     int recovery_owner_image, int retry_image,
@@ -851,8 +843,7 @@ struct OCINEBDiagnostics {
     double trusted_retry_reject_force =
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
-    std::size_t ntrain_at_last_mmf_reject = 0;
-    std::uint64_t recovery_model_revision_at_last_mmf_reject = 0;
+    detail::MmfSurrogateFingerprint mmf_surrogate_at_last_reject;
     long mmf_reject_climbing_image = -1;
     int recovery_owner_image = -1;
 };
@@ -896,17 +887,13 @@ public:
     /// posterior used by the trap decision.
     void recordMmfPosteriorUpdate();
 
-    /// Enter AwaitingFirstTrainingGrowth with global and image-model snapshots.
-    void noteMmfRejectTrainingSnapshot(
-        std::size_t ntrain,
-        std::uint64_t recovery_model_revision = 0);
+    /// Enter AwaitingFirstTrainingGrowth with the model lease MMF consumed.
+    void noteMmfRejectSurrogateSnapshot(
+        detail::MmfSurrogateFingerprint surrogate);
 
-    /// Advance the information gate when its selected evidence source changes.
-    void noteMmfTrainingGrowth(
-        std::size_t ntrain_now,
-        std::uint64_t image_model_revision_now = 0,
-        detail::MmfInformationSource source =
-            detail::MmfInformationSource::GlobalModel);
+    /// Advance the information gate when the model lease MMF would consume
+    /// changes.
+    void noteMmfSurrogateChange(detail::MmfSurrogateFingerprint surrogate);
 
     /// Retire a stale recovery owner after another saddle candidate carries
     /// posterior confidence and an exact true-PES handover stencil.
@@ -936,8 +923,7 @@ public:
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
-        ntrain_at_last_mmf_reject_ = 0;
-        recovery_model_revision_at_last_mmf_reject_ = 0;
+        mmf_surrogate_at_last_reject_ = {};
         // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
         // Helped certificate. Only Helped (updateThresholdSuccess) or a
         // climbing-image marker change should re-arm MMF after a pure
@@ -952,8 +938,8 @@ public:
     /// A deterministic replay requires both the rejected seed geometry and
     /// the surrogate information consumed by MMF to be unchanged.
     [[nodiscard]] bool rejectedMmfSeedReplay(
-        const Eigen::VectorXd& ci_position, detail::MmfInformationSource source,
-        std::size_t ntrain_now, std::uint64_t image_model_revision_now,
+        const Eigen::VectorXd& ci_position,
+        detail::MmfSurrogateFingerprint surrogate,
         long climbingImage = -1,
         const gpr::AtomsConfiguration* atoms_config = nullptr) const;
 
@@ -970,7 +956,8 @@ public:
     /// certificate as a rejected lease for adaptive-trigger purposes.
     void recordUncertifiedMmfHookReject(double convForce,
                                         const Eigen::VectorXd& ci_position,
-                                        std::size_t ntrain,
+                                        detail::MmfSurrogateFingerprint
+                                            surrogate,
                                         long climbingImage = -1);
 
     /// True iff the GP-NEB picker should spend its current oracle on the
@@ -1027,8 +1014,7 @@ public:
                 exhausted_recovery_reject_active_,
                 trusted_retry_reject_force_,
                 mmf_info_gate_,
-                ntrain_at_last_mmf_reject_,
-                recovery_model_revision_at_last_mmf_reject_,
+                mmf_surrogate_at_last_reject_,
                 mmf_reject_climbing_image_,
                 recovery_owner_image_};
     }
@@ -1096,8 +1082,7 @@ private:
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
-    std::size_t ntrain_at_last_mmf_reject_ = 0;
-    std::uint64_t recovery_model_revision_at_last_mmf_reject_ = 0;
+    detail::MmfSurrogateFingerprint mmf_surrogate_at_last_reject_;
     Eigen::VectorXd mmf_reject_ci_position_;
     long mmf_reject_climbing_image_ = -1;
 

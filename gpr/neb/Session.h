@@ -134,6 +134,43 @@ struct ActiveLearningSession {
         bool certificate_row = false;
     };
 
+    struct SurrogateFingerprint {
+        int owner = -1;
+        std::uint64_t revision = 0;
+
+        [[nodiscard]] static SurrogateFingerprint global(
+            std::uint64_t revision)
+        {
+            return {-1, revision};
+        }
+
+        [[nodiscard]] static SurrogateFingerprint image(
+            int image_idx, std::uint64_t revision)
+        {
+            return {image_idx, revision};
+        }
+
+        [[nodiscard]] bool operator==(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return owner == other.owner && revision == other.revision;
+        }
+
+        [[nodiscard]] bool operator!=(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return !(*this == other);
+        }
+    };
+
+    [[nodiscard]] static int selectMmfModelOwner(
+        bool dimer_use_global_gp, bool image_model_eligible, int image_idx)
+    {
+        return !dimer_use_global_gp && image_model_eligible && image_idx >= 0
+                   ? image_idx
+                   : -1;
+    }
+
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
@@ -361,8 +398,10 @@ struct ActiveLearningSession {
         void recordMaterialized(const Eigen::VectorXd& theta_global,
                                 double likelihood_noise_floor_sigma2)
         {
+            const double effective_noise_sigma2 =
+                gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
             (void)synchronizeSurrogateRevision(
-                theta_global, likelihood_noise_floor_sigma2);
+                theta_global, effective_noise_sigma2);
             materialized_revision_ = observation_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ =
@@ -434,8 +473,53 @@ struct ActiveLearningSession {
             image_idx >= static_cast<int>(image_models.size())) {
             return 0;
         }
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            image_models[image_idx].gp(), likelihoodNoiseFloorSigma2());
         return image_models[image_idx].synchronizeSurrogateRevision(
-            gp.packInlaHyperparameters(), likelihoodNoiseFloorSigma2());
+            gp.packInlaHyperparameters(), effective_noise_sigma2);
+    }
+
+    [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
+    {
+        const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            &gp, likelihoodNoiseFloorSigma2());
+        if (!global_surrogate_inputs_initialized_ ||
+            global_surrogate_training_revision_ != training_revision_ ||
+            !surrogateInputsMatch(
+                global_surrogate_theta_, global_surrogate_noise_sigma2_,
+                theta, effective_noise_sigma2)) {
+            ++global_surrogate_revision_;
+            global_surrogate_training_revision_ = training_revision_;
+            global_surrogate_theta_ = theta;
+            global_surrogate_noise_sigma2_ = effective_noise_sigma2;
+            global_surrogate_inputs_initialized_ = true;
+        }
+        return global_surrogate_revision_;
+    }
+
+    [[nodiscard]] SurrogateFingerprint surrogateFingerprint(int owner) const
+    {
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            return SurrogateFingerprint::image(
+                owner, imageModelSurrogateRevision(owner));
+        }
+        return SurrogateFingerprint::global(globalModelSurrogateRevision());
+    }
+
+    [[nodiscard]] int mmfModelOwner(int image_idx,
+                                    bool dimer_use_global_gp) const
+    {
+        return selectMmfModelOwner(
+            dimer_use_global_gp,
+            imageModelEligibleForPrediction(image_idx), image_idx);
+    }
+
+    [[nodiscard]] SurrogateFingerprint mmfSurrogateFingerprint(
+        int image_idx, bool dimer_use_global_gp) const
+    {
+        return surrogateFingerprint(
+            mmfModelOwner(image_idx, dimer_use_global_gp));
     }
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
@@ -1118,6 +1202,13 @@ private:
     std::uint64_t training_revision_ = 0;
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
+    mutable std::uint64_t global_surrogate_revision_ = 0;
+    mutable std::uint64_t global_surrogate_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    mutable bool global_surrogate_inputs_initialized_ = false;
+    mutable Eigen::VectorXd global_surrogate_theta_;
+    mutable double global_surrogate_noise_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
 
     void recordTrainingMutation() noexcept
     {
@@ -1132,6 +1223,38 @@ private:
                                                      observations)) {
             model.updateModelWithFullData(observations);
         }
+    }
+
+    [[nodiscard]] static double effectiveModelNoiseVariance(
+        const gpr::GaussianProcessRegression* model, double floor_sigma2)
+    {
+        const double fitted_sigma2 =
+            model != nullptr ? model->getSigma2()
+                             : std::numeric_limits<double>::quiet_NaN();
+        const bool fitted_valid =
+            std::isfinite(fitted_sigma2) && fitted_sigma2 > 0.0;
+        const bool floor_valid =
+            std::isfinite(floor_sigma2) && floor_sigma2 > 0.0;
+        if (!floor_valid) return fitted_sigma2;
+        if (!fitted_valid) return floor_sigma2;
+        return std::max(fitted_sigma2, floor_sigma2);
+    }
+
+    [[nodiscard]] static bool surrogateInputsMatch(
+        const Eigen::VectorXd& lhs_theta, double lhs_noise_sigma2,
+        const Eigen::VectorXd& rhs_theta, double rhs_noise_sigma2)
+    {
+        if (lhs_theta.size() != rhs_theta.size()) return false;
+        if (lhs_theta.size() > 0 &&
+            !(lhs_theta.array() == rhs_theta.array()).all()) {
+            return false;
+        }
+        const bool lhs_noise_valid =
+            std::isfinite(lhs_noise_sigma2) && lhs_noise_sigma2 > 0.0;
+        const bool rhs_noise_valid =
+            std::isfinite(rhs_noise_sigma2) && rhs_noise_sigma2 > 0.0;
+        if (lhs_noise_valid != rhs_noise_valid) return false;
+        return !lhs_noise_valid || lhs_noise_sigma2 == rhs_noise_sigma2;
     }
 
     [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept

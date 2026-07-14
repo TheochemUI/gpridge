@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -47,6 +48,13 @@ gpr::Observation makeRows(int n_rows, int dim)
         obs.G.row(i).setConstant(-static_cast<double>(i));
     }
     return obs;
+}
+
+gpr::neb::ActiveLearningSession::SurrogateFingerprint globalMmfSurrogate(
+    std::uint64_t revision)
+{
+    return gpr::neb::ActiveLearningSession::SurrogateFingerprint::global(
+        revision);
 }
 
 gpr::InputParameters makeTwoAtomGPParams()
@@ -8608,7 +8616,9 @@ TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 {
-    using gpr::neb::detail::advanceMmfInformationGateOnTrainingGrowth;
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using gpr::neb::detail::advanceMmfInformationGateOnSurrogateChange;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldSuppressMmfUntilTrainingGrows;
     using gpr::neb::detail::shouldTriggerMmf;
@@ -8621,14 +8631,16 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
     EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(MmfInformationGate::Open));
 
     bool refresh = false;
-    EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
-                  MmfInformationGate::AwaitingFirstTrainingGrowth, kSnap + 1,
-                  kSnap, &refresh),
+    EXPECT_EQ(advanceMmfInformationGateOnSurrogateChange(
+                  MmfInformationGate::AwaitingFirstTrainingGrowth,
+                  Fingerprint::global(kSnap + 1), Fingerprint::global(kSnap),
+                  &refresh),
               MmfInformationGate::Open);
     EXPECT_FALSE(refresh);
-    EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
-                  MmfInformationGate::AwaitingSecondTrainingGrowth, kSnap + 1,
-                  kSnap, &refresh),
+    EXPECT_EQ(advanceMmfInformationGateOnSurrogateChange(
+                  MmfInformationGate::AwaitingSecondTrainingGrowth,
+                  Fingerprint::global(kSnap + 1), Fingerprint::global(kSnap),
+                  &refresh),
               MmfInformationGate::Open);
 
     gpr::neb::OCINEBConfig cfg;
@@ -8681,13 +8693,13 @@ TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
     using gpr::neb::detail::isOieRecoveryOwnerModelGrowthReady;
     using gpr::neb::detail::isOieRecoveryModelGrowthCertified;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
-    using gpr::neb::detail::MmfInformationSource;
-    using gpr::neb::detail::mmfInformationSourceGrew;
-    using gpr::neb::detail::selectMmfInformationSource;
+    using gpr::neb::detail::mmfSurrogateChanged;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldAdvanceOieRecoveryInformationGate;
     using gpr::neb::detail::shouldReleaseOieRecoveryForCertifiedHandover;
@@ -8721,14 +8733,14 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         MmfInformationGate::AwaitingFirstTrainingGrowth));
 
     EXPECT_FALSE(isOieRecoveryOwnerModelGrowthReady(
-        /*model_growth_requested=*/true, /*image_revision_now=*/7,
-        /*image_revision_at_request=*/7));
+        /*model_growth_requested=*/true, Fingerprint::image(18, 7),
+        Fingerprint::image(18, 7)));
     EXPECT_TRUE(isOieRecoveryOwnerModelGrowthReady(
-        /*model_growth_requested=*/true, /*image_revision_now=*/8,
-        /*image_revision_at_request=*/7));
+        /*model_growth_requested=*/true, Fingerprint::image(18, 8),
+        Fingerprint::image(18, 7)));
     EXPECT_FALSE(isOieRecoveryOwnerModelGrowthReady(
-        /*model_growth_requested=*/false, /*image_revision_now=*/8,
-        /*image_revision_at_request=*/7));
+        /*model_growth_requested=*/false, Fingerprint::image(18, 8),
+        Fingerprint::image(18, 7)));
 
     EXPECT_TRUE(isOieRecoveryModelGrowthCertified(
         /*recovery_owner_image=*/18, /*retry_image=*/18,
@@ -8817,31 +8829,14 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
                   /*trusted_recovery_active=*/false),
               -1);
 
-    EXPECT_FALSE(mmfInformationSourceGrew(
-        MmfInformationSource::ImageModel, /*ntrain_now=*/53,
-        /*ntrain_at_request=*/52, /*model_revision_now=*/7,
-        /*model_revision_at_request=*/7));
-    EXPECT_TRUE(mmfInformationSourceGrew(
-        MmfInformationSource::ImageModel, /*ntrain_now=*/52,
-        /*ntrain_at_request=*/52, /*model_revision_now=*/8,
-        /*model_revision_at_request=*/7));
-    EXPECT_TRUE(mmfInformationSourceGrew(
-        MmfInformationSource::GlobalModel, /*ntrain_now=*/53,
-        /*ntrain_at_request=*/52, /*model_revision_now=*/7,
-        /*model_revision_at_request=*/7));
-
-    EXPECT_EQ(selectMmfInformationSource(
-                  /*active_recovery=*/false,
-                  /*image_model_eligible=*/true),
-              MmfInformationSource::GlobalModel);
-    EXPECT_EQ(selectMmfInformationSource(
-                  /*active_recovery=*/true,
-                  /*image_model_eligible=*/true),
-              MmfInformationSource::ImageModel);
-    EXPECT_EQ(selectMmfInformationSource(
-                  /*active_recovery=*/true,
-                  /*image_model_eligible=*/false),
-              MmfInformationSource::GlobalModel);
+    EXPECT_FALSE(mmfSurrogateChanged(Fingerprint::image(18, 7),
+                                     Fingerprint::image(18, 7)));
+    EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::image(18, 8),
+                                    Fingerprint::image(18, 7)));
+    EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::global(53),
+                                    Fingerprint::global(52)));
+    EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::global(53),
+                                    Fingerprint::image(18, 7)));
 
     EXPECT_TRUE(shouldSuppressMmfRecoveryRetry(
         /*force_improving_recovery_active=*/true,
@@ -8914,7 +8909,8 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 TEST(OCINEBControllerTest,
      RejectedSeedReplayRequiresUnchangedSurrogateInformation)
 {
-    using gpr::neb::detail::MmfInformationSource;
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -8924,28 +8920,32 @@ TEST(OCINEBControllerTest,
     seed << 1.0, 2.0;
     constexpr std::size_t reject_ntrain = 113;
     constexpr std::uint64_t reject_image_revision = 23;
-    controller.noteMmfRejectTrainingSnapshot(reject_ntrain,
-                                             reject_image_revision);
+    controller.noteMmfRejectSurrogateSnapshot(
+        Fingerprint::global(reject_ntrain));
     controller.noteMmfRejectCiPosition(seed, /*climbingImage=*/5);
 
     EXPECT_TRUE(controller.rejectedMmfSeedReplay(
-        seed, MmfInformationSource::GlobalModel, reject_ntrain,
-        reject_image_revision, /*climbingImage=*/5));
+        seed, Fingerprint::global(reject_ntrain), /*climbingImage=*/5));
     EXPECT_FALSE(controller.rejectedMmfSeedReplay(
-        seed, MmfInformationSource::GlobalModel, reject_ntrain + 1,
-        reject_image_revision, /*climbingImage=*/5));
+        seed, Fingerprint::global(reject_ntrain + 1), /*climbingImage=*/5));
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(
+        seed, Fingerprint::image(5, reject_image_revision),
+        /*climbingImage=*/5));
+
+    controller.noteMmfRejectSurrogateSnapshot(
+        Fingerprint::image(5, reject_image_revision));
     EXPECT_TRUE(controller.rejectedMmfSeedReplay(
-        seed, MmfInformationSource::ImageModel, reject_ntrain + 1,
-        reject_image_revision, /*climbingImage=*/5));
+        seed, Fingerprint::image(5, reject_image_revision),
+        /*climbingImage=*/5));
     EXPECT_FALSE(controller.rejectedMmfSeedReplay(
-        seed, MmfInformationSource::ImageModel, reject_ntrain + 1,
-        reject_image_revision + 1, /*climbingImage=*/5));
+        seed, Fingerprint::image(5, reject_image_revision + 1),
+        /*climbingImage=*/5));
 
     Eigen::VectorXd moved_seed = seed;
     moved_seed(1) += 0.5;
     EXPECT_FALSE(controller.rejectedMmfSeedReplay(
-        moved_seed, MmfInformationSource::GlobalModel, reject_ntrain,
-        reject_image_revision, /*climbingImage=*/5));
+        moved_seed, Fingerprint::image(5, reject_image_revision),
+        /*climbingImage=*/5));
 }
 
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
@@ -8960,12 +8960,14 @@ TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
     controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/0);
     controller.initBaseline(12.0);
     controller.recordUncertifiedMmfHookReject(
-        /*convForce=*/4.0, ci_position, /*ntrain=*/52);
+        /*convForce=*/4.0, ci_position,
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint::global(52));
 
     EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
         /*numImages=*/18, /*outerIter=*/1, /*ci_posterior_confident=*/true));
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    controller.noteMmfSurrogateChange(
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint::global(53));
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
         /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
@@ -8987,10 +8989,10 @@ TEST(OCINEBControllerTest, TrainingGrowthReopensSavedRejectedCiTrap)
     controller.updateStabilityForOuter(rejected_ci, /*outerIter=*/0);
     controller.initBaseline(12.0);
     controller.recordUncertifiedMmfHookReject(
-        /*convForce=*/4.0, ci_position, /*ntrain=*/52, rejected_ci);
+        /*convForce=*/4.0, ci_position, globalMmfSurrogate(52), rejected_ci);
 
     controller.updateStabilityForOuter(other_ci, /*outerIter=*/1);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(53));
     controller.updateStabilityForOuter(rejected_ci, /*outerIter=*/2);
 
     EXPECT_TRUE(controller.shouldTrigger(
@@ -9015,7 +9017,7 @@ TEST(OCINEBControllerTest,
     controller.updateStabilityForOuter(/*climbingImage=*/10, /*outerIter=*/0);
     controller.initBaseline(12.0);
     controller.recordUncertifiedMmfHookReject(
-        /*convForce=*/4.0, ci_position, /*ntrain=*/52);
+        /*convForce=*/4.0, ci_position, globalMmfSurrogate(52));
     controller.openInformationGateAtNoiseFloor(ci_position);
 
     EXPECT_FALSE(controller.wantsCurrentCiOracle(
@@ -9029,7 +9031,7 @@ TEST(OCINEBControllerTest,
         /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
         /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/true));
 
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/53);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(53));
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.2, /*ci_active=*/true, /*climbingImage=*/10,
         /*numImages=*/18, /*outerIter=*/3, /*ci_posterior_confident=*/true));
@@ -9199,7 +9201,7 @@ TEST(OCINEBControllerTest, TrapRetryTreatsTrainingGrowthAsPosteriorUpdate)
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
     controller.initBaseline(10.0);
     controller.recordUncertifiedMmfHookReject(
-        /*convForce=*/8.0, ci_position, /*ntrain=*/40,
+        /*convForce=*/8.0, ci_position, globalMmfSurrogate(40),
         /*climbingImage=*/7);
 
     EXPECT_FALSE(controller.wantsCurrentCiOracle(
@@ -9208,7 +9210,7 @@ TEST(OCINEBControllerTest, TrapRetryTreatsTrainingGrowthAsPosteriorUpdate)
         /*ci_posterior_confident=*/false, /*trap_detected=*/true,
         /*ntrain_now=*/40, /*ci_is_energy_maximum=*/true));
 
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/41);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(41));
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
         /*numImages=*/18, /*outerIter=*/2,
@@ -9476,9 +9478,11 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
-                                              rejected_ntrain);
+                                              globalMmfSurrogate(
+                                                  rejected_ntrain));
 
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 1));
     controller.recordMmfHandoffForce(quiet_stalled_force,
                                      /*oie_acquisition_quiet=*/true);
     EXPECT_FALSE(controller.shouldTrigger(
@@ -9488,7 +9492,8 @@ TEST(OCINEBControllerTest,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 2));
     controller.recordMmfHandoffForce(quiet_stalled_force,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(quiet_stalled_force, controller.threshold());
@@ -9978,8 +9983,8 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(seed_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(seed_force, rejected_seed,
-                                              /*ntrain=*/109, ci);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/110);
+                                              globalMmfSurrogate(109), ci);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(110));
     controller.recordMmfHandoffForce(certified_force,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -10018,12 +10023,12 @@ TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
     controller.recordMmfHandoffForce(first_reject_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(first_reject_force, ci_position,
-                                              /*ntrain=*/44);
+                                              globalMmfSurrogate(44));
 
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/45);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(45));
     controller.recordMmfHandoffForce(second_reject_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/46);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(46));
     controller.recordMmfHandoffForce(second_reject_force,
                                      /*oie_acquisition_quiet=*/true);
     // Wall-scale quiet stall after reject stays blocked by the backoff bar.
@@ -10036,8 +10041,8 @@ TEST(OCINEBControllerTest, RejectHistoryDoesNotCapProgressedQuietHandoff)
 
     ci_position << 1.0, 2.5;
     controller.recordUncertifiedMmfHookReject(second_reject_force, ci_position,
-                                              /*ntrain=*/46);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/47);
+                                              globalMmfSurrogate(46));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(47));
     controller.recordMmfHandoffForce(progressed_force,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -10077,11 +10082,14 @@ TEST(OCINEBControllerTest, StaleRejectedSeedCanReenterOnConfidentQuietStall)
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(
-        rejected_force, rejected_seed, rejected_ntrain, ci);
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
+        rejected_force, rejected_seed, globalMmfSurrogate(rejected_ntrain),
+        ci);
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 1));
     controller.recordMmfHandoffForce(stalled_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 2));
     controller.recordMmfHandoffForce(stalled_force,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -10134,15 +10142,15 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(ci9_rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(ci9_rejected_force, ci9_seed,
-                                              /*ntrain=*/44, ci9);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/45);
+                                              globalMmfSurrogate(44), ci9);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(45));
 
     controller.updateStabilityForOuter(ci4, /*outerIter=*/1);
     controller.recordMmfHandoffForce(ci4_rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(ci4_rejected_force, ci4_seed,
-                                              /*ntrain=*/46, ci4);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/47);
+                                              globalMmfSurrogate(46), ci4);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(47));
 
     controller.updateStabilityForOuter(ci9, /*outerIter=*/2);
     controller.recordMmfHandoffForce(stalled_force,
@@ -10180,7 +10188,9 @@ TEST(OCINEBControllerTest, DiagnosticsExposeRejectGateState)
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
-                                              rejected_ntrain, ci);
+                                              globalMmfSurrogate(
+                                                  rejected_ntrain),
+                                              ci);
 
     const auto diagnostics = controller.diagnostics();
     EXPECT_GT(diagnostics.current_threshold, 0.0);
@@ -10210,11 +10220,11 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
-                                              /*ntrain=*/44);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/45);
+                                              globalMmfSurrogate(44));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(45));
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/46);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(46));
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -10283,10 +10293,10 @@ TEST(OCINEBControllerTest, PureRejectResidualProgressVoidsThr)
     controller.recordMmfHandoffForce(seed_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(reject_force, ci_position,
-                                              /*ntrain=*/11, ci);
+                                              globalMmfSurrogate(11), ci);
     // Two-step information gate after reject.
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/12);
-    controller.noteMmfTrainingGrowth(/*ntrain_now=*/13);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(12));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(13));
     controller.recordMmfHandoffForce(residual_progress,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -10380,9 +10390,12 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(
-        rejected_force, rejected_seed, rejected_ntrain, rejected_ci);
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 1);
-    controller.noteMmfTrainingGrowth(rejected_ntrain + 2);
+        rejected_force, rejected_seed, globalMmfSurrogate(rejected_ntrain),
+        rejected_ci);
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 1));
+    controller.noteMmfSurrogateChange(
+        globalMmfSurrogate(rejected_ntrain + 2));
     ASSERT_GT(controller.diagnostics().current_threshold, 0.0);
 
     controller.updateStabilityForOuter(moved_ci, outer_iter + 1);
@@ -10427,8 +10440,8 @@ TEST(OCINEBControllerTest, RejectedSeedPositionUsesBurstDisplacementMetric)
     Eigen::VectorXd runaway = anchor;
     runaway(0) += 2.0;
 
-    controller.recordUncertifiedMmfHookReject(/*convForce=*/8.31776, anchor,
-                                              /*ntrain=*/44);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/8.31776, anchor, globalMmfSurrogate(44));
 
     EXPECT_TRUE(
         controller.rejectedMmfSeedPositionMatches(local, &atoms_config));
@@ -10452,8 +10465,8 @@ TEST(OCINEBControllerTest,
 
     constexpr long rejected_ci = 11;
     constexpr long moved_ci = 13;
-    controller.recordUncertifiedMmfHookReject(/*convForce=*/8.31776, anchor,
-                                              /*ntrain=*/44, rejected_ci);
+    controller.recordUncertifiedMmfHookReject(
+        /*convForce=*/8.31776, anchor, globalMmfSurrogate(44), rejected_ci);
 
     EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(
         local, &atoms_config, rejected_ci));
