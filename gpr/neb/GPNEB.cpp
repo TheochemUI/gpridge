@@ -644,10 +644,13 @@ bool shouldUseFixedThetaRefreshForOracleBatch(
     std::size_t oracle_batch_size, double selected_imspe_score,
     double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
     bool rejected_proposal, bool oracle_updates_current_path,
-    bool model_boundary_evidence)
+    bool model_boundary_evidence, bool recovery_model_growth)
 {
     if (oracle_batch_size == 0) return false;
     if (model_boundary_evidence) return false;
+    if (recovery_model_growth) {
+        return oracle_batch_size == 1 && !frozen_sweep;
+    }
     if (oracle_batch_size > 1 && acquisition != AcquisitionType::TPE) {
         return false;
     }
@@ -7438,6 +7441,53 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             const bool ci_candidate_handover_needs_oracle =
                 !ci_candidate_handover_targets.empty();
+            detail::ProposalAcquisitionTarget recovery_model_growth_target;
+            if (fixed_image_lease.model_growth_required &&
+                recovery_candidate_certificate_image < 0 &&
+                fixed_image > 0 && fixed_image < path.numImages() - 1) {
+                const std::vector<Eigen::VectorXd> measured_proposal =
+                    detail::proposeMeasuredNebStep(path, config, fixed_image);
+                const std::vector<Eigen::VectorXd> isolated_proposal =
+                    detail::isolateBandProposalImage(
+                        path, measured_proposal, fixed_image);
+                if (!isolated_proposal.empty()) {
+                    Eigen::VectorXd proposed = isolated_proposal[
+                        static_cast<std::size_t>(fixed_image)];
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(fixed_image) &&
+                        fixed_image <
+                            static_cast<int>(session->image_models.size())) {
+                        const auto& local_obs =
+                            session->image_models[fixed_image].observations();
+                        if (local_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(local_obs.R);
+                            trust_obs = &local_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    if (trust_obs->R.rows() > 0) {
+                        (void)detail::clipImageToOuterTrust(
+                            proposed, *trust_obs, *trust_model,
+                            trust_threshold);
+                        const bool trusted =
+                            detail::isImageWithinTrainingTrust(
+                                proposed, *trust_obs, *trust_model,
+                                trust_threshold);
+                        const bool distinct_from_chain =
+                            !detail::positionsCoincide(
+                                proposed,
+                                path.image(fixed_image).positions);
+                        if (trusted && distinct_from_chain &&
+                            !detail::hasPosition(training_obs, proposed)) {
+                            recovery_model_growth_target.image_index =
+                                fixed_image;
+                            recovery_model_growth_target.positions =
+                                std::move(proposed);
+                        }
+                    }
+                }
+            }
             if (ci_active && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 const double candidate_force =
@@ -7521,6 +7571,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
                     accepted_drift_priority_idx);
+            if (recovery_model_growth_target) {
+                local_oracle_decision =
+                    oracle_target_planner.selectRecoveryModelGrowthTarget(
+                        local_oracle_decision,
+                        recovery_model_growth_target.image_index);
+            }
             int tpe_candidate_idx = -1;
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective =
@@ -7644,29 +7700,48 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int local_worst_idx = local_oracle_decision.image_index;
             const bool local_oracle_target_from_rejected_arm =
                 local_oracle_decision.selectedByRejectedProposal();
+            const bool local_oracle_target_from_recovery_growth =
+                local_oracle_decision.arm ==
+                detail::OieOracleSelectionArm::RecoveryModelGrowth;
             const bool local_oracle_performed = local_worst_idx >= 0;
             const bool local_oracle_uses_rejected_proposal =
                 local_oracle_performed &&
                 local_oracle_target_from_rejected_arm &&
                 rejected_proposal_acquisition &&
                 local_worst_idx == rejected_proposal_acquisition.image_index;
+            const bool local_oracle_uses_recovery_growth_proposal =
+                local_oracle_performed &&
+                local_oracle_target_from_recovery_growth &&
+                recovery_model_growth_target &&
+                local_worst_idx == recovery_model_growth_target.image_index;
             Eigen::VectorXd local_oracle_positions;
             if (local_oracle_performed) {
                 local_oracle_positions =
                     local_oracle_uses_rejected_proposal
                         ? rejected_proposal_acquisition.positions
-                        : path.image(local_worst_idx).positions;
+                        : local_oracle_uses_recovery_growth_proposal
+                              ? recovery_model_growth_target.positions
+                              : path.image(local_worst_idx).positions;
             }
+            const bool local_oracle_uses_off_path_proposal =
+                local_oracle_uses_rejected_proposal ||
+                local_oracle_uses_recovery_growth_proposal;
             const auto oracle_consensus = detail::broadcastOieOracleConsensus(
-                local_worst_idx, local_oracle_uses_rejected_proposal,
+                local_worst_idx, local_oracle_uses_off_path_proposal,
                 local_oracle_positions);
             const int worst_idx = oracle_consensus.image_index;
-            const bool oracle_uses_rejected_proposal =
+            const bool oracle_uses_off_path_proposal =
                 oracle_consensus.from_rejected;
+            const bool oracle_uses_rejected_proposal =
+                oracle_uses_off_path_proposal &&
+                local_oracle_decision.selectedByRejectedProposal();
+            const bool oracle_uses_recovery_growth_proposal =
+                oracle_uses_off_path_proposal &&
+                local_oracle_target_from_recovery_growth;
             const bool model_boundary_evidence =
                 accepted_drift_priority_idx > 0 &&
                 worst_idx == accepted_drift_priority_idx &&
-                !oracle_uses_rejected_proposal &&
+                !oracle_uses_off_path_proposal &&
                 detail::positionsCoincide(
                     oracle_consensus.positions,
                     path.image(accepted_drift_priority_idx).positions);
@@ -7700,6 +7775,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " recovery_image=" << local_recovery_image
                               << " recovery_candidate_cert="
                               << recovery_candidate_certificate_image
+                              << " recovery_proposal="
+                              << (recovery_model_growth_target ? 1 : 0)
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " cand_confident="
@@ -7731,14 +7808,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // handoff additionally fills the missing current true rows in the
             // CI force stencil because the dimer consumes that local NEB
             // force certificate directly.
-            // The proposal position is sampled only when the
-            // rejected-proposal arm itself made the selection. A
-            // certification arm (saddle-handoff preempt, current-chain
-            // priority) that lands on the same image index needs the
-            // image's CHAIN position: the saddle handoff, the MMF hook,
-            // and every convergence gate trade in chain-position
-            // certificates, and a proposal-position row cannot mark the
-            // image evaluated.
+            // Off-path positions are sampled only by the rejected-proposal
+            // and recovery-growth arms. A certificate arm that lands on the
+            // same image index needs the chain position: the saddle handoff,
+            // MMF hook, and convergence gates trade in chain-position
+            // certificates, and an off-path row cannot mark the image
+            // evaluated.
             bool oracle_updates_current_path = false;
             bool any_oracle_path_update = false;
             bool current_ci_oracle_updates_path = false;
@@ -7748,11 +7823,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             Eigen::VectorXd current_ci_oracle_position;
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
-            std::vector<char> oracle_rejected_position;
+            std::vector<char> oracle_off_path_position;
             std::vector<NEBOracleEvaluationContext> oracle_context_batch;
             auto appendOracleTarget = [&](int image_idx,
                                           const Eigen::VectorXd& positions,
-                                          bool rejected_position,
+                                          bool off_path_position,
                                           bool force_quality = false,
                                           bool posterior_acquisition = false,
                                           bool current_chain_certificate =
@@ -7781,10 +7856,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 oracle_indices.push_back(image_idx);
                 oracle_positions_batch.push_back(positions);
-                oracle_rejected_position.push_back(rejected_position ? 1 : 0);
+                oracle_off_path_position.push_back(off_path_position ? 1 : 0);
                 NEBOracleEvaluationContext context;
                 context.image_index = image_idx;
-                context.rejected_position = rejected_position;
+                context.rejected_position = off_path_position;
                 context.force_quality = force_quality;
                 context.posterior_acquisition = posterior_acquisition;
                 context.current_chain_certificate = current_chain_certificate;
@@ -7794,7 +7869,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (oracle_performed) {
                 appendOracleTarget(
                     worst_idx, oracle_consensus.positions,
-                    oracle_uses_rejected_proposal,
+                    oracle_uses_off_path_proposal,
                     local_oracle_decision.requires_force_quality,
                     detail::oieSelectionArmUsesPosteriorAcquisition(
                         local_oracle_decision.arm),
@@ -7934,13 +8009,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const int image_idx = oracle_indices[k];
                     const Eigen::VectorXd& oracle_positions =
                         oracle_positions_batch[k];
-                    const bool rejected_position =
-                        oracle_rejected_position[k] != 0;
-                    if (!rejected_position) {
+                    const bool off_path_position =
+                        oracle_off_path_position[k] != 0;
+                    if (!off_path_position) {
                         path.image(image_idx).positions = oracle_positions;
                     }
                     const bool updates_current_path =
-                        !rejected_position &&
+                        !off_path_position &&
                         detail::positionsCoincide(
                             oracle_positions, path.image(image_idx).positions);
                     if (k == 0) {
@@ -7994,13 +8069,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             g_oracle.size() > 0
                                 ? g_oracle.norm()
                                 : std::numeric_limits<double>::infinity();
-                        // Rejected proposals and force certificates are
+                        // Off-path proposals and force certificates are
                         // required evidence. The information gate may drop
                         // ordinary redundant rows, but dropping these rows
                         // makes the blocked transition replay indefinitely.
                         const bool certificate_row =
                             detail::shouldForceAdmitOieOracleRow(
-                                rejected_position,
+                                off_path_position,
                                 oracle_context_batch[k]
                                     .posterior_acquisition,
                                 oracle_context_batch[k]
@@ -8076,7 +8151,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     selected_imspe_score, imspe_chain_trace,
                     reinit_hyperparams, frozen_sweep,
                     oracle_uses_rejected_proposal,
-                    oracle_updates_current_path, model_boundary_evidence);
+                    oracle_updates_current_path, model_boundary_evidence,
+                    oracle_uses_recovery_growth_proposal);
             if (!oracle_positions_batch.empty()) {
                 if (fixed_theta_refresh) {
                     if (session) {
@@ -8216,7 +8292,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             current_ci_oracle_updates_path = false;
             if (ci_idx > 0 && ci_idx < n_imgs - 1) {
                 for (std::size_t k = 0; k < oracle_indices.size(); ++k) {
-                    if (oracle_rejected_position[k] == 0 &&
+                    if (oracle_off_path_position[k] == 0 &&
                         oracle_indices[k] == ci_idx) {
                         current_ci_oracle_updates_path = true;
                         current_ci_oracle_force_vector = path.nebForce(ci_idx);
