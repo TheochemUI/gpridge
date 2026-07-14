@@ -275,20 +275,29 @@ struct MmfRecoveryAcceptanceDecision {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
-/// Information gate after restore/reject (BAX / Koistinen). Pre-burst ntrain
-/// snapshot; failed lease staged rows do not count. Two OIE growth steps
-/// before re-lease cuts MMF reject tax (15_hocl) while force-improving
-/// recovery keeps 16 progressing.
+/// Information gate after restore/reject (BAX / Koistinen). The snapshot
+/// includes rows retained from the rejected lease, so only information
+/// acquired by a subsequent outer iteration can reopen MMF.
 enum class MmfInformationGate : std::uint8_t {
     Open = 0,
     AwaitingFirstTrainingGrowth = 1,
     AwaitingSecondTrainingGrowth = 2,
 };
 
-/// Advance on training growth; refresh_snapshot set when moving First->Second.
+/// Advance on information-source growth; refresh_snapshot is reserved for a
+/// multi-stage policy.
 [[nodiscard]] MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
-    MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject, bool* refresh_snapshot);
+    MmfInformationGate gate, std::uint64_t information_revision_now,
+    std::uint64_t information_revision_at_last_reject,
+    bool* refresh_snapshot);
+
+/// Select the information source that can change an MMF retry. Recovery
+/// leases consume the owner image's local model; ordinary rejected leases
+/// consume the global GP and therefore use global training growth.
+[[nodiscard]] bool mmfInformationSourceGrew(
+    bool active_recovery, std::size_t ntrain_now,
+    std::size_t ntrain_at_request, std::uint64_t model_revision_now,
+    std::uint64_t model_revision_at_request);
 
 [[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate);
 
@@ -615,8 +624,8 @@ MMFRunResult continueImmediateOciRecovery(
     MmfInformationGate info_gate);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthReady(
-    bool model_growth_requested, std::size_t ntrain_now,
-    std::size_t ntrain_at_request);
+    bool model_growth_requested, std::uint64_t model_revision_now,
+    std::uint64_t model_revision_at_request);
 
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
@@ -800,6 +809,7 @@ struct OCINEBDiagnostics {
         std::numeric_limits<double>::quiet_NaN();
     detail::MmfInformationGate info_gate = detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject = 0;
+    std::uint64_t recovery_model_revision_at_last_mmf_reject = 0;
     long mmf_reject_climbing_image = -1;
     int recovery_owner_image = -1;
 };
@@ -843,11 +853,16 @@ public:
     /// posterior used by the trap decision.
     void recordMmfPosteriorUpdate();
 
-    /// Enter AwaitingFirstTrainingGrowth with a snapshot of the training size.
-    void noteMmfRejectTrainingSnapshot(std::size_t ntrain);
+    /// Enter AwaitingFirstTrainingGrowth with global and recovery-owner model
+    /// snapshots. The local revision is ignored outside active recovery.
+    void noteMmfRejectTrainingSnapshot(
+        std::size_t ntrain,
+        std::uint64_t recovery_model_revision = 0);
 
-    /// OIE grew the training set: advance the two-step information gate.
-    void noteMmfTrainingGrowth(std::size_t ntrain_now);
+    /// Advance the information gate when the model consumed by MMF changes.
+    void noteMmfTrainingGrowth(
+        std::size_t ntrain_now,
+        std::uint64_t recovery_model_revision_now = 0);
 
     /// The chain posterior is everywhere at or below the likelihood
     /// noise floor: the OIE has no admissible information left to
@@ -868,6 +883,7 @@ public:
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         ntrain_at_last_mmf_reject_ = 0;
+        recovery_model_revision_at_last_mmf_reject_ = 0;
         // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
         // Helped certificate. Only Helped (updateThresholdSuccess) or a
         // climbing-image marker change should re-arm MMF after a pure
@@ -950,6 +966,7 @@ public:
                 trusted_retry_reject_force_,
                 mmf_info_gate_,
                 ntrain_at_last_mmf_reject_,
+                recovery_model_revision_at_last_mmf_reject_,
                 mmf_reject_climbing_image_,
                 recovery_owner_image_};
     }
@@ -1018,6 +1035,7 @@ private:
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
     std::size_t ntrain_at_last_mmf_reject_ = 0;
+    std::uint64_t recovery_model_revision_at_last_mmf_reject_ = 0;
     Eigen::VectorXd mmf_reject_ci_position_;
     long mmf_reject_climbing_image_ = -1;
 
