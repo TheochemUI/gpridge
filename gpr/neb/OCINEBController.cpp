@@ -1233,6 +1233,22 @@ bool shouldReleaseOieRecoveryForCertifiedHandover(
            candidate_saddle_stencil_certificate;
 }
 
+bool shouldReleaseOieRecoveryForInvalidatedOwner(
+    bool active_recovery, int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool owner_chain_certificate,
+    bool owner_saddle_stencil_certificate,
+    bool owner_posterior_confident, bool owner_is_energy_maximum)
+{
+    const bool owner_identity_matches = recovery_owner_image > 0 &&
+                                        recovery_owner_image == retry_image;
+    const bool owner_certificate = owner_chain_certificate &&
+                                   owner_saddle_stencil_certificate &&
+                                   owner_posterior_confident &&
+                                   owner_is_energy_maximum;
+    return active_recovery && owner_identity_matches &&
+           recovery_model_growth_ready && !owner_certificate;
+}
+
 bool shouldAdvanceOieRecoveryInformationGate(bool active_recovery,
                                              int recovery_owner_image,
                                              int retry_image)
@@ -3644,6 +3660,32 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << candidate_chain_certificate
                         << " candidate_stencil_cert="
                         << candidate_saddle_stencil_certificate
+                        << " recovery_model_revision="
+                        << recovery_model_revision_now << std::endl;
+                }
+                return;
+            }
+            const bool release_invalidated_owner =
+                detail::shouldReleaseOieRecoveryForInvalidatedOwner(
+                    active_recovery, recovery_owner, ci_image_idx,
+                    recovery_model_growth_ready, current_chain_certificate,
+                    current_saddle_stencil_certificate,
+                    ci_posterior_confident, ci_is_energy_max);
+            if (release_invalidated_owner) {
+                controller->releaseRecoveryOwnerForCertifiedHandover(
+                    path.image(recovery_owner).positions,
+                    static_cast<long>(recovery_owner));
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] recovery-owner-invalidated outer="
+                        << outer_iter << " owner=" << recovery_owner
+                        << " retry=" << ci_image_idx
+                        << " owner_chain_cert="
+                        << current_chain_certificate
+                        << " owner_stencil_cert="
+                        << current_saddle_stencil_certificate
+                        << " owner_confident=" << ci_posterior_confident
+                        << " owner_energy_max=" << ci_is_energy_max
                         << " recovery_model_revision="
                         << recovery_model_revision_now << std::endl;
                 }
