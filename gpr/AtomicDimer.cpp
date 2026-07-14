@@ -271,6 +271,19 @@ Eigen::Index selectHssvdModeIndex(
     return selected_index >= 0 ? selected_index : lowest_index;
 }
 
+const gpr::Coord& selectHssvdModeReference(
+    const gpr::Coord& initial_reference,
+    const gpr::Coord& current_orientation,
+    HssvdModeSelectionPolicy policy,
+    bool preserve_initial_reference) noexcept
+{
+    if (policy == HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
+        preserve_initial_reference) {
+        return initial_reference;
+    }
+    return current_orientation;
+}
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -1561,11 +1574,16 @@ double AtomicDimer::performRotationAndTranslationPure(
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
+    const gpr::Coord& hssvd_mode_reference = selectHssvdModeReference(
+        orient_init, orient, hssvd_mode_selection_policy_,
+        preserve_initial_alignment_reference_);
+
     const std::pair<gpr::Coord, double> hssvd_mode_estimate =
         finite_stencil_rotated
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
-            : estimateLowestModeAndCurvatureFromGP(middle_point.R, &orient);
+            : estimateLowestModeAndCurvatureFromGP(middle_point.R,
+                                                   &hssvd_mode_reference);
     const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
@@ -1576,6 +1594,15 @@ double AtomicDimer::performRotationAndTranslationPure(
             alignment_norm > 0.0
                 ? std::abs(gpr::field::flatDot(orient, hssvd_mode)) /
                       alignment_norm
+                : 0.0;
+        const double reference_alignment_norm =
+            hssvd_mode_reference.norm() * hssvd_mode.norm();
+        const double reference_mode_overlap =
+            hssvd_mode_reference.size() == hssvd_mode.size() &&
+                    reference_alignment_norm > 0.0
+                ? std::abs(gpr::field::flatDot(hssvd_mode_reference,
+                                              hssvd_mode)) /
+                      reference_alignment_norm
                 : 0.0;
         const bool have_midpoint_prediction =
             approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
@@ -1641,9 +1668,17 @@ double AtomicDimer::performRotationAndTranslationPure(
         hssvd_rot_info = rot_info;
         if (hssvd_mode_selection_policy_ ==
             HssvdModeSelectionPolicy::ReferenceConnectedNegative) {
-            log_man << "Installed HS-SVD reference-connected negative mode "
-                    << "for dimer rotation (seed overlap="
-                    << seed_mode_overlap
+            if (std::isfinite(hssvd_ritz_curvature) &&
+                hssvd_ritz_curvature < 0.0) {
+                log_man
+                    << "Installed HS-SVD reference-connected negative mode "
+                    << "for dimer rotation";
+            } else {
+                log_man << "Installed HS-SVD lowest-curvature fallback; no "
+                           "negative reference-connected mode";
+            }
+            log_man << " (reference overlap=" << reference_mode_overlap
+                    << ", continuation overlap=" << seed_mode_overlap
                     << ", curvature=" << hssvd_ritz_curvature << ").\n";
         } else {
             log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
