@@ -21,6 +21,8 @@ using gpr::neb::oie::confidenceMet;
 using gpr::neb::oie::AcquisitionPolicy;
 using gpr::neb::oie::saddleExists;
 using gpr::neb::oie::selectTpeOracleTarget;
+using gpr::neb::oie::tpeObjectiveForSaddleState;
+using gpr::neb::oie::TpeObjective;
 using gpr::neb::oie::TpePickResult;
 using gpr::neb::oie::ucbBeta;
 
@@ -75,6 +77,39 @@ TEST(AcquisitionPolicyTest, TpeSelectsFromEligibleInteriorImages)
     EXPECT_FALSE(r.confident);
     EXPECT_FALSE(r.from_ci_saddle);
     EXPECT_EQ(r.image_index, 4);
+}
+
+TEST(AcquisitionPolicyTest, AmbiguousSaddleIdentityOverridesForceOutlier)
+{
+    const std::vector<double> energy = {0.0, 1.0, 1.1, 0.2, -0.2, 0.0};
+    const std::vector<double> e_var = {0.0, 0.25, 0.25, 0.01, 0.01, 0.0};
+    const std::vector<double> f_norm = {0.0, 0.1, 0.1, 0.1, 10.0, 0.0};
+    const std::vector<double> f_var = {0.0, 0.01, 0.01, 0.01, 10.0, 0.0};
+
+    const auto force_pick =
+        AcquisitionPolicy({}, TpeObjective::ForceAccuracy)
+            .selectTpeOracleTarget(energy, e_var, f_norm, f_var,
+                                   /*outer_iter=*/20);
+    const auto saddle_pick =
+        AcquisitionPolicy({}, TpeObjective::SaddleIdentity)
+            .selectTpeOracleTarget(energy, e_var, f_norm, f_var,
+                                   /*outer_iter=*/20);
+
+    EXPECT_EQ(force_pick.image_index, 4);
+    EXPECT_EQ(saddle_pick.image_index, 2);
+}
+
+TEST(AcquisitionPolicyTest, SaddleStateSelectsOneAcquisitionObjective)
+{
+    EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/true,
+                                         /*candidate_confident=*/false),
+              TpeObjective::SaddleIdentity);
+    EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/true,
+                                         /*candidate_confident=*/true),
+              TpeObjective::ForceAccuracy);
+    EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/false,
+                                         /*candidate_confident=*/false),
+              TpeObjective::ForceAccuracy);
 }
 
 // Case B: healthy / CONFIDENT band (late, variance collapsed) with a clear
