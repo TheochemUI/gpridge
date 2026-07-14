@@ -2216,23 +2216,50 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
 
-TEST(GPNEBTest, BlocksCollapsedBarrierAcceptWithoutSecondOrder)
+TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)
 {
-    using gpr::neb::detail::shouldBlockLowerBarrierAcceptForCertifiedBest;
-    EXPECT_TRUE(shouldBlockLowerBarrierAcceptForCertifiedBest(
+    using gpr::neb::detail::OieLowerBarrierAction;
+    using gpr::neb::detail::OieLowerBarrierEvidence;
+    using gpr::neb::detail::selectOieLowerBarrierAction;
+
+    OieLowerBarrierEvidence evidence;
+    EXPECT_EQ(selectOieLowerBarrierAction(
         /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.9, /*current_barrier=*/0.53, /*tol=*/0.051,
-        /*second_order=*/false));
-    EXPECT_FALSE(shouldBlockLowerBarrierAcceptForCertifiedBest(
+        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+              OieLowerBarrierAction::RestoreCertifiedBest);
+
+    evidence.true_pes_local_max = true;
+    EXPECT_EQ(selectOieLowerBarrierAction(
         /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.9, /*current_barrier=*/0.53, /*tol=*/0.051,
-        /*second_order=*/true));
-    // Certificate dominance is not capped by a fixed force window; a lower
-    // branch needs its own second-order certificate to accept.
-    EXPECT_TRUE(shouldBlockLowerBarrierAcceptForCertifiedBest(
+        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+              OieLowerBarrierAction::CompleteCurrentCertificate);
+
+    evidence.adjacent_mep_checked = true;
+    evidence.adjacent_mep = true;
+    EXPECT_EQ(selectOieLowerBarrierAction(
+        /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
+        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+              OieLowerBarrierAction::KeepCurrent);
+
+    evidence = {};
+    evidence.second_order = true;
+    EXPECT_EQ(selectOieLowerBarrierAction(
         /*have_best=*/true, /*best_ci=*/10, /*best_barrier=*/5.28,
-        /*best_force=*/8.0, /*current_barrier=*/0.33, /*tol=*/0.051,
-        /*second_order=*/false));
+        /*best_force=*/8.0, /*current_barrier=*/0.33, evidence),
+              OieLowerBarrierAction::KeepCurrent);
+}
+
+TEST(GPNEBTest, RejectsLowerBarrierWhenMepCertificateFails)
+{
+    gpr::neb::detail::OieLowerBarrierEvidence evidence;
+    evidence.true_pes_local_max = true;
+    evidence.adjacent_mep_checked = true;
+    evidence.adjacent_mep = false;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieLowerBarrierAction(
+                  /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
+                  /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+              gpr::neb::detail::OieLowerBarrierAction::RestoreCertifiedBest);
 }
 
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
