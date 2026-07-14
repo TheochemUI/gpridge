@@ -646,10 +646,8 @@ MMFRunResult continueImmediateOciRecovery(
     bool trusted_recovery_active, bool rejected_recovery_seed,
     MmfInformationGate info_gate);
 
-[[nodiscard]] bool isOieRecoveryModelGrowthReady(
-    bool model_growth_requested, MmfInformationSource source,
-    std::size_t ntrain_now, std::size_t ntrain_at_request,
-    std::uint64_t image_revision_now,
+[[nodiscard]] bool isOieRecoveryOwnerModelGrowthReady(
+    bool model_growth_requested, std::uint64_t image_revision_now,
     std::uint64_t image_revision_at_request);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthCertified(
