@@ -2174,6 +2174,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                          init_orient_coord, session.atoms_config);
         dimer.setUseHssvdAnalyticCurvature(
             detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         // OCI-NEB uses certificate-governed termination. The dimer axis stays
@@ -2280,6 +2282,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
         dimer.setUseHssvdAnalyticCurvature(
             detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
