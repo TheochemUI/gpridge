@@ -815,12 +815,32 @@ struct OieInnerHandoffPrecheck {
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force);
 
-/// True when a higher true-PES-certified climb snapshot should block accepting
-/// a collapsed lower-barrier path that has no MMF second-order certificate.
-[[nodiscard]] bool shouldBlockLowerBarrierAcceptForCertifiedBest(
+struct OieLowerBarrierEvidence {
+    bool true_pes_local_max = false;
+    bool adjacent_mep_checked = false;
+    bool adjacent_mep = false;
+    bool second_order = false;
+
+    [[nodiscard]] bool independentlyCertified() const noexcept
+    {
+        return second_order ||
+               (true_pes_local_max && adjacent_mep_checked && adjacent_mep);
+    }
+};
+
+enum class OieLowerBarrierAction {
+    KeepCurrent,
+    CompleteCurrentCertificate,
+    RestoreCertifiedBest,
+};
+
+/// Resolve a lower current barrier against a retained true-PES climb. A local
+/// maximum receives its adjacent MEP check before restoration; a completed MEP
+/// or second-order saddle certificate makes the lower branch authoritative.
+[[nodiscard]] OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
     double best_climb_barrier, double best_climb_force, double current_barrier,
-    double chemistry_force_tol, bool current_has_second_order_certificate);
+    const OieLowerBarrierEvidence& current_evidence);
 
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
