@@ -1699,6 +1699,14 @@ private:
     const NEBPath& path, const GPNEBConfig& config,
     int selected_image = -1);
 
+/// Derive distinct owner-local growth candidates from a measured NEB step and
+/// the observed local trajectory. Trust and posterior ranking remain caller
+/// policies because they depend on the active image model.
+[[nodiscard]] std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
+    const Eigen::VectorXd& source,
+    const Eigen::VectorXd& measured_proposal,
+    const gpr::Observation& local_observations);
+
 /// Build a candidate band that moves only the selected interior image to its
 /// proposed position. This lets one oracle call produce a fully measured band
 /// whose true-force merit can be compared with the current anchor.
