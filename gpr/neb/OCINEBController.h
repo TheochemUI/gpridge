@@ -301,12 +301,12 @@ enum class MmfInformationSource : std::uint8_t {
     std::uint64_t information_revision_at_last_reject,
     bool* refresh_snapshot);
 
-/// Active recovery requires owner-image evidence; ordinary MMF can advance on
-/// global posterior growth even when an eligible image model exists.
+/// Active recovery requires owner-image surrogate evidence; ordinary MMF can
+/// advance on global posterior growth even when an image model is eligible.
 [[nodiscard]] MmfInformationSource selectMmfInformationSource(
     bool active_recovery, bool image_model_eligible);
 
-/// Test whether the surrogate consumed by MMF has gained observations.
+/// Test whether the surrogate consumed by MMF has changed.
 [[nodiscard]] bool mmfInformationSourceGrew(
     MmfInformationSource source, std::size_t ntrain_now,
     std::size_t ntrain_at_request, std::uint64_t model_revision_now,

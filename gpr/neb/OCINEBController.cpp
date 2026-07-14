@@ -2400,7 +2400,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool reject_latched_here = rejectedMmfSeedReplay(
         savedPositions, dimer_information_source,
         static_cast<std::size_t>(session.training_obs.R.rows()),
-        session.imageModelObservationRevision(ci_image_idx),
+        session.imageModelSurrogateRevision(ci_image_idx),
         static_cast<long>(ci_image_idx), &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
@@ -3218,7 +3218,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.force_improving_recovery_advanced = force_improved;
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(session.training_obs.R.rows()),
-            session.imageModelObservationRevision(ci_image_idx));
+            session.imageModelSurrogateRevision(ci_image_idx));
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
@@ -3264,7 +3264,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // information gate.
         noteMmfRejectTrainingSnapshot(
             static_cast<std::size_t>(session.training_obs.R.rows()),
-            session.imageModelObservationRevision(ci_image_idx));
+            session.imageModelSurrogateRevision(ci_image_idx));
         if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
             if (detail::shouldRecordRejectedSeedForRecoveryGate(
                     preserve_fi_recovery_gate,
@@ -3459,7 +3459,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               sess->training_obs.R.rows())
                         : 0,
                     sess != nullptr
-                        ? sess->imageModelObservationRevision(ci_image_idx)
+                        ? sess->imageModelSurrogateRevision(ci_image_idx)
                         : 0,
                     static_cast<long>(ci_image_idx),
                     sess != nullptr ? &sess->atoms_config : nullptr);
@@ -3604,7 +3604,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 diagnostics_before_growth.force_improving_recovery_active,
                 diagnostics_before_growth.trusted_recovery_active);
             const std::uint64_t recovery_model_revision_now =
-                sess.imageModelObservationRevision(
+                sess.imageModelSurrogateRevision(
                     recovery_owner > 0 ? recovery_owner : ci_image_idx);
             const bool recovery_image_model_eligible =
                 sess.imageModelEligibleForPrediction(

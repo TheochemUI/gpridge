@@ -171,6 +171,7 @@ struct ActiveLearningSession {
         void setGP(std::unique_ptr<gpr::GaussianProcessRegression> next_gp)
         {
             gp_ = std::move(next_gp);
+            ++surrogate_revision_;
             invalidateMaterialization();
         }
 
@@ -196,6 +197,32 @@ struct ActiveLearningSession {
         [[nodiscard]] std::uint64_t observationRevision() const noexcept
         {
             return observation_revision_;
+        }
+
+        /// Monotonic version of every input that defines this image's GP.
+        /// Local observations, inherited global hyperparameters, and the
+        /// live likelihood-noise floor all affect predictions consumed by
+        /// MMF, even when the local row set itself is unchanged.
+        [[nodiscard]] std::uint64_t surrogateRevision() const noexcept
+        {
+            return surrogate_revision_;
+        }
+
+        std::uint64_t synchronizeSurrogateRevision(
+            const Eigen::VectorXd& theta_global,
+            double likelihood_noise_floor_sigma2)
+        {
+            if (!surrogate_inputs_initialized_ ||
+                !surrogateInputsMatch(
+                    surrogate_theta_, surrogate_noise_floor_sigma2_,
+                    theta_global, likelihood_noise_floor_sigma2)) {
+                ++surrogate_revision_;
+                surrogate_theta_ = theta_global;
+                surrogate_noise_floor_sigma2_ =
+                    likelihood_noise_floor_sigma2;
+                surrogate_inputs_initialized_ = true;
+            }
+            return surrogate_revision_;
         }
 
         /// Rows of the global ~training_obs~ currently selected into
@@ -326,28 +353,16 @@ struct ActiveLearningSession {
             double likelihood_noise_floor_sigma2) const
         {
             if (materialized_revision_ != observation_revision_) return false;
-            if (materialized_theta_.size() != theta_global.size()) return false;
-            const bool materialized_floor_enabled =
-                std::isfinite(materialized_noise_floor_sigma2_) &&
-                materialized_noise_floor_sigma2_ > 0.0;
-            const bool requested_floor_enabled =
-                std::isfinite(likelihood_noise_floor_sigma2) &&
-                likelihood_noise_floor_sigma2 > 0.0;
-            if (materialized_floor_enabled != requested_floor_enabled) {
-                return false;
-            }
-            if (materialized_floor_enabled &&
-                materialized_noise_floor_sigma2_ !=
-                    likelihood_noise_floor_sigma2) {
-                return false;
-            }
-            return theta_global.size() == 0 ||
-                   materialized_theta_.isApprox(theta_global);
+            return surrogateInputsMatch(
+                materialized_theta_, materialized_noise_floor_sigma2_,
+                theta_global, likelihood_noise_floor_sigma2);
         }
 
         void recordMaterialized(const Eigen::VectorXd& theta_global,
                                 double likelihood_noise_floor_sigma2)
         {
+            (void)synchronizeSurrogateRevision(
+                theta_global, likelihood_noise_floor_sigma2);
             materialized_revision_ = observation_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ =
@@ -355,9 +370,29 @@ struct ActiveLearningSession {
         }
 
     private:
+        [[nodiscard]] static bool surrogateInputsMatch(
+            const Eigen::VectorXd& lhs_theta, double lhs_noise_floor_sigma2,
+            const Eigen::VectorXd& rhs_theta, double rhs_noise_floor_sigma2)
+        {
+            if (lhs_theta.size() != rhs_theta.size()) return false;
+            if (lhs_theta.size() > 0 && !lhs_theta.isApprox(rhs_theta)) {
+                return false;
+            }
+            const bool lhs_floor_enabled =
+                std::isfinite(lhs_noise_floor_sigma2) &&
+                lhs_noise_floor_sigma2 > 0.0;
+            const bool rhs_floor_enabled =
+                std::isfinite(rhs_noise_floor_sigma2) &&
+                rhs_noise_floor_sigma2 > 0.0;
+            if (lhs_floor_enabled != rhs_floor_enabled) return false;
+            return !lhs_floor_enabled ||
+                   lhs_noise_floor_sigma2 == rhs_noise_floor_sigma2;
+        }
+
         void recordObservationMutation()
         {
             ++observation_revision_;
+            ++surrogate_revision_;
             invalidateMaterialization();
         }
 
@@ -375,6 +410,11 @@ struct ActiveLearningSession {
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
+        std::uint64_t surrogate_revision_ = 0;
+        bool surrogate_inputs_initialized_ = false;
+        Eigen::VectorXd surrogate_theta_;
+        double surrogate_noise_floor_sigma2_ =
+            std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
@@ -387,14 +427,14 @@ struct ActiveLearningSession {
     /// sampled.
     std::vector<ImageModel> image_models;
 
-    [[nodiscard]] std::uint64_t imageModelObservationRevision(
-        int image_idx) const noexcept
+    [[nodiscard]] std::uint64_t imageModelSurrogateRevision(int image_idx)
     {
         if (image_idx < 0 ||
             image_idx >= static_cast<int>(image_models.size())) {
             return 0;
         }
-        return image_models[image_idx].observationRevision();
+        return image_models[image_idx].synchronizeSurrogateRevision(
+            gp.packInlaHyperparameters(), likelihoodNoiseFloorSigma2());
     }
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
