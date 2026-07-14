@@ -785,9 +785,13 @@ bool shouldImmediateRereleaseAfterOciRecovery(
 
 bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
-    double current_threshold, double force_tolerance)
+    double current_threshold, double force_tolerance,
+    bool recovery_selection_exhausted)
 {
     if (!force_improving_recovery_active) return false;
+    // An exhausted scored portfolio needs new OIE information before another
+    // local recovery lease can evaluate a different proposal.
+    if (recovery_selection_exhausted) return false;
     if (!isMmfAdaptiveThresholdSeeded(current_threshold)) return false;
     if (!std::isfinite(pre_force) || !(pre_force > 0.0)) return false;
     if (!std::isfinite(force_tolerance) || !(force_tolerance > 0.0)) {
@@ -2809,7 +2813,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const bool preserve_fi_recovery_gate =
             detail::shouldPreserveFiRecoveryGateAfterRetry(
                 force_improving_recovery_active_, threshold_pre_force,
-                current_threshold_, forceTolerance());
+                current_threshold_, forceTolerance(),
+                result.recovery_selection_exhausted);
         const bool preserve_trusted_recovery_gate =
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
