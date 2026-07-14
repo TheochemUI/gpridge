@@ -8615,6 +8615,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     using gpr::neb::detail::mmfInformationSourceGrew;
     using gpr::neb::detail::selectMmfInformationSource;
     using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::shouldAdvanceOieRecoveryInformationGate;
     using gpr::neb::detail::shouldReleaseOieRecoveryForCertifiedHandover;
     using gpr::neb::detail::shouldRequestOieRecoveryModelGrowth;
     using gpr::neb::detail::shouldSuppressMmfRecoveryRetry;
@@ -8655,30 +8656,51 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*image_revision_at_request=*/7));
 
     EXPECT_TRUE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/18,
         /*recovery_model_growth_ready=*/true,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/true,
         /*recovery_owner_is_energy_maximum=*/true));
     EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/5,
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true));
+    EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/18,
         /*recovery_model_growth_ready=*/true,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/true,
         /*recovery_owner_is_energy_maximum=*/false));
     EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/18,
         /*recovery_model_growth_ready=*/false,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/true,
         /*recovery_owner_is_energy_maximum=*/true));
     EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/18,
         /*recovery_model_growth_ready=*/true,
         /*current_chain_certificate=*/false,
         /*current_saddle_stencil_certificate=*/true,
         /*recovery_owner_is_energy_maximum=*/true));
     EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/18, /*retry_image=*/18,
         /*recovery_model_growth_ready=*/true,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/false,
         /*recovery_owner_is_energy_maximum=*/true));
+
+    EXPECT_TRUE(shouldAdvanceOieRecoveryInformationGate(
+        /*active_recovery=*/true, /*recovery_owner_image=*/18,
+        /*retry_image=*/18));
+    EXPECT_FALSE(shouldAdvanceOieRecoveryInformationGate(
+        /*active_recovery=*/true, /*recovery_owner_image=*/18,
+        /*retry_image=*/5));
+    EXPECT_TRUE(shouldAdvanceOieRecoveryInformationGate(
+        /*active_recovery=*/false, /*recovery_owner_image=*/-1,
+        /*retry_image=*/5));
 
     const auto growth_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
@@ -8760,39 +8782,18 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 
     EXPECT_TRUE(shouldReleaseOieRecoveryForCertifiedHandover(
         /*active_recovery=*/true,
-        MmfInformationGate::AwaitingFirstTrainingGrowth,
-        /*recovery_model_growth_ready=*/false,
         /*recovery_owner_image=*/5, /*candidate_image=*/16,
         /*candidate_posterior_confident=*/true,
         /*candidate_chain_certificate=*/true,
         /*candidate_saddle_stencil_certificate=*/true));
     EXPECT_FALSE(shouldReleaseOieRecoveryForCertifiedHandover(
         /*active_recovery=*/true,
-        MmfInformationGate::AwaitingFirstTrainingGrowth,
-        /*recovery_model_growth_ready=*/true,
-        /*recovery_owner_image=*/5, /*candidate_image=*/16,
-        /*candidate_posterior_confident=*/true,
-        /*candidate_chain_certificate=*/true,
-        /*candidate_saddle_stencil_certificate=*/true));
-    EXPECT_FALSE(shouldReleaseOieRecoveryForCertifiedHandover(
-        /*active_recovery=*/true, MmfInformationGate::Open,
-        /*recovery_model_growth_ready=*/false,
-        /*recovery_owner_image=*/5, /*candidate_image=*/16,
-        /*candidate_posterior_confident=*/true,
-        /*candidate_chain_certificate=*/true,
-        /*candidate_saddle_stencil_certificate=*/true));
-    EXPECT_FALSE(shouldReleaseOieRecoveryForCertifiedHandover(
-        /*active_recovery=*/true,
-        MmfInformationGate::AwaitingFirstTrainingGrowth,
-        /*recovery_model_growth_ready=*/false,
         /*recovery_owner_image=*/5, /*candidate_image=*/5,
         /*candidate_posterior_confident=*/true,
         /*candidate_chain_certificate=*/true,
         /*candidate_saddle_stencil_certificate=*/true));
     EXPECT_FALSE(shouldReleaseOieRecoveryForCertifiedHandover(
         /*active_recovery=*/true,
-        MmfInformationGate::AwaitingFirstTrainingGrowth,
-        /*recovery_model_growth_ready=*/false,
         /*recovery_owner_image=*/5, /*candidate_image=*/16,
         /*candidate_posterior_confident=*/true,
         /*candidate_chain_certificate=*/true,
