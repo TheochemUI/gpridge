@@ -6525,6 +6525,57 @@ TEST(OCINEBControllerTest,
               -1);
 }
 
+TEST(OCINEBControllerTest,
+     PathAlignedTrustedShoulderCanRefreshOuterPath)
+{
+    std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-0.8, /*recovery_force=*/0.4,
+         /*displacement=*/0.1, /*saddle_energy=*/0.3,
+         /*saddle_certified=*/false, /*path_mode_certified=*/true},
+    };
+
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.2,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              0);
+
+    candidates.front().path_mode_certified = false;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.2,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              -1);
+
+    candidates.front().path_mode_certified = true;
+    candidates.front().displacement = 0.7;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.2,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              -1);
+
+    candidates.front().displacement = 0.1;
+    candidates.front().saddle_energy = 0.05;
+    EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
+                  candidates, /*pre_force=*/1.0,
+                  /*max_displacement=*/0.5,
+                  /*acceptance_force_threshold=*/0.2,
+                  /*keep_force_improving_burst=*/true,
+                  /*reference_saddle_energy=*/0.4,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1),
+              -1);
+}
+
 TEST(OCINEBControllerTest, RecoveryRejectsForceImprovingBelowEndpoint)
 {
     // A force-improving, in-trust, threshold-passing candidate whose energy
