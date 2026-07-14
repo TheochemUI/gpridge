@@ -236,6 +236,41 @@ bool shouldLogDimerFinalState(const gpr::Index_t debug_level) noexcept
            debug_level == DEBUG_L3;
 }
 
+Eigen::Index selectHssvdModeIndex(
+    const Eigen::VectorXd& eigenvalues, const Eigen::MatrixXd& eigenvectors,
+    const Eigen::VectorXd& reference,
+    HssvdModeSelectionPolicy policy) noexcept
+{
+    if (eigenvalues.size() == 0) return 0;
+
+    Eigen::Index lowest_index = 0;
+    eigenvalues.minCoeff(&lowest_index);
+    if (policy == HssvdModeSelectionPolicy::LowestCurvature ||
+        eigenvectors.cols() != eigenvalues.size() ||
+        eigenvectors.rows() != reference.size() || !reference.allFinite() ||
+        reference.norm() == 0.0) {
+        return lowest_index;
+    }
+
+    Eigen::Index selected_index = -1;
+    double selected_overlap = -1.0;
+    for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+        if (!std::isfinite(eigenvalues(i)) || !(eigenvalues(i) < 0.0) ||
+            !eigenvectors.col(i).allFinite()) {
+            continue;
+        }
+        const double overlap =
+            std::abs(eigenvectors.col(i).dot(reference));
+        if (selected_index < 0 || overlap > selected_overlap ||
+            (overlap == selected_overlap &&
+             eigenvalues(i) < eigenvalues(selected_index))) {
+            selected_index = i;
+            selected_overlap = overlap;
+        }
+    }
+    return selected_index >= 0 ? selected_index : lowest_index;
+}
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -1536,6 +1571,12 @@ double AtomicDimer::performRotationAndTranslationPure(
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
+        const double alignment_norm = orient.norm() * hssvd_mode.norm();
+        const double seed_mode_overlap =
+            alignment_norm > 0.0
+                ? std::abs(gpr::field::flatDot(orient, hssvd_mode)) /
+                      alignment_norm
+                : 0.0;
         const bool have_midpoint_prediction =
             approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
             approx_obs.R.cols() == middle_point.R.cols() &&
@@ -1598,7 +1639,15 @@ double AtomicDimer::performRotationAndTranslationPure(
         hssvd_ritz_curvature = hssvd_mode_estimate.second;
         hssvd_approx_obs = approx_obs;
         hssvd_rot_info = rot_info;
-        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        if (hssvd_mode_selection_policy_ ==
+            HssvdModeSelectionPolicy::ReferenceConnectedNegative) {
+            log_man << "Installed HS-SVD reference-connected negative mode "
+                    << "for dimer rotation (seed overlap="
+                    << seed_mode_overlap
+                    << ", curvature=" << hssvd_ritz_curvature << ").\n";
+        } else {
+            log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        }
     }
 
     // Rotate the dimer and re-calculate approximated energy and gradient
@@ -1704,6 +1753,24 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         return gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart);
     };
 
+    auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
+        if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
+            !seed->allFinite())
+            return Eigen::VectorXd{};
+        Eigen::VectorXd q = Q.transpose() * seed->transpose();
+        if (!q.allFinite()) return Eigen::VectorXd{};
+        return q;
+    };
+
+    Eigen::VectorXd q0 = projected_seed(seed_orient);
+    if (q0.size() != Q.cols() || !q0.allFinite() || q0.norm() == 0.0) {
+        q0 = projected_seed(&orient_init);
+        if (q0.size() != Q.cols() || !q0.allFinite() || q0.norm() == 0.0) {
+            q0 = Eigen::VectorXd::Zero(Q.cols());
+            q0(0) = 1.0;
+        }
+    }
+
     auto full_subspace_solve = [&]() -> std::pair<gpr::Coord, double> {
         Eigen::MatrixXd HQ;
         const bool have_hessian_block =
@@ -1727,12 +1794,24 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
             return empty_mode();
 
-        gpr::Coord mode = rowModeFromVector(Q * es.eigenvectors().col(0));
+        const Eigen::Index mode_index = selectHssvdModeIndex(
+            es.eigenvalues(), es.eigenvectors(), q0,
+            hssvd_mode_selection_policy_);
+        gpr::Coord mode =
+            rowModeFromVector(Q * es.eigenvectors().col(mode_index));
         if (mode.size() != dof) return empty_mode();
-        return {mode, es.eigenvalues()(0)};
+        return {mode, es.eigenvalues()(mode_index)};
     };
 
     const Eigen::Index sub_dim = Q.cols();
+    if (hssvd_mode_selection_policy_ ==
+        HssvdModeSelectionPolicy::ReferenceConnectedNegative) {
+        if (!have_prepared_hssvd) {
+            have_prepared_hssvd =
+                gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
+        }
+        return full_subspace_solve();
+    }
     if (sub_dim <= 2) return full_subspace_solve();
 
     auto apply_projected_hessian = [&](const Eigen::VectorXd& q_sub,
@@ -1772,26 +1851,6 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
             mode_angle_budget >= maximum_dimer_angle
                 ? std::numeric_limits<double>::max()
                 : std::tan(2.0 * mode_angle_budget);
-    }
-
-    auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
-        if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
-            !seed->allFinite())
-            return Eigen::VectorXd{};
-        Eigen::VectorXd q = Q.transpose() * seed->transpose();
-        if (!q.allFinite()) return Eigen::VectorXd{};
-        return q;
-    };
-
-    Eigen::VectorXd q0 = projected_seed(seed_orient);
-    if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0) {
-        q0 = projected_seed(&orient_init);
-        if (q0.size() != sub_dim) {
-            q0 = Eigen::VectorXd::Zero(sub_dim);
-            q0(0) = 1.0;
-        }
-        if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0)
-            return full_subspace_solve();
     }
 
     Eigen::Index configured_subspace = 1;
