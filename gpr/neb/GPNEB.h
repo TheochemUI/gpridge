@@ -1282,6 +1282,7 @@ enum class OieOracleSelectionArm {
     ActivationPriority,
     RejectedProposal,
     CurrentChainPriority,
+    AcceptedDrift,
     FrozenSweep,
     CurrentClimbingImage,
     Variance,
@@ -1323,7 +1324,8 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
         bool variance_exceeded, int max_var_idx,
-        int current_chain_priority_idx = -1) const;
+        int current_chain_priority_idx = -1,
+        int accepted_drift_idx = -1) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,

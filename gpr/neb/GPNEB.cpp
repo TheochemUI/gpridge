@@ -3052,6 +3052,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "rejected";
         case OieOracleSelectionArm::CurrentChainPriority:
             return "current_chain";
+        case OieOracleSelectionArm::AcceptedDrift:
+            return "accepted_drift";
         case OieOracleSelectionArm::FrozenSweep:
             return "frozen_sweep";
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -3081,6 +3083,7 @@ bool oieSelectionArmUsesPosteriorAcquisition(
         case OieOracleSelectionArm::ActivationPriority:
         case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
             return false;
@@ -3096,6 +3099,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::ActivationPriority:
         case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
         case OieOracleSelectionArm::TPE:
@@ -3118,7 +3122,8 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
-           arm == OieOracleSelectionArm::FirstUnobserved;
+           arm == OieOracleSelectionArm::FirstUnobserved ||
+           arm == OieOracleSelectionArm::AcceptedDrift;
 }
 
 }  // namespace
@@ -3237,7 +3242,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx) const
+    int current_chain_priority_idx, int accepted_drift_idx) const
 {
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
@@ -3287,6 +3292,12 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
             }
         }
         return decision(-1, OieOracleSelectionArm::None);
+    }
+
+    if (isInterior(accepted_drift_idx) &&
+        !hasTrueCurrentOracleData(accepted_drift_idx)) {
+        return decision(accepted_drift_idx,
+                        OieOracleSelectionArm::AcceptedDrift);
     }
 
     const bool ci_needs_current_data =
@@ -7321,10 +7332,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle);
-            const int current_chain_priority_idx =
-                accepted_drift_priority_idx > 0
-                    ? accepted_drift_priority_idx
-                    : certificate_chain_priority_idx;
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
@@ -7333,13 +7340,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
-                    max_var_idx, current_chain_priority_idx);
+                    max_var_idx, certificate_chain_priority_idx,
+                    accepted_drift_priority_idx);
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
-            // the variance-acquisition tier ONLY; the rejected-trust latch and
-            // the CI-activation / frozen-sweep arms preempt it exactly as the
-            // priority cascade does (design doc Target Selection item 1). When
-            // none of those higher-priority arms made the selection, the TPE
-            // pick over the standardized information-gain utility supplies the
+            // the adaptive acquisition tier, including accepted drift evidence;
+            // the rejected-trust latch and the CI-activation / frozen-sweep
+            // arms preempt it exactly as the priority cascade does. When none
+            // of those higher-priority arms made the selection, the TPE pick
+            // over the standardized information-gain utility supplies the
             // spatial choice and the GP-UCB beta_t schedule supplies the
             // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
@@ -7590,6 +7598,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         local_oracle_decision.arm),
                     local_oracle_decision.arm == detail::OieOracleSelectionArm::
                                                      CurrentChainPriority ||
+                        local_oracle_decision.arm ==
+                            detail::OieOracleSelectionArm::AcceptedDrift ||
                         local_oracle_decision.arm ==
                             detail::OieOracleSelectionArm::
                                 CurrentClimbingImage ||
