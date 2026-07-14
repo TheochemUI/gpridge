@@ -95,16 +95,25 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         return decision;
     }
     decision.finite_input = true;
-    // Recovery handbacks move the chain geometry, so they obey the same EMD
-    // trust ball used for committing dimer observations.
-    decision.has_displacement_trust =
-        std::isfinite(max_displacement) && max_displacement > 0.0;
     decision.force_improves = recovery_force < pre_force;
     decision.threshold_limited = acceptance_force_threshold > 0.0 &&
                                  std::isfinite(acceptance_force_threshold);
     decision.threshold_passed =
         decision.threshold_limited &&
         recovery_force < acceptance_force_threshold;
+    decision.uncertified_energy_descent =
+        !candidate_saddle_certified &&
+        std::isfinite(reference_saddle_energy) &&
+        std::isfinite(candidate_saddle_energy) &&
+        candidate_saddle_energy < reference_saddle_energy;
+    // Energy ordering compares saddles only. Before force and curvature
+    // certify the candidate, a lower-energy phase is downhill trajectory
+    // evidence and cannot replace the band's ridge geometry.
+    if (decision.uncertified_energy_descent) return decision;
+    // Recovery handbacks move the chain geometry, so they obey the same EMD
+    // trust ball used for committing dimer observations.
+    decision.has_displacement_trust =
+        std::isfinite(max_displacement) && max_displacement > 0.0;
     if (decision.has_displacement_trust) {
         decision.within_displacement_trust =
             std::isfinite(recovery_displacement) &&
@@ -369,6 +378,9 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                 } else {
                     ++stats->uncertified_lower_energy_candidates;
                 }
+            }
+            if (decision.uncertified_energy_descent) {
+                ++stats->uncertified_energy_descent_candidates;
             }
             if (decision.has_displacement_trust &&
                 !decision.within_displacement_trust) {
@@ -2704,6 +2716,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << ", uncertified_lower_energy="
                           << recovery_selection_stats
                                  .uncertified_lower_energy_candidates
+                          << ", uncertified_energy_descent="
+                          << recovery_selection_stats
+                                 .uncertified_energy_descent_candidates
                           << ", accepted="
                           << recovery_selection_stats.accepted_candidates
                           << ", oracle_phase_queries=" << oracle_phase_queries
