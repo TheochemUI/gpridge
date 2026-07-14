@@ -732,6 +732,15 @@ bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
            ci_posterior_confident && ci_is_energy_maximum;
 }
 
+bool shouldBlockRejectedSeedReplay(bool rejected_seed_replay,
+                                   bool trap_detected,
+                                   bool improved_since_pure_reject,
+                                   bool exhausted_quiet_stall_lease)
+{
+    return rejected_seed_replay && !trap_detected &&
+           !improved_since_pure_reject && !exhausted_quiet_stall_lease;
+}
+
 PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
 {
     if (!state.force_improving_recovery_active) {
@@ -1610,7 +1619,9 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // residual alone is not enough to re-lease the same seed: Baker 02 burned
     // ~30 Helped path-cert rejects at F_CI~0.135 on one geometry. Progress
     // below pure_reject_force, or a trap, is the only reopen without a move.
-    if (rejected_seed_replay && !trap_detected && !improved_since_pure_reject) {
+    if (detail::shouldBlockRejectedSeedReplay(
+            rejected_seed_replay, trap_detected,
+            improved_since_pure_reject, exhausted_quiet_stall_lease)) {
         return false;
     }
     const bool trusted_retry_progress_pending =

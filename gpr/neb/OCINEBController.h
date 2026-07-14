@@ -351,6 +351,13 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
     bool current_chain_certificate, bool ci_posterior_confident,
     bool ci_is_energy_maximum);
 
+/// Identical rejected seeds stay blocked unless independent evidence reopens
+/// the lease: a trap, measured residual progress, or a certified quiet stall
+/// after an exhausted recovery portfolio.
+[[nodiscard]] bool shouldBlockRejectedSeedReplay(
+    bool rejected_seed_replay, bool trap_detected,
+    bool improved_since_pure_reject, bool exhausted_quiet_stall_lease);
+
 /// True-PES energy certificate for a recovery phase: energy is finite and
 /// strictly above both endpoints (same floor as Helped / outer acceptance).
 [[nodiscard]] bool isTruePesRecoverySaddleEnergyCertified(
