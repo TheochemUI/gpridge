@@ -544,26 +544,21 @@ MMFRunResult continueImmediateOciRecovery(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
     long climbing_image);
 
-/// An exhausted recovery owns a data dependency as well as the CI geometry:
-/// OIE must refresh the matching saddle stencil before MMF can retry.
+/// An exhausted recovery requires a refreshed matching saddle stencil before
+/// MMF can retry.
 [[nodiscard]] bool shouldRequestCurrentCiOracleForExhaustedRecovery(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
     long climbing_image);
 
-/// MMF recovery owns both the climbing-image geometry and the exact saddle
-/// data needed to continue from that geometry.
-[[nodiscard]] bool mmfRecoveryOwnsClimbingImage(
-    bool force_improving_recovery_active, bool trusted_recovery_active,
-    bool exhausted_recovery_reject_active, long reject_climbing_image,
-    long climbing_image);
+/// Active MMF recovery owns the climbing-image geometry while it has an
+/// improving or trusted candidate to continue.
+[[nodiscard]] bool activeMmfRecoveryOwnsClimbingImage(
+    bool force_improving_recovery_active, bool trusted_recovery_active);
 
-/// MMF owns the climbing image while recovery is active or while a rejected
-/// recovery portfolio remains scoped to that image. OIE can still relax and
-/// acquire around the fixed saddle candidate.
+/// OIE keeps the active MMF saddle candidate fixed while recovery continues.
+/// Exhausted recovery releases the geometry while requesting fresh data.
 [[nodiscard]] bool shouldHoldOieFixedImage(
-    bool force_improving_recovery_active, bool trusted_recovery_active,
-    bool exhausted_recovery_reject_active, long reject_climbing_image,
-    long climbing_image);
+    bool force_improving_recovery_active, bool trusted_recovery_active);
 
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
