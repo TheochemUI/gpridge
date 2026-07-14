@@ -352,6 +352,12 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
 [[nodiscard]] bool isTruePesRecoverySaddleEnergyCertified(
     double true_energy, double reactant_energy, double product_energy);
 
+/// True-PES recovery saddle certificate: endpoint-valid energy plus a raw
+/// Cartesian force within the live convergence tolerance.
+[[nodiscard]] bool isTruePesRecoverySaddleCertified(
+    double true_energy, double recovery_force, double force_tolerance,
+    double reactant_energy, double product_energy);
+
 /// Climbing-image hop transition for pure-lock / FI-recovery state.
 /// Force-improving recovery pure-locks at an image-local post residual; that
 /// scale does not transfer when the marker hops (Baker 09). Pure restore-reject
