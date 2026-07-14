@@ -18,6 +18,7 @@
 namespace {
 
 using gpr::neb::oie::confidenceMet;
+using gpr::neb::oie::AcquisitionPolicy;
 using gpr::neb::oie::saddleExists;
 using gpr::neb::oie::selectTpeOracleTarget;
 using gpr::neb::oie::TpePickResult;
@@ -57,6 +58,23 @@ TEST(AcquisitionPolicyTest, UnconfidentBandExploresMaxVarianceImage)
                          (e_var.begin() + 1));
     EXPECT_EQ(r.image_index, max_var_idx);
     EXPECT_EQ(r.image_index, 3);
+}
+
+TEST(AcquisitionPolicyTest, TpeSelectsFromEligibleInteriorImages)
+{
+    const std::vector<double> energy = {0.0, 0.3, 0.5, 0.45, 0.2, 0.0};
+    const std::vector<double> e_var = {0.0, 0.4, 0.05, 0.9, 0.3, 0.0};
+    const std::vector<double> f_norm = {0.0, 0.6, 0.5, 0.7, 0.4, 0.0};
+    const std::vector<double> f_var = {0.0, 0.2, 0.1, 0.8, 0.2, 0.0};
+    const std::vector<char> eligible = {0, 0, 0, 0, 1, 0};
+
+    const AcquisitionPolicy policy(eligible);
+    const TpePickResult r = policy.selectTpeOracleTarget(
+        energy, e_var, f_norm, f_var, /*outer_iter=*/2);
+
+    EXPECT_FALSE(r.confident);
+    EXPECT_FALSE(r.from_ci_saddle);
+    EXPECT_EQ(r.image_index, 4);
 }
 
 // Case B: healthy / CONFIDENT band (late, variance collapsed) with a clear
