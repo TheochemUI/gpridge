@@ -867,20 +867,15 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
         chain_certificate_deficit = 0.0;
     }
     const bool chain_unmet = chain_certificate_deficit > 1.0;
-    // The saddle handoff feeds the climbing image itself (the marker) to
-    // the dimer, so it oracles the marker only when the local saddle
-    // certificate is at least as binding as the chain certificate. Every
-    // other CI-progress branch oracles the candidate -- the GP-predicted
-    // saddle image -- because confirming that prediction on the true PES
-    // advances the climbing image toward the saddle.
+    // The saddle handoff consumes an exact current-CI certificate. A larger
+    // local-stencil deficit strengthens that request; it must not yield to a
+    // replaceable posterior-acquisition arm.
     if (saddle_handoff_needs_ci_oracle) {
-        if (!chain_unmet ||
-            (std::isfinite(ci_certificate_deficit) &&
-             ci_certificate_deficit >= chain_certificate_deficit)) {
-            return ci_idx;
-        }
-        return -1;
+        return ci_idx;
     }
+    // Other CI-progress branches oracle the GP-predicted saddle image because
+    // confirming that prediction on the true PES advances the climbing image
+    // toward the saddle.
     if (ci_unmet &&
         (!chain_unmet || ci_certificate_deficit >= chain_certificate_deficit)) {
         return ci_candidate_idx;
