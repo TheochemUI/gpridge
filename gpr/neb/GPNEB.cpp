@@ -766,18 +766,6 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
     return false;
 }
 
-bool shouldAcquireOieCandidateHandoverCertificate(
-    bool ci_active, int ci_idx, int candidate_idx, int n_images,
-    bool handover_certified)
-{
-    const bool current_marker_is_interior =
-        ci_idx > 0 && ci_idx < n_images - 1;
-    const bool candidate_is_interior =
-        candidate_idx > 0 && candidate_idx < n_images - 1;
-    return ci_active && current_marker_is_interior && candidate_is_interior &&
-           candidate_idx != ci_idx && !handover_certified;
-}
-
 int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool ci_activation_needs_oracle,
                                            int ci_candidate_idx,
@@ -7274,12 +7262,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_candidate_handover_certified =
                 detail::hasTrueClimbingImageHandoverCertificate(
                     path, ci_candidate_idx);
-            const bool ci_candidate_handover_requires_evidence =
-                detail::shouldAcquireOieCandidateHandoverCertificate(
-                    ci_active, ci_idx, ci_candidate_idx, path.numImages(),
-                    ci_candidate_handover_certified);
             std::vector<int> ci_candidate_handover_targets;
-            if (ci_candidate_handover_requires_evidence) {
+            if (ci_active && ci_candidate_idx != ci_idx &&
+                ci_candidate_posterior_confident &&
+                !ci_candidate_handover_certified) {
                 ci_candidate_handover_targets = session
                     ? detail::selectOciHandoffCertificateOracleTargets(
                           ci_candidate_idx, path, *session)
