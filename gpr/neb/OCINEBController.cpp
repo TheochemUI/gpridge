@@ -1039,6 +1039,18 @@ bool shouldRequestCurrentCiOracleForExhaustedRecovery(
         climbing_image);
 }
 
+bool isRefreshedExhaustedRecoveryHandoff(
+    bool exhausted_recovery_reject_applies,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate, bool rejected_seed_replay,
+    bool ci_posterior_confident, bool ci_is_energy_maximum)
+{
+    return exhausted_recovery_reject_applies &&
+           current_chain_certificate &&
+           current_saddle_stencil_certificate && !rejected_seed_replay &&
+           ci_posterior_confident && ci_is_energy_maximum;
+}
+
 bool activeMmfRecoveryOwnsClimbingImage(
     bool force_improving_recovery_active, bool trusted_recovery_active)
 {
@@ -1649,6 +1661,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             current_threshold_, ci_posterior_confident, ci_is_energy_maximum,
             rejected_seed_replay, current_chain_certificate,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet);
+    const bool refreshed_exhausted_recovery_handoff =
+        detail::isRefreshedExhaustedRecoveryHandoff(
+            exhausted_recovery_reject_applies, current_chain_certificate,
+            current_saddle_stencil_certificate, rejected_seed_replay,
+            ci_posterior_confident, ci_is_energy_maximum);
     const bool stale_rejected_seed_handoff =
         !exhausted_recovery_reject_applies &&
         !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
@@ -1684,12 +1701,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         !mmf_attempted_ && current_saddle_stencil_certificate &&
         current_chain_certificate && !rejected_seed_replay &&
         ci_posterior_confident && ci_is_energy_maximum;
-    const bool certified_handoff = stale_rejected_seed_handoff ||
-                                   current_chain_certified_handoff ||
-                                   current_chain_under_threshold_handoff ||
-                                   exact_saddle_stencil_handoff ||
-                                   recovery_stalled_handoff ||
-                                   trusted_recovery_progress_handoff;
+    const bool certified_handoff =
+        stale_rejected_seed_handoff || current_chain_certified_handoff ||
+        current_chain_under_threshold_handoff ||
+        exact_saddle_stencil_handoff ||
+        refreshed_exhausted_recovery_handoff || recovery_stalled_handoff ||
+        trusted_recovery_progress_handoff;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
