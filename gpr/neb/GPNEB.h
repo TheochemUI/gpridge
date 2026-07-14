@@ -1611,7 +1611,8 @@ class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
     explicit NEBBandObjective(NEBPath& path, std::function<bool()> refresh = {},
                               NEBBandObjectiveGeodesicOptions geodesic = {},
-                              int fixed_image_index = -1);
+                              int fixed_image_index = -1,
+                              std::vector<char> active_images = {});
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
@@ -1627,7 +1628,10 @@ private:
     std::function<bool()> refresh_;
     NEBBandObjectiveGeodesicOptions geodesic_;
     int fixed_image_index_ = -1;
+    std::vector<char> active_images_;
     bool clean_ = false;
+
+    [[nodiscard]] bool imageIsActive(int image_idx) const;
 };
 
 class GlobalLBFGSOptimizer {

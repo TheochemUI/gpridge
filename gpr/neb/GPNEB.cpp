@@ -3608,12 +3608,23 @@ Eigen::VectorXd GlobalLBFGSObjective::limitMotion(const Eigen::VectorXd& step,
 
 NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
                                    NEBBandObjectiveGeodesicOptions geodesic,
-                                   int fixed_image_index)
+                                   int fixed_image_index,
+                                   std::vector<char> active_images)
     : path_(path),
       refresh_(std::move(refresh)),
       geodesic_(std::move(geodesic)),
-      fixed_image_index_(fixed_image_index)
+      fixed_image_index_(fixed_image_index),
+      active_images_(std::move(active_images))
 {
+}
+
+bool NEBBandObjective::imageIsActive(int image_idx) const
+{
+    if (image_idx == fixed_image_index_) return false;
+    if (active_images_.empty()) return true;
+    return image_idx >= 0 &&
+           image_idx < static_cast<int>(active_images_.size()) &&
+           active_images_[static_cast<std::size_t>(image_idx)] != 0;
 }
 
 Eigen::VectorXd NEBBandObjective::positions() const
@@ -3639,11 +3650,10 @@ Eigen::VectorXd NEBBandObjective::force() const
         f.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
             path_.nebForce(i);
     }
-    if (fixed_image_index_ > 0 &&
-        fixed_image_index_ < path_.numImages() - 1) {
-        f.segment(static_cast<Eigen::Index>(fixed_image_index_ - 1) * per,
-                  per)
-            .setZero();
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        if (!imageIsActive(i)) {
+            f.segment(static_cast<Eigen::Index>(i - 1) * per, per).setZero();
+        }
     }
     // The NEB force combines perpendicular PES force with tangential spring
     // force. Internal coordinates constrain and retract trial steps in
@@ -3664,7 +3674,7 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
         return;
     }
     for (int i = 1; i < path_.numImages() - 1; ++i) {
-        if (i == fixed_image_index_) continue;
+        if (!imageIsActive(i)) continue;
         path_.image(i).positions = canonical_positions.segment(
             static_cast<Eigen::Index>(i - 1) * per, per);
         path_.image(i).evaluated = false;
@@ -3765,14 +3775,13 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
-    const auto preserve_fixed_image = [&](Eigen::VectorXd trial) {
+    const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
-        if (fixed_image_index_ > 0 &&
-            fixed_image_index_ < path_.numImages() - 1 && per > 0 &&
-            trial.size() == positions.size()) {
-            const Eigen::Index offset =
-                static_cast<Eigen::Index>(fixed_image_index_ - 1) * per;
-            if (offset >= 0 && offset + per <= trial.size()) {
+        if (per > 0 && trial.size() == positions.size()) {
+            for (int i = 1; i < path_.numImages() - 1; ++i) {
+                if (imageIsActive(i)) continue;
+                const Eigen::Index offset =
+                    static_cast<Eigen::Index>(i - 1) * per;
                 trial.segment(offset, per) = positions.segment(offset, per);
             }
         }
@@ -3806,14 +3815,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         geodesic_.min_distance_ratio_limit < 1.0 && geodesic_.n_atoms > 1;
 
     if (!geodesic_.enabled && !constrained_step && !min_distance_capped) {
-        return preserve_fixed_image(positions + step);
+        return preserve_inactive_images(positions + step);
     }
     if (positions.size() != step.size())
-        return preserve_fixed_image(positions + step);
+        return preserve_inactive_images(positions + step);
     const Eigen::Index per = imageDof();
     if (per <= 0 || per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
         positions.size() % per != 0) {
-        return preserve_fixed_image(positions + step);
+        return preserve_inactive_images(positions + step);
     }
 
     Eigen::VectorXd trial(positions.size());
@@ -3893,11 +3902,12 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
             }
         }
     } catch (const std::invalid_argument&) {
-        return preserve_fixed_image(positions + step);
+        return preserve_inactive_images(positions + step);
     } catch (const std::runtime_error&) {
-        return preserve_fixed_image(positions + step);
+        return preserve_inactive_images(positions + step);
     }
-    return preserve_fixed_image(trial.allFinite() ? trial : positions + step);
+    return preserve_inactive_images(trial.allFinite() ? trial
+                                                      : positions + step);
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -6358,17 +6368,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             geodesic_options.min_distance_ratio_limit =
                 config.trust_ratio_at_limit;
-            detail::NEBBandObjective band_objective(
-                path, refreshAllGpPath, std::move(geodesic_options),
-                fixed_image);
-            detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
-                pending_fixed_point_acquisition;
-            const bool skip_inner_for_pending_acquisition =
-                detail::shouldSkipOieInnerForPendingAcquisition(
-                    pending_fixed_point_acquisition,
-                    fixed_point_applied_kind != FixedPointProposalKind::None);
-            const bool measured_candidate_ready_for_recovery =
-                fixed_point_applied_kind != FixedPointProposalKind::None;
             const int adjacent_mep_live_ci_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
             const bool adjacent_mep_recovery_active =
@@ -6384,6 +6383,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 adjacent_mep_recovery_target_idx > 0) {
                 clearAdjacentMepRecovery();
             }
+            std::vector<char> active_band_images;
+            if (adjacent_mep_recovery_active) {
+                active_band_images.assign(
+                    static_cast<std::size_t>(path.numImages()), 0);
+                active_band_images[static_cast<std::size_t>(
+                    adjacent_mep_recovery_target_idx)] = 1;
+            }
+            detail::NEBBandObjective band_objective(
+                path, refreshAllGpPath, std::move(geodesic_options),
+                fixed_image, std::move(active_band_images));
+            detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
+                pending_fixed_point_acquisition;
+            const bool skip_inner_for_pending_acquisition =
+                detail::shouldSkipOieInnerForPendingAcquisition(
+                    pending_fixed_point_acquisition,
+                    fixed_point_applied_kind != FixedPointProposalKind::None);
+            const bool measured_candidate_ready_for_recovery =
+                fixed_point_applied_kind != FixedPointProposalKind::None;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
