@@ -128,6 +128,7 @@ struct MmfRecoveryCandidate {
     double saddle_energy = std::numeric_limits<double>::infinity();
     bool saddle_certified = false;
     bool path_mode_certified = false;
+    bool measured_descent_certified = false;
 };
 
 struct MmfRecoverySelectionStats {
@@ -184,7 +185,8 @@ struct MmfRecoveryAcceptanceDecision {
     double reactant_energy = std::numeric_limits<double>::quiet_NaN(),
     double product_energy = std::numeric_limits<double>::quiet_NaN(),
     bool candidate_saddle_certified = false,
-    bool candidate_path_mode_certified = false);
+    bool candidate_path_mode_certified = false,
+    bool candidate_measured_descent_certified = false);
 
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
                                            double recovery_force,
@@ -203,6 +205,8 @@ struct MmfRecoveryAcceptanceDecision {
                                            bool candidate_saddle_certified =
                                                false,
                                            bool candidate_path_mode_certified =
+                                               false,
+                                           bool candidate_measured_descent_certified =
                                                false);
 
 [[nodiscard]] bool shouldRejectUncertifiedMmfRecoveryHandback(
