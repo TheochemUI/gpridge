@@ -374,6 +374,11 @@ enum class MmfInformationSource : std::uint8_t {
 [[nodiscard]] bool isRecoveryPortfolioExhaustedReject(
     bool recovery_selection_exhausted, int accepted_candidates);
 
+/// A curvature scan exhausts recovery when it contains no saddle mode, or
+/// when scoring those modes selects no phase and accepts no candidate.
+[[nodiscard]] bool isMmfRecoveryPortfolioExhausted(
+    bool found_saddle_mode, int selected_phase, int accepted_candidates);
+
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
 
