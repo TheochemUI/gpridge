@@ -2081,6 +2081,39 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
                     .empty());
 }
 
+TEST(GPNEBTest, OciHandoffCertificateTargetsRequireSessionOwnership)
+{
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(3);
+    product(0) = 4.0;
+    gpr::neb::NEBPath path(reactant, product, /*n_images=*/3);
+    gpr::neb::ActiveLearningSession session;
+
+    for (int image_idx = 1; image_idx <= 3; ++image_idx) {
+        auto& image = path.image(image_idx);
+        image.energy = static_cast<double>(image_idx);
+        image.gradient = Eigen::VectorXd::Zero(image.positions.size());
+        image.evaluated = true;
+        session.appendObservation(image_idx, image.positions, image.energy,
+                                  image.gradient,
+                                  /*certificate_row=*/true);
+    }
+    session.recordCurrentChainCertificate(
+        /*image_idx=*/2, path.image(2).positions);
+
+    EXPECT_EQ(gpr::neb::detail::selectOciHandoffCertificateOracleTargets(
+                  /*ci_idx=*/2, path, session),
+              (std::vector<int>{1, 3}));
+
+    for (const int image_idx: {1, 3}) {
+        session.recordCurrentChainCertificate(
+            image_idx, path.image(image_idx).positions);
+    }
+    EXPECT_TRUE(gpr::neb::detail::selectOciHandoffCertificateOracleTargets(
+                    /*ci_idx=*/2, path, session)
+                    .empty());
+}
+
 TEST(GPNEBTest, ActiveCiCertificatePreemptsRejectedProposal)
 {
     const int n_images = 5;
