@@ -3153,6 +3153,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "variance";
         case OieOracleSelectionArm::FirstUnobserved:
             return "first_unobserved";
+        case OieOracleSelectionArm::RecoveryModelGrowth:
+            return "recovery_growth";
         case OieOracleSelectionArm::TPE:
             return "tpe";
         case OieOracleSelectionArm::PSBAX:
@@ -3177,6 +3179,7 @@ bool oieSelectionArmUsesPosteriorAcquisition(
         case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
+        case OieOracleSelectionArm::RecoveryModelGrowth:
             return false;
     }
     return false;
@@ -3193,6 +3196,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
+        case OieOracleSelectionArm::RecoveryModelGrowth:
         case OieOracleSelectionArm::TPE:
         case OieOracleSelectionArm::PSBAX:
             return true;
@@ -3441,6 +3445,19 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
         return fallback;
     }
     return decision(image_index, arm);
+}
+
+OieOracleTargetDecision
+OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
+    const OieOracleTargetDecision& fallback, int image_index) const
+{
+    const bool replaceable =
+        fallback.arm == OieOracleSelectionArm::None ||
+        isPosteriorAcquisitionReplaceableArm(fallback.arm);
+    if (frozen_sweep_ || !replaceable || !isInterior(image_index)) {
+        return fallback;
+    }
+    return decision(image_index, OieOracleSelectionArm::RecoveryModelGrowth);
 }
 
 int selectOieOracleTarget(
@@ -4120,19 +4137,33 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 }
 
 std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
-    const NEBPath& path, const GPNEBConfig& config)
+    const NEBPath& path, const GPNEBConfig& config, int selected_image)
 {
     if (path.numImages() <= 2) return {};
+    const bool targeted = selected_image > 0 &&
+                          selected_image < path.numImages() - 1;
+    if (selected_image >= 0 && !targeted) return {};
     for (int i = 0; i < path.numImages(); ++i) {
         const auto& image = path.image(i);
         if (!std::isfinite(image.energy) || !image.positions.allFinite()) {
             return {};
         }
         if (i > 0 && i < path.numImages() - 1 &&
-            (!image.evaluated ||
-             image.gradient.size() != image.positions.size() ||
+            (image.gradient.size() != image.positions.size() ||
              !image.gradient.allFinite())) {
             return {};
+        }
+        if (i > 0 && i < path.numImages() - 1 && !targeted &&
+            !image.evaluated) {
+            return {};
+        }
+    }
+    if (targeted) {
+        for (int i = selected_image - 1; i <= selected_image + 1; ++i) {
+            if (i > 0 && i < path.numImages() - 1 &&
+                !path.image(i).evaluated) {
+                return {};
+            }
         }
     }
 
@@ -4142,7 +4173,9 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     for (int i = 1; i < candidate.numImages() - 1; ++i) {
         const Eigen::VectorXd& force = candidate.nebForce(i);
         if (!force.allFinite()) return {};
-        has_finite_force = has_finite_force || force.squaredNorm() > 0.0;
+        if (!targeted || i == selected_image) {
+            has_finite_force = has_finite_force || force.squaredNorm() > 0.0;
+        }
     }
     if (!has_finite_force) return {};
 

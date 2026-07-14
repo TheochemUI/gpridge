@@ -1329,6 +1329,7 @@ enum class OieOracleSelectionArm {
     CurrentClimbingImage,
     Variance,
     FirstUnobserved,
+    RecoveryModelGrowth,
     TPE,
     PSBAX,
 };
@@ -1378,6 +1379,9 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,
         OieOracleSelectionArm arm) const;
+
+    [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
 
 private:
     [[nodiscard]] bool isInterior(int idx) const;
@@ -1689,7 +1693,8 @@ private:
 /// remains unchanged; finite-difference curvature is disabled because forces
 /// away from the source geometry have not been observed.
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
-    const NEBPath& path, const GPNEBConfig& config);
+    const NEBPath& path, const GPNEBConfig& config,
+    int selected_image = -1);
 
 /// Build a candidate band that moves only the selected interior image to its
 /// proposed position. This lets one oracle call produce a fully measured band
