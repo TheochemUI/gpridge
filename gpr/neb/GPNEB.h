@@ -693,7 +693,7 @@ namespace detail {
     bool model_growth_required);
 
 [[nodiscard]] bool shouldAcquireOieOwnerModelGrowth(
-    bool model_growth_required);
+    bool model_growth_required, bool dimer_use_global_gp);
 
 [[nodiscard]] int selectOieRecoveryCandidateCertificateImage(
     int n_images, int recovery_owner, bool model_growth_required,
