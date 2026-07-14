@@ -6666,19 +6666,24 @@ TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
 {
     using gpr::neb::detail::isOciMmfHandoffDataReady;
 
-    // Quiet band always opens handoff (classical OIE).
-    EXPECT_TRUE(isOciMmfHandoffDataReady(
+    // Whole-band quiet does not certify the local dimer stencil.
+    EXPECT_FALSE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/true,
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/false,
         /*ci_is_energy_maximum=*/false));
-    // Bayes peak at energy maximum seeds thr without whole-band quiet
-    // (breaks seed/lease deadlock).
-    EXPECT_TRUE(isOciMmfHandoffDataReady(
+    // Posterior confidence selects a candidate but does not certify its
+    // neighboring true-oracle forces.
+    EXPECT_FALSE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/false,
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
+    EXPECT_TRUE(isOciMmfHandoffDataReady(
+        /*band_acquisition_quiet=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*ci_posterior_confident=*/false,
+        /*ci_is_energy_maximum=*/false));
     EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/false,
         /*current_saddle_stencil_certificate=*/true,
