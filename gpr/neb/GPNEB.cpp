@@ -1557,14 +1557,14 @@ bool oieCandidateVarianceCertified(const OieClimbingArmEvidence& evidence,
            evidence.variance <= variance_ceiling;
 }
 
-double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
+Eigen::VectorXd ciPerpendicularForceVector(const NEBPath& path, int image_idx)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
-        return std::numeric_limits<double>::quiet_NaN();
+        return {};
     }
     const auto& image = path.image(image_idx);
     if (!image.evaluated || image.gradient.size() == 0) {
-        return std::numeric_limits<double>::quiet_NaN();
+        return {};
     }
     Eigen::VectorXd tangent = path.tangentAt(image_idx);
     const double tangent_norm = tangent.norm();
@@ -1573,6 +1573,17 @@ double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
         tangent /= tangent_norm;
         perpendicular_force -=
             perpendicular_force.dot(tangent) * tangent;
+    }
+    return perpendicular_force;
+}
+
+double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
+{
+    const Eigen::VectorXd perpendicular_force =
+        ciPerpendicularForceVector(path, image_idx);
+    if (perpendicular_force.size() == 0 ||
+        !perpendicular_force.allFinite()) {
+        return std::numeric_limits<double>::quiet_NaN();
     }
     return perpendicular_force.lpNorm<Eigen::Infinity>();
 }
@@ -2175,6 +2186,168 @@ MeasuredResidualStepAssessment assessMeasuredResidualStep(
         assessment.action = MeasuredResidualStepAction::Backtrack;
     }
     return assessment;
+}
+
+bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
+                                   int target_idx, double force_tol)
+{
+    clear();
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1 ||
+        (target_idx != ci_idx - 1 && target_idx != ci_idx + 1) ||
+        target_idx <= 0 || target_idx >= path.numImages() - 1 ||
+        !(std::isfinite(force_tol) && force_tol > 0.0)) {
+        return false;
+    }
+    const Image& source = path.image(target_idx);
+    Eigen::VectorXd source_force =
+        ciPerpendicularForceVector(path, target_idx);
+    const double source_residual =
+        source_force.size() > 0 && source_force.allFinite()
+            ? source_force.lpNorm<Eigen::Infinity>()
+            : std::numeric_limits<double>::quiet_NaN();
+    if (!source.evaluated || source.positions.size() == 0 ||
+        source_force.size() != source.positions.size() ||
+        !std::isfinite(source_residual) || source_residual < force_tol) {
+        return false;
+    }
+
+    ci_idx_ = ci_idx;
+    target_idx_ = target_idx;
+    force_tol_ = force_tol;
+    source_residual_ = source_residual;
+    ci_position_ = path.image(ci_idx).positions;
+    source_image_ = source;
+    source_perpendicular_force_ = std::move(source_force);
+    return true;
+}
+
+void AdjacentMepRecoveryState::clear() noexcept
+{
+    ci_idx_ = -1;
+    target_idx_ = -1;
+    force_tol_ = 0.0;
+    source_residual_ = std::numeric_limits<double>::quiet_NaN();
+    ci_position_.resize(0);
+    source_image_ = Image{};
+    source_perpendicular_force_.resize(0);
+    pending_trial_position_.resize(0);
+}
+
+bool AdjacentMepRecoveryState::activeFor(const NEBPath& path, int ci_idx) const
+{
+    return ci_idx_ == ci_idx && ci_idx > 0 &&
+           ci_idx < path.numImages() - 1 && target_idx_ > 0 &&
+           target_idx_ < path.numImages() - 1 &&
+           positionsCoincide(ci_position_, path.image(ci_idx).positions) &&
+           positionsCoincide(source_image_.positions,
+                             path.image(target_idx_).positions);
+}
+
+double AdjacentMepRecoveryState::deficit() const noexcept
+{
+    if (!(force_tol_ > 0.0) || !std::isfinite(force_tol_) ||
+        !std::isfinite(source_residual_)) {
+        return 0.0;
+    }
+    return source_residual_ / force_tol_;
+}
+
+bool AdjacentMepRecoveryState::stageTrial(const NEBPath& path)
+{
+    if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1) {
+        return false;
+    }
+    const Eigen::VectorXd& positions = path.image(target_idx_).positions;
+    if (positions.size() != source_image_.positions.size() ||
+        !positions.allFinite() ||
+        positionsCoincide(positions, source_image_.positions)) {
+        return false;
+    }
+    pending_trial_position_ = positions;
+    return true;
+}
+
+bool AdjacentMepRecoveryState::setPendingTrialPosition(
+    Eigen::VectorXd positions)
+{
+    if (positions.size() != source_image_.positions.size() ||
+        !positions.allFinite() ||
+        positionsCoincide(positions, source_image_.positions)) {
+        return false;
+    }
+    pending_trial_position_ = std::move(positions);
+    return true;
+}
+
+bool AdjacentMepRecoveryState::restoreSource(NEBPath& path) const
+{
+    if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
+        source_image_.positions.size() == 0) {
+        return false;
+    }
+    Image& target = path.image(target_idx_);
+    target.positions = source_image_.positions;
+    target.energy = source_image_.energy;
+    target.gradient = source_image_.gradient;
+    target.evaluated = source_image_.evaluated;
+    path.computeNEBForces();
+    return true;
+}
+
+AdjacentMepTrialAssessment AdjacentMepRecoveryState::assessPendingTrial(
+    const NEBPath& source_path, double trial_energy,
+    const Eigen::VectorXd& trial_gradient, double energy_force_tol) const
+{
+    AdjacentMepTrialAssessment assessment;
+    if (!hasPendingTrial() || ci_idx_ <= 0 ||
+        ci_idx_ >= source_path.numImages() - 1 || target_idx_ <= 0 ||
+        target_idx_ >= source_path.numImages() - 1 ||
+        trial_gradient.size() != pending_trial_position_.size() ||
+        !std::isfinite(trial_energy) || !trial_gradient.allFinite()) {
+        return assessment;
+    }
+
+    NEBPath trial_path = source_path;
+    Image& trial = trial_path.image(target_idx_);
+    trial.positions = pending_trial_position_;
+    trial.energy = trial_energy;
+    trial.gradient = trial_gradient;
+    trial.evaluated = true;
+    assessment.perpendicular_force =
+        ciPerpendicularForceVector(trial_path, target_idx_);
+    if (assessment.perpendicular_force.size() > 0 &&
+        assessment.perpendicular_force.allFinite()) {
+        assessment.residual =
+            assessment.perpendicular_force.lpNorm<Eigen::Infinity>();
+    }
+    assessment.saddle_energy_certificate =
+        hasTruePesSaddleEnergyCertificate(trial_path, ci_idx_,
+                                          energy_force_tol);
+    assessment.step = assessMeasuredResidualStep(
+        source_image_.positions, source_perpendicular_force_,
+        source_residual_, pending_trial_position_,
+        assessment.perpendicular_force, assessment.residual,
+        assessment.saddle_energy_certificate);
+    return assessment;
+}
+
+bool AdjacentMepRecoveryState::commitPendingTrial(
+    NEBPath& path, double trial_energy,
+    const Eigen::VectorXd& trial_gradient) const
+{
+    if (!hasPendingTrial() || target_idx_ <= 0 ||
+        target_idx_ >= path.numImages() - 1 ||
+        trial_gradient.size() != pending_trial_position_.size() ||
+        !std::isfinite(trial_energy) || !trial_gradient.allFinite()) {
+        return false;
+    }
+    Image& target = path.image(target_idx_);
+    target.positions = pending_trial_position_;
+    target.energy = trial_energy;
+    target.gradient = trial_gradient;
+    target.evaluated = true;
+    path.computeNEBForces();
+    return true;
 }
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
