@@ -672,6 +672,10 @@ namespace detail {
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+[[nodiscard]] bool shouldDeferOieFixedPointRecovery(
+    bool local_recovery_owns_replaceable_work,
+    bool oracle_target_selected);
+
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
                                                double band_force, double f0,
