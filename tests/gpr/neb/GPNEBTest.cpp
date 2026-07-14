@@ -8727,6 +8727,32 @@ TEST(OCINEBControllerTest,
         /*reject_climbing_image=*/13, /*climbing_image=*/13));
 }
 
+TEST(OCINEBControllerTest,
+     RefreshedExhaustedRecoveryRequiresMovedCertifiedSaddle)
+{
+    using gpr::neb::detail::isRefreshedExhaustedRecoveryHandoff;
+
+    EXPECT_TRUE(isRefreshedExhaustedRecoveryHandoff(
+        /*exhausted_recovery_reject_applies=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*rejected_seed_replay=*/false,
+        /*ci_posterior_confident=*/true,
+        /*ci_is_energy_maximum=*/true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        false, true, true, false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, false, true, false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, true, false, false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, true, true, true, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, true, true, false, false, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, true, true, false, true, false));
+}
+
 TEST(OCINEBControllerTest, ExhaustedRecoveryRequestsDataWithoutHoldingGeometry)
 {
     using gpr::neb::detail::activeMmfRecoveryOwnsClimbingImage;
