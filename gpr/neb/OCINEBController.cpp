@@ -773,6 +773,14 @@ bool isRecoveryPortfolioExhaustedReject(bool recovery_selection_exhausted,
     return recovery_selection_exhausted && accepted_candidates == 0;
 }
 
+bool isMmfRecoveryPortfolioExhausted(bool found_saddle_mode,
+                                     int selected_phase,
+                                     int accepted_candidates)
+{
+    return !found_saddle_mode ||
+           (selected_phase < 0 && accepted_candidates == 0);
+}
+
 bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
                                             double reactant_energy,
                                             double product_energy)
@@ -2784,12 +2792,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     } else if (!found_saddle_mode) {
         // PositiveCurvature: no negative-curvature mode anywhere along
-        // the trajectory -- the CI never approached a saddle. Restore.
+        // the trajectory -- the CI never approached a saddle. The scan has
+        // no phase that can support another local recovery retry.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
         result.status = MMFStatus::PositiveCurvature;
         result.newForce = pre_force;
+        result.recovery_selection_exhausted =
+            detail::isMmfRecoveryPortfolioExhausted(
+                /*found_saddle_mode=*/false, /*selected_phase=*/-1,
+                /*accepted_candidates=*/0);
+        result.reject_kind = MMFRejectKind::RecoveryPortfolioExhausted;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
                       << "(no negative mode along trajectory, min curv = "
@@ -2921,8 +2935,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
         if (recovery_phase < 0) {
             result.recovery_selection_exhausted =
-                detail::isRecoveryPortfolioExhaustedReject(
-                    /*recovery_selection_exhausted=*/true,
+                detail::isMmfRecoveryPortfolioExhausted(
+                    /*found_saddle_mode=*/true, recovery_phase,
                     recovery_selection_stats.accepted_candidates);
             if (result.recovery_selection_exhausted) {
                 result.reject_kind =
