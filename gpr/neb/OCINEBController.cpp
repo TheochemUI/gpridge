@@ -88,7 +88,8 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     double max_displacement, double acceptance_force_threshold,
     bool keep_force_improving_burst, double reference_saddle_energy,
     double candidate_saddle_energy, double reactant_energy,
-    double product_energy, bool candidate_saddle_certified)
+    double product_energy, bool candidate_saddle_certified,
+    bool candidate_path_mode_certified)
 {
     MmfRecoveryAcceptanceDecision decision;
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force)) {
@@ -101,15 +102,6 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     decision.threshold_passed =
         decision.threshold_limited &&
         recovery_force < acceptance_force_threshold;
-    decision.uncertified_energy_descent =
-        !candidate_saddle_certified &&
-        std::isfinite(reference_saddle_energy) &&
-        std::isfinite(candidate_saddle_energy) &&
-        candidate_saddle_energy < reference_saddle_energy;
-    // Energy ordering compares saddles only. Before force and curvature
-    // certify the candidate, a lower-energy phase is downhill trajectory
-    // evidence and cannot replace the band's ridge geometry.
-    if (decision.uncertified_energy_descent) return decision;
     // Recovery handbacks move the chain geometry, so they obey the same EMD
     // trust ball used for committing dimer observations.
     decision.has_displacement_trust =
@@ -118,6 +110,25 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         decision.within_displacement_trust =
             std::isfinite(recovery_displacement) &&
             recovery_displacement <= max_displacement;
+    }
+    decision.uncertified_energy_descent =
+        !candidate_saddle_certified &&
+        std::isfinite(reference_saddle_energy) &&
+        std::isfinite(candidate_saddle_energy) &&
+        candidate_saddle_energy < reference_saddle_energy;
+    // A lower-energy nonstationary phase is usable only as local continuation
+    // evidence: its true force improves, the dimer mode remains aligned with
+    // the path tangent, and the geometry stays in the measured EMD trust ball.
+    // The outer path refreshes before another MMF lease consumes this shoulder.
+    const bool trusted_path_aligned_progress =
+        decision.force_improves && candidate_path_mode_certified &&
+        decision.has_displacement_trust &&
+        decision.within_displacement_trust;
+    if (decision.uncertified_energy_descent &&
+        !trusted_path_aligned_progress) {
+        return decision;
+    }
+    if (decision.has_displacement_trust) {
         if (!decision.within_displacement_trust) {
             return decision;
         }
@@ -188,14 +199,16 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double candidate_saddle_energy,
                              double reactant_energy,
                              double product_energy,
-                             bool candidate_saddle_certified)
+                             bool candidate_saddle_certified,
+                             bool candidate_path_mode_certified)
 {
     return classifyMmfRecovery(
                pre_force, recovery_force, recovery_displacement,
                max_displacement, acceptance_force_threshold,
                keep_force_improving_burst, reference_saddle_energy,
                candidate_saddle_energy, reactant_energy, product_energy,
-               candidate_saddle_certified)
+               candidate_saddle_certified,
+               candidate_path_mode_certified)
         .accepted;
 }
 
@@ -361,7 +374,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             max_displacement, acceptance_force_threshold,
             keep_force_improving_burst, reference_saddle_energy,
             candidate.saddle_energy, reactant_energy, product_energy,
-            candidate.saddle_certified);
+            candidate.saddle_certified, candidate.path_mode_certified);
         if (stats) {
             ++stats->negative_curvature_candidates;
             if (!decision.finite_input) {
@@ -390,6 +403,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
         const bool directional_out_of_trust =
             allow_directional_out_of_trust_recovery &&
             !decision.accepted && decision.force_improves &&
+            !decision.uncertified_energy_descent &&
             decision.has_displacement_trust &&
             !decision.within_displacement_trust;
         if (stats && directional_out_of_trust) {
@@ -2579,6 +2593,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         int oracle_phase_queries = 0;
         const double reactant_E = path.image(0).energy;
         const double product_E = path.image(path.numImages() - 1).energy;
+        const bool recovery_path_mode_certified =
+            detail::forceOnlyHelpedPathCertified(
+                /*helped_angle_certified=*/false, result.alignment,
+                cfg_.alignment_cos_tol);
         for (int h = 0; h < static_cast<int>(history.size()); ++h) {
             const auto& phase = history[h];
             if (!std::isfinite(phase.curvature) || !(phase.curvature < 0.0)) {
@@ -2663,7 +2681,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                  /*recovery_force=*/phase_recovery_force,
                  /*displacement=*/phase_disp,
                  /*saddle_energy=*/true_E,
-                 /*saddle_certified=*/phase_saddle_certified});
+                 /*saddle_certified=*/phase_saddle_certified,
+                 /*path_mode_certified=*/recovery_path_mode_certified});
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
