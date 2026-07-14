@@ -6804,7 +6804,8 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticLabelsUncertifiedEnergy)
 {
     const std::string diagnostic =
         gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
-            /*step_budget_termination=*/false, /*recovery_phase=*/0,
+            atmd::DimerRelaxationTerminationReason::AlignmentLoss,
+            /*recovery_phase=*/0,
             /*phase_count=*/3, /*curvature=*/-51.2074,
             /*recovery_baseline=*/4.04902, /*recovery_force=*/3.65179,
             /*raw_pre_force=*/4.04902, /*raw_force=*/3.65179,
@@ -6818,6 +6819,23 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticLabelsUncertifiedEnergy)
     EXPECT_NE(diagnostic.find("lower_valid_energy=1"), std::string::npos);
     EXPECT_NE(diagnostic.find("saddle_certified=0"), std::string::npos);
     EXPECT_EQ(diagnostic.find("saddle energy"), std::string::npos);
+}
+
+TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticReportsMeasuredHandback)
+{
+    const std::string diagnostic =
+        gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+            atmd::DimerRelaxationTerminationReason::MeasuredNonDescent,
+            /*recovery_phase=*/11, /*phase_count=*/12,
+            /*curvature=*/-1.32664, /*recovery_baseline=*/5.63453,
+            /*recovery_force=*/0.607431, /*raw_pre_force=*/5.63453,
+            /*raw_force=*/0.607431, /*reference_energy=*/-59.8776,
+            /*candidate_energy=*/-60.4346, /*reactant_energy=*/-60.5,
+            /*product_energy=*/-60.49, /*saddle_certified=*/false);
+
+    EXPECT_NE(diagnostic.find("true-PES non-descent handback"),
+              std::string::npos);
+    EXPECT_EQ(diagnostic.find("alignment termination"), std::string::npos);
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
