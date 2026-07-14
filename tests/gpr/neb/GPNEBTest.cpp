@@ -1830,6 +1830,18 @@ TEST(GPNEBTest, OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
               -1);
 }
 
+TEST(GPNEBTest, OieCurrentChainPriorityConfirmsConfidentMarkerHandover)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/1000.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/true),
+              4);
+}
+
 TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
 {
     Eigen::VectorXd init(2), final_state(2);
