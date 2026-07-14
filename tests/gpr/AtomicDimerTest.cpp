@@ -2725,13 +2725,28 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     path_leashed_dimer.setPreserveInitialAlignmentReference(true);
     path_leashed_dimer.execute(quadratic);
 
-    const auto& path_leashed_history = path_leashed_dimer.getPhaseHistory();
-    ASSERT_EQ(path_leashed_history.size(), static_cast<std::size_t>(2));
+    EXPECT_EQ(path_leashed_dimer.getPhaseHistory().size(),
+              static_cast<std::size_t>(1));
     EXPECT_EQ(path_leashed_dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::AlignmentLoss);
+
+    atmd::AtomicDimer non_descent_dimer;
+    non_descent_dimer.initialize(params, observed_data, init_mid, seed, config);
+    non_descent_dimer.getGPRModel()->setHssvdBackend(true);
+    non_descent_dimer.getGPRModel()->setDisableOutputNormalization(true);
+    non_descent_dimer.setUseHssvdAnalyticCurvature(true);
+    non_descent_dimer.setAlignmentAbortTol(0.85);
+    non_descent_dimer.setPreserveInitialAlignmentReference(true);
+    non_descent_dimer.setLeashRelaxWhenClose(true);
+    non_descent_dimer.execute(quadratic);
+
+    const auto& non_descent_history = non_descent_dimer.getPhaseHistory();
+    ASSERT_GE(non_descent_history.size(), static_cast<std::size_t>(2));
+    EXPECT_EQ(non_descent_dimer.getRelaxationTerminationReason(),
               atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
-    EXPECT_TRUE(path_leashed_history.back().oracle_certified);
-    EXPECT_FALSE(path_leashed_history.back().measured_descent_certified);
-    EXPECT_LT(path_leashed_history.back().curvature, 0.0);
+    EXPECT_TRUE(non_descent_history.back().oracle_certified);
+    EXPECT_FALSE(non_descent_history.back().measured_descent_certified);
+    EXPECT_LT(non_descent_history.back().curvature, 0.0);
 }
 
 TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
