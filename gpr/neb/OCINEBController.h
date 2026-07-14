@@ -601,6 +601,14 @@ MMFRunResult continueImmediateOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
     bool rejected_recovery_seed);
 
+[[nodiscard]] bool shouldRequestOieRecoveryModelGrowth(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool rejected_recovery_seed, MmfInformationGate info_gate);
+
+[[nodiscard]] bool isOieRecoveryModelGrowthReady(
+    bool model_growth_requested, std::size_t ntrain_now,
+    std::size_t ntrain_at_request);
+
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,

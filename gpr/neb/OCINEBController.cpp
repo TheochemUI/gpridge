@@ -1153,6 +1153,23 @@ bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
            (trusted_recovery_active && !rejected_recovery_seed);
 }
 
+bool shouldRequestOieRecoveryModelGrowth(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool rejected_recovery_seed, MmfInformationGate info_gate)
+{
+    return shouldHoldOieFixedImage(force_improving_recovery_active,
+                                   trusted_recovery_active,
+                                   rejected_recovery_seed) &&
+           shouldSuppressMmfUntilTrainingGrows(info_gate);
+}
+
+bool isOieRecoveryModelGrowthReady(bool model_growth_requested,
+                                   std::size_t ntrain_now,
+                                   std::size_t ntrain_at_request)
+{
+    return model_growth_requested && ntrain_now > ntrain_at_request;
+}
+
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
