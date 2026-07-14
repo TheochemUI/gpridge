@@ -5948,6 +5948,28 @@ TEST(OCINEBControllerTest, ForceOnlyHelpedPathCertificateUsesCosineGate)
         /*alignment_cos_tol=*/0.3));
 }
 
+TEST(OCINEBControllerTest,
+     PathUncertifiedHelpedSearchesMeasuredRecoveryPortfolio)
+{
+    using gpr::neb::detail::shouldSearchMmfRecoveryPortfolio;
+
+    EXPECT_TRUE(shouldSearchMmfRecoveryPortfolio(
+        /*dimer_converged=*/true, /*helped_ran_away=*/false,
+        /*helped_path_certified=*/false, /*found_saddle_mode=*/true));
+    EXPECT_TRUE(shouldSearchMmfRecoveryPortfolio(
+        /*dimer_converged=*/false, /*helped_ran_away=*/false,
+        /*helped_path_certified=*/false, /*found_saddle_mode=*/true));
+    EXPECT_FALSE(shouldSearchMmfRecoveryPortfolio(
+        /*dimer_converged=*/true, /*helped_ran_away=*/false,
+        /*helped_path_certified=*/true, /*found_saddle_mode=*/true));
+    EXPECT_FALSE(shouldSearchMmfRecoveryPortfolio(
+        /*dimer_converged=*/true, /*helped_ran_away=*/true,
+        /*helped_path_certified=*/false, /*found_saddle_mode=*/true));
+    EXPECT_FALSE(shouldSearchMmfRecoveryPortfolio(
+        /*dimer_converged=*/true, /*helped_ran_away=*/false,
+        /*helped_path_certified=*/false, /*found_saddle_mode=*/false));
+}
+
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.

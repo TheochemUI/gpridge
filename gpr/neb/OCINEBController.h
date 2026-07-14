@@ -302,6 +302,12 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool forceOnlyHelpedPathCertified(
     bool helped_angle_certified, double alignment, double alignment_cos_tol);
 
+/// A path-uncertified force-converged trajectory still contains measured
+/// negative-curvature phases that the recovery portfolio can certify.
+[[nodiscard]] bool shouldSearchMmfRecoveryPortfolio(
+    bool dimer_converged, bool helped_ran_away,
+    bool helped_path_certified, bool found_saddle_mode);
+
 [[nodiscard]] bool mmfForceCertifiedForConvergence(double dimer_force,
                                                    double band_force,
                                                    double force_tolerance);
