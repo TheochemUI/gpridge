@@ -7371,6 +7371,25 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     OuterPathRefreshRenewsMmfAttemptForAcceptedGeometry)
+{
+    using gpr::neb::detail::mmfAttemptConsumedAfterRecovery;
+
+    EXPECT_FALSE(mmfAttemptConsumedAfterRecovery(
+        /*mmf_attempted=*/true, /*trusted_recovery_advanced=*/true,
+        /*requires_outer_path_refresh=*/true));
+    EXPECT_TRUE(mmfAttemptConsumedAfterRecovery(
+        /*mmf_attempted=*/true, /*trusted_recovery_advanced=*/true,
+        /*requires_outer_path_refresh=*/false));
+    EXPECT_TRUE(mmfAttemptConsumedAfterRecovery(
+        /*mmf_attempted=*/true, /*trusted_recovery_advanced=*/false,
+        /*requires_outer_path_refresh=*/true));
+    EXPECT_FALSE(mmfAttemptConsumedAfterRecovery(
+        /*mmf_attempted=*/false, /*trusted_recovery_advanced=*/true,
+        /*requires_outer_path_refresh=*/true));
+}
+
+TEST(OCINEBControllerTest,
      ImmediateRecoveryDriverRepeatsBurstCertifiedForceProgress)
 {
     using gpr::neb::MMFRunResult;

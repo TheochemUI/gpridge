@@ -419,6 +419,13 @@ struct PureLockHopState {
     double force_tolerance,
     bool current_saddle_stencil_certificate = false);
 
+/// An accepted uncertified recovery changes the CI geometry and delegates the
+/// next decision to a refreshed outer-path certificate. Its prior one-shot MMF
+/// attempt therefore does not apply to the refreshed geometry.
+[[nodiscard]] bool mmfAttemptConsumedAfterRecovery(
+    bool mmf_attempted, bool trusted_recovery_advanced,
+    bool requires_outer_path_refresh);
+
 /// Continue an accepted local MMF recovery until it converges or loses one of
 /// its data-derived lease certificates. The runner refreshes the adaptive
 /// threshold and consults both the live stencil and each burst's true-PES
