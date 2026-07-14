@@ -3143,7 +3143,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
-    const std::vector<double>& per_image_var, double acquisition_noise_floor)
+    const std::vector<double>& per_image_var, double acquisition_noise_floor,
+    int local_recovery_image)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -3152,7 +3153,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       image_observed_current_(image_observed_current),
       image_posterior_certified_current_(image_posterior_certified_current),
       per_image_var_(per_image_var),
-      acquisition_noise_floor_(acquisition_noise_floor)
+      acquisition_noise_floor_(acquisition_noise_floor),
+      local_recovery_image_(local_recovery_image)
 {
 }
 
@@ -3291,6 +3293,15 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                 return decision(i, OieOracleSelectionArm::FrozenSweep);
             }
         }
+        return decision(-1, OieOracleSelectionArm::None);
+    }
+
+    // A confident fixed-image recovery owns the local saddle until its MMF
+    // hook consumes the current certificate. Unrelated posterior sampling can
+    // change the fitted saddle identity before that hook runs. Missing
+    // current-chain data and rejected proposals retain their higher priority.
+    if (isInterior(local_recovery_image_) &&
+        hasTrueCurrentOracleData(local_recovery_image_)) {
         return decision(-1, OieOracleSelectionArm::None);
     }
 
@@ -7330,11 +7341,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle);
+            const bool local_recovery_acquisition_hold =
+                fixed_image >= 1 && fixed_image == ci_candidate_idx &&
+                ci_candidate_posterior_confident;
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
-                std::max(0.0, gp.getSigma2()));
+                std::max(0.0, gp.getSigma2()),
+                local_recovery_acquisition_hold ? fixed_image : -1);
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
@@ -7354,6 +7369,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // spatial choice and the GP-UCB beta_t schedule supplies the
             // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
+                !local_recovery_acquisition_hold &&
                 !local_oracle_decision.selectedByRejectedProposal()) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
@@ -7418,6 +7434,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // calculateChainPosteriorCovariance
             // -- no new GP infrastructure.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
+                !local_recovery_acquisition_hold &&
                 !local_oracle_decision.selectedByRejectedProposal()) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
@@ -7506,6 +7523,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " arm="
                               << detail::oieOracleSelectionArmName(
                                      local_oracle_decision.arm)
+                              << " recovery_hold="
+                              << local_recovery_acquisition_hold
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " cand_confident="
