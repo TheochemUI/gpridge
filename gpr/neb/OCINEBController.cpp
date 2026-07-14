@@ -1190,6 +1190,30 @@ bool shouldRequestOieRecoveryModelGrowth(
            shouldSuppressMmfUntilTrainingGrows(info_gate);
 }
 
+bool shouldSuppressMmfRecoveryRetry(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    MmfInformationGate info_gate)
+{
+    return activeMmfRecoveryOwnsClimbingImage(
+               force_improving_recovery_active, trusted_recovery_active) &&
+           shouldSuppressMmfUntilTrainingGrows(info_gate);
+}
+
+bool shouldReleaseOieRecoveryForCertifiedHandover(
+    bool active_recovery, MmfInformationGate info_gate,
+    bool recovery_model_growth_ready, int recovery_owner_image,
+    int candidate_image, bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate)
+{
+    return active_recovery &&
+           shouldSuppressMmfUntilTrainingGrows(info_gate) &&
+           !recovery_model_growth_ready && recovery_owner_image > 0 &&
+           candidate_image > 0 && candidate_image != recovery_owner_image &&
+           candidate_posterior_confident && candidate_chain_certificate &&
+           candidate_saddle_stencil_certificate;
+}
+
 OieFixedImageLease makeOieRecoveryFixedImageLease(
     int ci_image_idx, bool force_improving_recovery_active,
     bool trusted_recovery_active, bool rejected_recovery_seed,
@@ -1749,6 +1773,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    if (detail::shouldSuppressMmfRecoveryRetry(
+            force_improving_recovery_active_, trusted_recovery_active_,
+            mmf_info_gate_)) {
+        return false;
+    }
     const bool certified_band_information_exhausted =
         band_information_exhausted && current_chain_certificate;
     const bool reject_gate_applies_to_ci =
@@ -1971,6 +2000,30 @@ void OCINEBController::noteMmfTrainingGrowth(
             }
         }
     }
+}
+
+void OCINEBController::releaseRecoveryOwnerForCertifiedHandover(
+    const Eigen::VectorXd& owner_position, long owner_image)
+{
+    if (!detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_)) {
+        return;
+    }
+    if (force_improving_recovery_active_) {
+        pure_reject_lock_ = false;
+        pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+    }
+    force_improving_recovery_active_ = false;
+    trusted_recovery_active_ = false;
+    recovery_owner_image_ = -1;
+    trusted_retry_reject_force_ =
+        std::numeric_limits<double>::quiet_NaN();
+    trap_surface_updated_ = false;
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    ntrain_at_last_mmf_reject_ = 0;
+    recovery_model_revision_at_last_mmf_reject_ = 0;
+    exhausted_recovery_reject_active_ = true;
+    noteMmfRejectCiPosition(owner_position, owner_image);
 }
 
 void OCINEBController::recordUncertifiedMmfHookReject(
@@ -3491,9 +3544,55 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
+            const int candidate_image =
+                path.highestEnergyImageIndexPreferring(ci_image_idx);
+            const bool candidate_posterior_confident =
+                candidate_image > 0 &&
+                detail::ciPosteriorConfident(path, candidate_image,
+                                             neb_config.ucb_kappa);
+            const bool candidate_chain_certificate =
+                candidate_image > 0 &&
+                sess.hasCurrentChainCertificate(
+                    candidate_image, path.image(candidate_image).positions);
+            const bool candidate_saddle_stencil_certificate =
+                candidate_image > 0 &&
+                detail::hasCurrentOciSaddleStencilCertificate(
+                    sess, path, candidate_image);
             const bool certified_recovery_model_growth =
                 recovery_model_growth_ready && current_chain_certificate &&
                 current_saddle_stencil_certificate;
+            const bool active_recovery =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active);
+            const bool release_recovery_owner =
+                detail::shouldReleaseOieRecoveryForCertifiedHandover(
+                    active_recovery, diagnostics_before_growth.info_gate,
+                    recovery_model_growth_ready, recovery_owner,
+                    candidate_image, candidate_posterior_confident,
+                    candidate_chain_certificate,
+                    candidate_saddle_stencil_certificate);
+            if (release_recovery_owner) {
+                controller->releaseRecoveryOwnerForCertifiedHandover(
+                    path.image(ci_image_idx).positions,
+                    static_cast<long>(ci_image_idx));
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] recovery-handover outer=" << outer_iter
+                        << " owner=" << recovery_owner
+                        << " candidate=" << candidate_image
+                        << " candidate_confident="
+                        << candidate_posterior_confident
+                        << " candidate_chain_cert="
+                        << candidate_chain_certificate
+                        << " candidate_stencil_cert="
+                        << candidate_saddle_stencil_certificate
+                        << " recovery_model_revision="
+                        << recovery_model_revision_now << std::endl;
+                }
+                return;
+            }
             const bool transition_focal_handoff =
                 detail::isOracleTransitionFocalHandoff(
                     neb_config.oracle_transition_focal_image, ci_image_idx,
