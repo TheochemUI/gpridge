@@ -5092,6 +5092,32 @@ TEST(GPNEBTest, OieRecoveryGrowthLeaseAllowsPosteriorAcquisition)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
 }
 
+TEST(GPNEBTest, OieRecoveryGrowthSelectsDistinctCandidateCertificate)
+{
+    using gpr::neb::detail::selectOieRecoveryCandidateCertificateImage;
+
+    EXPECT_EQ(selectOieRecoveryCandidateCertificateImage(
+                  /*n_images=*/20, /*recovery_owner=*/18,
+                  /*model_growth_required=*/true, /*candidate_image=*/5,
+                  /*candidate_handover_certified=*/false),
+              5);
+    EXPECT_EQ(selectOieRecoveryCandidateCertificateImage(
+                  /*n_images=*/20, /*recovery_owner=*/18,
+                  /*model_growth_required=*/true, /*candidate_image=*/5,
+                  /*candidate_handover_certified=*/true),
+              -1);
+    EXPECT_EQ(selectOieRecoveryCandidateCertificateImage(
+                  /*n_images=*/20, /*recovery_owner=*/18,
+                  /*model_growth_required=*/false, /*candidate_image=*/5,
+                  /*candidate_handover_certified=*/false),
+              -1);
+    EXPECT_EQ(selectOieRecoveryCandidateCertificateImage(
+                  /*n_images=*/20, /*recovery_owner=*/18,
+                  /*model_growth_required=*/true, /*candidate_image=*/18,
+                  /*candidate_handover_certified=*/false),
+              -1);
+}
+
 TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
