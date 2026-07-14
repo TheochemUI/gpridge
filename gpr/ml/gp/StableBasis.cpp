@@ -710,6 +710,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -1146,6 +1147,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                           double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
@@ -1221,16 +1223,21 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     projected.bottomRightCorner(n_new, n_new) = D;
     projected = 0.5 * (projected + projected.transpose()).eval();
 
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
-    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
-        rank_ = 0;
-        Psi_.resize(n_old + n_new, 0);
-        Sr_.resize(0);
-        return false;
+    Eigen::VectorXd evals_asc;
+    Eigen::MatrixXd evecs_asc;
+    if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
+        fast_kernel_eigensolver_used_ = true;
+    } else {
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
+        if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+            rank_ = 0;
+            Psi_.resize(n_old + n_new, 0);
+            Sr_.resize(0);
+            return false;
+        }
+        evals_asc = es.eigenvalues();
+        evecs_asc = es.eigenvectors();
     }
-
-    const Eigen::VectorXd evals_asc = es.eigenvalues();
-    const Eigen::MatrixXd evecs_asc = es.eigenvectors();
     Eigen::VectorXd Snew(m_small);
     Eigen::MatrixXd Z(m_small, m_small);
     for (Eigen::Index i = 0; i < m_small; ++i) {
