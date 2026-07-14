@@ -542,20 +542,34 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
 }
 
 MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
-    MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
+    MmfInformationGate gate, std::uint64_t information_revision_now,
+    std::uint64_t information_revision_at_last_reject,
+    bool* refresh_snapshot)
 {
     if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
-    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
-    // One OIE growth past pre-burst snapshot re-opens the lease. Two-step
-    // was reject-tax on 15_hocl but starves 05_cyclopropyl MMF under 120s
-    // with force-first Helped alone. AwaitingSecond opens on any growth.
+    if (!(information_revision_now > information_revision_at_last_reject)) {
+        return gate;
+    }
+    // One subsequent information-source change reopens the lease. Both
+    // waiting states share this transition so persisted states remain
+    // compatible with the single-growth policy.
     if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
         gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
         return MmfInformationGate::Open;
     }
     return gate;
+}
+
+bool mmfInformationSourceGrew(bool active_recovery, std::size_t ntrain_now,
+                              std::size_t ntrain_at_request,
+                              std::uint64_t model_revision_now,
+                              std::uint64_t model_revision_at_request)
+{
+    if (active_recovery) {
+        return model_revision_now > model_revision_at_request;
+    }
+    return ntrain_now > ntrain_at_request;
 }
 
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
@@ -1194,10 +1208,11 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
 }
 
 bool isOieRecoveryModelGrowthReady(bool model_growth_requested,
-                                   std::size_t ntrain_now,
-                                   std::size_t ntrain_at_request)
+                                   std::uint64_t model_revision_now,
+                                   std::uint64_t model_revision_at_request)
 {
-    return model_growth_requested && ntrain_now > ntrain_at_request;
+    return model_growth_requested &&
+           model_revision_now > model_revision_at_request;
 }
 
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
@@ -1905,23 +1920,45 @@ void OCINEBController::recordMmfPosteriorUpdate()
     trap_surface_updated_ = true;
 }
 
-void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
+void OCINEBController::noteMmfRejectTrainingSnapshot(
+    std::size_t ntrain, std::uint64_t recovery_model_revision)
 {
     mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
     ntrain_at_last_mmf_reject_ = ntrain;
+    recovery_model_revision_at_last_mmf_reject_ = recovery_model_revision;
 }
 
-void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
+void OCINEBController::noteMmfTrainingGrowth(
+    std::size_t ntrain_now, std::uint64_t recovery_model_revision_now)
 {
-    const bool grew_past_reject =
-        ntrain_at_last_mmf_reject_ > 0 &&
-        ntrain_now > ntrain_at_last_mmf_reject_;
+    const bool active_recovery =
+        detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_);
+    const bool grew_past_reject = detail::mmfInformationSourceGrew(
+        active_recovery, ntrain_now, ntrain_at_last_mmf_reject_,
+        recovery_model_revision_now,
+        recovery_model_revision_at_last_mmf_reject_);
     const bool was_waiting =
         mmf_info_gate_ != detail::MmfInformationGate::Open;
+    const std::uint64_t information_revision_now =
+        active_recovery ? recovery_model_revision_now
+                        : static_cast<std::uint64_t>(ntrain_now);
+    const std::uint64_t information_revision_at_last_reject =
+        active_recovery
+            ? recovery_model_revision_at_last_mmf_reject_
+            : static_cast<std::uint64_t>(ntrain_at_last_mmf_reject_);
     bool refresh = false;
     mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
-        mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
-    if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
+        mmf_info_gate_, information_revision_now,
+        information_revision_at_last_reject, &refresh);
+    if (refresh) {
+        if (active_recovery) {
+            recovery_model_revision_at_last_mmf_reject_ =
+                recovery_model_revision_now;
+        } else {
+            ntrain_at_last_mmf_reject_ = ntrain_now;
+        }
+    }
     if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
         uncertified_hook_reject_active_ = false;
     }
@@ -2062,6 +2099,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         std::numeric_limits<double>::quiet_NaN();
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     ntrain_at_last_mmf_reject_ = 0;
+    recovery_model_revision_at_last_mmf_reject_ = 0;
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
@@ -3035,7 +3073,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // the saved CI as a restore-reject seed.
         result.force_improving_recovery_advanced = force_improved;
         noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(observation_count_before));
+            static_cast<std::size_t>(session.training_obs.R.rows()),
+            session.imageModelObservationRevision(ci_image_idx));
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
         soft_quiet_blocked_after_reject_ = true;
@@ -3076,12 +3115,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             exhausted_recovery_reject_active_ =
                 result.recovery_selection_exhausted;
         }
-        // Snapshot PRE-burst training size: rejected bursts may still stage
-        // dimer rows; the information gate must wait for OIE (or a later
-        // successful lease) to grow the set beyond that baseline, not for
-        // the failed lease's own staged rows.
+        // The retry baseline includes every retained row from this burst.
+        // Only a subsequent change to the model consumed by MMF reopens the
+        // information gate.
         noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(observation_count_before));
+            static_cast<std::size_t>(session.training_obs.R.rows()),
+            session.imageModelObservationRevision(ci_image_idx));
         if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
             if (detail::shouldRecordRejectedSeedForRecoveryGate(
                     preserve_fi_recovery_gate,
@@ -3398,6 +3437,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const std::size_t ntrain_now =
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             const auto diagnostics_before_growth = controller->diagnostics();
+            const int recovery_owner = detail::activeOieRecoveryOwnerImage(
+                diagnostics_before_growth.recovery_owner_image,
+                ci_image_idx,
+                diagnostics_before_growth.force_improving_recovery_active,
+                diagnostics_before_growth.trusted_recovery_active);
+            const std::uint64_t recovery_model_revision_now =
+                sess.imageModelObservationRevision(
+                    recovery_owner > 0 ? recovery_owner : ci_image_idx);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
@@ -3411,11 +3458,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     diagnostics_before_growth.info_gate);
             const bool recovery_model_growth_ready =
                 detail::isOieRecoveryModelGrowthReady(
-                    recovery_model_growth_requested, ntrain_now,
-                    diagnostics_before_growth.ntrain_at_last_mmf_reject);
-            // Publish measured row-count growth to the controller before
-            // evaluating the refreshed retry.
-            controller->noteMmfTrainingGrowth(ntrain_now);
+                    recovery_model_growth_requested,
+                    recovery_model_revision_now,
+                    diagnostics_before_growth
+                        .recovery_model_revision_at_last_mmf_reject);
+            controller->noteMmfTrainingGrowth(
+                ntrain_now, recovery_model_revision_now);
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
             // while keeping the near-saddle force bound.
@@ -3587,6 +3635,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " ntrain=" << ntrain_now
                               << " reject_ntrain="
                               << diagnostics.ntrain_at_last_mmf_reject
+                              << " recovery_model_revision="
+                              << recovery_model_revision_now
+                              << " reject_recovery_model_revision="
+                              << diagnostics
+                                     .recovery_model_revision_at_last_mmf_reject
                               << " chain_var=" << chain_var
                               << " noise_floor=" << noise_floor
                               << " posterior_threshold="
@@ -3661,6 +3714,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " ntrain=" << ntrain_now
                           << " reject_ntrain="
                           << diagnostics.ntrain_at_last_mmf_reject
+                          << " recovery_model_revision="
+                          << recovery_model_revision_now
+                          << " reject_recovery_model_revision="
+                          << diagnostics
+                                 .recovery_model_revision_at_last_mmf_reject
                           << " chain_var=" << chain_var
                           << " noise_floor=" << noise_floor
                           << " posterior_threshold=" << posterior_threshold

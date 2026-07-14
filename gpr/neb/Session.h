@@ -189,6 +189,15 @@ struct ActiveLearningSession {
             return observations_;
         }
 
+        /// Monotonic version of the local conditioning data. It advances
+        /// only when the observations available to this image change, so
+        /// callers can distinguish a genuinely refreshed local model from
+        /// unrelated growth of the global training set.
+        [[nodiscard]] std::uint64_t observationRevision() const noexcept
+        {
+            return observation_revision_;
+        }
+
         /// Rows of the global ~training_obs~ currently selected into
         /// ~observations~ -- the EMD k-nearest neighbourhood of this
         /// image's position. Ascending-sorted so a caller can compare
@@ -246,16 +255,19 @@ struct ActiveLearningSession {
                 direct_indices_.push_back(global_row_index);
             }
             ++direct_observation_count_;
-            invalidateMaterialization();
+            recordObservationMutation();
         }
 
         /// A global training row was removed: drop references to it and
         /// shift every index above it down by one, in the same order the
-        /// removals happened. The materialized local factor is stale
-        /// afterwards regardless of membership, so it is invalidated.
+        /// removals happened. Removing a selected row changes the local
+        /// conditioning data; shifting unrelated global indices does not.
         void compactAfterRowRemoval(int removed_row)
         {
-            if (observations_.R.rows() > 0 &&
+            const bool selected_observation_removed =
+                std::find(selected_indices_.begin(), selected_indices_.end(),
+                          removed_row) != selected_indices_.end();
+            if (selected_observation_removed && observations_.R.rows() > 0 &&
                 selected_indices_.size() ==
                     static_cast<std::size_t>(observations_.R.rows())) {
                 const Eigen::Index D = observations_.R.cols();
@@ -296,7 +308,9 @@ struct ActiveLearningSession {
                 direct_observation_count_ > 0) {
                 --direct_observation_count_;
             }
-            invalidateMaterialization();
+            if (selected_observation_removed) {
+                recordObservationMutation();
+            }
         }
 
         void replaceNeighborhood(gpr::Observation observations,
@@ -304,7 +318,7 @@ struct ActiveLearningSession {
         {
             observations_ = std::move(observations);
             selected_indices_ = std::move(selected_indices);
-            invalidateMaterialization();
+            recordObservationMutation();
         }
 
         [[nodiscard]] bool materializedFor(
@@ -341,9 +355,14 @@ struct ActiveLearningSession {
         }
 
     private:
-        void invalidateMaterialization()
+        void recordObservationMutation()
         {
             ++observation_revision_;
+            invalidateMaterialization();
+        }
+
+        void invalidateMaterialization()
+        {
             materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
             materialized_noise_floor_sigma2_ =
@@ -367,6 +386,16 @@ struct ActiveLearningSession {
     /// present for index alignment but are only used when explicitly
     /// sampled.
     std::vector<ImageModel> image_models;
+
+    [[nodiscard]] std::uint64_t imageModelObservationRevision(
+        int image_idx) const noexcept
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_models.size())) {
+            return 0;
+        }
+        return image_models[image_idx].observationRevision();
+    }
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i's geometric neighbourhood has this
