@@ -1043,12 +1043,6 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     const GPNEBConfig& config, AcquisitionType acquisition,
     std::size_t oracle_batch_size, double selected_imspe_score,
     double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
-    bool rejected_proposal, bool oracle_updates_current_path);
-
-[[nodiscard]] bool shouldUseFixedThetaRefreshForOracleBatch(
-    const GPNEBConfig& config, AcquisitionType acquisition,
-    std::size_t oracle_batch_size, double selected_imspe_score,
-    double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
     bool rejected_proposal, bool oracle_updates_current_path,
     bool model_boundary_evidence);
 

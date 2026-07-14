@@ -528,7 +528,8 @@ TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
             /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
             /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
             /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true));
+            /*oracle_updates_current_path=*/true,
+            /*model_boundary_evidence=*/false));
     EXPECT_FALSE(
         gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
             cfg, gpr::neb::AcquisitionType::TPE,
@@ -538,14 +539,16 @@ TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
             /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
             /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
             /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true));
+            /*oracle_updates_current_path=*/true,
+            /*model_boundary_evidence=*/false));
     EXPECT_FALSE(
         gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
             cfg, gpr::neb::AcquisitionType::IMSPE,
             /*oracle_batch_size=*/3, /*selected_imspe_score=*/0.2,
             /*imspe_chain_trace=*/10.0, /*reinit_hyperparams=*/false,
             /*frozen_sweep=*/false, /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true));
+            /*oracle_updates_current_path=*/true,
+            /*model_boundary_evidence=*/false));
 }
 
 TEST(GPNEBTest, TpeDriftBoundaryEvidenceRefitsHyperparameters)
