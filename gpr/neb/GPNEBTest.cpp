@@ -2262,6 +2262,21 @@ TEST(GPNEBTest, RejectsLowerBarrierWhenMepCertificateFails)
               gpr::neb::detail::OieLowerBarrierAction::RestoreCertifiedBest);
 }
 
+TEST(GPNEBTest, LowerBarrierActionsHaveStableDiagnosticNames)
+{
+    using gpr::neb::detail::OieLowerBarrierAction;
+    using gpr::neb::detail::oieLowerBarrierActionName;
+
+    EXPECT_STREQ(oieLowerBarrierActionName(OieLowerBarrierAction::KeepCurrent),
+                 "keep_current");
+    EXPECT_STREQ(oieLowerBarrierActionName(
+                     OieLowerBarrierAction::CompleteCurrentCertificate),
+                 "complete_certificate");
+    EXPECT_STREQ(oieLowerBarrierActionName(
+                     OieLowerBarrierAction::RestoreCertifiedBest),
+                 "restore_best");
+}
+
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldPreferLatestOieClimbRestart(
