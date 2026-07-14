@@ -2655,6 +2655,18 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     dimer.execute(quadratic);
 
     EXPECT_GT(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
+
+    atmd::AtomicDimer path_leashed_dimer;
+    path_leashed_dimer.initialize(params, observed_data, init_mid, seed, config);
+    path_leashed_dimer.getGPRModel()->setHssvdBackend(true);
+    path_leashed_dimer.getGPRModel()->setDisableOutputNormalization(true);
+    path_leashed_dimer.setUseHssvdAnalyticCurvature(true);
+    path_leashed_dimer.setAlignmentAbortTol(0.85);
+    path_leashed_dimer.setPreserveInitialAlignmentReference(true);
+    path_leashed_dimer.execute(quadratic);
+
+    EXPECT_EQ(path_leashed_dimer.getPhaseHistory().size(),
+              static_cast<std::size_t>(1));
 }
 
 TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
