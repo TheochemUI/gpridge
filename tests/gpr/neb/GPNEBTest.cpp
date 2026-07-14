@@ -1895,6 +1895,30 @@ TEST(GPNEBTest, OieCurrentChainPriorityConfirmsConfidentMarkerHandover)
               4);
 }
 
+TEST(GPNEBTest, OieCandidateHandoverAcquiresEvidenceBeforeConfidence)
+{
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldAcquireOieCandidateHandoverCertificate(
+            /*ci_active=*/true, /*ci_idx=*/7, /*candidate_idx=*/4,
+            /*n_images=*/10, /*handover_certified=*/false));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldAcquireOieCandidateHandoverCertificate(
+            /*ci_active=*/true, /*ci_idx=*/4, /*candidate_idx=*/4,
+            /*n_images=*/10, /*handover_certified=*/false));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldAcquireOieCandidateHandoverCertificate(
+            /*ci_active=*/true, /*ci_idx=*/7, /*candidate_idx=*/4,
+            /*n_images=*/10, /*handover_certified=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldAcquireOieCandidateHandoverCertificate(
+            /*ci_active=*/false, /*ci_idx=*/7, /*candidate_idx=*/4,
+            /*n_images=*/10, /*handover_certified=*/false));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldAcquireOieCandidateHandoverCertificate(
+            /*ci_active=*/true, /*ci_idx=*/7, /*candidate_idx=*/0,
+            /*n_images=*/10, /*handover_certified=*/false));
+}
+
 TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
 {
     Eigen::VectorXd init(2), final_state(2);
