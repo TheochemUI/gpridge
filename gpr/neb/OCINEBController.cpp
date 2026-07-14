@@ -1032,6 +1032,17 @@ bool exhaustedRecoveryRejectAppliesToCi(
            reject_climbing_image == climbing_image;
 }
 
+bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
+                             bool trusted_recovery_active,
+                             bool exhausted_recovery_reject_active,
+                             long reject_climbing_image, long climbing_image)
+{
+    return force_improving_recovery_active || trusted_recovery_active ||
+           exhaustedRecoveryRejectAppliesToCi(
+               exhausted_recovery_reject_active, reject_climbing_image,
+               climbing_image);
+}
+
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
@@ -3076,8 +3087,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             controller->updateStabilityForOuter(
                 static_cast<long>(ci_image_idx), outer_iter);
             const auto diagnostics = controller->diagnostics();
-            if (diagnostics.force_improving_recovery_active ||
-                diagnostics.trusted_recovery_active) {
+            if (detail::shouldHoldOieFixedImage(
+                    diagnostics.force_improving_recovery_active,
+                    diagnostics.trusted_recovery_active,
+                    diagnostics.exhausted_recovery_reject_active,
+                    diagnostics.mmf_reject_climbing_image,
+                    static_cast<long>(ci_image_idx))) {
                 return ci_image_idx;
             }
             return caller_oie_fixed_image
