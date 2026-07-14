@@ -7070,6 +7070,10 @@ TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
     EXPECT_TRUE(shouldPreserveFiRecoveryGateAfterRetry(
         /*force_improving_recovery_active=*/true, /*pre_force=*/0.0844089,
         /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221));
+    EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
+        /*force_improving_recovery_active=*/true, /*pre_force=*/0.0844089,
+        /*current_threshold=*/0.612411, /*force_tolerance=*/0.0514221,
+        /*recovery_selection_exhausted=*/true));
 
     EXPECT_FALSE(shouldPreserveFiRecoveryGateAfterRetry(
         /*force_improving_recovery_active=*/false, /*pre_force=*/0.0844089,
