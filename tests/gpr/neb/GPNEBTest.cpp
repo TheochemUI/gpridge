@@ -10294,6 +10294,32 @@ TEST(GPNEBTest, CertifiedDriftAdvanceRequestsCurrentChainOracle)
               -1);
 }
 
+TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
+{
+    const gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+    const Eigen::VectorXd global_position = atoms.positions.row(0).transpose();
+    Eigen::VectorXd query = global_position;
+    query(5) = 2.0;
+
+    gpr::Observation global_observations;
+    global_observations.R.resize(1, global_position.size());
+    global_observations.R.row(0) = global_position.transpose();
+    gpr::Observation local_observations;
+    local_observations.R.resize(1, query.size());
+    local_observations.R.row(0) = query.transpose();
+
+    gpr::FieldMatrixd global_length_scale(1, 1);
+    global_length_scale(0, 0) = 0.1;
+    gpr::FieldMatrixd local_length_scale(1, 1);
+    local_length_scale(0, 0) = 0.1;
+
+    EXPECT_FALSE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        query, atoms, global_observations, global_length_scale));
+    EXPECT_TRUE(gpr::neb::detail::imageWithinPredictionKernelSupport(
+        query, atoms, global_observations, global_length_scale,
+        &local_observations, &local_length_scale));
+}
+
 TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
 {
     const std::vector<double> accumulated{0.0, 0.6, 0.0};
