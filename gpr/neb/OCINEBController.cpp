@@ -837,6 +837,7 @@ bool shouldImmediateRereleaseAfterOciRecovery(
     const MMFRunResult& burst, double current_threshold,
     double force_tolerance, bool current_saddle_stencil_certificate)
 {
+    if (burst.requires_outer_path_refresh) return false;
     // A lower-energy saddle remains an accepted outer-loop observation, but
     // only measured force progress supports another local MMF step without a
     // GP refit.
@@ -2793,6 +2794,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     selected_candidate->saddle_certified;
                 result.recovery_saddle_certified =
                     recovery_saddle_certified;
+                result.requires_outer_path_refresh =
+                    !recovery_saddle_certified;
                 result.certified_lower_saddle_advanced =
                     recovery_saddle_certified &&
                     detail::isLowerValidSaddleEnergy(
