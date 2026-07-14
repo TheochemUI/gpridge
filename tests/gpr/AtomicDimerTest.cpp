@@ -2735,6 +2735,8 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     non_descent_dimer.getGPRModel()->setHssvdBackend(true);
     non_descent_dimer.getGPRModel()->setDisableOutputNormalization(true);
     non_descent_dimer.setUseHssvdAnalyticCurvature(true);
+    non_descent_dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
     non_descent_dimer.setAlignmentAbortTol(0.85);
     non_descent_dimer.setPreserveInitialAlignmentReference(true);
     non_descent_dimer.setLeashRelaxWhenClose(true);
