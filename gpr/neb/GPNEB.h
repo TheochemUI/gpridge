@@ -711,6 +711,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+[[nodiscard]] std::vector<int> selectOciHandoffCertificateOracleTargets(
+    int ci_idx, const NEBPath& path,
+    const ActiveLearningSession& session);
+
 [[nodiscard]] std::vector<int> selectOieActivationTripletOracleTargets(
     int ci_candidate_idx, int n_images,
     const std::vector<char>& image_evaluated,
