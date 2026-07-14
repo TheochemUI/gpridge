@@ -677,10 +677,6 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
-[[nodiscard]] bool shouldAcquireOieCandidateHandoverCertificate(
-    bool ci_active, int ci_idx, int candidate_idx, int n_images,
-    bool handover_certified);
-
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config);
