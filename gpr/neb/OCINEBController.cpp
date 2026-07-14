@@ -3044,6 +3044,22 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return detail::shouldBypassOieInnerForHandoff(
                 state, /*accepted_inner_steps=*/0);
         };
+    auto caller_oie_fixed_image = neb_config.oie_fixed_image;
+    neb_cfg_with_hook.oie_fixed_image =
+        [controller, caller_oie_fixed_image](const NEBPath& path,
+                                             int ci_image_idx,
+                                             int outer_iter) {
+            controller->updateStabilityForOuter(
+                static_cast<long>(ci_image_idx), outer_iter);
+            const auto diagnostics = controller->diagnostics();
+            if (diagnostics.force_improving_recovery_active ||
+                diagnostics.trusted_recovery_active) {
+                return ci_image_idx;
+            }
+            return caller_oie_fixed_image
+                       ? caller_oie_fixed_image(path, ci_image_idx, outer_iter)
+                       : -1;
+        };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
         [controller, caller_hook_reject](const NEBPath& path,
