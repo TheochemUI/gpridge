@@ -566,10 +566,10 @@ MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     return gate;
 }
 
-MmfInformationSource selectMmfInformationSource(bool dimer_use_global_gp,
+MmfInformationSource selectMmfInformationSource(bool active_recovery,
                                                 bool image_model_eligible)
 {
-    return !dimer_use_global_gp && image_model_eligible
+    return active_recovery && image_model_eligible
                ? MmfInformationSource::ImageModel
                : MmfInformationSource::GlobalModel;
 }
@@ -3535,10 +3535,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool recovery_image_model_eligible =
                 sess.imageModelEligibleForPrediction(
                     recovery_owner > 0 ? recovery_owner : ci_image_idx);
+            const bool active_recovery =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active);
             const detail::MmfInformationSource mmf_information_source =
                 detail::selectMmfInformationSource(
-                    neb_config.dimer_use_global_gp,
-                    recovery_image_model_eligible);
+                    active_recovery, recovery_image_model_eligible);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
@@ -3605,11 +3609,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     recovery_model_growth_ready, current_chain_certificate,
                     current_saddle_stencil_certificate,
                     ci_is_energy_max);
-            const bool active_recovery =
-                detail::activeMmfRecoveryOwnsClimbingImage(
-                    diagnostics_before_growth
-                        .force_improving_recovery_active,
-                    diagnostics_before_growth.trusted_recovery_active);
             const bool release_recovery_owner =
                 detail::shouldReleaseOieRecoveryForCertifiedHandover(
                     active_recovery, diagnostics_before_growth.info_gate,
@@ -3743,7 +3742,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " info_gate="
                               << mmfInformationGateName(
                                      diagnostics.info_gate)
-                              << " mmf_model="
+                              << " mmf_evidence="
                               << mmfInformationSourceName(
                                      mmf_information_source)
                               << " reject_ci="
@@ -3827,7 +3826,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.uncertified_hook_reject_active
                           << " info_gate="
                           << mmfInformationGateName(diagnostics.info_gate)
-                          << " mmf_model="
+                          << " mmf_evidence="
                           << mmfInformationSourceName(
                                  mmf_information_source)
                           << " reject_ci="
