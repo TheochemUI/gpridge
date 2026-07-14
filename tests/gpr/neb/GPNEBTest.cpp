@@ -717,6 +717,18 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
         /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
         /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051));
+    // Once the exact CI is quiet and its exact adjacent stencil refutes the
+    // MEP, another single-image MMF burst cannot resolve the blocker.
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/14,
+        /*ci_force=*/0.04, /*max_band_force=*/2.8, /*conv_tol=*/0.051,
+        /*max_chain_energy_variance=*/0.0,
+        /*posterior_variance_threshold=*/0.0,
+        /*inner_unc_relative=*/0.0,
+        /*controller_requests_handoff=*/true,
+        /*adjacent_mep_certificate_failed=*/true));
     // Acquisition-idle freeze: oracle_idx<0, force above tol, off stencil.
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/10, /*oracle_idx=*/-1,
