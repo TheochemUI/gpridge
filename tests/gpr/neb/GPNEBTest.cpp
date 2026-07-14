@@ -2706,6 +2706,36 @@ TEST(GPNEBTest, AdjacentMepRecoveryRejectsTrialAboveCertifiedSaddle)
               gpr::neb::detail::MeasuredResidualStepAction::Accept);
 }
 
+TEST(GPNEBTest, AdjacentMepRecoveryRearmPreservesPendingSecantTrial)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, -1.0;
+
+    gpr::neb::detail::AdjacentMepRecoveryState recovery;
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.2));
+    path.image(1).positions(1) += 0.2;
+    ASSERT_TRUE(recovery.stageTrial(path));
+    ASSERT_TRUE(recovery.restoreSource(path));
+    const Eigen::VectorXd pending = recovery.pendingTrialPosition();
+
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.25));
+
+    EXPECT_TRUE(recovery.hasPendingTrial());
+    EXPECT_TRUE(recovery.pendingTrialPosition().isApprox(pending, 0.0));
+    EXPECT_DOUBLE_EQ(recovery.deficit(), 4.0);
+}
+
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
 {
     Eigen::VectorXd init(2), final_state(2);
