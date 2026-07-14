@@ -692,6 +692,9 @@ namespace detail {
     bool local_recovery_owns_replaceable_work,
     bool model_growth_required);
 
+[[nodiscard]] bool shouldAcquireOieOwnerModelGrowth(
+    bool model_growth_required, bool dimer_use_global_gp);
+
 [[nodiscard]] int selectOieRecoveryCandidateCertificateImage(
     int n_images, int recovery_owner, bool model_growth_required,
     int candidate_image, bool candidate_handover_certified);
