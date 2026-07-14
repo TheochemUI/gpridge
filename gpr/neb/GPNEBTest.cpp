@@ -5599,7 +5599,7 @@ TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 {
     auto path = makeHarmonicBand(3);
     std::vector<char> active_images(path.numImages(), 0);
-    active_images[2] = 1;
+    active_images[1] = 1;
     const std::vector<Eigen::VectorXd> initial = {
         path.image(0).positions, path.image(1).positions,
         path.image(2).positions, path.image(3).positions,
@@ -5610,16 +5610,16 @@ TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 
     const Eigen::Index image_dof = objective.imageDof();
     const Eigen::VectorXd force = objective.force();
-    EXPECT_TRUE(force.segment(0, image_dof).isZero(0.0));
-    EXPECT_FALSE(force.segment(image_dof, image_dof).isZero(0.0));
+    EXPECT_FALSE(force.segment(0, image_dof).isZero(0.0));
+    EXPECT_TRUE(force.segment(image_dof, image_dof).isZero(0.0));
     EXPECT_TRUE(force.segment(2 * image_dof, image_dof).isZero(0.0));
 
     const Eigen::VectorXd positions = objective.positions();
     const Eigen::VectorXd step =
         Eigen::VectorXd::Constant(positions.size(), 0.1);
     objective.setPositions(objective.stepPositions(positions, step));
-    EXPECT_TRUE(path.image(1).positions.isApprox(initial[1]));
-    EXPECT_FALSE(path.image(2).positions.isApprox(initial[2]));
+    EXPECT_FALSE(path.image(1).positions.isApprox(initial[1]));
+    EXPECT_TRUE(path.image(2).positions.isApprox(initial[2]));
     EXPECT_TRUE(path.image(3).positions.isApprox(initial[3]));
 }
 
