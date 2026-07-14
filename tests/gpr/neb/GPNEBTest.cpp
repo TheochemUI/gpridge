@@ -9183,6 +9183,14 @@ TEST(OCINEBControllerTest, ExhaustedRecoveryRequestsDataWithoutHoldingGeometry)
         /*trusted_recovery_active=*/true));
     EXPECT_FALSE(shouldHoldOieFixedImage(
         /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/true,
+        /*rejected_recovery_seed=*/true));
+    EXPECT_TRUE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
+        /*trusted_recovery_active=*/true,
+        /*rejected_recovery_seed=*/false));
+    EXPECT_FALSE(shouldHoldOieFixedImage(
+        /*force_improving_recovery_active=*/false,
         /*trusted_recovery_active=*/false));
 }
 

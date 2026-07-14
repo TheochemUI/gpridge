@@ -596,6 +596,10 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] bool shouldHoldOieFixedImage(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
+[[nodiscard]] bool shouldHoldOieFixedImage(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool rejected_recovery_seed);
+
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
