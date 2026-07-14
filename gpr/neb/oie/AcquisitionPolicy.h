@@ -42,6 +42,9 @@ enum class TpeObjective {
 
 [[nodiscard]] const char* tpeObjectiveName(TpeObjective objective) noexcept;
 
+[[nodiscard]] const char* tpeObjectiveLogName(
+    bool evaluated, TpeObjective objective) noexcept;
+
 [[nodiscard]] TpeObjective tpeObjectiveForSaddleState(
     bool ci_active, bool candidate_confident) noexcept;
 
