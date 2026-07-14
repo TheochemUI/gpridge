@@ -428,8 +428,8 @@ public:
      *
      * The OCI-NEB recovery mechanism (Goswami et al.) scans this
      * history for negative-curvature candidate configurations when a
-     * burst terminates without converging to the saddle (alignment
-     * failure or step-budget exhaustion).
+     * burst terminates without converging to the saddle (alignment,
+     * measured-progress, or explicit-budget handback).
      */
     struct DimerPhaseRecord {
         gpr::Coord position;      ///< midpoint coordinates (1 x D)

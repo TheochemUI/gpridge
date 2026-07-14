@@ -284,6 +284,20 @@ const gpr::Coord& selectHssvdModeReference(
     return current_orientation;
 }
 
+DimerOracleProgressAction selectDimerOracleProgressAction(
+    bool path_leashed_recovery, bool oracle_certified,
+    double best_oracle_force, double trial_oracle_force) noexcept
+{
+    if (!path_leashed_recovery || !oracle_certified ||
+        !std::isfinite(best_oracle_force)) {
+        return DimerOracleProgressAction::ContinueBurst;
+    }
+    return std::isfinite(trial_oracle_force) &&
+                   trial_oracle_force < best_oracle_force
+               ? DimerOracleProgressAction::ContinueBurst
+               : DimerOracleProgressAction::RestoreBestAndHandBack;
+}
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -2811,6 +2825,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
+    const bool path_leashed_recovery =
+        hssvd_mode_selection_policy_ ==
+            HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
+        preserve_initial_alignment_reference_;
+    double best_oracle_force = forceNormForConvergence(middle_point);
+    gpr::Observation best_oracle_midpoint = middle_point;
+    gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
         use_hssvd_analytic_curvature_ &&
         !preserve_initial_alignment_reference_;
@@ -2916,6 +2937,32 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        const double trial_oracle_force =
+            forceNormForConvergence(middle_point);
+        const DimerOracleProgressAction oracle_progress_action =
+            selectDimerOracleProgressAction(
+                path_leashed_recovery, midpoint_oracle_certified,
+                best_oracle_force, trial_oracle_force);
+        if (!final_force_converged &&
+            oracle_progress_action ==
+                DimerOracleProgressAction::RestoreBestAndHandBack) {
+            log_man << "True-PES trust handback: measured force "
+                    << trial_oracle_force << " did not improve best force "
+                    << best_oracle_force << " after " << outer_iter + 1
+                    << " phases; restored best oracle midpoint for outer "
+                       "path refresh.\n";
+            middle_point = best_oracle_midpoint;
+            orient = best_oracle_orientation;
+            break;
+        }
+        if (midpoint_oracle_certified &&
+            std::isfinite(trial_oracle_force) &&
+            trial_oracle_force < best_oracle_force) {
+            best_oracle_force = trial_oracle_force;
+            best_oracle_midpoint = middle_point;
+            best_oracle_orientation = orient;
+        }
 
         // Record this phase in the dimer trajectory history. The
         // OCI-NEB recovery mechanism scans this history for the
