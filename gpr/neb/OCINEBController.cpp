@@ -667,6 +667,19 @@ bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
                                           product_energy);
 }
 
+bool isTruePesRecoverySaddleCertified(double true_energy,
+                                      double recovery_force,
+                                      double force_tolerance,
+                                      double reactant_energy,
+                                      double product_energy)
+{
+    return std::isfinite(recovery_force) && recovery_force >= 0.0 &&
+           std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+           recovery_force < force_tolerance &&
+           isTruePesRecoverySaddleEnergyCertified(
+               true_energy, reactant_energy, product_energy);
+}
+
 bool isMmfAdaptiveThresholdSeeded(double current_threshold)
 {
     return std::isfinite(current_threshold) && current_threshold > 0.0;
@@ -2510,8 +2523,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             const bool phase_saddle_certified =
                 true_pes_evidence_certified &&
-                detail::isTruePesRecoverySaddleEnergyCertified(
-                    true_E, reactant_E, product_E);
+                detail::isTruePesRecoverySaddleCertified(
+                    true_E, phase_raw_force, forceTolerance(), reactant_E,
+                    product_E);
             recovery_candidates.push_back(
                 {/*phase=*/h,
                  /*curvature=*/phase.curvature,
