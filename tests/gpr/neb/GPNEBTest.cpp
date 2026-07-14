@@ -8504,6 +8504,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
     using gpr::neb::detail::isOieRecoveryModelGrowthReady;
+    using gpr::neb::detail::isOieRecoveryModelGrowthCertified;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
     using gpr::neb::detail::mmfInformationSourceGrew;
     using gpr::neb::detail::MmfInformationGate;
@@ -8545,6 +8546,32 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(isOieRecoveryModelGrowthReady(
         /*model_growth_requested=*/false, /*ntrain_now=*/53,
         /*ntrain_at_request=*/52));
+
+    EXPECT_TRUE(isOieRecoveryModelGrowthCertified(
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true));
+    EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/false));
+    EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_model_growth_ready=*/false,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true));
+    EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/false,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true));
+    EXPECT_FALSE(isOieRecoveryModelGrowthCertified(
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/false,
+        /*recovery_owner_is_energy_maximum=*/true));
 
     const auto growth_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
