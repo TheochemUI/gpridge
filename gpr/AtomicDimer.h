@@ -187,6 +187,16 @@ enum class DimerOracleProgressAction {
     RestoreBestAndHandBack,
 };
 
+enum class DimerRelaxationTerminationReason {
+    Unspecified,
+    ForceConverged,
+    MeasuredNonDescent,
+    DegenerateProbe,
+    UninformativeRotation,
+    AlignmentLoss,
+    PhaseBudget,
+};
+
 /// A path-leashed recovery burst accepts only strict progress measured on the
 /// true PES. Standalone searches and surrogate-filled phases keep exploring.
 [[nodiscard]] DimerOracleProgressAction selectDimerOracleProgressAction(
@@ -452,6 +462,12 @@ public:
         const noexcept
     {
         return phase_history_;
+    }
+
+    [[nodiscard]] DimerRelaxationTerminationReason
+    getRelaxationTerminationReason() const noexcept
+    {
+        return relaxation_termination_reason_;
     }
 
     /**
@@ -1312,6 +1328,8 @@ private:
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
+    DimerRelaxationTerminationReason relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     double alignment_abort_tol_ = 0.0;
