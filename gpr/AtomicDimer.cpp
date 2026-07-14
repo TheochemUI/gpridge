@@ -2948,6 +2948,37 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             midpoint_oracle_certified &&
             std::isfinite(trial_oracle_force) &&
             trial_oracle_force < best_oracle_force;
+
+        double phase_reference_alignment =
+            std::numeric_limits<double>::quiet_NaN();
+        if (orient.cols() > 0 &&
+            orient.cols() == alignment_reference.cols()) {
+            const double dot =
+                gpr::field::flatDot(orient, alignment_reference);
+            const double norm_product =
+                orient.norm() * alignment_reference.norm();
+            if (std::isfinite(dot) && std::isfinite(norm_product) &&
+                norm_product > 0.0) {
+                phase_reference_alignment = std::abs(dot) / norm_product;
+            }
+        }
+
+        // The history contains every measured phase, including a rejected
+        // non-descent trial. Recovery consumers need its curvature and oracle
+        // certificate even when the live midpoint is restored below.
+        {
+            DimerPhaseRecord rec;
+            rec.position = middle_point.R;
+            rec.gradient = middle_point.G;
+            rec.energy =
+                (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
+            rec.curvature = curvature;
+            rec.reference_alignment = phase_reference_alignment;
+            rec.oracle_certified = midpoint_oracle_certified;
+            rec.measured_descent_certified = measured_descent_certified;
+            phase_history_.push_back(rec);
+        }
+
         const DimerOracleProgressAction oracle_progress_action =
             selectDimerOracleProgressAction(
                 path_leashed_recovery, midpoint_oracle_certified,
@@ -2970,37 +3001,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             best_oracle_force = trial_oracle_force;
             best_oracle_midpoint = middle_point;
             best_oracle_orientation = orient;
-        }
-
-        double phase_reference_alignment =
-            std::numeric_limits<double>::quiet_NaN();
-        if (orient.cols() > 0 &&
-            orient.cols() == alignment_reference.cols()) {
-            const double dot =
-                gpr::field::flatDot(orient, alignment_reference);
-            const double norm_product =
-                orient.norm() * alignment_reference.norm();
-            if (std::isfinite(dot) && std::isfinite(norm_product) &&
-                norm_product > 0.0) {
-                phase_reference_alignment = std::abs(dot) / norm_product;
-            }
-        }
-
-        // Record this phase in the dimer trajectory history. The
-        // OCI-NEB recovery mechanism scans this history for the
-        // most-negative-curvature configuration when a burst ends
-        // without converging to the saddle.
-        {
-            DimerPhaseRecord rec;
-            rec.position = middle_point.R;
-            rec.gradient = middle_point.G;
-            rec.energy =
-                (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
-            rec.curvature = curvature;
-            rec.reference_alignment = phase_reference_alignment;
-            rec.oracle_certified = midpoint_oracle_certified;
-            rec.measured_descent_certified = measured_descent_certified;
-            phase_history_.push_back(rec);
         }
 
         if (final_force_converged) {
