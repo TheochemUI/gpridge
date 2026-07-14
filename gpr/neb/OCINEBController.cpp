@@ -314,20 +314,43 @@ std::string forceOnlyHelpedBelowEndpointDiagnostic(double dimer_final_energy,
 }
 
 std::string trustedRecoveryAdvanceDiagnostic(
-    bool step_budget_termination, int recovery_phase, std::size_t phase_count,
-    double curvature, double recovery_baseline, double recovery_force,
-    double raw_pre_force, double raw_force, double reference_energy,
-    double candidate_energy, double reactant_energy, double product_energy,
-    bool saddle_certified)
+    atmd::DimerRelaxationTerminationReason termination_reason,
+    int recovery_phase, std::size_t phase_count, double curvature,
+    double recovery_baseline, double recovery_force, double raw_pre_force,
+    double raw_force, double reference_energy, double candidate_energy,
+    double reactant_energy, double product_energy, bool saddle_certified)
 {
     const bool lower_valid_energy =
         std::isfinite(reference_energy) && std::isfinite(candidate_energy) &&
         candidate_energy < reference_energy &&
         isTruePesSaddleEnergyCandidate(candidate_energy, reactant_energy,
                                        product_energy);
+    const char* termination = "relaxation handback";
+    switch (termination_reason) {
+        case atmd::DimerRelaxationTerminationReason::ForceConverged:
+            termination = "force-converged termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::MeasuredNonDescent:
+            termination = "true-PES non-descent handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::DegenerateProbe:
+            termination = "degenerate-probe handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::UninformativeRotation:
+            termination = "uninformative-rotation handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::AlignmentLoss:
+            termination = "alignment termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::PhaseBudget:
+            termination = "step-budget termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::Unspecified:
+            break;
+    }
     std::ostringstream os;
-    os << (step_budget_termination ? "step-budget" : "alignment")
-       << " termination, advanced CI to trusted negative-curvature phase "
+    os << termination
+       << ", advanced CI to trusted negative-curvature phase "
        << recovery_phase << "/" << phase_count << " (curv = " << curvature
        << ", recovery force " << recovery_baseline << " -> "
        << recovery_force << ", raw force " << raw_pre_force << " -> "
@@ -2867,8 +2890,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 if (isRank0()) {
                     std::cout << "[ocineb] burst @ outer hook: "
                               << detail::trustedRecoveryAdvanceDiagnostic(
-                                     hit_step_budget, recovery_phase,
-                                     history.size(), best.curvature,
+                                     dimer.getRelaxationTerminationReason(),
+                                     recovery_phase, history.size(),
+                                     best.curvature,
                                      recovery_baseline, recovery_neb_force,
                                      pre_force, best_force,
                                      recovery_reference_energy,
