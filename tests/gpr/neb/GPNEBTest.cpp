@@ -5248,15 +5248,10 @@ TEST(GPNEBTest, OieLocalRecoverySuppressesOnlyWithoutGrowthRequest)
     using gpr::neb::detail::shouldAcquireOieOwnerModelGrowth;
     using gpr::neb::detail::oieLocalRecoverySuppressesReplaceableWork;
 
-    EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/true,
-        /*dimer_use_global_gp=*/true));
     EXPECT_TRUE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/true,
-        /*dimer_use_global_gp=*/false));
+        /*model_growth_required=*/true));
     EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/false,
-        /*dimer_use_global_gp=*/false));
+        /*model_growth_required=*/false));
 
     EXPECT_TRUE(oieLocalRecoverySuppressesReplaceableWork(
         /*local_recovery_owns_replaceable_work=*/true,
@@ -8720,15 +8715,15 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*model_revision_at_request=*/7));
 
     EXPECT_EQ(selectMmfInformationSource(
-                  /*dimer_use_global_gp=*/true,
+                  /*active_recovery=*/false,
                   /*image_model_eligible=*/true),
               MmfInformationSource::GlobalModel);
     EXPECT_EQ(selectMmfInformationSource(
-                  /*dimer_use_global_gp=*/false,
+                  /*active_recovery=*/true,
                   /*image_model_eligible=*/true),
               MmfInformationSource::ImageModel);
     EXPECT_EQ(selectMmfInformationSource(
-                  /*dimer_use_global_gp=*/false,
+                  /*active_recovery=*/true,
                   /*image_model_eligible=*/false),
               MmfInformationSource::GlobalModel);
 
