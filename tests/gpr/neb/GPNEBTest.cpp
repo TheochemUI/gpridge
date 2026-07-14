@@ -3494,6 +3494,65 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(evaluated[3], 1);
 }
 
+TEST(GPNEBTest, OieCurrentObservationStateRequiresTrueTripletForHandover)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = i == 0 || i == path.numImages() - 1;
+        path.image(i).is_climbing = false;
+    }
+    path.image(1).energy = 2.0;
+    path.image(1).evaluated = true;
+    path.image(1).is_climbing = true;
+    path.image(3).energy = 6.0;
+
+    gpr::Observation obs;
+    obs.R.resize(1, 1);
+    obs.R(0, 0) = path.image(3).positions(0);
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = 6.0;
+    obs.G = Eigen::MatrixXd::Zero(1, 1);
+
+    const std::vector<double> variances(path.numImages(), 0.0);
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true,
+        /*posterior_candidate_idx=*/3, /*certified_ci_idx=*/1, variances,
+        /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true);
+
+    EXPECT_EQ(state.ci_idx, 1);
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
+
+    obs.R.conservativeResize(2, 1);
+    obs.R(1, 0) = path.image(2).positions(0);
+    obs.E.conservativeResize(2, 1);
+    obs.E(1, 0) = 4.0;
+    obs.G.conservativeResize(2, 1);
+    obs.G(1, 0) = 0.0;
+    state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true,
+        /*posterior_candidate_idx=*/3, /*certified_ci_idx=*/1, variances,
+        /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true);
+
+    EXPECT_EQ(state.ci_idx, 3);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+}
+
 TEST(GPNEBTest, OieCurrentObservationRestoreUsesCertifiedOuterMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
