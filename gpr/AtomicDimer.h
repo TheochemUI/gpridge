@@ -1151,6 +1151,15 @@ public:
     {
         alignment_abort_tol_ = tol;
     }
+    /// Keep the caller-supplied dimer axis as the alignment reference when
+    /// analytic HS-SVD installs a minimum mode. OCI-NEB enables this because
+    /// its supplied axis is the reaction-path tangent: a minimum mode that
+    /// rotates away from it belongs to a different channel. Standalone dimer
+    /// searches may instead track the first certified HS-SVD mode.
+    void setPreserveInitialAlignmentReference(bool enabled) noexcept
+    {
+        preserve_initial_alignment_reference_ = enabled;
+    }
     /// Likelihood noise floor (sigma_n^2, energy units squared) applied
     /// after every internal hyperparameter refit. The dimer's rows come
     /// from the same oracle as the caller's session GP, so its
@@ -1263,6 +1272,7 @@ private:
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     double alignment_abort_tol_ = 0.0;
+    bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
