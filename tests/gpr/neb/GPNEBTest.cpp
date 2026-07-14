@@ -4249,11 +4249,13 @@ TEST(GPNEBTest, RejectedProposalOracleRowRequiresDurableAdmission)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
         /*rejected_position=*/true,
+        /*posterior_acquisition=*/false,
         /*current_chain_certificate=*/false, /*force_stencil=*/false,
         /*updates_current_path=*/false, /*gradient_norm=*/10.0,
         /*conv_tol=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
         /*rejected_position=*/false,
+        /*posterior_acquisition=*/false,
         /*current_chain_certificate=*/false, /*force_stencil=*/false,
         /*updates_current_path=*/false, /*gradient_norm=*/10.0,
         /*conv_tol=*/0.05));

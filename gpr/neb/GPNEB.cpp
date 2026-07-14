@@ -2532,11 +2532,12 @@ bool shouldSkipOieInnerForPendingAcquisition(
 }
 
 bool shouldForceAdmitOieOracleRow(
-    bool rejected_position, bool current_chain_certificate,
-    bool force_stencil, bool updates_current_path, double gradient_norm,
-    double conv_tol)
+    bool rejected_position, bool posterior_acquisition,
+    bool current_chain_certificate, bool force_stencil,
+    bool updates_current_path, double gradient_norm, double conv_tol)
 {
-    if (rejected_position || current_chain_certificate || force_stencil) {
+    if (rejected_position || posterior_acquisition ||
+        current_chain_certificate || force_stencil) {
         return true;
     }
     return updates_current_path && std::isfinite(conv_tol) && conv_tol > 0.0 &&
@@ -7708,6 +7709,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const bool certificate_row =
                             detail::shouldForceAdmitOieOracleRow(
                                 rejected_position,
+                                oracle_context_batch[k]
+                                    .posterior_acquisition,
                                 oracle_context_batch[k]
                                     .current_chain_certificate,
                                 oracle_context_batch[k].force_stencil,
