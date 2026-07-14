@@ -7498,6 +7498,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_candidate_handover_needs_oracle =
                 !ci_candidate_handover_targets.empty();
             detail::ProposalAcquisitionTarget recovery_model_growth_target;
+            std::size_t recovery_growth_candidate_count = 0;
+            std::size_t recovery_growth_admissible_count = 0;
+            double recovery_growth_variance =
+                std::numeric_limits<double>::quiet_NaN();
+            double recovery_growth_trust_distance =
+                std::numeric_limits<double>::quiet_NaN();
             if (detail::shouldAcquireOieOwnerModelGrowth(
                     fixed_image_lease.model_growth_required) &&
                 recovery_candidate_certificate_image < 0 &&
@@ -7508,15 +7514,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::isolateBandProposalImage(
                         path, measured_proposal, fixed_image);
                 if (!isolated_proposal.empty()) {
-                    Eigen::VectorXd proposed = isolated_proposal[
-                        static_cast<std::size_t>(fixed_image)];
+                    gpr::Observation empty_local_observations;
+                    const gpr::Observation* local_observations =
+                        &empty_local_observations;
                     const gpr::Observation* trust_obs = &training_obs;
                     const gpr::TrustRadius* trust_model = &trust;
-                    if (session && localEligible(fixed_image) &&
+                    if (session &&
                         fixed_image <
                             static_cast<int>(session->image_models.size())) {
                         const auto& local_obs =
                             session->image_models[fixed_image].observations();
+                        local_observations = &local_obs;
                         if (local_obs.R.rows() > 0) {
                             image_trust.setTrainingData(local_obs.R);
                             trust_obs = &local_obs;
@@ -7524,23 +7532,68 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (trust_obs->R.rows() > 0) {
-                        (void)detail::clipImageToOuterTrust(
-                            proposed, *trust_obs, *trust_model,
-                            trust_threshold);
-                        const bool trusted =
-                            detail::isImageWithinTrainingTrust(
+                        const auto candidates =
+                            detail::oieRecoveryGrowthCandidates(
+                                path.image(fixed_image).positions,
+                                isolated_proposal[static_cast<std::size_t>(
+                                    fixed_image)],
+                                *local_observations);
+                        recovery_growth_candidate_count = candidates.size();
+                        std::vector<Eigen::VectorXd> admissible_candidates;
+                        double best_variance =
+                            -std::numeric_limits<double>::infinity();
+                        double best_trust_distance =
+                            -std::numeric_limits<double>::infinity();
+                        for (const Eigen::VectorXd& candidate : candidates) {
+                            Eigen::VectorXd proposed = candidate;
+                            (void)detail::clipImageToOuterTrust(
                                 proposed, *trust_obs, *trust_model,
                                 trust_threshold);
-                        const bool distinct_from_chain =
-                            !detail::positionsCoincide(
-                                proposed,
-                                path.image(fixed_image).positions);
-                        if (trusted && distinct_from_chain &&
-                            !detail::hasPosition(training_obs, proposed)) {
-                            recovery_model_growth_target.image_index =
-                                fixed_image;
-                            recovery_model_growth_target.positions =
-                                std::move(proposed);
+                            const bool trusted =
+                                detail::isImageWithinTrainingTrust(
+                                    proposed, *trust_obs, *trust_model,
+                                    trust_threshold);
+                            const bool distinct_from_chain =
+                                !detail::positionsCoincide(
+                                    proposed,
+                                    path.image(fixed_image).positions);
+                            const bool duplicate_candidate = std::any_of(
+                                admissible_candidates.begin(),
+                                admissible_candidates.end(),
+                                [&](const Eigen::VectorXd& existing) {
+                                    return detail::positionsCoincide(
+                                        existing, proposed);
+                                });
+                            if (!trusted || !distinct_from_chain ||
+                                duplicate_candidate ||
+                                detail::hasPosition(training_obs, proposed)) {
+                                continue;
+                            }
+                            const double variance =
+                                candidatePosteriorVariance(fixed_image,
+                                                           proposed);
+                            const double trust_distance =
+                                trust_model->distanceToTraining(proposed);
+                            if (!std::isfinite(variance) ||
+                                !std::isfinite(trust_distance)) {
+                                continue;
+                            }
+                            admissible_candidates.push_back(proposed);
+                            ++recovery_growth_admissible_count;
+                            if (!recovery_model_growth_target ||
+                                variance > best_variance ||
+                                (variance == best_variance &&
+                                 trust_distance > best_trust_distance)) {
+                                recovery_model_growth_target.image_index =
+                                    fixed_image;
+                                recovery_model_growth_target.positions =
+                                    std::move(proposed);
+                                best_variance = variance;
+                                best_trust_distance = trust_distance;
+                                recovery_growth_variance = variance;
+                                recovery_growth_trust_distance =
+                                    trust_distance;
+                            }
                         }
                     }
                 }
@@ -7834,6 +7887,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << recovery_candidate_certificate_image
                               << " recovery_proposal="
                               << (recovery_model_growth_target ? 1 : 0)
+                              << " recovery_candidates="
+                              << recovery_growth_candidate_count
+                              << " recovery_admissible="
+                              << recovery_growth_admissible_count
+                              << " recovery_variance="
+                              << recovery_growth_variance
+                              << " recovery_trust_distance="
+                              << recovery_growth_trust_distance
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " cand_confident="
