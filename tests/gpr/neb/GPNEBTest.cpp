@@ -5062,6 +5062,21 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
         observed_current));
 }
 
+TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
+{
+    using gpr::neb::detail::shouldDeferOieFixedPointRecovery;
+
+    EXPECT_TRUE(shouldDeferOieFixedPointRecovery(
+        /*local_recovery_owns_replaceable_work=*/true,
+        /*oracle_target_selected=*/false));
+    EXPECT_FALSE(shouldDeferOieFixedPointRecovery(
+        /*local_recovery_owns_replaceable_work=*/true,
+        /*oracle_target_selected=*/true));
+    EXPECT_FALSE(shouldDeferOieFixedPointRecovery(
+        /*local_recovery_owns_replaceable_work=*/false,
+        /*oracle_target_selected=*/false));
+}
+
 TEST(GPNEBTest, OiePosteriorAcquisitionReplacesAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
