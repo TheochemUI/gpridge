@@ -8594,7 +8594,7 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
-    using gpr::neb::detail::isOieRecoveryModelGrowthReady;
+    using gpr::neb::detail::isOieRecoveryOwnerModelGrowthReady;
     using gpr::neb::detail::isOieRecoveryModelGrowthCertified;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
     using gpr::neb::detail::MmfInformationSource;
@@ -8630,31 +8630,15 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*rejected_recovery_seed=*/false,
         MmfInformationGate::AwaitingFirstTrainingGrowth));
 
-    EXPECT_FALSE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true,
-        MmfInformationSource::GlobalModel,
-        /*ntrain_now=*/52, /*ntrain_at_request=*/52,
-        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
-    EXPECT_TRUE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true,
-        MmfInformationSource::GlobalModel,
-        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
-        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
-    EXPECT_FALSE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true,
-        MmfInformationSource::ImageModel,
-        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
-        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
-    EXPECT_TRUE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true,
-        MmfInformationSource::ImageModel,
-        /*ntrain_now=*/52, /*ntrain_at_request=*/52,
-        /*image_revision_now=*/8, /*image_revision_at_request=*/7));
-    EXPECT_FALSE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/false,
-        MmfInformationSource::GlobalModel,
-        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
-        /*image_revision_now=*/8, /*image_revision_at_request=*/7));
+    EXPECT_FALSE(isOieRecoveryOwnerModelGrowthReady(
+        /*model_growth_requested=*/true, /*image_revision_now=*/7,
+        /*image_revision_at_request=*/7));
+    EXPECT_TRUE(isOieRecoveryOwnerModelGrowthReady(
+        /*model_growth_requested=*/true, /*image_revision_now=*/8,
+        /*image_revision_at_request=*/7));
+    EXPECT_FALSE(isOieRecoveryOwnerModelGrowthReady(
+        /*model_growth_requested=*/false, /*image_revision_now=*/8,
+        /*image_revision_at_request=*/7));
 
     EXPECT_TRUE(isOieRecoveryModelGrowthCertified(
         /*recovery_model_growth_ready=*/true,
