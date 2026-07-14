@@ -185,6 +185,12 @@ enum class GPNEBConvergenceStatus {
     ModelNoiseFloor = 2,
 };
 
+struct OieFixedImageLease {
+    int image_index = -1;
+    bool retain_climbing_marker = false;
+    bool model_growth_required = false;
+};
+
 /**
  * @brief Configuration for GP-NEB.
  */
@@ -655,9 +661,19 @@ struct GPNEBConfig {
         std::function<int(const NEBPath& path, int ci_image_idx,
                           int outer_iter)>;
     OieFixedImage oie_fixed_image;
+
+    /// Extended fixed-image ownership for controllers that must preserve the
+    /// climbing marker while requesting one posterior-growth acquisition.
+    using OieFixedImageLeaseProvider = std::function<OieFixedImageLease(
+        const NEBPath& path, int ci_image_idx, int outer_iter)>;
+    OieFixedImageLeaseProvider oie_fixed_image_lease;
 };
 
 namespace detail {
+
+[[nodiscard]] OieFixedImageLease resolveOieFixedImageLease(
+    const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
+    int outer_iter);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path,
@@ -671,6 +687,10 @@ namespace detail {
     int n_images, int local_recovery_image,
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
+
+[[nodiscard]] bool oieLocalRecoverySuppressesReplaceableWork(
+    bool local_recovery_owns_replaceable_work,
+    bool model_growth_required);
 
 [[nodiscard]] bool shouldDeferOieFixedPointRecovery(
     bool local_recovery_owns_replaceable_work,
@@ -948,6 +968,11 @@ void refreshOieClimbingImageMarkerFromPosteriorCandidate(
 [[nodiscard]] OieClimbingImageMarkerRefreshState
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                              GlobalLBFGSOptimizer& optimizer);
+
+[[nodiscard]] OieClimbingImageMarkerRefreshState
+refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
+                                             GlobalLBFGSOptimizer& optimizer,
+                                             int protected_ci_idx);
 
 /// Saddle-bracket eligibility for the best-path restart snapshot: evaluated
 /// interior TRUE energies must place a maximum above both endpoints (force
@@ -1336,7 +1361,8 @@ public:
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0,
-        int local_recovery_image = -1);
+        int local_recovery_image = -1,
+        bool local_recovery_model_growth_required = false);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -1370,6 +1396,7 @@ private:
     const std::vector<double>& per_image_var_;
     double acquisition_noise_floor_ = 0.0;
     int local_recovery_image_ = -1;
+    bool local_recovery_model_growth_required_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
