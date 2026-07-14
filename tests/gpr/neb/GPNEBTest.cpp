@@ -515,6 +515,39 @@ TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
             /*oracle_updates_current_path=*/false));
 }
 
+TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
+{
+    gpr::neb::GPNEBConfig cfg;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*oracle_batch_size=*/3,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+            cfg, gpr::neb::AcquisitionType::TPE,
+            /*oracle_batch_size=*/3,
+            /*selected_imspe_score=*/
+            std::numeric_limits<double>::quiet_NaN(),
+            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+            /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+            cfg, gpr::neb::AcquisitionType::IMSPE,
+            /*oracle_batch_size=*/3, /*selected_imspe_score=*/0.2,
+            /*imspe_chain_trace=*/10.0, /*reinit_hyperparams=*/false,
+            /*frozen_sweep=*/false, /*rejected_proposal=*/false,
+            /*oracle_updates_current_path=*/true));
+}
+
 TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
