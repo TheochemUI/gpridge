@@ -589,6 +589,16 @@ bool forceOnlyHelpedPathCertified(bool helped_angle_certified, double alignment,
     return a >= alignment_cos_tol;
 }
 
+bool shouldSearchMmfRecoveryPortfolio(bool dimer_converged,
+                                      bool helped_ran_away,
+                                      bool helped_path_certified,
+                                      bool found_saddle_mode)
+{
+    if (!found_saddle_mode) return false;
+    if (!dimer_converged) return true;
+    return !helped_ran_away && !helped_path_certified;
+}
+
 bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
                                      double force_tolerance)
 {
@@ -2399,8 +2409,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (!dimerAngleCertified &&
          (helped_below_endpoints ||
           (helped_descended_below_seed && !helped_force_improves)));
-    // The basin guard handles uncertified path modes while the EMD angle-cert
-    // override handles false-TS excursions.
+    const bool search_recovery_portfolio =
+        detail::shouldSearchMmfRecoveryPortfolio(
+            dimer.getConverged(), helped_ran_away, helpedPathCertified,
+            found_saddle_mode);
+    // The recovery portfolio retains measured evidence from uncertified path
+    // modes; the basin and displacement guards reject invalid handbacks.
 
     if (dimer.getConverged() && !helped_ran_away &&
         !helped_wrong_mode) {
@@ -2436,7 +2450,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << (result.min_mode_angle_certified ? 1 : 0) << ")"
                       << std::endl;
         }
-    } else if (dimer.getConverged() && !helped_ran_away && helped_wrong_mode) {
+    } else if (dimer.getConverged() && !helped_ran_away &&
+               helped_wrong_mode && !search_recovery_portfolio) {
         // Force-converged on a poorly-aligned min-mode: side saddle below an
         // endpoint, or seed-relative descent without force progress. Reject
         // and restore the band-placed CI; do not certify convergence or
@@ -2517,11 +2532,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << best_curv << "), restored CI position" << std::endl;
         }
     } else {
-        // Alignment failure or step-budget exhaustion: recover through the
-        // negative-curvature phase that gives the largest accepted force
-        // improvement under true-PES certificates. Curvature is the
-        // saddle-mode filter; acceptance uses true oracle E/F, not dimer-
-        // internal energies alone (Baker 05: all phases uncertified_lower).
+        // Alignment failure, path-uncertified force convergence, or
+        // step-budget exhaustion recovers through the negative-curvature
+        // phase with the strongest accepted true-PES evidence. A recovery
+        // handback advances the chain without declaring terminal convergence.
         std::vector<detail::MmfRecoveryCandidate> recovery_candidates;
         recovery_candidates.reserve(history.size());
         // Cache true-oracle (E, G) per accepted phase for handback commit.
