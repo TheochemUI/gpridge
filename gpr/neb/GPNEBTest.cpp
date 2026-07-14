@@ -1312,6 +1312,20 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
               -1);
 }
 
+TEST(GPNEBTest, OieCurrentChainPriorityReturnsBindingAdjacentMepImage)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/5,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/5, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/3.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/false,
+                  /*chain_certificate_idx=*/6),
+              6);
+}
+
 TEST(GPNEBTest, OieActivationTripletOracleTargetsCompleteCandidateStencil)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
@@ -1748,6 +1762,52 @@ TEST(GPNEBTest, OieHookConvergenceAllowsMissingAdjacentMepEvidence)
     EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
         path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
         /*mep_force_tol=*/0.05));
+}
+
+TEST(GPNEBTest, OieAdjacentMepRecoverySelectsLargestExactResidual)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).gradient << 0.0, 0.12;
+    path.image(3).gradient << 0.0, 0.21;
+
+    EXPECT_NEAR(gpr::neb::detail::ciPerpendicularForceResidual(path, 1),
+                0.12, 1e-15);
+    EXPECT_EQ(
+        gpr::neb::detail::selectLargestFailingCiAdjacentPerpendicularForce(
+            path, /*ci_idx=*/2, /*force_tol=*/0.05),
+        3);
+}
+
+TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(1).gradient << 0.0, 0.04;
+    path.image(3).gradient << 0.0, 0.05;
+    EXPECT_EQ(
+        gpr::neb::detail::selectLargestFailingCiAdjacentPerpendicularForce(
+            path, /*ci_idx=*/2, /*force_tol=*/0.051),
+        -1);
+
+    path.image(3).evaluated = false;
+    path.image(3).gradient << 0.0, 0.50;
+    EXPECT_EQ(
+        gpr::neb::detail::selectLargestFailingCiAdjacentPerpendicularForce(
+            path, /*ci_idx=*/2, /*force_tol=*/0.051),
+        -1);
 }
 
 TEST(GPNEBTest, OieHookAcceptanceRequiresMepCertificate)
