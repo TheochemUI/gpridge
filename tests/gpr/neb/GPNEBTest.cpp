@@ -11247,6 +11247,40 @@ TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
                                                   1e-12));
 }
 
+TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
+{
+    Eigen::VectorXd source(1);
+    source << 0.0;
+    Eigen::VectorXd measured_proposal(1);
+    measured_proposal << 1.0;
+    gpr::Observation local_observations;
+    local_observations.R.resize(3, 1);
+    local_observations.R << 0.0, 1.0, 1.0;
+
+    const auto candidates = gpr::neb::detail::oieRecoveryGrowthCandidates(
+        source, measured_proposal, local_observations);
+
+    ASSERT_EQ(candidates.size(), 3U);
+    EXPECT_TRUE(candidates[0].isApprox(measured_proposal, 1e-12));
+    EXPECT_NEAR(candidates[1](0), -1.0, 1e-12);
+    EXPECT_NEAR(candidates[2](0), 2.0, 1e-12);
+}
+
+TEST(GPNEBTest, RecoveryGrowthCandidatesRejectDegenerateSteps)
+{
+    Eigen::VectorXd source = Eigen::VectorXd::Zero(2);
+    gpr::Observation local_observations;
+    local_observations.R.resize(1, 2);
+    local_observations.R.setZero();
+
+    EXPECT_TRUE(gpr::neb::detail::oieRecoveryGrowthCandidates(
+                    source, source, local_observations)
+                    .empty());
+    EXPECT_TRUE(gpr::neb::detail::oieRecoveryGrowthCandidates(
+                    source, Eigen::VectorXd::Zero(1), local_observations)
+                    .empty());
+}
+
 TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMeasuredBandCandidate(
