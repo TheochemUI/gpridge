@@ -203,6 +203,23 @@ def test_run_guide_argv_exposes_independent_reparameterization_controls(monkeypa
         assert argv[hook_flag + 1] == "true"
 
 
+def test_run_guide_argv_exposes_mmf_seed_displacement(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/petmad.pt"),
+            mmf_perturb=0.0,
+        )
+
+        perturb_flag = argv.index("--mmf-perturb")
+        assert argv[perturb_flag + 1] == "0.0"
+        assert "mmf_perturb" in baker.GprnBakerNebTask.optional_params
+
+
 def test_select_baker_labels_validates_focused_campaign(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
