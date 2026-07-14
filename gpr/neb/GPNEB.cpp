@@ -2777,20 +2777,50 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
+                                             int candidate_idx)
+{
+    if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
+        return false;
+    }
+    const auto& candidate = path.image(candidate_idx);
+    const auto& left = path.image(candidate_idx - 1);
+    const auto& right = path.image(candidate_idx + 1);
+    if (!candidate.evaluated || !left.evaluated || !right.evaluated ||
+        !std::isfinite(candidate.energy) || !std::isfinite(left.energy) ||
+        !std::isfinite(right.energy)) {
+        return false;
+    }
+    return candidate.energy > left.energy && candidate.energy > right.energy &&
+           isTruePesSaddleEnergyCandidate(
+               candidate.energy, path.image(0).energy,
+               path.image(path.numImages() - 1).energy);
+}
+
 OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
-    std::vector<char>& image_evaluated)
+    std::vector<char>& image_evaluated,
+    bool require_true_handover_certificate)
 {
     OieCurrentObservationState state;
     state.restored_current_observations = restoreObservedImagesAndRefreshForces(
         obs, path, image_observed_current, image_evaluated);
     if (ci_active) {
+        int refresh_candidate_idx = posterior_candidate_idx;
+        const bool candidate_changes_marker =
+            certified_ci_idx > 0 &&
+            posterior_candidate_idx != certified_ci_idx;
+        if (require_true_handover_certificate && candidate_changes_marker &&
+            !hasTrueClimbingImageHandoverCertificate(
+                path, posterior_candidate_idx)) {
+            refresh_candidate_idx = certified_ci_idx;
+        }
         refreshOieClimbingImageMarkerFromPosteriorCandidate(
-            ci_active, path, posterior_candidate_idx,
+            ci_active, path, refresh_candidate_idx,
             posterior_energy_variance, confidence_width, variance_ceiling,
             certified_ci_idx);
         path.computeNEBForces();
@@ -6962,7 +6992,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     training_obs, path, ci_active, ci_candidate_idx,
                     certified_ci_idx_at_outer_start, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
-                    image_observed_current, image_evaluated);
+                    image_observed_current, image_evaluated,
+                    /*require_true_handover_certificate=*/true);
             int ci_idx = current_observation_state.ci_idx;
             if (session &&
                 detail::activateOracleTransitionFocalClimbingImage(
@@ -7137,9 +7168,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<int>(image_observed_current.size()) &&
                 image_observed_current[static_cast<std::size_t>(
                     ci_candidate_idx)];
+            const bool ci_candidate_handover_certified =
+                detail::hasTrueClimbingImageHandoverCertificate(
+                    path, ci_candidate_idx);
+            std::vector<int> ci_candidate_handover_targets;
+            if (ci_active && ci_candidate_idx != ci_idx &&
+                ci_candidate_posterior_confident &&
+                !ci_candidate_handover_certified) {
+                ci_candidate_handover_targets = session
+                    ? detail::selectOciHandoffCertificateOracleTargets(
+                          ci_candidate_idx, path, *session)
+                    : detail::selectOciHandoffStencilOracleTargets(
+                          ci_candidate_idx, path.numImages(), image_evaluated,
+                          image_observed_current);
+            }
             const bool ci_candidate_handover_needs_oracle =
-                ci_active && ci_candidate_idx != ci_idx &&
-                ci_candidate_posterior_confident && !ci_candidate_observed;
+                !ci_candidate_handover_targets.empty();
             if (ci_active && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 const double candidate_force =
@@ -7188,7 +7232,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_activation_priority_idx, ci_certificate_deficit,
+                    ci_candidate_handover_needs_oracle
+                        ? ci_candidate_handover_targets.front()
+                        : ci_activation_priority_idx,
+                    ci_certificate_deficit,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle);
@@ -7361,6 +7408,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << ci_candidate_posterior_confident
                               << " cand_observed="
                               << ci_candidate_observed
+                              << " handover_cert="
+                              << ci_candidate_handover_certified
+                              << " handover_targets="
+                              << ci_candidate_handover_targets.size()
                               << " ci_deficit=" << ci_certificate_deficit
                               << " chain_deficit="
                               << current_chain_certificate_deficit
@@ -7459,6 +7510,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        /*current_chain_certificate=*/true,
                                        /*force_stencil=*/true);
                 }
+            }
+            for (const int stencil_idx: ci_candidate_handover_targets) {
+                appendOracleTarget(stencil_idx,
+                                   path.image(stencil_idx).positions,
+                                   /*rejected_position=*/false,
+                                   /*force_quality=*/true,
+                                   /*posterior_acquisition=*/false,
+                                   /*current_chain_certificate=*/true,
+                                   /*force_stencil=*/true);
             }
             if (detail::shouldExpandOciHandoffStencil(
                     ci_active, saddle_handoff_needs_ci_oracle,
@@ -7731,8 +7791,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int ci_marker_before_refit =
                 detail::activeClimbingMarkerIndex(path);
             (void)refreshGpPath(/*preserve_evaluated=*/true);
+            const int ci_candidate_after_refit =
+                ci_marker_before_refit > 0 &&
+                        ci_candidate_idx != ci_marker_before_refit &&
+                        !detail::hasTrueClimbingImageHandoverCertificate(
+                            path, ci_candidate_idx)
+                    ? ci_marker_before_refit
+                    : ci_candidate_idx;
             detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
-                ci_active, path, ci_candidate_idx, per_image_var,
+                ci_active, path, ci_candidate_after_refit, per_image_var,
                 config.ucb_kappa, uncertainty_threshold,
                 ci_marker_before_refit);
             const bool measured_anchor_improved_after_refit =
