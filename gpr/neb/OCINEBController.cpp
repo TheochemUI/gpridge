@@ -928,16 +928,9 @@ bool isOieAcquisitionQuietForMmf(double max_chain_energy_variance,
 bool hasCurrentOciSaddleStencilCertificate(
     const ActiveLearningSession& session, const NEBPath& path, int ci_idx)
 {
-    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
-    const int first = std::max(1, ci_idx - 1);
-    const int last = std::min(path.numImages() - 2, ci_idx + 1);
-    for (int image_idx = first; image_idx <= last; ++image_idx) {
-        if (!session.hasCurrentChainCertificate(
-                image_idx, path.image(image_idx).positions)) {
-            return false;
-        }
-    }
-    return true;
+    return ci_idx > 0 && ci_idx < path.numImages() - 1 &&
+           selectOciHandoffCertificateOracleTargets(ci_idx, path, session)
+               .empty();
 }
 
 bool isOracleTransitionFocalHandoff(
