@@ -550,6 +550,13 @@ MMFRunResult continueImmediateOciRecovery(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
     long climbing_image);
 
+/// MMF recovery owns both the climbing-image geometry and the exact saddle
+/// data needed to continue from that geometry.
+[[nodiscard]] bool mmfRecoveryOwnsClimbingImage(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image);
+
 /// MMF owns the climbing image while recovery is active or while a rejected
 /// recovery portfolio remains scoped to that image. OIE can still relax and
 /// acquire around the fixed saddle candidate.
