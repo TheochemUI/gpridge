@@ -2222,6 +2222,11 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
     force_tol_ = force_tol;
     source_residual_ = source_residual;
     ci_position_ = path.image(ci_idx).positions;
+    source_path_positions_.reserve(
+        static_cast<std::size_t>(path.numImages()));
+    for (int i = 0; i < path.numImages(); ++i) {
+        source_path_positions_.push_back(path.image(i).positions);
+    }
     source_image_ = source;
     source_perpendicular_force_ = std::move(source_force);
     return true;
@@ -2234,6 +2239,7 @@ void AdjacentMepRecoveryState::clear() noexcept
     force_tol_ = 0.0;
     source_residual_ = std::numeric_limits<double>::quiet_NaN();
     ci_position_.resize(0);
+    source_path_positions_.clear();
     source_image_ = Image{};
     source_perpendicular_force_.resize(0);
     pending_trial_position_.resize(0);
@@ -2299,8 +2305,23 @@ bool AdjacentMepRecoveryState::backtrackPendingTrial(double fraction)
 bool AdjacentMepRecoveryState::restoreSource(NEBPath& path) const
 {
     if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
-        source_image_.positions.size() == 0) {
+        source_image_.positions.size() == 0 ||
+        source_path_positions_.size() !=
+            static_cast<std::size_t>(path.numImages())) {
         return false;
+    }
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (source_path_positions_[static_cast<std::size_t>(i)].size() !=
+            path.image(i).positions.size()) {
+            return false;
+        }
+    }
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).positions =
+            source_path_positions_[static_cast<std::size_t>(i)];
+        if (i > 0 && i < path.numImages() - 1 && i != target_idx_) {
+            path.image(i).evaluated = false;
+        }
     }
     Image& target = path.image(target_idx_);
     target.positions = source_image_.positions;
@@ -6076,6 +6097,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_reparam_source_signature.resize(0);
                 }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
+            if (adjacent_mep_recovery.hasPendingTrial()) {
+                (void)adjacent_mep_recovery.restoreSource(path);
+            }
             if (!pending_fixed_point_candidate_positions.empty()) {
                 const Eigen::VectorXd current_signature =
                     interiorPositionSignature();
