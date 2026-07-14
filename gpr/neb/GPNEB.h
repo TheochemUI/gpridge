@@ -1461,7 +1461,8 @@ struct OieClimbingImageActivationState {
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated,
-    bool require_true_handover_certificate = false);
+    bool require_true_handover_certificate = false,
+    int protected_ci_idx = -1);
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,

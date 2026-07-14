@@ -2935,17 +2935,25 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated,
-    bool require_true_handover_certificate)
+    bool require_true_handover_certificate, int protected_ci_idx)
 {
     OieCurrentObservationState state;
     state.restored_current_observations = restoreObservedImagesAndRefreshForces(
         obs, path, image_observed_current, image_evaluated);
     if (ci_active) {
         int refresh_candidate_idx = posterior_candidate_idx;
+        int refresh_previous_idx = certified_ci_idx;
+        const bool retain_protected_ci =
+            protected_ci_idx > 0 &&
+            protected_ci_idx < path.numImages() - 1;
         const bool candidate_changes_marker =
             certified_ci_idx > 0 &&
             posterior_candidate_idx != certified_ci_idx;
-        if (require_true_handover_certificate && candidate_changes_marker &&
+        if (retain_protected_ci) {
+            refresh_candidate_idx = protected_ci_idx;
+            refresh_previous_idx = protected_ci_idx;
+        } else if (require_true_handover_certificate &&
+                   candidate_changes_marker &&
             !hasTrueClimbingImageHandoverCertificate(
                 path, posterior_candidate_idx)) {
             refresh_candidate_idx = certified_ci_idx;
@@ -2953,7 +2961,7 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
         refreshOieClimbingImageMarkerFromPosteriorCandidate(
             ci_active, path, refresh_candidate_idx,
             posterior_energy_variance, confidence_width, variance_ceiling,
-            certified_ci_idx);
+            refresh_previous_idx);
         path.computeNEBForces();
     }
     state.ci_idx =
@@ -5976,6 +5984,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::resolveOieFixedImageLease(config, path, oie_ci_idx,
                                                   outer);
             const int fixed_image = fixed_image_lease.image_index;
+            const int protected_oie_ci_idx =
+                fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
             if (fixed_image != active_oie_fixed_image) {
                 band_optimizer.reset();
                 active_oie_fixed_image = fixed_image;
@@ -6040,9 +6050,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
                 (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
-                    ci_active, path, band_optimizer,
-                    fixed_image_lease.retain_climbing_marker ? fixed_image
-                                                            : -1);
+                    ci_active, path, band_optimizer, protected_oie_ci_idx);
                 path.computeNEBForces();
                 {
                     // The CI's inverted tangent force poisons every
@@ -7177,9 +7185,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     certified_ci_idx_at_outer_start, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
                     image_observed_current, image_evaluated,
-                    /*require_true_handover_certificate=*/true);
+                    /*require_true_handover_certificate=*/true,
+                    protected_oie_ci_idx);
             int ci_idx = current_observation_state.ci_idx;
-            if (session &&
+            if (protected_oie_ci_idx < 1 && session &&
                 detail::activateOracleTransitionFocalClimbingImage(
                     config, path, *session, outer)) {
                 ci_active = true;
@@ -7214,9 +7223,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_true_activation_force, f0_baseline,
                     ci_candidate_variance, per_image_var, config.ucb_kappa,
                     uncertainty_threshold,
-                    transition_focal_handoff
-                        ? config.oracle_transition_focal_image
-                        : -1);
+                    protected_oie_ci_idx > 0
+                        ? protected_oie_ci_idx
+                        : transition_focal_handoff
+                              ? config.oracle_transition_focal_image
+                              : -1);
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
@@ -8032,16 +8043,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::activeClimbingMarkerIndex(path);
             (void)refreshGpPath(/*preserve_evaluated=*/true);
             const int ci_candidate_after_refit =
-                ci_marker_before_refit > 0 &&
+                protected_oie_ci_idx > 0
+                    ? protected_oie_ci_idx
+                    : ci_marker_before_refit > 0 &&
                         ci_candidate_idx != ci_marker_before_refit &&
                         !detail::hasTrueClimbingImageHandoverCertificate(
                             path, ci_candidate_idx)
-                    ? ci_marker_before_refit
-                    : ci_candidate_idx;
+                          ? ci_marker_before_refit
+                          : ci_candidate_idx;
             detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
                 ci_active, path, ci_candidate_after_refit, per_image_var,
                 config.ucb_kappa, uncertainty_threshold,
-                ci_marker_before_refit);
+                protected_oie_ci_idx > 0 ? protected_oie_ci_idx
+                                         : ci_marker_before_refit);
             const bool measured_anchor_improved_after_refit =
                 updateMeasuredAnchor();
             if (detail::shouldProtectMeasuredProposalRestart(
@@ -8122,9 +8136,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config, path, ci_active, outer, ci_activation_oracle_force,
                     f0_baseline, ci_candidate_variance, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
-                    transition_focal_handoff
-                        ? config.oracle_transition_focal_image
-                        : -1);
+                    protected_oie_ci_idx > 0
+                        ? protected_oie_ci_idx
+                        : transition_focal_handoff
+                              ? config.oracle_transition_focal_image
+                              : -1);
             ci_active = post_oracle_activation_state.ci_active;
             ci_idx = post_oracle_activation_state.ci_idx;
             if (!ci_was_active && ci_active) {
