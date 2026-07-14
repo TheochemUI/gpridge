@@ -335,6 +335,39 @@ int resolveOieFixedImage(const GPNEBConfig& config, const NEBPath& path,
                : -1;
 }
 
+int resolveOieLocalRecoveryImage(int fixed_image, int ci_candidate_idx,
+                                 bool ci_candidate_posterior_confident)
+{
+    return fixed_image > 0 && fixed_image == ci_candidate_idx &&
+                   ci_candidate_posterior_confident
+               ? fixed_image
+               : -1;
+}
+
+bool oieLocalRecoveryOwnsReplaceableWork(
+    int n_images, int local_recovery_image,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current)
+{
+    if (local_recovery_image <= 0 ||
+        local_recovery_image >= n_images - 1) {
+        return false;
+    }
+    const auto has_current_data = [local_recovery_image](
+                                      const std::vector<char>& mask) {
+        return local_recovery_image < static_cast<int>(mask.size()) &&
+               mask[static_cast<std::size_t>(local_recovery_image)] != 0;
+    };
+    return has_current_data(image_evaluated) ||
+           has_current_data(image_observed_current);
+}
+
+bool shouldDeferOieFixedPointRecovery(
+    bool local_recovery_owns_replaceable_work, bool oracle_target_selected)
+{
+    return local_recovery_owns_replaceable_work && !oracle_target_selected;
+}
+
 bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
 {
     return threshold > 0.0 && std::isfinite(threshold) && max_variance > 0.0 &&
@@ -3300,8 +3333,9 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // hook consumes the current certificate. Unrelated posterior sampling can
     // change the fitted saddle identity before that hook runs. Missing
     // current-chain data and rejected proposals retain their higher priority.
-    if (isInterior(local_recovery_image_) &&
-        hasTrueCurrentOracleData(local_recovery_image_)) {
+    if (oieLocalRecoveryOwnsReplaceableWork(
+            n_images_, local_recovery_image_, image_evaluated_,
+            image_observed_current_)) {
         return decision(-1, OieOracleSelectionArm::None);
     }
 
@@ -7341,15 +7375,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle);
+            const int local_recovery_image =
+                detail::resolveOieLocalRecoveryImage(
+                    fixed_image, ci_candidate_idx,
+                    ci_candidate_posterior_confident);
             const bool local_recovery_acquisition_hold =
-                fixed_image >= 1 && fixed_image == ci_candidate_idx &&
-                ci_candidate_posterior_confident;
+                local_recovery_image >= 1;
+            const bool local_recovery_owns_replaceable_work =
+                detail::oieLocalRecoveryOwnsReplaceableWork(
+                    path.numImages(), local_recovery_image, image_evaluated,
+                    image_observed_current);
             const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 std::max(0.0, gp.getSigma2()),
-                local_recovery_acquisition_hold ? fixed_image : -1);
+                local_recovery_image);
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
@@ -7525,6 +7566,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      local_oracle_decision.arm)
                               << " recovery_hold="
                               << local_recovery_acquisition_hold
+                              << " recovery_owns="
+                              << local_recovery_owns_replaceable_work
+                              << " recovery_image=" << local_recovery_image
                               << " ci_marker=" << ci_idx
                               << " ci_cand=" << ci_candidate_idx
                               << " cand_confident="
@@ -9329,6 +9373,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 << " acquisition at image "
                                 << pending_fixed_point_acquisition.image_index
                                 << std::endl;
+                        }
+                        continue;
+                    }
+                    if (detail::shouldDeferOieFixedPointRecovery(
+                            local_recovery_owns_replaceable_work,
+                            oracle_performed)) {
+                        if (config.verbose && log_rank == 0) {
+                            std::cout
+                                << "[gp_oie] outer=" << outer
+                                << " fixed-point: local recovery owns image "
+                                << local_recovery_image << std::endl;
                         }
                         continue;
                     }
