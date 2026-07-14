@@ -324,6 +324,17 @@ bool oracleContextRequestsAdaptiveSo3(
 
 namespace detail {
 
+int resolveOieFixedImage(const GPNEBConfig& config, const NEBPath& path,
+                         int ci_image_idx, int outer_iter)
+{
+    if (!config.oie_fixed_image) return -1;
+    const int image_index =
+        config.oie_fixed_image(path, ci_image_idx, outer_iter);
+    return image_index > 0 && image_index < path.numImages() - 1
+               ? image_index
+               : -1;
+}
+
 bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
 {
     return threshold > 0.0 && std::isfinite(threshold) && max_variance > 0.0 &&
@@ -3272,8 +3283,12 @@ Eigen::VectorXd GlobalLBFGSObjective::limitMotion(const Eigen::VectorXd& step,
 }
 
 NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
-                                   NEBBandObjectiveGeodesicOptions geodesic)
-    : path_(path), refresh_(std::move(refresh)), geodesic_(std::move(geodesic))
+                                   NEBBandObjectiveGeodesicOptions geodesic,
+                                   int fixed_image_index)
+    : path_(path),
+      refresh_(std::move(refresh)),
+      geodesic_(std::move(geodesic)),
+      fixed_image_index_(fixed_image_index)
 {
 }
 
@@ -3300,6 +3315,12 @@ Eigen::VectorXd NEBBandObjective::force() const
         f.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
             path_.nebForce(i);
     }
+    if (fixed_image_index_ > 0 &&
+        fixed_image_index_ < path_.numImages() - 1) {
+        f.segment(static_cast<Eigen::Index>(fixed_image_index_ - 1) * per,
+                  per)
+            .setZero();
+    }
     // The NEB force combines perpendicular PES force with tangential spring
     // force. Internal coordinates constrain and retract trial steps in
     // stepPositions(); force-space preconditioning would alter NEB fixed
@@ -3319,6 +3340,7 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
         return;
     }
     for (int i = 1; i < path_.numImages() - 1; ++i) {
+        if (i == fixed_image_index_) continue;
         path_.image(i).positions = canonical_positions.segment(
             static_cast<Eigen::Index>(i - 1) * per, per);
         path_.image(i).evaluated = false;
@@ -3419,6 +3441,19 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
+    const auto preserve_fixed_image = [&](Eigen::VectorXd trial) {
+        const Eigen::Index per = imageDof();
+        if (fixed_image_index_ > 0 &&
+            fixed_image_index_ < path_.numImages() - 1 && per > 0 &&
+            trial.size() == positions.size()) {
+            const Eigen::Index offset =
+                static_cast<Eigen::Index>(fixed_image_index_ - 1) * per;
+            if (offset >= 0 && offset + per <= trial.size()) {
+                trial.segment(offset, per) = positions.segment(offset, per);
+            }
+        }
+        return trial;
+    };
     // Internal-coordinate constrained step (Sella
     // restricted_step.MaxInternalStep
     // + retraction). Limits the per-image step so the largest linearised
@@ -3447,13 +3482,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         geodesic_.min_distance_ratio_limit < 1.0 && geodesic_.n_atoms > 1;
 
     if (!geodesic_.enabled && !constrained_step && !min_distance_capped) {
-        return positions + step;
+        return preserve_fixed_image(positions + step);
     }
-    if (positions.size() != step.size()) return positions + step;
+    if (positions.size() != step.size())
+        return preserve_fixed_image(positions + step);
     const Eigen::Index per = imageDof();
     if (per <= 0 || per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
         positions.size() % per != 0) {
-        return positions + step;
+        return preserve_fixed_image(positions + step);
     }
 
     Eigen::VectorXd trial(positions.size());
@@ -3533,11 +3569,11 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
             }
         }
     } catch (const std::invalid_argument&) {
-        return positions + step;
+        return preserve_fixed_image(positions + step);
     } catch (const std::runtime_error&) {
-        return positions + step;
+        return preserve_fixed_image(positions + step);
     }
-    return trial.allFinite() ? trial : positions + step;
+    return preserve_fixed_image(trial.allFinite() ? trial : positions + step);
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -5014,6 +5050,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
+        int active_oie_fixed_image = -1;
         // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
         // radius: the NEB force (spring + tangent projection) is
         // non-conservative, so no merit function exists to drive a
@@ -5899,8 +5936,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             geodesic_options.min_distance_ratio_limit =
                 config.trust_ratio_at_limit;
+            const int oie_ci_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
+            const int fixed_image = detail::resolveOieFixedImage(
+                config, path, oie_ci_idx, outer);
+            if (fixed_image != active_oie_fixed_image) {
+                band_optimizer.reset();
+                active_oie_fixed_image = fixed_image;
+                if (config.verbose && isRank0()) {
+                    std::cout << "[gp_oie] fixed-image lease outer=" << outer
+                              << " image=" << fixed_image << std::endl;
+                }
+            }
             detail::NEBBandObjective band_objective(
-                path, refreshAllGpPath, std::move(geodesic_options));
+                path, refreshAllGpPath, std::move(geodesic_options),
+                fixed_image);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
                 pending_fixed_point_acquisition;
             const bool skip_inner_for_pending_acquisition =
