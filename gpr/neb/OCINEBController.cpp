@@ -17,6 +17,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
+#include "gpr/neb/oie/AcquisitionPolicy.h"
 
 namespace gpr {
 namespace neb {
@@ -580,22 +581,6 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
     // certificate. The decision is invariant to energy zero shifts and
     // positive energy-unit rescaling.
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
-    const auto challenger_probability =
-        [](double mean_i, double var_i, double mean_j, double var_j) -> double {
-        if (!std::isfinite(mean_i) || !std::isfinite(mean_j) ||
-            !std::isfinite(var_i) || !std::isfinite(var_j) || var_i < 0.0 ||
-            var_j < 0.0) {
-            return std::numeric_limits<double>::infinity();
-        }
-        const double var_diff = var_i + var_j;
-        if (!(var_diff > 0.0)) {
-            if (mean_j > mean_i) return 1.0;
-            if (mean_j < mean_i) return 0.0;
-            return 0.5;
-        }
-        const double z = (mean_i - mean_j) / std::sqrt(var_diff);
-        return 0.5 * std::erfc(z / std::sqrt(2.0));
-    };
     const auto posterior_risk = [&](int idx) -> double {
         if (idx <= 0 || idx >= path.numImages() - 1) {
             return std::numeric_limits<double>::infinity();
@@ -610,8 +595,8 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
         for (int j = 1; j < path.numImages() - 1; ++j) {
             if (j == idx) continue;
             const auto& image_j = path.image(j);
-            const double p = challenger_probability(e_i, v_i, image_j.energy,
-                                                    image_j.posterior_variance);
+            const double p = oie::gaussianExceedanceProbability(
+                e_i, v_i, image_j.energy, image_j.posterior_variance);
             if (!std::isfinite(p)) return p;
             risk += p;
         }

@@ -212,6 +212,48 @@ double ucbBeta(int outer_iter, int n_candidates)
     return std::sqrt(std::max(beta, 0.0));
 }
 
+const char* tpeObjectiveName(TpeObjective objective) noexcept
+{
+    switch (objective) {
+        case TpeObjective::ForceAccuracy:
+            return "force";
+        case TpeObjective::SaddleIdentity:
+            return "saddle_identity";
+    }
+    return "unknown";
+}
+
+TpeObjective tpeObjectiveForSaddleState(bool ci_active,
+                                        bool candidate_confident) noexcept
+{
+    return ci_active && !candidate_confident
+               ? TpeObjective::SaddleIdentity
+               : TpeObjective::ForceAccuracy;
+}
+
+double gaussianExceedanceProbability(double reference_mean,
+                                     double reference_variance,
+                                     double challenger_mean,
+                                     double challenger_variance)
+{
+    if (!std::isfinite(reference_mean) || !std::isfinite(challenger_mean) ||
+        !std::isfinite(reference_variance) ||
+        !std::isfinite(challenger_variance) || reference_variance < 0.0 ||
+        challenger_variance < 0.0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double difference_variance =
+        reference_variance + challenger_variance;
+    if (!(difference_variance > 0.0)) {
+        if (challenger_mean > reference_mean) return 1.0;
+        if (challenger_mean < reference_mean) return 0.0;
+        return 0.5;
+    }
+    const double z =
+        (reference_mean - challenger_mean) / std::sqrt(difference_variance);
+    return 0.5 * std::erfc(z / std::sqrt(2.0));
+}
+
 bool saddleExists(const std::vector<double>& energies)
 {
     const std::vector<double> interior = interiorOf(energies);
@@ -293,6 +335,46 @@ std::vector<double> oieUtility(
     return util;
 }
 
+std::vector<double> saddleIdentityUtility(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance)
+{
+    const std::vector<double> e_int = interiorOf(energies);
+    const std::vector<double> ev_int = interiorOf(posterior_energy_variance);
+    const std::size_t m = e_int.size();
+    std::vector<double> utility(m, 0.0);
+    if (m == 0 || ev_int.size() != m) return utility;
+
+    const auto candidate_it = std::max_element(e_int.begin(), e_int.end());
+    const std::size_t candidate =
+        static_cast<std::size_t>(candidate_it - e_int.begin());
+    const double candidate_std =
+        std::sqrt(std::max(0.0, ev_int[candidate]));
+
+    for (std::size_t i = 0; i < m; ++i) {
+        if (i == candidate) continue;
+        const double probability = gaussianExceedanceProbability(
+            e_int[candidate], ev_int[candidate], e_int[i], ev_int[i]);
+        if (!std::isfinite(probability)) continue;
+        utility[candidate] += probability * candidate_std;
+        utility[i] = probability * std::sqrt(std::max(0.0, ev_int[i]));
+    }
+
+    if (energies.size() == posterior_energy_variance.size() &&
+        energies.size() >= 2) {
+        const std::size_t endpoint_indices[2] = {0, energies.size() - 1};
+        for (const std::size_t endpoint: endpoint_indices) {
+            const double probability = gaussianExceedanceProbability(
+                e_int[candidate], ev_int[candidate], energies[endpoint],
+                posterior_energy_variance[endpoint]);
+            if (std::isfinite(probability)) {
+                utility[candidate] += probability * candidate_std;
+            }
+        }
+    }
+    return utility;
+}
+
 namespace {
 
 int tpePickEligible(const std::vector<double>& interior_utility,
@@ -372,8 +454,9 @@ int tpePick(const std::vector<double>& interior_utility)
     return tpePickEligible(interior_utility, {});
 }
 
-AcquisitionPolicy::AcquisitionPolicy(std::vector<char> eligible_images)
-    : eligible_images_(std::move(eligible_images))
+AcquisitionPolicy::AcquisitionPolicy(std::vector<char> eligible_images,
+                                     TpeObjective objective)
+    : eligible_images_(std::move(eligible_images)), objective_(objective)
 {
 }
 
@@ -399,10 +482,13 @@ TpePickResult AcquisitionPolicy::selectTpeOracleTarget(
         confidenceMet(energies, posterior_energy_variance, outer_iter);
     res.saddle_exists = saddleExists(energies);
     res.interior_utility =
-        oieUtility(energies, posterior_energy_variance, force_norm,
-                   force_variance, outer_iter, res.confident);
+        objective_ == TpeObjective::SaddleIdentity
+            ? saddleIdentityUtility(energies, posterior_energy_variance)
+            : oieUtility(energies, posterior_energy_variance, force_norm,
+                         force_variance, outer_iter, res.confident);
 
-    if (res.confident && res.saddle_exists) {
+    if (objective_ == TpeObjective::ForceAccuracy && res.confident &&
+        res.saddle_exists) {
         // exploit: CI candidate must be the true interior max above endpoints
         const std::vector<double> e_int = interiorOf(energies);
         int imax = 0;

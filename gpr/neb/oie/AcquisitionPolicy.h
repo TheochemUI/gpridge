@@ -8,8 +8,8 @@
  *
  * Ports the validated prototype refs/tpe_oie_prototype.py to C++, per the
  * design doc docs/orgmode/design/oie_tpe_acquisition.org. The policy scores
- * every interior NEB image on one standardized information-gain-toward-the-
- * saddle utility and selects the oracle target by the Tree-structured Parzen
+ * every interior NEB image for either force accuracy or saddle-identity
+ * resolution and selects the oracle target by the Tree-structured Parzen
  * Estimator good/bad density ratio (Bergstra 2011, Optuna's TPESampler).
  *
  * Every threshold is data-derived or a standard schedule:
@@ -35,6 +35,16 @@ namespace gpr {
 namespace neb {
 namespace oie {
 
+enum class TpeObjective {
+    ForceAccuracy = 0,
+    SaddleIdentity,
+};
+
+[[nodiscard]] const char* tpeObjectiveName(TpeObjective objective) noexcept;
+
+[[nodiscard]] TpeObjective tpeObjectiveForSaddleState(
+    bool ci_active, bool candidate_confident) noexcept;
+
 /**
  * @brief Result of a TPE acquisition pick over the interior band.
  */
@@ -42,9 +52,9 @@ struct TpePickResult {
     // Full-band image index (1 .. n_images-2) selected for the oracle, or -1
     // when there is no eligible interior image.
     int image_index = -1;
-    // True when the confidence gate passed AND an interior energy maximum sits
-    // strictly above both endpoints, so the pick is the true interior maximum
-    // (the climbing-image saddle candidate) rather than a TPE density pick.
+    // True in force-accuracy mode when the confidence gate passed AND an
+    // interior energy maximum sits strictly above both endpoints, so the pick
+    // is the true interior maximum rather than a TPE density pick.
     bool from_ci_saddle = false;
     // True when the band is globally confident at this outer iteration.
     bool confident = false;
@@ -58,13 +68,17 @@ struct TpePickResult {
 /**
  * @brief OIE acquisition over the currently informative band images.
  *
- * The eligibility mask uses whole-band indexing. Empty means every interior
- * image is eligible; otherwise only nonzero interior entries participate in
- * saddle exploitation or the TPE good/bad density model.
+ * The objective separates residual-force refinement from resolving which
+ * image is the posterior saddle. The eligibility mask uses whole-band
+ * indexing. Empty means every interior image is eligible; otherwise only
+ * nonzero interior entries participate in saddle exploitation or the TPE
+ * good/bad density model.
  */
 class AcquisitionPolicy {
 public:
-    explicit AcquisitionPolicy(std::vector<char> eligible_images = {});
+    explicit AcquisitionPolicy(
+        std::vector<char> eligible_images = {},
+        TpeObjective objective = TpeObjective::ForceAccuracy);
 
     [[nodiscard]] TpePickResult selectTpeOracleTarget(
         const std::vector<double>& energies,
@@ -76,6 +90,7 @@ private:
     [[nodiscard]] bool eligible(int image_index, int n_images) const;
 
     std::vector<char> eligible_images_;
+    TpeObjective objective_ = TpeObjective::ForceAccuracy;
 };
 
 /**
@@ -102,6 +117,15 @@ struct PsBaxPickResult {
  * grows with iteration and band size, no hand-set kappa.
  */
 double ucbBeta(int outer_iter, int n_candidates);
+
+/**
+ * @brief Probability that a Gaussian challenger equals or exceeds a Gaussian
+ * reference under the independent-marginal difference approximation.
+ */
+double gaussianExceedanceProbability(double reference_mean,
+                                     double reference_variance,
+                                     double challenger_mean,
+                                     double challenger_variance);
 
 /**
  * @brief Strict interior maximum above BOTH endpoints (no single-hump
@@ -150,6 +174,19 @@ std::vector<double> oieUtility(
     const std::vector<double>& posterior_energy_variance,
     const std::vector<double>& force_norm,
     const std::vector<double>& force_variance, int outer_iter, bool confident);
+
+/**
+ * @brief Per-image value of information for resolving the interior argmax.
+ *
+ * The current posterior-mean maximum and every challenger share the Gaussian
+ * probability that the challenger can change the maximum. Multiplying that
+ * probability by the queried image's posterior standard deviation directs
+ * measurements to the side of each unresolved comparison that can still
+ * reduce saddle-identity risk.
+ */
+std::vector<double> saddleIdentityUtility(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance);
 
 /**
  * @brief TPE acquisition over the DISCRETE interior-image index axis.
