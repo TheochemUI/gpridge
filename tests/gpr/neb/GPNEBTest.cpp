@@ -5013,6 +5013,55 @@ TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
+TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
+{
+    using gpr::neb::detail::resolveOieLocalRecoveryImage;
+
+    EXPECT_EQ(resolveOieLocalRecoveryImage(
+                  /*fixed_image=*/2, /*ci_candidate_idx=*/2,
+                  /*ci_candidate_posterior_confident=*/true),
+              2);
+    EXPECT_EQ(resolveOieLocalRecoveryImage(
+                  /*fixed_image=*/2, /*ci_candidate_idx=*/3,
+                  /*ci_candidate_posterior_confident=*/true),
+              -1);
+    EXPECT_EQ(resolveOieLocalRecoveryImage(
+                  /*fixed_image=*/2, /*ci_candidate_idx=*/2,
+                  /*ci_candidate_posterior_confident=*/false),
+              -1);
+    EXPECT_EQ(resolveOieLocalRecoveryImage(
+                  /*fixed_image=*/-1, /*ci_candidate_idx=*/2,
+                  /*ci_candidate_posterior_confident=*/true),
+              -1);
+}
+
+TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
+{
+    using gpr::neb::detail::oieLocalRecoveryOwnsReplaceableWork;
+
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    EXPECT_TRUE(oieLocalRecoveryOwnsReplaceableWork(
+        /*n_images=*/5, /*local_recovery_image=*/2, evaluated,
+        observed_current));
+
+    evaluated[2] = 0;
+    EXPECT_FALSE(oieLocalRecoveryOwnsReplaceableWork(
+        /*n_images=*/5, /*local_recovery_image=*/2, evaluated,
+        observed_current));
+
+    observed_current[2] = 1;
+    EXPECT_TRUE(oieLocalRecoveryOwnsReplaceableWork(
+        /*n_images=*/5, /*local_recovery_image=*/2, evaluated,
+        observed_current));
+    EXPECT_FALSE(oieLocalRecoveryOwnsReplaceableWork(
+        /*n_images=*/5, /*local_recovery_image=*/-1, evaluated,
+        observed_current));
+    EXPECT_FALSE(oieLocalRecoveryOwnsReplaceableWork(
+        /*n_images=*/5, /*local_recovery_image=*/4, evaluated,
+        observed_current));
+}
+
 TEST(GPNEBTest, OiePosteriorAcquisitionReplacesAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
