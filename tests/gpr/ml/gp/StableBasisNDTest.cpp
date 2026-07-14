@@ -1592,6 +1592,7 @@ TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
                      << " alpha_rel=" << alpha_rel << " gram_err=" << gram_err);
     CHECK(append_basis.numObs() == n_full);
     CHECK(append_basis.rank() == full_basis.rank());
+    CHECK(append_basis.usedFastKernelEigensolverForTesting());
     CHECK(append_basis.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
     CHECK(gram_err < 1e-10);
     CHECK(kernel_rel < 1e-10);
