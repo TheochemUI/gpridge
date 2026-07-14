@@ -641,11 +641,13 @@ MMFRunResult continueImmediateOciRecovery(
     MmfInformationGate info_gate);
 
 [[nodiscard]] bool shouldReleaseOieRecoveryForCertifiedHandover(
-    bool active_recovery, MmfInformationGate info_gate,
-    bool recovery_model_growth_ready, int recovery_owner_image,
-    int candidate_image, bool candidate_posterior_confident,
+    bool active_recovery, int recovery_owner_image, int candidate_image,
+    bool candidate_posterior_confident,
     bool candidate_chain_certificate,
     bool candidate_saddle_stencil_certificate);
+
+[[nodiscard]] bool shouldAdvanceOieRecoveryInformationGate(
+    bool active_recovery, int recovery_owner_image, int retry_image);
 
 [[nodiscard]] OieFixedImageLease makeOieRecoveryFixedImageLease(
     int ci_image_idx, bool force_improving_recovery_active,
@@ -657,6 +659,7 @@ MMFRunResult continueImmediateOciRecovery(
     std::uint64_t image_revision_at_request);
 
 [[nodiscard]] bool isOieRecoveryModelGrowthCertified(
+    int recovery_owner_image, int retry_image,
     bool recovery_model_growth_ready, bool current_chain_certificate,
     bool current_saddle_stencil_certificate,
     bool recovery_owner_is_energy_maximum);
