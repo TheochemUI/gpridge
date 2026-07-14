@@ -20,7 +20,6 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -403,6 +402,51 @@ struct CliArgs {
     int nwchem_charge = 0;     // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
 };
+
+struct NwchemPotentialConfig {
+    std::string basis;
+    std::string theory;
+    std::string scf_type;
+    std::string dft_xc;
+    double dft_energy_convergence = 0.0;
+    int charge = 0;
+    int multiplicity = 1;
+};
+
+NwchemPotentialConfig makeNwchemPotentialConfig(const CliArgs& cli)
+{
+    NwchemPotentialConfig config;
+    config.basis = cli.nwchem_basis;
+    config.theory = cli.nwchem_theory;
+    config.scf_type = cli.nwchem_scf_type;
+    config.dft_xc = cli.nwchem_dft_xc;
+    config.dft_energy_convergence = cli.nwchem_dft_energy_convergence;
+    config.charge = cli.nwchem_charge;
+    config.multiplicity = cli.nwchem_multiplicity;
+    return config;
+}
+
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+void populateNwchemParams(::NWChemParams::Builder params,
+                          const NwchemPotentialConfig& config)
+{
+    params.setBasis(config.basis);
+    params.setTheory(config.theory);
+    params.setScfType(config.scf_type);
+    params.setCharge(config.charge);
+    params.setMultiplicity(config.multiplicity);
+    if (config.dft_xc.empty() && config.dft_energy_convergence <= 0.0) return;
+
+    auto stanzas = params.initInputStanzas(1);
+    auto stanza = stanzas[0];
+    stanza.setKind(::NWChemInputStanza::Kind::DFT);
+    auto dft = stanza.initDft();
+    if (!config.dft_xc.empty()) dft.setXc(config.dft_xc);
+    if (config.dft_energy_convergence > 0.0) {
+        dft.setEnergyConv(config.dft_energy_convergence);
+    }
+}
+#endif
 
 CliArgs parseCli(int argc, char** argv)
 {
@@ -1443,14 +1487,8 @@ int main(int argc, char** argv)
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     const bool metatomic_deterministic = cli.metatomic_deterministic;
-    const std::string nwchem_basis = cli.nwchem_basis;
-    const std::string nwchem_theory = cli.nwchem_theory;
-    const std::string nwchem_scf_type = cli.nwchem_scf_type;
-    const std::string nwchem_dft_xc = cli.nwchem_dft_xc;
-    const double nwchem_dft_energy_convergence =
-        cli.nwchem_dft_energy_convergence;
-    const int nwchem_charge = cli.nwchem_charge;
-    const int nwchem_multiplicity = cli.nwchem_multiplicity;
+    const NwchemPotentialConfig nwchem_config =
+        makeNwchemPotentialConfig(cli);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -1476,10 +1514,7 @@ int main(int argc, char** argv)
                               metatomic_uncertainty, metatomic_deterministic,
                               adaptive_so3_session,
                               adaptive_so3_transition_enabled,
-                              nwchem_basis, nwchem_theory, nwchem_scf_type,
-                              nwchem_dft_xc,
-                              nwchem_dft_energy_convergence, nwchem_charge,
-                              nwchem_multiplicity] {
+                              nwchem_config] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -1504,29 +1539,7 @@ int main(int argc, char** argv)
         if (potential_name == "nwchem") {
             ::capnp::MallocMessageBuilder msg;
             auto params = msg.initRoot<::NWChemParams>();
-            params.setBasis(nwchem_basis);
-            params.setTheory(nwchem_theory);
-            params.setScfType(nwchem_scf_type);
-            params.setCharge(nwchem_charge);
-            params.setMultiplicity(nwchem_multiplicity);
-            if (!nwchem_dft_xc.empty() ||
-                nwchem_dft_energy_convergence > 0.0) {
-                auto stanzas = params.initInputStanzas(1);
-                auto stanza = stanzas[0];
-                stanza.setKind(::NWChemInputStanza::Kind::DFT);
-                auto dft = stanza.initDft();
-                if (!nwchem_dft_xc.empty()) dft.setXc(nwchem_dft_xc);
-                if (nwchem_dft_energy_convergence > 0.0) {
-                    auto directives = dft.initDirectives(1);
-                    auto convergence = directives[0];
-                    convergence.setKeyword("convergence");
-                    auto args = convergence.initArgs(2);
-                    args.set(0, "energy");
-                    std::ostringstream value;
-                    value << nwchem_dft_energy_convergence;
-                    args.set(1, value.str());
-                }
-            }
+            populateNwchemParams(params, nwchem_config);
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::NWChemPot>(params.asReader()));
         }
