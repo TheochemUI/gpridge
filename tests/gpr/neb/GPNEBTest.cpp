@@ -8445,6 +8445,7 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
+    using gpr::neb::detail::activeOieRecoveryOwnerImage;
     using gpr::neb::detail::isOieRecoveryModelGrowthReady;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
     using gpr::neb::detail::MmfInformationGate;
@@ -8508,6 +8509,22 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*rejected_recovery_seed=*/true,
         MmfInformationGate::AwaitingFirstTrainingGrowth);
     EXPECT_EQ(released_lease.image_index, -1);
+
+    EXPECT_EQ(activeOieRecoveryOwnerImage(
+                  /*recorded_owner_image=*/5, /*current_ci_image=*/16,
+                  /*force_improving_recovery_active=*/true,
+                  /*trusted_recovery_active=*/true),
+              5);
+    EXPECT_EQ(activeOieRecoveryOwnerImage(
+                  /*recorded_owner_image=*/-1, /*current_ci_image=*/16,
+                  /*force_improving_recovery_active=*/false,
+                  /*trusted_recovery_active=*/true),
+              16);
+    EXPECT_EQ(activeOieRecoveryOwnerImage(
+                  /*recorded_owner_image=*/5, /*current_ci_image=*/16,
+                  /*force_improving_recovery_active=*/false,
+                  /*trusted_recovery_active=*/false),
+              -1);
 }
 
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
