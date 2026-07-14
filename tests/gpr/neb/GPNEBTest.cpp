@@ -4259,6 +4259,16 @@ TEST(GPNEBTest, RejectedProposalOracleRowRequiresDurableAdmission)
         /*conv_tol=*/0.05));
 }
 
+TEST(GPNEBTest, PosteriorAcquisitionOracleRowRequiresDurableAdmission)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
+        /*rejected_position=*/false,
+        /*posterior_acquisition=*/true,
+        /*current_chain_certificate=*/false, /*force_stencil=*/false,
+        /*updates_current_path=*/true, /*gradient_norm=*/10.0,
+        /*conv_tol=*/0.05));
+}
+
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
