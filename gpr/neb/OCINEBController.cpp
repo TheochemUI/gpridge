@@ -566,12 +566,21 @@ MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     return gate;
 }
 
-bool mmfInformationSourceGrew(bool active_recovery, std::size_t ntrain_now,
+MmfInformationSource selectMmfInformationSource(bool dimer_use_global_gp,
+                                                bool image_model_eligible)
+{
+    return !dimer_use_global_gp && image_model_eligible
+               ? MmfInformationSource::ImageModel
+               : MmfInformationSource::GlobalModel;
+}
+
+bool mmfInformationSourceGrew(MmfInformationSource source,
+                              std::size_t ntrain_now,
                               std::size_t ntrain_at_request,
                               std::uint64_t model_revision_now,
                               std::uint64_t model_revision_at_request)
 {
-    if (active_recovery) {
+    if (source == MmfInformationSource::ImageModel) {
         return model_revision_now > model_revision_at_request;
     }
     return ntrain_now > ntrain_at_request;
@@ -1236,12 +1245,16 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
     return {ci_image_idx, model_growth_required, model_growth_required};
 }
 
-bool isOieRecoveryModelGrowthReady(bool model_growth_requested,
-                                   std::uint64_t model_revision_now,
-                                   std::uint64_t model_revision_at_request)
+bool isOieRecoveryModelGrowthReady(
+    bool model_growth_requested, MmfInformationSource source,
+    std::size_t ntrain_now, std::size_t ntrain_at_request,
+    std::uint64_t image_revision_now,
+    std::uint64_t image_revision_at_request)
 {
     return model_growth_requested &&
-           model_revision_now > model_revision_at_request;
+           mmfInformationSourceGrew(
+               source, ntrain_now, ntrain_at_request, image_revision_now,
+               image_revision_at_request);
 }
 
 bool isOieRecoveryModelGrowthCertified(
@@ -1973,22 +1986,21 @@ void OCINEBController::noteMmfRejectTrainingSnapshot(
 }
 
 void OCINEBController::noteMmfTrainingGrowth(
-    std::size_t ntrain_now, std::uint64_t recovery_model_revision_now)
+    std::size_t ntrain_now, std::uint64_t image_model_revision_now,
+    detail::MmfInformationSource source)
 {
-    const bool active_recovery =
-        detail::activeMmfRecoveryOwnsClimbingImage(
-            force_improving_recovery_active_, trusted_recovery_active_);
     const bool grew_past_reject = detail::mmfInformationSourceGrew(
-        active_recovery, ntrain_now, ntrain_at_last_mmf_reject_,
-        recovery_model_revision_now,
+        source, ntrain_now, ntrain_at_last_mmf_reject_,
+        image_model_revision_now,
         recovery_model_revision_at_last_mmf_reject_);
     const bool was_waiting =
         mmf_info_gate_ != detail::MmfInformationGate::Open;
     const std::uint64_t information_revision_now =
-        active_recovery ? recovery_model_revision_now
-                        : static_cast<std::uint64_t>(ntrain_now);
+        source == detail::MmfInformationSource::ImageModel
+            ? image_model_revision_now
+            : static_cast<std::uint64_t>(ntrain_now);
     const std::uint64_t information_revision_at_last_reject =
-        active_recovery
+        source == detail::MmfInformationSource::ImageModel
             ? recovery_model_revision_at_last_mmf_reject_
             : static_cast<std::uint64_t>(ntrain_at_last_mmf_reject_);
     bool refresh = false;
@@ -1996,9 +2008,9 @@ void OCINEBController::noteMmfTrainingGrowth(
         mmf_info_gate_, information_revision_now,
         information_revision_at_last_reject, &refresh);
     if (refresh) {
-        if (active_recovery) {
+        if (source == detail::MmfInformationSource::ImageModel) {
             recovery_model_revision_at_last_mmf_reject_ =
-                recovery_model_revision_now;
+                image_model_revision_now;
         } else {
             ntrain_at_last_mmf_reject_ = ntrain_now;
         }
@@ -3513,6 +3525,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const std::uint64_t recovery_model_revision_now =
                 sess.imageModelObservationRevision(
                     recovery_owner > 0 ? recovery_owner : ci_image_idx);
+            const bool recovery_image_model_eligible =
+                sess.imageModelEligibleForPrediction(
+                    recovery_owner > 0 ? recovery_owner : ci_image_idx);
+            const detail::MmfInformationSource mmf_information_source =
+                detail::selectMmfInformationSource(
+                    neb_config.dimer_use_global_gp,
+                    recovery_image_model_eligible);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedPositionMatches(
                     path.image(ci_image_idx).positions, &sess.atoms_config,
@@ -3527,11 +3546,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool recovery_model_growth_ready =
                 detail::isOieRecoveryModelGrowthReady(
                     recovery_model_growth_requested,
+                    mmf_information_source, ntrain_now,
+                    diagnostics_before_growth.ntrain_at_last_mmf_reject,
                     recovery_model_revision_now,
                     diagnostics_before_growth
                         .recovery_model_revision_at_last_mmf_reject);
             controller->noteMmfTrainingGrowth(
-                ntrain_now, recovery_model_revision_now);
+                ntrain_now, recovery_model_revision_now,
+                mmf_information_source);
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
             // while keeping the near-saddle force bound.

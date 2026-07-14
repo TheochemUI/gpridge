@@ -8597,7 +8597,9 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     using gpr::neb::detail::isOieRecoveryModelGrowthReady;
     using gpr::neb::detail::isOieRecoveryModelGrowthCertified;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
+    using gpr::neb::detail::MmfInformationSource;
     using gpr::neb::detail::mmfInformationSourceGrew;
+    using gpr::neb::detail::selectMmfInformationSource;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldReleaseOieRecoveryForCertifiedHandover;
     using gpr::neb::detail::shouldRequestOieRecoveryModelGrowth;
