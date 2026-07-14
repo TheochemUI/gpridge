@@ -121,6 +121,10 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     decision.measured_path_continuation =
         decision.force_improves && candidate_path_mode_certified &&
         candidate_measured_descent_certified;
+    decision.measured_trust_bounded_progress =
+        decision.force_improves && candidate_measured_descent_certified &&
+        decision.has_displacement_trust &&
+        decision.within_displacement_trust;
     // A lower-energy nonstationary phase is usable only as local continuation
     // evidence: its true force improves, the dimer mode remains aligned with
     // the path tangent, and either the geometry stays in the original EMD
@@ -132,7 +136,8 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
           decision.within_displacement_trust) ||
          decision.measured_path_continuation);
     if (decision.uncertified_energy_descent &&
-        !trusted_path_aligned_progress) {
+        !trusted_path_aligned_progress &&
+        !decision.measured_trust_bounded_progress) {
         return decision;
     }
     if (decision.has_displacement_trust) {
