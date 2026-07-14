@@ -8650,6 +8650,23 @@ TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)
         /*reject_climbing_image=*/16, /*climbing_image=*/16));
 }
 
+TEST(OCINEBControllerTest,
+     ExhaustedRecoveryRequestsCertificateForMatchingClimbingImage)
+{
+    using gpr::neb::detail::
+        shouldRequestCurrentCiOracleForExhaustedRecovery;
+
+    EXPECT_TRUE(shouldRequestCurrentCiOracleForExhaustedRecovery(
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/13, /*climbing_image=*/13));
+    EXPECT_FALSE(shouldRequestCurrentCiOracleForExhaustedRecovery(
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/13, /*climbing_image=*/9));
+    EXPECT_FALSE(shouldRequestCurrentCiOracleForExhaustedRecovery(
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/13, /*climbing_image=*/13));
+}
+
 TEST(OCINEBControllerTest, MmfRecoveryOwnsMatchingClimbingImage)
 {
     using gpr::neb::detail::shouldHoldOieFixedImage;
