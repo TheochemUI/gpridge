@@ -1225,7 +1225,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
+    // PET-MAD owns the accelerator during oracle evaluation. Keep the append
+    // eigensolve on LAPACK so covariance refreshes do not contend for the same
+    // device context while still avoiding Eigen's slower dense solver.
+    if (LapackRrrLib::instance().allEigenpairs(projected, evals_asc,
+                                               evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
