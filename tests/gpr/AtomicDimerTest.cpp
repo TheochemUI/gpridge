@@ -2725,8 +2725,13 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     path_leashed_dimer.setPreserveInitialAlignmentReference(true);
     path_leashed_dimer.execute(quadratic);
 
-    EXPECT_EQ(path_leashed_dimer.getPhaseHistory().size(),
-              static_cast<std::size_t>(1));
+    const auto& path_leashed_history = path_leashed_dimer.getPhaseHistory();
+    ASSERT_EQ(path_leashed_history.size(), static_cast<std::size_t>(2));
+    EXPECT_EQ(path_leashed_dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
+    EXPECT_TRUE(path_leashed_history.back().oracle_certified);
+    EXPECT_FALSE(path_leashed_history.back().measured_descent_certified);
+    EXPECT_LT(path_leashed_history.back().curvature, 0.0);
 }
 
 TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
