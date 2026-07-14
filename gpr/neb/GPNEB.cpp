@@ -2191,13 +2191,19 @@ MeasuredResidualStepAssessment assessMeasuredResidualStep(
 bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
                                    int target_idx, double force_tol)
 {
-    clear();
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1 ||
         (target_idx != ci_idx - 1 && target_idx != ci_idx + 1) ||
         target_idx <= 0 || target_idx >= path.numImages() - 1 ||
         !(std::isfinite(force_tol) && force_tol > 0.0)) {
+        clear();
         return false;
     }
+    if (target_idx_ == target_idx && hasPendingTrial() &&
+        activeFor(path, ci_idx)) {
+        force_tol_ = force_tol;
+        return true;
+    }
+    clear();
     const Image& source = path.image(target_idx);
     Eigen::VectorXd source_force =
         ciPerpendicularForceVector(path, target_idx);
