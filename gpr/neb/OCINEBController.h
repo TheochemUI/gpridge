@@ -536,6 +536,14 @@ MMFRunResult continueImmediateOciRecovery(
     bool exhausted_recovery_reject_active, long reject_climbing_image,
     long climbing_image);
 
+/// MMF owns the climbing image while recovery is active or while a rejected
+/// recovery portfolio remains scoped to that image. OIE can still relax and
+/// acquire around the fixed saddle candidate.
+[[nodiscard]] bool shouldHoldOieFixedImage(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image);
+
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
