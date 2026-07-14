@@ -7342,6 +7342,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
                     accepted_drift_priority_idx);
+            int tpe_candidate_idx = -1;
+            int tpe_eligible_count = 0;
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // the adaptive acquisition tier, including accepted drift evidence;
             // the rejected-trust latch and the CI-activation / frozen-sweep
@@ -7372,27 +7374,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // uncertainty instead of energy variance alone.
                 std::vector<double> tpe_force_variance(n_im_tpe, 0.0);
                 probeChainGradientVariance(&tpe_force_variance);
-                const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
-                    tpe_energies, per_image_var, tpe_force, tpe_force_variance,
-                    outer + 1 + config.acquisition_seed_offset);
-                // An image whose current chain position already holds true
-                // oracle data cannot yield information: the row dedups
-                // away and the outer state replays verbatim (Baker 10
-                // re-oracled its max-force image for 40 identical outers
-                // while a genuinely uncertain image sat unqueried). Let
-                // the override through only for informative targets;
-                // otherwise the planner's own arms, which carry this
-                // exclusion, decide.
                 const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
-                const bool tpe_target_informative =
-                    tpe.image_index >= 1 &&
-                    tpe.image_index < path.numImages() - 1 &&
-                    !image_observed_current[static_cast<std::size_t>(
-                        tpe.image_index)] &&
-                    (!(tpe_noise_floor > 0.0) ||
-                     (detail::sanitizePosteriorVariance(
-                          per_image_var[tpe.image_index]) > tpe_noise_floor));
-                if (tpe_target_informative) {
+                std::vector<char> tpe_eligible(
+                    static_cast<std::size_t>(n_im_tpe), 0);
+                for (int i = 1; i < n_im_tpe - 1; ++i) {
+                    const bool clears_noise_floor =
+                        !(tpe_noise_floor > 0.0) ||
+                        detail::sanitizePosteriorVariance(per_image_var[i]) >
+                            tpe_noise_floor;
+                    const bool informative =
+                        !image_evaluated[static_cast<std::size_t>(i)] &&
+                        !image_observed_current[static_cast<std::size_t>(i)] &&
+                        clears_noise_floor;
+                    tpe_eligible[static_cast<std::size_t>(i)] =
+                        informative ? 1 : 0;
+                    if (informative) ++tpe_eligible_count;
+                }
+                const oie::AcquisitionPolicy tpe_policy(
+                    std::move(tpe_eligible));
+                const oie::TpePickResult tpe =
+                    tpe_policy.selectTpeOracleTarget(
+                        tpe_energies, per_image_var, tpe_force,
+                        tpe_force_variance,
+                        outer + 1 + config.acquisition_seed_offset);
+                tpe_candidate_idx = tpe.image_index;
+                if (tpe.image_index >= 1 &&
+                    tpe.image_index < path.numImages() - 1) {
                     local_oracle_decision =
                         oracle_target_planner.selectPosteriorAcquisitionTarget(
                             local_oracle_decision, tpe.image_index,
@@ -7518,6 +7525,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << current_chain_certificate_deficit
                               << " drift_priority="
                               << accepted_drift_priority_idx
+                              << " tpe_idx=" << tpe_candidate_idx
+                              << " tpe_eligible=" << tpe_eligible_count
                               << " model_boundary="
                               << model_boundary_evidence
                               << " maxVar=" << max_chain_var
