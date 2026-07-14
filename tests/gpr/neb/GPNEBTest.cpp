@@ -215,6 +215,31 @@ TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
     EXPECT_TRUE(gpr::neb::detail::gpInnerIterationAllowed(0, -7));
 }
 
+TEST(GPNEBConfigTest, OieFixedImageProviderIsValidatedAgainstBandInterior)
+{
+    const Eigen::VectorXd initial = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd final_state = Eigen::VectorXd::Ones(2);
+    gpr::neb::NEBPath path(initial, final_state, /*n_images=*/3);
+    gpr::neb::GPNEBConfig config;
+    int requested_ci = -1;
+    int requested_outer = -1;
+    config.oie_fixed_image =
+        [&](const gpr::neb::NEBPath&, int ci_image_idx, int outer_iter) {
+            requested_ci = ci_image_idx;
+            requested_outer = outer_iter;
+            return ci_image_idx;
+        };
+
+    EXPECT_EQ(gpr::neb::detail::resolveOieFixedImage(
+                  config, path, /*ci_image_idx=*/2, /*outer_iter=*/7),
+              2);
+    EXPECT_EQ(requested_ci, 2);
+    EXPECT_EQ(requested_outer, 7);
+    EXPECT_EQ(gpr::neb::detail::resolveOieFixedImage(
+                  config, path, /*ci_image_idx=*/0, /*outer_iter=*/8),
+              -1);
+}
+
 TEST(GPNEBConfigTest, MmfInnerIterationBudgetDefaultsToConditionDriven)
 {
     const gpr::neb::OCINEBConfig cfg;
@@ -9959,6 +9984,34 @@ TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
     }
     EXPECT_EQ(optimizer.iteration(), 1);
     EXPECT_EQ(optimizer.historySize(), 0);
+}
+
+TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
+{
+    auto path = makeHarmonicBand(3);
+    const int fixed_image = 2;
+    const Eigen::VectorXd fixed_positions = path.image(fixed_image).positions;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, {}, fixed_image);
+
+    const Eigen::Index image_dof = objective.imageDof();
+    const Eigen::Index fixed_offset =
+        static_cast<Eigen::Index>(fixed_image - 1) * image_dof;
+    const Eigen::VectorXd force = objective.force();
+    EXPECT_TRUE(force.segment(fixed_offset, image_dof).isZero(0.0));
+
+    const Eigen::VectorXd positions = objective.positions();
+    const Eigen::VectorXd step = Eigen::VectorXd::Constant(positions.size(), 0.1);
+    const Eigen::VectorXd trial = objective.stepPositions(positions, step);
+    EXPECT_TRUE(trial.segment(fixed_offset, image_dof)
+                    .isApprox(positions.segment(fixed_offset, image_dof)));
+    EXPECT_FALSE(trial.segment(0, image_dof)
+                     .isApprox(positions.segment(0, image_dof)));
+
+    objective.setPositions(trial);
+    EXPECT_TRUE(path.image(fixed_image).positions.isApprox(fixed_positions));
+    EXPECT_FALSE(path.image(1).positions.isApprox(
+        positions.segment(0, image_dof)));
 }
 
 TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
