@@ -234,6 +234,7 @@ def run_guide_argv(
     fixed_point_measured_step: bool = True,
     fixed_point_reparam: bool = True,
     hook_reparam: bool = True,
+    mmf_perturb: float = 0.05,
 ) -> list[str]:
     """Canonical RunGuide production argv (nimages=18, GPU metatomic)."""
     cmd = [
@@ -260,6 +261,8 @@ def run_guide_argv(
         "false",
         "--use-mmf",
         "true",
+        "--mmf-perturb",
+        str(mmf_perturb),
         "--potential",
         "metatomic",
         "--model",
@@ -347,6 +350,7 @@ class GprnBakerNebTask(FiretaskBase):
         "fixed_point_measured_step",
         "fixed_point_reparam",
         "hook_reparam",
+        "mmf_perturb",
     ]
 
     def run_task(self, fw_spec: dict) -> FWAction:
@@ -371,6 +375,7 @@ class GprnBakerNebTask(FiretaskBase):
         )
         fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
         hook_reparam = parse_bool(self.get("hook_reparam", True))
+        mmf_perturb = float(self.get("mmf_perturb", 0.05))
 
         fw_env = dict(fw_spec.get("_fw_env") or {})
         # Fallbacks when FWorker.env was not injected (manual rlaunch tests).
@@ -429,6 +434,7 @@ class GprnBakerNebTask(FiretaskBase):
             fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
+            mmf_perturb=mmf_perturb,
         )
         env = os.environ.copy()
         for k, v in fw_env.items():
@@ -507,6 +513,7 @@ class GprnBakerNebTask(FiretaskBase):
             "fixed_point_measured_step": fixed_point_measured_step,
             "fixed_point_reparam": fixed_point_reparam,
             "hook_reparam": hook_reparam,
+            "mmf_perturb": mmf_perturb,
             "returncode": proc.returncode,
             "work": str(work),
             "argv": argv,

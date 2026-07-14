@@ -45,6 +45,7 @@ def main() -> int:
     )
     ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=True)
     ap.add_argument("--oie-hook-reparam", type=parse_bool, default=True)
+    ap.add_argument("--mmf-perturb", type=float, default=0.05)
     ap.add_argument("--launchpad", type=Path, default=None)
     args = ap.parse_args()
 
@@ -75,6 +76,7 @@ def main() -> int:
         fixed_point_measured_step=args.oie_fixed_point_measured_step,
         fixed_point_reparam=args.oie_fixed_point_reparam,
         hook_reparam=args.oie_hook_reparam,
+        mmf_perturb=args.mmf_perturb,
     )
     lp.add_wf(wf)
     print(
