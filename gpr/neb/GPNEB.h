@@ -1238,6 +1238,7 @@ public:
 
     [[nodiscard]] bool stageTrial(const NEBPath& path);
     [[nodiscard]] bool setPendingTrialPosition(Eigen::VectorXd positions);
+    [[nodiscard]] bool backtrackPendingTrial(double fraction);
     void clearPendingTrial() noexcept { pending_trial_position_.resize(0); }
     [[nodiscard]] bool hasPendingTrial() const noexcept {
         return pending_trial_position_.size() > 0;
