@@ -5941,6 +5941,31 @@ TEST(OCINEBControllerTest, RecoveryReusesOracleCertifiedDimerPhase)
                      .oracle_certified);
 }
 
+TEST(OCINEBControllerTest,
+     AcceptedMmfRecoveryObservationBindsCurrentChainCertificate)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.initializePerImage(5);
+
+    gpr::neb::Image accepted;
+    accepted.positions.resize(3);
+    accepted.positions << 0.1, 0.2, 0.3;
+    accepted.energy = -92.2545;
+    accepted.gradient.resize(3);
+    accepted.gradient << 0.4, -0.2, 0.1;
+    accepted.evaluated = true;
+
+    gpr::neb::detail::appendAcceptedMmfRecoveryObservation(
+        session, /*image_idx=*/2, accepted);
+
+    EXPECT_TRUE(session.hasCurrentChainCertificate(2, accepted.positions));
+    EXPECT_EQ(session.training_obs.R.rows(), 1);
+
+    Eigen::VectorXd moved = accepted.positions;
+    moved(0) += 0.01;
+    EXPECT_FALSE(session.hasCurrentChainCertificate(2, moved));
+}
+
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     // No EMD ball + invalid thr: force improve alone is not enough.

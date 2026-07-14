@@ -151,6 +151,10 @@ struct MmfRecoveryPhaseEvidence {
     const atmd::AtomicDimer::DimerPhaseRecord& phase, double energy_zero,
     Eigen::Index expected_dimension);
 
+void appendAcceptedMmfRecoveryObservation(ActiveLearningSession& session,
+                                          int image_idx,
+                                          const Image& accepted);
+
 struct MmfRecoveryAcceptanceDecision {
     bool accepted = false;
     bool finite_input = false;
