@@ -374,6 +374,10 @@ struct PureLockHopState {
 };
 [[nodiscard]] PureLockHopState pureLockStateAfterCiHop(PureLockHopState state);
 
+[[nodiscard]] double resolveMmfSeedDisplacement(
+    double configured_displacement, bool force_improving_recovery_active,
+    bool trusted_recovery_active);
+
 /// After a force-improving non-Helped recovery lands the residual under the
 /// adaptive threshold, keep the lease on the same climbing image while the
 /// true-PES recovery evidence remains current and force-improving.
