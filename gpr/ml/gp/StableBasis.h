@@ -465,6 +465,10 @@ public:
     {
         return usedLapackRrrValueRange();
     }
+    bool usedFastKernelEigensolverForTesting() const noexcept
+    {
+        return fast_kernel_eigensolver_used_;
+    }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
@@ -598,6 +602,7 @@ private:
     Eigen::Index affine_full_dim_ = 0;
     double overall_scale_ = 1.0;
     bool lapack_rrr_value_range_used_ = false;
+    bool fast_kernel_eigensolver_used_ = false;
     double condition_number_ = 0.0;
 };
 
