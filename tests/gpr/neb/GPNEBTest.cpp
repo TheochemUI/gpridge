@@ -7164,7 +7164,26 @@ TEST(OCINEBControllerTest, ImmediateRereleaseUsesCurrentBurstOutcome)
     exhausted_retry.recovery_selection_exhausted = true;
     EXPECT_FALSE(shouldImmediateRereleaseAfterOciRecovery(
         exhausted_retry, /*current_threshold=*/2.98429,
-        /*force_tolerance=*/0.0514221));
+                     /*force_tolerance=*/0.0514221));
+}
+
+TEST(OCINEBControllerTest,
+     UncertifiedRecoveryReturnsToOuterPathBeforeAnotherLease)
+{
+    using gpr::neb::MMFRunResult;
+    using gpr::neb::detail::shouldImmediateRereleaseAfterOciRecovery;
+
+    MMFRunResult shoulder;
+    shoulder.newForce = 0.749048;
+    shoulder.trusted_recovery_advanced = true;
+    shoulder.force_improving_recovery_advanced = true;
+    shoulder.recovery_saddle_certified = false;
+    shoulder.requires_outer_path_refresh = true;
+
+    EXPECT_FALSE(shouldImmediateRereleaseAfterOciRecovery(
+        shoulder, /*current_threshold=*/1.73895,
+        /*force_tolerance=*/0.197357,
+        /*current_saddle_stencil_certificate=*/true));
 }
 
 TEST(OCINEBControllerTest,
