@@ -10274,6 +10274,26 @@ TEST(GPNEBTest, CertifiedDriftAdvanceDoesNotLatchRejectedProposal)
         /*step_certified=*/false, /*drift_break=*/false));
 }
 
+TEST(GPNEBTest, CertifiedDriftAdvanceRequestsCurrentChainOracle)
+{
+    EXPECT_EQ(gpr::neb::detail::selectAcceptedDriftCurrentChainPriority(
+                  /*step_certified=*/true, /*drift_break=*/true,
+                  /*drift_image=*/3, /*n_images=*/5),
+              3);
+    EXPECT_EQ(gpr::neb::detail::selectAcceptedDriftCurrentChainPriority(
+                  /*step_certified=*/true, /*drift_break=*/false,
+                  /*drift_image=*/3, /*n_images=*/5),
+              -1);
+    EXPECT_EQ(gpr::neb::detail::selectAcceptedDriftCurrentChainPriority(
+                  /*step_certified=*/false, /*drift_break=*/true,
+                  /*drift_image=*/3, /*n_images=*/5),
+              -1);
+    EXPECT_EQ(gpr::neb::detail::selectAcceptedDriftCurrentChainPriority(
+                  /*step_certified=*/true, /*drift_break=*/true,
+                  /*drift_image=*/4, /*n_images=*/5),
+              -1);
+}
+
 TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
 {
     const std::vector<double> accumulated{0.0, 0.6, 0.0};
