@@ -8641,6 +8641,39 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
                          MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
+TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
+{
+    using Session = gpr::neb::ActiveLearningSession;
+    using Fingerprint = Session::SurrogateFingerprint;
+    using gpr::neb::detail::MmfInformationGate;
+
+    EXPECT_EQ(Session::selectMmfModelOwner(
+                  /*dimer_use_global_gp=*/true,
+                  /*image_model_eligible=*/true, /*image_idx=*/5),
+              -1);
+    EXPECT_EQ(Session::selectMmfModelOwner(
+                  /*dimer_use_global_gp=*/false,
+                  /*image_model_eligible=*/true, /*image_idx=*/5),
+              5);
+    EXPECT_EQ(Session::selectMmfModelOwner(
+                  /*dimer_use_global_gp=*/false,
+                  /*image_model_eligible=*/false, /*image_idx=*/5),
+              -1);
+
+    gpr::neb::OCINEBConfig cfg;
+    gpr::neb::OCINEBController controller(cfg);
+    controller.noteMmfRejectSurrogateSnapshot(Fingerprint::global(127));
+    controller.noteMmfSurrogateChange(Fingerprint::global(130));
+    EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
+
+    controller.noteMmfRejectSurrogateSnapshot(Fingerprint::image(5, 37));
+    controller.noteMmfSurrogateChange(Fingerprint::image(5, 37));
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingFirstTrainingGrowth);
+    controller.noteMmfSurrogateChange(Fingerprint::image(5, 38));
+    EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
+}
+
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
