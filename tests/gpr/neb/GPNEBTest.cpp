@@ -6921,6 +6921,27 @@ TEST(OCINEBControllerTest, ImmediateRereleaseAfterFiUnderThr)
         /*force_tolerance=*/0.0514221));
 }
 
+TEST(OCINEBControllerTest, MmfRecoveryContinuationKeepsAcceptedSeedGeometry)
+{
+    using gpr::neb::detail::resolveMmfSeedDisplacement;
+
+    EXPECT_DOUBLE_EQ(resolveMmfSeedDisplacement(
+                         /*configured_displacement=*/0.05,
+                         /*force_improving_recovery_active=*/false,
+                         /*trusted_recovery_active=*/false),
+                     0.05);
+    EXPECT_DOUBLE_EQ(resolveMmfSeedDisplacement(
+                         /*configured_displacement=*/0.05,
+                         /*force_improving_recovery_active=*/true,
+                         /*trusted_recovery_active=*/true),
+                     0.0);
+    EXPECT_DOUBLE_EQ(resolveMmfSeedDisplacement(
+                         /*configured_displacement=*/0.05,
+                         /*force_improving_recovery_active=*/false,
+                         /*trusted_recovery_active=*/true),
+                     0.0);
+}
+
 TEST(OCINEBControllerTest,
      ImmediateRereleaseSkipsTrustedHighResidualHandback)
 {
