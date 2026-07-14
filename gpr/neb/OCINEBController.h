@@ -170,6 +170,10 @@ struct MmfRecoveryAcceptanceDecision {
     bool within_displacement_trust = false;
     bool lower_valid_saddle_energy = false;
     bool uncertified_energy_descent = false;
+    /// The true-PES force decreases at a phase inside the current EMD trust
+    /// region. The outer path can consume this local continuation without
+    /// treating it as a terminal saddle certificate.
+    bool measured_trust_bounded_progress = false;
     bool measured_path_continuation = false;
     bool threshold_limited = false;
     bool threshold_passed = false;
