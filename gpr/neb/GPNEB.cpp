@@ -4220,6 +4220,57 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     return proposed;
 }
 
+std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
+    const Eigen::VectorXd& source,
+    const Eigen::VectorXd& measured_proposal,
+    const gpr::Observation& local_observations)
+{
+    if (source.size() == 0 || measured_proposal.size() != source.size() ||
+        !source.allFinite() || !measured_proposal.allFinite() ||
+        positionsCoincide(source, measured_proposal) ||
+        (local_observations.R.rows() > 0 &&
+         local_observations.R.cols() != source.size())) {
+        return {};
+    }
+
+    std::vector<Eigen::VectorXd> candidates;
+    const auto append_distinct = [&](const Eigen::VectorXd& candidate) {
+        if (candidate.size() != source.size() || !candidate.allFinite() ||
+            positionsCoincide(candidate, source)) {
+            return;
+        }
+        const bool duplicate =
+            std::any_of(candidates.begin(), candidates.end(),
+                        [&](const Eigen::VectorXd& existing) {
+                            return positionsCoincide(existing, candidate);
+                        });
+        if (!duplicate) candidates.push_back(candidate);
+    };
+
+    const Eigen::VectorXd measured_step = measured_proposal - source;
+    const double step_norm = measured_step.norm();
+    if (!(step_norm > 0.0) || !std::isfinite(step_norm)) return {};
+
+    append_distinct(measured_proposal);
+    append_distinct(source - measured_step);
+    for (Eigen::Index row = 0; row < local_observations.R.rows(); ++row) {
+        const Eigen::VectorXd observed =
+            local_observations.R.row(row).transpose();
+        if (!observed.allFinite() || positionsCoincide(observed, source)) {
+            continue;
+        }
+        const Eigen::VectorXd trajectory = observed - source;
+        const double trajectory_norm = trajectory.norm();
+        if (!(trajectory_norm > 0.0) || !std::isfinite(trajectory_norm)) {
+            continue;
+        }
+        const Eigen::VectorXd direction = trajectory / trajectory_norm;
+        append_distinct(observed + step_norm * direction);
+        append_distinct(source - step_norm * direction);
+    }
+    return candidates;
+}
+
 std::vector<Eigen::VectorXd> isolateBandProposalImage(
     const NEBPath& source,
     const std::vector<Eigen::VectorXd>& proposed_positions,
