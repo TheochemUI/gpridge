@@ -1589,6 +1589,17 @@ const char* mmfInformationGateName(detail::MmfInformationGate gate)
     return "unknown";
 }
 
+const char* mmfInformationSourceName(detail::MmfInformationSource source)
+{
+    switch (source) {
+        case detail::MmfInformationSource::GlobalModel:
+            return "global";
+        case detail::MmfInformationSource::ImageModel:
+            return "image";
+    }
+    return "unknown";
+}
+
 }  // namespace
 
 namespace detail {
@@ -3738,6 +3749,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " info_gate="
                               << mmfInformationGateName(
                                      diagnostics.info_gate)
+                              << " mmf_model="
+                              << mmfInformationSourceName(
+                                     mmf_information_source)
                               << " reject_ci="
                               << diagnostics.mmf_reject_climbing_image
                               << " rejected_seed="
@@ -3819,6 +3833,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.uncertified_hook_reject_active
                           << " info_gate="
                           << mmfInformationGateName(diagnostics.info_gate)
+                          << " mmf_model="
+                          << mmfInformationSourceName(
+                                 mmf_information_source)
                           << " reject_ci="
                           << diagnostics.mmf_reject_climbing_image
                           << " rejected_seed=" << rejected_seed_replay
