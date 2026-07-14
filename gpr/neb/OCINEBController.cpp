@@ -1245,16 +1245,12 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
     return {ci_image_idx, model_growth_required, model_growth_required};
 }
 
-bool isOieRecoveryModelGrowthReady(
-    bool model_growth_requested, MmfInformationSource source,
-    std::size_t ntrain_now, std::size_t ntrain_at_request,
-    std::uint64_t image_revision_now,
+bool isOieRecoveryOwnerModelGrowthReady(
+    bool model_growth_requested, std::uint64_t image_revision_now,
     std::uint64_t image_revision_at_request)
 {
     return model_growth_requested &&
-           mmfInformationSourceGrew(
-               source, ntrain_now, ntrain_at_request, image_revision_now,
-               image_revision_at_request);
+           image_revision_now > image_revision_at_request;
 }
 
 bool isOieRecoveryModelGrowthCertified(
@@ -3555,10 +3551,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_seed_replay,
                     diagnostics_before_growth.info_gate);
             const bool recovery_model_growth_ready =
-                detail::isOieRecoveryModelGrowthReady(
+                detail::isOieRecoveryOwnerModelGrowthReady(
                     recovery_model_growth_requested,
-                    mmf_information_source, ntrain_now,
-                    diagnostics_before_growth.ntrain_at_last_mmf_reject,
                     recovery_model_revision_now,
                     diagnostics_before_growth
                         .recovery_model_revision_at_last_mmf_reject);
