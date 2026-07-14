@@ -5004,6 +5004,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
         rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
         /*current_chain_priority_idx=*/-1);
     ASSERT_EQ(fallback.image_index, 3);
+    EXPECT_TRUE(fallback.replaceableByPosteriorAcquisition());
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/2,
@@ -5031,6 +5032,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
     ASSERT_EQ(fallback.image_index, 2);
     ASSERT_EQ(fallback.arm,
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+    EXPECT_FALSE(fallback.replaceableByPosteriorAcquisition());
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/3,
