@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 3625ab53ce18d753b1adfffb96628eb0b65876c6
+revision = 1c6df961ff2f5730dfcdb914ca8045043b6ab577
 diff_files = rgpot/lj-cuttoffu-init.patch
