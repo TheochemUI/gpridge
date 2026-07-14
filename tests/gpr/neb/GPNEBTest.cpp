@@ -8617,6 +8617,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldAdvanceOieRecoveryInformationGate;
     using gpr::neb::detail::shouldReleaseOieRecoveryForCertifiedHandover;
+    using gpr::neb::detail::shouldReleaseOieRecoveryForInvalidatedOwner;
     using gpr::neb::detail::shouldRequestOieRecoveryModelGrowth;
     using gpr::neb::detail::shouldSuppressMmfRecoveryRetry;
 
@@ -8798,6 +8799,42 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*candidate_posterior_confident=*/true,
         /*candidate_chain_certificate=*/true,
         /*candidate_saddle_stencil_certificate=*/false));
+
+    EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/true,
+        /*owner_is_energy_maximum=*/true));
+    EXPECT_TRUE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/false,
+        /*owner_is_energy_maximum=*/true));
+    EXPECT_TRUE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/true,
+        /*owner_is_energy_maximum=*/false));
+    EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/14, /*recovery_model_growth_ready=*/true,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/false,
+        /*owner_is_energy_maximum=*/false));
+    EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/15, /*recovery_model_growth_ready=*/false,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/false,
+        /*owner_is_energy_maximum=*/false));
 }
 
 TEST(OCINEBControllerTest, UncertifiedHookRejectSuppressesReplayUntilGrowth)
