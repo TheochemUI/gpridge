@@ -8618,14 +8618,30 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         MmfInformationGate::AwaitingFirstTrainingGrowth));
 
     EXPECT_FALSE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true, /*ntrain_now=*/52,
-        /*ntrain_at_request=*/52));
+        /*model_growth_requested=*/true,
+        MmfInformationSource::GlobalModel,
+        /*ntrain_now=*/52, /*ntrain_at_request=*/52,
+        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
     EXPECT_TRUE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/true, /*ntrain_now=*/53,
-        /*ntrain_at_request=*/52));
+        /*model_growth_requested=*/true,
+        MmfInformationSource::GlobalModel,
+        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
+        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
     EXPECT_FALSE(isOieRecoveryModelGrowthReady(
-        /*model_growth_requested=*/false, /*ntrain_now=*/53,
-        /*ntrain_at_request=*/52));
+        /*model_growth_requested=*/true,
+        MmfInformationSource::ImageModel,
+        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
+        /*image_revision_now=*/7, /*image_revision_at_request=*/7));
+    EXPECT_TRUE(isOieRecoveryModelGrowthReady(
+        /*model_growth_requested=*/true,
+        MmfInformationSource::ImageModel,
+        /*ntrain_now=*/52, /*ntrain_at_request=*/52,
+        /*image_revision_now=*/8, /*image_revision_at_request=*/7));
+    EXPECT_FALSE(isOieRecoveryModelGrowthReady(
+        /*model_growth_requested=*/false,
+        MmfInformationSource::GlobalModel,
+        /*ntrain_now=*/53, /*ntrain_at_request=*/52,
+        /*image_revision_now=*/8, /*image_revision_at_request=*/7));
 
     EXPECT_TRUE(isOieRecoveryModelGrowthCertified(
         /*recovery_model_growth_ready=*/true,
@@ -8694,17 +8710,30 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
               -1);
 
     EXPECT_FALSE(mmfInformationSourceGrew(
-        /*active_recovery=*/true, /*ntrain_now=*/53,
+        MmfInformationSource::ImageModel, /*ntrain_now=*/53,
         /*ntrain_at_request=*/52, /*model_revision_now=*/7,
         /*model_revision_at_request=*/7));
     EXPECT_TRUE(mmfInformationSourceGrew(
-        /*active_recovery=*/true, /*ntrain_now=*/52,
+        MmfInformationSource::ImageModel, /*ntrain_now=*/52,
         /*ntrain_at_request=*/52, /*model_revision_now=*/8,
         /*model_revision_at_request=*/7));
     EXPECT_TRUE(mmfInformationSourceGrew(
-        /*active_recovery=*/false, /*ntrain_now=*/53,
+        MmfInformationSource::GlobalModel, /*ntrain_now=*/53,
         /*ntrain_at_request=*/52, /*model_revision_now=*/7,
         /*model_revision_at_request=*/7));
+
+    EXPECT_EQ(selectMmfInformationSource(
+                  /*dimer_use_global_gp=*/true,
+                  /*image_model_eligible=*/true),
+              MmfInformationSource::GlobalModel);
+    EXPECT_EQ(selectMmfInformationSource(
+                  /*dimer_use_global_gp=*/false,
+                  /*image_model_eligible=*/true),
+              MmfInformationSource::ImageModel);
+    EXPECT_EQ(selectMmfInformationSource(
+                  /*dimer_use_global_gp=*/false,
+                  /*image_model_eligible=*/false),
+              MmfInformationSource::GlobalModel);
 
     EXPECT_TRUE(shouldSuppressMmfRecoveryRetry(
         /*force_improving_recovery_active=*/true,
