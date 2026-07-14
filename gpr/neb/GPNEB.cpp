@@ -1163,30 +1163,30 @@ bool shouldUseBestPathRestart(double best_force, double current_force)
     return false;
 }
 
-bool shouldBlockLowerBarrierAcceptForCertifiedBest(
+OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
     double best_climb_barrier, double best_climb_force,
-    double current_barrier, double chemistry_force_tol,
-    bool current_has_second_order_certificate)
+    double current_barrier, const OieLowerBarrierEvidence& current_evidence)
 {
-    // Block accepting a collapsed barrier when a higher-energy true-PES
-    // certified climb snapshot still exists and the current path has no
-    // MMF/dimer second-order certificate. Baker 01: ~2.17 eV certified
-    // pass collapsed to a force-quiet 0.53 eV shoulder without MMF.
-    // Lower correct multi-channel TS (Baker 21 class) still wins when the
-    // higher snapshot never force-quieted (best_force stays large) or the
-    // lower path carries a second-order MMF certificate.
-    if (current_has_second_order_certificate) return false;
-    if (!have_best_climb_positions || best_climb_ci_idx <= 0) return false;
+    const auto keep_current = OieLowerBarrierAction::KeepCurrent;
+    if (!have_best_climb_positions || best_climb_ci_idx <= 0) {
+        return keep_current;
+    }
     if (!std::isfinite(best_climb_barrier) || !std::isfinite(current_barrier)) {
-        return false;
+        return keep_current;
     }
     if (!(best_climb_barrier > current_barrier)) {
-        return false;
+        return keep_current;
     }
-    (void)chemistry_force_tol;
-    return std::isfinite(best_climb_force) && best_climb_force > 0.0 &&
-           best_climb_ci_idx > 0;
+    if (!(std::isfinite(best_climb_force) && best_climb_force > 0.0)) {
+        return keep_current;
+    }
+    if (current_evidence.independentlyCertified()) return keep_current;
+    if (current_evidence.true_pes_local_max &&
+        !current_evidence.adjacent_mep_checked) {
+        return OieLowerBarrierAction::CompleteCurrentCertificate;
+    }
+    return OieLowerBarrierAction::RestoreCertifiedBest;
 }
 
 bool shouldUseOieBestClimbRestart(bool ci_active,
@@ -8688,11 +8688,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 have_best_climb_positions && std::isfinite(ci_force_now) &&
                 ci_force_now < model_noise_tol) {
                 const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
-                if (detail::shouldBlockLowerBarrierAcceptForCertifiedBest(
+                detail::OieLowerBarrierEvidence current_evidence;
+                current_evidence.true_pes_local_max =
+                    ci_true_saddle_energy_ok;
+                const auto lower_barrier_action =
+                    detail::selectOieLowerBarrierAction(
                         have_best_climb_positions, best_climb_ci_idx,
                         best_climb_barrier, best_climb_oracle_force,
-                        cur_bar_now, config.conv_tol,
-                        /*current_has_second_order_certificate=*/false) &&
+                        cur_bar_now, current_evidence);
+                if (lower_barrier_action ==
+                        detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                     detail::restoreOiePathPositions(
                         path, best_climb_positions,
                         /*preserve_climbing_marker=*/true)) {
@@ -8787,7 +8792,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // CI force under effective model-noise tol (mat26 HCN: CI
                 // ~0.21, status model-noise floor, bar 2.165). Fill adj stencil
                 // and require MEP adj-perp. Collapsed lower-barrier shoulders
-                // are blocked via shouldBlockLowerBarrierAcceptForCertifiedBest.
+                // are resolved through the typed lower-barrier policy.
                 std::vector<char> conv_image_evaluated(
                     static_cast<std::size_t>(path.numImages()), 0);
                 std::vector<char> conv_image_observed_current(
@@ -8874,13 +8879,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const double current_accept_barrier =
                     climbRestartBarrier(conv_ci_idx);
-                const bool block_collapsed_barrier =
-                    detail::shouldBlockLowerBarrierAcceptForCertifiedBest(
+                detail::OieLowerBarrierEvidence current_evidence;
+                current_evidence.true_pes_local_max =
+                    ci_true_saddle_energy_ok;
+                current_evidence.adjacent_mep_checked = true;
+                current_evidence.adjacent_mep = adj_perp_ok;
+                const auto lower_barrier_action =
+                    detail::selectOieLowerBarrierAction(
                         have_best_climb_positions, best_climb_ci_idx,
                         best_climb_barrier, best_climb_oracle_force,
-                        current_accept_barrier, config.conv_tol,
-                        /*current_has_second_order_certificate=*/false);
-                if (adj_perp_ok && block_collapsed_barrier &&
+                        current_accept_barrier, current_evidence);
+                if (adj_perp_ok &&
+                    lower_barrier_action ==
+                        detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                     have_best_climb_positions) {
                     if (best_climb_ci_idx > 0 &&
                         detail::restoreOiePathPositions(
@@ -8985,7 +8996,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             }
                         }
                     }
-                } else if (adj_perp_ok && belowPathCeiling(conv_ci_idx)) {
+                } else if (adj_perp_ok &&
+                           lower_barrier_action ==
+                               detail::OieLowerBarrierAction::KeepCurrent &&
+                           belowPathCeiling(conv_ci_idx)) {
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
