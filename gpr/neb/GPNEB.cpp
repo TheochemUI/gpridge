@@ -3822,6 +3822,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "certificate_deficit";
         case OieOracleSelectionArm::AcceptedDrift:
             return "accepted_drift";
+        case OieOracleSelectionArm::PredictionKernelDrift:
+            return "prediction_kernel_drift";
         case OieOracleSelectionArm::FrozenSweep:
             return "frozen_sweep";
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -3855,6 +3857,7 @@ bool oieSelectionArmUsesPosteriorAcquisition(
         case OieOracleSelectionArm::CurrentChainPriority:
         case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
+        case OieOracleSelectionArm::PredictionKernelDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
         case OieOracleSelectionArm::RecoveryModelGrowth:
@@ -3873,6 +3876,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::CurrentChainPriority:
         case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
+        case OieOracleSelectionArm::PredictionKernelDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
         case OieOracleSelectionArm::RecoveryModelGrowth:
@@ -3900,6 +3904,12 @@ bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
            arm == OieOracleSelectionArm::CertificateDeficit;
 }
 
+bool isPosteriorActionReplaceableArm(OieOracleSelectionArm arm)
+{
+    return isPosteriorAcquisitionReplaceableArm(arm) ||
+           arm == OieOracleSelectionArm::PredictionKernelDrift;
+}
+
 }  // namespace
 
 bool OieOracleTargetDecision::selectedByRejectedProposal() const
@@ -3915,6 +3925,11 @@ bool OieOracleTargetDecision::selectedByPosteriorAcquisition() const
 bool OieOracleTargetDecision::replaceableByPosteriorAcquisition() const
 {
     return isPosteriorAcquisitionReplaceableArm(arm);
+}
+
+bool OieOracleTargetDecision::replaceableByPosteriorActionAcquisition() const
+{
+    return isPosteriorActionReplaceableArm(arm);
 }
 
 OieOracleTargetPlanner::OieOracleTargetPlanner(
@@ -4024,7 +4039,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, int accepted_drift_idx,
+    int current_chain_priority_idx, OieAcceptedDriftTarget accepted_drift,
     bool current_chain_required) const
 {
     const bool activation_priority =
@@ -4089,10 +4104,14 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(-1, OieOracleSelectionArm::None);
     }
 
-    if (isInterior(accepted_drift_idx) &&
-        !hasTrueCurrentOracleData(accepted_drift_idx)) {
-        return decision(accepted_drift_idx,
-                        OieOracleSelectionArm::AcceptedDrift);
+    if (isInterior(accepted_drift.image_index) &&
+        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
+        const OieOracleSelectionArm arm =
+            accepted_drift.kind ==
+                    OieAcceptedDriftKind::PredictionKernelBoundary
+                ? OieOracleSelectionArm::PredictionKernelDrift
+                : OieOracleSelectionArm::AcceptedDrift;
+        return decision(accepted_drift.image_index, arm);
     }
 
     // Ordinary force/variance deficits are useful fallback evidence, but they
@@ -4143,7 +4162,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
     if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
-        !isPosteriorAcquisitionReplaceableArm(fallback.arm) || !target ||
+        !isPosteriorActionReplaceableArm(fallback.arm) || !target ||
         !isInterior(target.image_index) || !target.positions.allFinite() ||
         !std::isfinite(posterior_force_variance) ||
         posterior_force_variance <= std::max(0.0, force_noise_floor)) {
@@ -7445,6 +7464,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.max_inner_iter_gp > 0 ? "itercap" : "condition";
             int accepted_inner_steps = 0;
             int accepted_drift_priority_idx = -1;
+            detail::OieAcceptedDriftKind accepted_drift_kind =
+                detail::OieAcceptedDriftKind::GeometricTrustBoundary;
             int drift_diagnostic_image = -1;
             double drift_diagnostic_distance =
                 std::numeric_limits<double>::quiet_NaN();
@@ -7754,6 +7775,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::selectAcceptedDriftCurrentChainPriority(
                             certified, drift_break, max_drift_image,
                             path.numImages());
+                    if (drift_diagnostic_kernel &&
+                        !drift_diagnostic_radius &&
+                        !drift_diagnostic_cycle) {
+                        accepted_drift_kind = detail::OieAcceptedDriftKind::
+                            PredictionKernelBoundary;
+                    }
                 }
                 if (keep_certified_drift_advance &&
                     !detail::shouldLatchRejectedProposalAcquisition(
@@ -8717,7 +8744,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
-                    accepted_drift_priority_idx,
+                    detail::OieAcceptedDriftTarget{
+                        accepted_drift_priority_idx, accepted_drift_kind},
                     ci_activation_needs_oracle ||
                         saddle_handoff_needs_ci_oracle ||
                         ci_candidate_handover_needs_oracle ||
@@ -8811,11 +8839,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Action-level PS-BAX draws one joint posterior E/G realization,
             // executes the production NEB action on that sampled surface, and
             // queries the action-output geometry with the largest latent force
-            // variance. Geometry-specific certificate and rejected-proposal
-            // arms retain priority over this discretionary acquisition.
+            // variance. It can redirect prediction-kernel boundary sampling;
+            // geometric trust boundaries, certificates, and rejected proposals
+            // retain their geometry-specific priority.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
-                local_oracle_decision.replaceableByPosteriorAcquisition()) {
+                local_oracle_decision
+                    .replaceableByPosteriorActionAcquisition()) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
                     const int n_interior = n_im_ps - 2;
