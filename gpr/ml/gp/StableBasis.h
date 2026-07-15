@@ -143,7 +143,9 @@ public:
     // c) is the descriptor-gradient feature contracted with the descriptor
     // Jacobian column:
     //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
-    // X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    // X = descriptor matrix (M x d); jacobians[i] = (d x C). Every
+    // observation must provide the same positive number C of complete
+    // gradient channels.
     //
     // Gradient-row order:
     //   component_major=false (default): M energy rows, then per config its
@@ -284,7 +286,8 @@ public:
 
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
     // orthonormality shortcut loses the threshold mode in float64 -- see
-    // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
+    // StableBasis1D::solve). y length matches the complete joint design:
+    // M energy rows followed by every gradient row.
     Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
 
     // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d)
