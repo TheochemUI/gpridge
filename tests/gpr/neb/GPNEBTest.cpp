@@ -9346,6 +9346,36 @@ TEST(OCINEBControllerTest,
     EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
 }
 
+TEST(OCINEBControllerTest,
+     PosteriorActionGateIgnoresRevisionOnlyGrowth)
+{
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    using gpr::neb::detail::MmfInformationGate;
+
+    gpr::neb::OCINEBConfig cfg;
+    gpr::neb::OCINEBController controller(cfg);
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.mean_force = Eigen::Vector2d(0.4, -0.2);
+    rejected.force_resolution = 0.1;
+    rejected.oracle_required = false;
+    rejected.valid = true;
+
+    controller.noteMmfRejectActionSnapshot(rejected);
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingFirstTrainingGrowth);
+
+    current.mean_force(0) += 0.11;
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
+}
+
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {
     using Session = gpr::neb::ActiveLearningSession;
