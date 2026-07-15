@@ -14,6 +14,7 @@
 #define GPR_GPR_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -182,6 +183,19 @@ enum class DimerProposalGlobalizationAction {
     OracleTrustedTrial,
 };
 
+/// Resolve a surrogate action against the larger of its live force signal and
+/// the final convergence scale. This is the denominator of the dimensionless
+/// posterior action ratio tr(Sigma_F) / max(||F||^2, tau^2).
+[[nodiscard]] inline double dimerPosteriorActionForceScale(
+    double current_residual, double force_tolerance) noexcept
+{
+    if (!(std::isfinite(current_residual) && current_residual >= 0.0) ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return std::max(current_residual, force_tolerance);
+}
+
 enum class DimerOracleProgressAction {
     ContinueBurst,
     RestoreBestAndHandBack,
@@ -230,8 +244,7 @@ struct DimerSurrogateActionCertificate {
     double best_oracle_force, double trial_oracle_force) noexcept;
 
 /// Use posterior force resolution as the global trust certificate and reserve
-/// monotone residual line search for the local minimum-mode root basin. The
-/// same live force tolerance controls posterior resolution and convergence.
+/// monotone residual line search for the local minimum-mode root basin.
 [[nodiscard]] inline DimerProposalGlobalizationAction
 selectDimerProposalGlobalizationAction(double curvature,
                                        double current_residual,
