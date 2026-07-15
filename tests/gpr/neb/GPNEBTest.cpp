@@ -2677,9 +2677,54 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
     path.image(3).gradient << 0.0, 0.10;
 
     EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
-                  /*ci_active=*/true, path, /*ci_idx=*/2,
+                  /*ci_active=*/true, /*local_recovery_owner=*/false, path,
+                  /*ci_idx=*/2,
                   /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.20),
               1);
+}
+
+TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToBindingCiResidual)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(2).gradient << 0.0, 0.50;
+    path.image(1).gradient << 0.0, 0.40;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/false, path,
+                  /*ci_idx=*/2, /*energy_force_tol=*/0.05,
+                  /*mep_force_tol=*/0.20),
+              -1);
+}
+
+TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToLocalRecoveryOwner)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(2).gradient << 0.0, 0.30;
+    path.image(1).gradient << 0.0, 0.40;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/true, path,
+                  /*ci_idx=*/2, /*energy_force_tol=*/0.05,
+                  /*mep_force_tol=*/0.20),
+              -1);
 }
 
 TEST(GPNEBTest, MeasuredResidualStepAcceptsCertifiedStrictDescent)
