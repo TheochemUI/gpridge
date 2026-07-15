@@ -3420,6 +3420,84 @@ TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
         0.05);
 }
 
+TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
+{
+    std::vector<gpr::neb::ObservationVariance> variance(5);
+    for (auto& image_variance: variance) {
+        image_variance.gradient = Eigen::VectorXd::Zero(2);
+    }
+    variance[1].energy = 0.01;
+    variance[1].gradient << 0.0002, 0.0002;
+    variance[2].energy = 0.01;
+    variance[2].gradient << 0.02, 0.02;
+    variance[3].energy = 0.01;
+    variance[3].gradient << 0.0005, 0.0005;
+
+    const auto readiness =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05,
+            /*force_tolerance=*/0.05,
+            /*likelihood_noise_variance=*/1.0e-5);
+
+    EXPECT_TRUE(readiness.energy_resolved);
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_FALSE(readiness.resolved());
+    EXPECT_EQ(readiness.acquisition_image, 2);
+    EXPECT_DOUBLE_EQ(readiness.max_energy_ratio, 0.2);
+    EXPECT_DOUBLE_EQ(readiness.max_force_ratio, 16.0);
+}
+
+TEST(GPNEBTest, JointBandReadinessUsesForceToleranceOrNoiseFloor)
+{
+    std::vector<gpr::neb::ObservationVariance> variance(3);
+    for (auto& image_variance: variance) {
+        image_variance.gradient = Eigen::VectorXd::Zero(3);
+    }
+    variance[1].energy = 0.01;
+    variance[1].gradient.setConstant(1.0e-4);
+
+    auto readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.01,
+        /*likelihood_noise_variance=*/1.0e-4);
+    EXPECT_TRUE(readiness.resolved());
+    EXPECT_DOUBLE_EQ(readiness.max_force_ratio, 1.0);
+
+    variance[1].gradient(0) += 1.0e-6;
+    readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.01,
+        /*likelihood_noise_variance=*/1.0e-4);
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_EQ(readiness.acquisition_image, 1);
+}
+
+TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
+{
+    std::vector<gpr::neb::ObservationVariance> variance(5);
+    for (auto& image_variance: variance) {
+        image_variance.gradient = Eigen::VectorXd::Zero(2);
+    }
+    variance[1].gradient.setConstant(0.005);
+    variance[2].gradient.setConstant(0.02);
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
+
+    auto readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.05,
+        /*likelihood_noise_variance=*/1.0e-5, observed_current);
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_EQ(readiness.acquisition_image, 1);
+
+    observed_current[1] = 1;
+    readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05,
+        /*force_tolerance=*/0.05,
+        /*likelihood_noise_variance=*/1.0e-5, observed_current);
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_EQ(readiness.acquisition_image, -1);
+}
+
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;
