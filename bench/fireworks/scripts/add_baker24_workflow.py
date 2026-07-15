@@ -26,25 +26,25 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pass", dest="pass_id", required=True, type=validate_run_id)
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--nimages", type=int, default=18)
+    ap.add_argument("--nimages", type=int, default=8)
     ap.add_argument("--np", type=int, default=1)
     ap.add_argument("--wall-seconds", type=int, default=3600)
     ap.add_argument("--labels", nargs="+")
-    ap.add_argument("--metatomic-rotations", type=int, default=8)
+    ap.add_argument("--metatomic-rotations", type=int, default=1)
     ap.add_argument(
         "--metatomic-so3-policy",
         choices=METATOMIC_SO3_POLICIES,
-        default="adaptive",
+        default="raw",
     )
     ap.add_argument("--metatomic-uncertainty", type=float, default=1.0)
-    ap.add_argument("--metatomic-deterministic", type=parse_bool, default=False)
+    ap.add_argument("--metatomic-deterministic", type=parse_bool, default=True)
     ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
     ap.add_argument("--rho-trust", type=parse_bool, default=True)
     ap.add_argument(
         "--oie-fixed-point-measured-step", type=parse_bool, default=True
     )
-    ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=True)
-    ap.add_argument("--oie-hook-reparam", type=parse_bool, default=True)
+    ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=False)
+    ap.add_argument("--oie-hook-reparam", type=parse_bool, default=False)
     ap.add_argument("--mmf-perturb", type=float, default=0.05)
     ap.add_argument("--launchpad", type=Path, default=None)
     args = ap.parse_args()
