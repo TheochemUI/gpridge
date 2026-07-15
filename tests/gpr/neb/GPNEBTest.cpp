@@ -5929,9 +5929,36 @@ TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
         /*model_growth_required=*/false));
 
     EXPECT_TRUE(oieLocalRecoverySuppressesReplaceableWork(
-        /*local_recovery_owns_replaceable_work=*/true));
+        /*local_recovery_owns_replaceable_work=*/true,
+        /*allow_replaceable_acquisition=*/false));
     EXPECT_FALSE(oieLocalRecoverySuppressesReplaceableWork(
-        /*local_recovery_owns_replaceable_work=*/false));
+        /*local_recovery_owns_replaceable_work=*/true,
+        /*allow_replaceable_acquisition=*/true));
+    EXPECT_FALSE(oieLocalRecoverySuppressesReplaceableWork(
+        /*local_recovery_owns_replaceable_work=*/false,
+        /*allow_replaceable_acquisition=*/false));
+}
+
+TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
+{
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances, /*acquisition_noise_floor=*/0.0,
+        /*local_recovery_image=*/2,
+        /*allow_replaceable_acquisition=*/true);
+    const auto decision = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::Variance);
 }
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
@@ -9605,6 +9632,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_EQ(growth_lease.image_index, 2);
     EXPECT_TRUE(growth_lease.retain_climbing_marker);
     EXPECT_TRUE(growth_lease.model_growth_required);
+    EXPECT_FALSE(growth_lease.allow_replaceable_acquisition);
 
     const auto exclusive_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
@@ -9613,6 +9641,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_EQ(exclusive_lease.image_index, 2);
     EXPECT_FALSE(exclusive_lease.retain_climbing_marker);
     EXPECT_FALSE(exclusive_lease.model_growth_required);
+    EXPECT_FALSE(exclusive_lease.allow_replaceable_acquisition);
 
     const auto action_wait_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
@@ -9622,6 +9651,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_EQ(action_wait_lease.image_index, 2);
     EXPECT_FALSE(action_wait_lease.retain_climbing_marker);
     EXPECT_FALSE(action_wait_lease.model_growth_required);
+    EXPECT_TRUE(action_wait_lease.allow_replaceable_acquisition);
 
     const auto released_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/false,
