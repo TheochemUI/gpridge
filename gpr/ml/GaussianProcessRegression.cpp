@@ -20,6 +20,7 @@
 
 #include "BayesianModelAveraging.h"
 #include "FactorizedLikelihood.h"
+#include "JointObservation.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "gp/Helpers.h"
@@ -604,6 +605,9 @@ void GaussianProcessRegression::setHyperparameters(
     const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {
+    detail::requireJointTrainingObservation(
+        all_obs, "GaussianProcessRegression::setHyperparameters",
+        /*allow_empty=*/true);
     if (update_sexpat_cf_param || update_const_cf_param ||
         update_sqrt_prior_param) {
         invalidateObjectiveStationarityHessian();

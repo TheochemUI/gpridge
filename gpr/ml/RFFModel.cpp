@@ -4,6 +4,8 @@
 
 #include "RFFModel.h"
 
+#include "JointObservation.h"
+
 #include <random>
 #include <stdexcept>
 
@@ -31,6 +33,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                      const Observation& training_data, int D_rff,
                      double noise_var, double grad_noise_var)
 {
+    detail::requireJointTrainingObservation(training_data, "RFFModel::build");
     D_rff_ = D_rff;
     normal_equation_backend_ = NormalEquationBackend::Eigen;
     conf_info_.copy(conf_info);
