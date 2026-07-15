@@ -3692,8 +3692,20 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EigenMatrix K_post;
     this->calculateChainPosteriorCovariance(observation_all.R, K_post);
 
+    gpr::EigenMatrix observation_covariance;
+    this->calculateObservationPosteriorCovariance(observation_all.R,
+                                                  observation_covariance);
+
     ASSERT_EQ(K_post.rows(), observation_all.R.rows());
     ASSERT_EQ(K_post.cols(), observation_all.R.rows());
+    const Eigen::Index n_query = observation_all.R.rows();
+    const Eigen::Index n_dimensions = observation_all.R.cols();
+    const Eigen::Index n_channels = n_query * (n_dimensions + 1);
+    ASSERT_EQ(observation_covariance.rows(), n_channels);
+    ASSERT_EQ(observation_covariance.cols(), n_channels);
+    EXPECT_TRUE(observation_covariance.allFinite());
+    EXPECT_TRUE(observation_covariance.topLeftCorner(n_query, n_query)
+                    .isApprox(K_post, 1e-12));
 
     // Symmetry of K_post (closed-form requirement).
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
@@ -3721,6 +3733,25 @@ TEST_F(GaussianProcessRegressionTest,
             << " does not match (calculateVariance - sigma_n^2) (" << v_ref
             << ")";
     }
+
+    for (Eigen::Index i = 0; i < n_query; ++i) {
+        EXPECT_NEAR(observation_covariance(i, i),
+                    obs_var.E(0, i) - sigma2, 1e-12);
+        for (Eigen::Index dimension = 0; dimension < n_dimensions;
+             ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + i;
+            EXPECT_NEAR(observation_covariance(channel, channel),
+                        obs_var.G(i, dimension) - sigma2, 1e-12);
+        }
+    }
+
+    EXPECT_TRUE(observation_covariance.isApprox(
+        observation_covariance.transpose(), 1e-12));
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> observation_solver(
+        observation_covariance);
+    ASSERT_EQ(observation_solver.info(), Eigen::Success);
+    EXPECT_GE(observation_solver.eigenvalues().minCoeff(), -1e-9);
 
     // Positive semidefinite: smallest eigenvalue >= 0 to numeric noise.
     Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> es(K_post);
