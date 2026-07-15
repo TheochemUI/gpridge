@@ -934,6 +934,14 @@ public:
     void recordMmfHandoffForce(double handoff_force,
                                bool handoff_data_ready = false);
 
+    /// Whether MMF has enough scheduler evidence to interrupt GP band work.
+    /// GP fallback requires a measured trap or certified likelihood-floor
+    /// exhaustion until its first MMF lease has been consumed.
+    [[nodiscard]] bool shouldPrepareMmfHandoff(
+        bool trap_detected = false,
+        bool band_information_exhausted = false,
+        bool current_chain_certificate = false) const;
+
     /// True iff the trigger conditions are met for the current
     /// NEB state.
     /// ~trap_detected~ marks a GP fixed-point trap: the inner GP
