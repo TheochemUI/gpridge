@@ -1380,6 +1380,12 @@ public:
                                            EigenMatrix& K_post,
                                            bool allow_hssvd_local = true);
 
+    /// Compute the latent joint posterior covariance of energy and gradient
+    /// channels at query positions. Channel order matches Observation:
+    /// energies for every query, followed by each gradient column.
+    void calculateObservationPosteriorCovariance(
+        const EigenMatrix& positions, EigenMatrix& K_post);
+
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
     /// a defensible MAP estimate.
