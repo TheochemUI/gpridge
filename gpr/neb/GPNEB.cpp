@@ -1009,7 +1009,7 @@ double oieSaddleNeighborhoodCertificateDeficit(
 {
     return selectCurrentOieChainCertificateTarget(
                /*saddle_handoff_needs_ci_oracle=*/true, saddle_center_idx,
-               /*climbing_image_converged_only=*/false, path,
+               /*climbing_image_converged_only=*/true, path,
                posterior_energy_variance, conv_tol, variance_threshold)
         .deficit;
 }
@@ -1063,7 +1063,7 @@ OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
             considerForce(i);
             considerVariance(i);
         }
-        return target;
+        if (climbing_image_converged_only) return target;
     }
 
     for (int i = 1; i < path.numImages() - 1; ++i) {
