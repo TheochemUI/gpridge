@@ -1617,6 +1617,14 @@ public:
         const OieOracleTargetDecision& fallback, int image_index,
         OieOracleSelectionArm arm) const;
 
+    /// Select an informative off-path geometry produced by a posterior action.
+    /// Current-chain observation flags do not apply to this distinct geometry.
+    [[nodiscard]] OieOracleTargetDecision selectPosteriorActionTarget(
+        const OieOracleTargetDecision& fallback,
+        const ProposalAcquisitionTarget& target,
+        double posterior_force_variance, double force_noise_floor,
+        OieOracleSelectionArm arm) const;
+
     /// Select exact current-chain data required by a recovery certificate.
     /// Coarse per-image evaluation flags do not satisfy this request.
     [[nodiscard]] OieOracleTargetDecision
