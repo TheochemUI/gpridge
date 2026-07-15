@@ -1503,7 +1503,7 @@ struct ProposalAcquisitionTarget {
 
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
-    bool candidate_applied = false);
+    bool candidate_applied = false, int current_band_acquisition_image = -1);
 
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
@@ -1753,7 +1753,7 @@ struct OieClimbingImageActivationState {
     double current_true_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
-    int certified_ci_idx = -1);
+    int certified_ci_idx = -1, bool force_posterior_resolved = true);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
