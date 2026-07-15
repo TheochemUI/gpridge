@@ -12481,6 +12481,28 @@ TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
     EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
 }
 
+TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
+{
+    auto path = makeHarmonicBand(5);
+    const int selected_image = 2;
+    gpr::Observation incomplete_training;
+    gpr::neb::detail::appendObservationRow(
+        incomplete_training, path.image(selected_image).positions,
+        path.image(selected_image).energy,
+        path.image(selected_image).gradient);
+
+    gpr::neb::GPNEBConfig config;
+    config.sidpp_geodesic = false;
+    auto status = gpr::neb::detail::MeasuredNebStepStatus::Proposed;
+    const auto proposal =
+        gpr::neb::detail::proposeCertifiedMeasuredNebStep(
+            path, incomplete_training, config, selected_image, &status);
+
+    EXPECT_TRUE(proposal.empty());
+    EXPECT_EQ(status,
+              gpr::neb::detail::MeasuredNebStepStatus::MissingMeasurement);
+}
+
 TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
 {
     Eigen::VectorXd source(1);
