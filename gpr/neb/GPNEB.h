@@ -1339,6 +1339,14 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
+struct OieRelaxableForceMeasure {
+    double max_force = 0.0;
+    double climbing_force = std::numeric_limits<double>::infinity();
+};
+
+[[nodiscard]] OieRelaxableForceMeasure measureOieRelaxableForces(
+    const NEBPath& path, int ci_image_idx, int fixed_image_idx);
+
 [[nodiscard]] bool isImageWithinTrainingTrust(
     const Eigen::VectorXd& positions,
     const gpr::Observation& training_obs,
