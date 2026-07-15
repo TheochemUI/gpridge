@@ -260,20 +260,20 @@ def run_guide_argv(
     product: Path,
     model: Path,
     device: str = "cuda",
-    nimages: int = 18,
+    nimages: int = 8,
     np: int = 1,
-    metatomic_rotations: int = 8,
-    metatomic_so3_policy: str = "adaptive",
+    metatomic_rotations: int = 1,
+    metatomic_so3_policy: str = "raw",
     metatomic_uncertainty: float = 1.0,
-    metatomic_deterministic: bool = False,
+    metatomic_deterministic: bool = True,
     acquisition: str = "tpe",
     rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
-    fixed_point_reparam: bool = True,
-    hook_reparam: bool = True,
+    fixed_point_reparam: bool = False,
+    hook_reparam: bool = False,
     mmf_perturb: float = 0.05,
 ) -> list[str]:
-    """Canonical RunGuide production argv (nimages=18, GPU metatomic)."""
+    """Canonical PET-MAD v1.1.0 Baker benchmark argv."""
     cmd = [
         str(gprn),
         "--reactant",
@@ -283,7 +283,7 @@ def run_guide_argv(
         "--nimages",
         str(nimages),
         "--converged-force",
-        "0.0514221",
+        "0.05",
         "--max-iterations",
         "1000",
         "--climbing-image",
@@ -394,24 +394,24 @@ class GprnBakerNebTask(FiretaskBase):
         label: str = self["label"]
         pass_id = validate_run_id(str(self["pass_id"]))
         device = self.get("device", "cuda")
-        nimages = int(self.get("nimages", 18))
+        nimages = int(self.get("nimages", 8))
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
-        metatomic_rotations = int(self.get("metatomic_rotations", 8))
+        metatomic_rotations = int(self.get("metatomic_rotations", 1))
         metatomic_so3_policy = str(
-            self.get("metatomic_so3_policy", "adaptive")
+            self.get("metatomic_so3_policy", "raw")
         )
         metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
         metatomic_deterministic = parse_bool(
-            self.get("metatomic_deterministic", False)
+            self.get("metatomic_deterministic", True)
         )
         acquisition = str(self.get("acquisition", "tpe"))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
             self.get("fixed_point_measured_step", True)
         )
-        fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
-        hook_reparam = parse_bool(self.get("hook_reparam", True))
+        fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", False))
+        hook_reparam = parse_bool(self.get("hook_reparam", False))
         mmf_perturb = float(self.get("mmf_perturb", 0.05))
 
         fw_env = dict(fw_spec.get("_fw_env") or {})
