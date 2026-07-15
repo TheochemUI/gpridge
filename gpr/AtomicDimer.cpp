@@ -286,14 +286,18 @@ const gpr::Coord& selectHssvdModeReference(
 
 DimerOracleProgressAction selectDimerOracleProgressAction(
     bool path_leashed_recovery, bool oracle_certified,
+    bool model_updated,
     double best_oracle_force, double trial_oracle_force) noexcept
 {
     if (!path_leashed_recovery || !oracle_certified ||
         !std::isfinite(best_oracle_force)) {
         return DimerOracleProgressAction::ContinueBurst;
     }
-    return std::isfinite(trial_oracle_force) &&
-                   trial_oracle_force < best_oracle_force
+    if (std::isfinite(trial_oracle_force) &&
+        trial_oracle_force < best_oracle_force) {
+        return DimerOracleProgressAction::ContinueBurst;
+    }
+    return model_updated && std::isfinite(trial_oracle_force)
                ? DimerOracleProgressAction::ContinueBurst
                : DimerOracleProgressAction::RestoreBestAndHandBack;
 }
@@ -2902,17 +2906,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not a degenerate probe (no oracle call was made), so it does
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
-        bool midpoint_appended = false;
+        bool midpoint_model_updated = false;
         bool midpoint_from_surrogate =
             !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
-            midpoint_appended =
+            midpoint_model_updated =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
         }
-        midpoint_appended = broadcastBool(midpoint_appended);
+        midpoint_model_updated = broadcastBool(midpoint_model_updated);
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
@@ -2982,6 +2986,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         const DimerOracleProgressAction oracle_progress_action =
             selectDimerOracleProgressAction(
                 path_leashed_recovery, midpoint_oracle_certified,
+                midpoint_model_updated,
                 best_oracle_force, trial_oracle_force);
         if (!final_force_converged &&
             oracle_progress_action ==
@@ -2996,6 +3001,18 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::MeasuredNonDescent;
             break;
+        }
+        if (!final_force_converged && path_leashed_recovery &&
+            midpoint_oracle_certified && midpoint_model_updated &&
+            !measured_descent_certified) {
+            log_man << "True-PES trust refit: measured force "
+                    << trial_oracle_force << " did not improve best force "
+                    << best_oracle_force
+                    << "; restored best oracle midpoint and refitting the "
+                       "local GP with the measured residual.\n";
+            middle_point = best_oracle_midpoint;
+            orient = best_oracle_orientation;
+            continue;
         }
         if (measured_descent_certified) {
             best_oracle_force = trial_oracle_force;
@@ -3077,7 +3094,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            "structural image-1 probe.\n";
             }
             updateLocation(orient, middle_point.R, image1.R);
-            const bool must_oracle_structural_image1 = !midpoint_appended;
+            const bool must_oracle_structural_image1 =
+                !midpoint_model_updated;
             bool image1_from_surrogate =
                 !must_oracle_structural_image1 &&
                 maybeSkipAccurateViaVariance(
