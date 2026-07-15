@@ -844,6 +844,60 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setHssvdBackend(true);
+    session.gp.setHssvdDualLapackRrr(true);
+    session.gp.setDisableOutputNormalization(true);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd position = base;
+        position(2) += 0.04 * static_cast<double>(i + 1);
+        position(5) -= 0.03 * static_cast<double>(i + 1);
+        session.appendObservation(position, 0.5 * position.squaredNorm(),
+                                  0.1 * position);
+    }
+    session.refitGP(/*reinit_seeds=*/true);
+    (void)session.gp.setLikelihoodNoiseVariance(1.0e6,
+                                                session.training_obs);
+
+    Eigen::VectorXd acquired_position = base;
+    acquired_position(2) += 0.19;
+    acquired_position(5) -= 0.11;
+    gpr::Observation prediction;
+    prediction.R = acquired_position.transpose();
+    {
+        auto model = session.acquireGlobalModel();
+        model.gp().calculatePotentialDispatched(prediction);
+    }
+    ASSERT_EQ(prediction.E.size(), 1);
+    ASSERT_EQ(prediction.G.rows(), 1);
+    ASSERT_EQ(prediction.G.cols(), acquired_position.size());
+
+    const Eigen::Index rows_before = session.training_obs.R.rows();
+    const Eigen::VectorXd acquired_gradient =
+        prediction.G.row(0).transpose() +
+        Eigen::VectorXd::Ones(acquired_position.size());
+    session.appendObservation(acquired_position, prediction.E(0, 0),
+                              acquired_gradient);
+
+    ASSERT_EQ(session.training_obs.R.rows(), rows_before + 1);
+    EXPECT_TRUE(session.training_obs.R.bottomRows(1)
+                    .transpose()
+                    .isApprox(acquired_position));
+    EXPECT_TRUE(session.training_obs.G.bottomRows(1)
+                    .transpose()
+                    .isApprox(acquired_gradient));
+}
+
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;
