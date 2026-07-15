@@ -10,6 +10,7 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <limits>
 
 #include "../../../gpr/neb/oie/AcquisitionPolicy.h"
 
