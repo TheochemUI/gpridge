@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 namespace gpr {
@@ -222,9 +223,13 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const Eigen::Index n_channels = query_rows.rows();
     auto& distributed_state = linalg::DistributedState::instance();
     const Eigen::Index tile_size = distributed_state.block_size();
+    const Eigen::Index channels_per_observation = dimensions + 1;
+    const Eigen::Index padding_multiple =
+        std::lcm(tile_size, channels_per_observation);
     const Eigen::Index n_padded =
-        tile_size > 0
-            ? ((n_channels + tile_size - 1) / tile_size) * tile_size
+        padding_multiple > 0
+            ? ((n_channels + padding_multiple - 1) / padding_multiple) *
+                  padding_multiple
             : n_channels;
     std::vector<Index_t> query_permutation(
         static_cast<std::size_t>(n_channels));
@@ -240,9 +245,10 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
     Eigen::VectorXd query_indices_permuted(n_padded);
     for (Eigen::Index row = 0; row < n_padded; ++row) {
-        const Eigen::Index real_row = std::min(row, n_channels - 1);
         const Index_t source =
-            query_permutation[static_cast<std::size_t>(real_row)];
+            row < n_channels
+                ? query_permutation[static_cast<std::size_t>(row)]
+                : (row % channels_per_observation) * n_query + n_query - 1;
         query_rows_permuted.row(row) = query_rows.row(source);
         query_indices_permuted(row) = query_indices(source);
     }
