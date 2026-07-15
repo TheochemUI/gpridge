@@ -63,6 +63,26 @@ def test_run_guide_argv_uses_tpe_acquisition_for_baker_campaign(monkeypatch):
         assert "priorityCascade" not in argv
 
 
+def test_run_guide_argv_matches_petmad_baker_reference_settings(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/pet-mad-v1.1.0.pt"),
+        )
+
+        assert argv[argv.index("--nimages") + 1] == "8"
+        assert argv[argv.index("--converged-force") + 1] == "0.05"
+        assert argv[argv.index("--metatomic-rotations") + 1] == "1"
+        assert argv[argv.index("--metatomic-so3-policy") + 1] == "raw"
+        assert argv[argv.index("--metatomic-deterministic") + 1] == "true"
+        assert argv[argv.index("--oie-fixed-point-reparam") + 1] == "false"
+        assert argv[argv.index("--oie-hook-reparam") + 1] == "false"
+
+
 def test_run_guide_argv_enables_adaptive_so3_for_baker_campaign(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
