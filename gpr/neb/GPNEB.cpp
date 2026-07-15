@@ -1065,6 +1065,18 @@ ObservationVariance jointObservationVariance(const gpr::Observation& variance)
     return result;
 }
 
+ObservationVariance jointForceCertificationVariance(
+    const ObservationVariance& reported_variance,
+    double reported_variance_calibration)
+{
+    ObservationVariance result = reported_variance;
+    if (reported_variance_calibration > 1.0 &&
+        std::isfinite(reported_variance_calibration)) {
+        result.gradient /= reported_variance_calibration;
+    }
+    return result;
+}
+
 double observationGradientVarianceTrace(const ObservationVariance& variance)
 {
     const double trace = variance.gradient.sum();
