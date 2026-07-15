@@ -1936,6 +1936,46 @@ TEST(GPNEBTest, AdjacentMepRecoveryCommitsOnlyCertifiedMeasuredTrial)
     EXPECT_TRUE(path.image(1).evaluated);
 }
 
+TEST(GPNEBTest, AdjacentMepRecoveryRetainsAcceptedCurvatureForSameTarget)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, -1.0;
+
+    gpr::neb::detail::AdjacentMepRecoveryState recovery;
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.05));
+    path.image(1).positions(1) += 0.2;
+    ASSERT_TRUE(recovery.stageTrial(path));
+    ASSERT_TRUE(recovery.restoreSource(path));
+
+    Eigen::VectorXd trial_gradient(2);
+    trial_gradient << 0.0, -0.1;
+    const auto assessment = recovery.assessPendingTrial(
+        path, /*trial_energy=*/0.5, trial_gradient,
+        /*energy_force_tol=*/0.05);
+    ASSERT_EQ(assessment.step.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Accept);
+    ASSERT_TRUE(recovery.commitPendingTrial(path, /*trial_energy=*/0.5,
+                                            trial_gradient));
+    recovery.clearPendingTrial();
+
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.05));
+    const auto seed = recovery.takeMeasuredInverseCurvature();
+    ASSERT_TRUE(seed.has_value());
+    EXPECT_NEAR(*seed, 2.0 / 9.0, 1e-12);
+    EXPECT_FALSE(recovery.takeMeasuredInverseCurvature().has_value());
+}
+
 TEST(GPNEBTest, AdjacentMepRecoveryRejectsTrialAboveCertifiedSaddle)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -5711,6 +5751,25 @@ TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
     EXPECT_NEAR(objective.positions()(0), 0.0, 1e-9);
     EXPECT_EQ(objective.fd_refresh_count, 1);
     EXPECT_GE(objective.refresh_count, 2);
+}
+
+TEST(GPNEBTest, GlobalLBFGSMeasuredSeedReplacesFirstFiniteDifferenceScale)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 2.0;
+    QuadraticBandObjective objective(r, k, 1);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = true;
+    options.finite_difference = 1e-6;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 10.0,
+                               /*initial_inverse_curvature=*/0.25));
+
+    EXPECT_NEAR(objective.positions()(0), 0.5, 1e-12);
+    EXPECT_EQ(objective.fd_refresh_count, 0);
 }
 
 TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
