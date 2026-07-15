@@ -3621,43 +3621,6 @@ bool oieSaddleActivationCertificate(bool posterior_peak_confident,
     return posterior_peak_confident && local_triplet_evaluated && saddle_exists;
 }
 
-int selectOieProvisionalClimbingImageIndex(AcquisitionType acquisition,
-                                           bool ci_active, bool climbing_image,
-                                           const NEBPath& path)
-{
-    if (ci_active || !climbing_image ||
-        (acquisition != AcquisitionType::TPE &&
-         acquisition != AcquisitionType::PSBAX)) {
-        return -1;
-    }
-    std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
-                                 0.0);
-    for (int i = 0; i < path.numImages(); ++i) {
-        energies[static_cast<std::size_t>(i)] = path.image(i).energy;
-    }
-    // Energy topology alone is not enough: bare saddleExists is true for any
-    // interior bump above the endpoints, including early GP noise. Require the
-    // pairwise Bayes peak certificate on the energy argmax so provisional TPE
-    // climb cannot pin CI/MMF on a wrong hump (Baker 02 wrong-bar thrash).
-    if (!oie::saddleExists(energies)) return -1;
-
-    int saddle_idx = -1;
-    double saddle_energy = -std::numeric_limits<double>::infinity();
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        if (energies[static_cast<std::size_t>(i)] > saddle_energy) {
-            saddle_energy = energies[static_cast<std::size_t>(i)];
-            saddle_idx = i;
-        }
-    }
-    if (saddle_idx <= 0) return -1;
-    // kappa unused by ciPosteriorConfident (pairwise risk); pass 0.
-    // Declared in OCINEBController (same detail namespace).
-    if (!ciPosteriorConfident(path, saddle_idx, /*kappa=*/0.0)) {
-        return -1;
-    }
-    return saddle_idx;
-}
-
 OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
     double current_true_force, double f0, double ci_candidate_variance,
@@ -8194,22 +8157,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         : -1);
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
-
-            // TPE/PSBAX can begin climbing a data-derived interior energy
-            // maximum before its local oracle stencil is complete. OCI/MMF
-            // handoff remains guarded by the independent true-oracle support
-            // certificate.
-            const int provisional_ci_idx =
-                detail::selectOieProvisionalClimbingImageIndex(
-                    config.acquisition, ci_active, config.climbing_image, path);
-            if (provisional_ci_idx > 0) {
-                ci_active = true;
-                ci_idx = provisional_ci_idx;
-                detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
-                    ci_active, path, provisional_ci_idx, per_image_var,
-                    config.ucb_kappa, uncertainty_threshold,
-                    provisional_ci_idx);
-            }
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
             // trust-certified rejected proposal, or Phase-1 acquisition
