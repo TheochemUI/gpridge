@@ -1414,9 +1414,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     reported_variance_calibration > 1.0
                 ? proposed_force_variance / reported_variance_calibration
                 : proposed_force_variance;
+        const double posterior_action_force_scale =
+            dimerPosteriorActionForceScale(current_residual,
+                                           stop_citeria_dimer.force);
         const DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
-                curvature, current_residual, stop_citeria_dimer.force,
+                curvature, current_residual, posterior_action_force_scale,
                 proposed_force_variance);
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
@@ -1484,6 +1487,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 << ", variance_calibration="
                 << reported_variance_calibration
                 << ", force_variance_tolerance="
+                << posterior_action_force_scale *
+                       posterior_action_force_scale
+                << ", convergence_force_variance_tolerance="
                 << stop_citeria_dimer.force * stop_citeria_dimer.force
                 << ", evaluations=" << backtrack.evaluations << ").\n";
             break;
