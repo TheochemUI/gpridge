@@ -5913,6 +5913,8 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
+static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2);
+
 TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
 {
     auto path = makeHarmonicBand(4);
@@ -12432,7 +12434,7 @@ TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
 // Build a 3-interior-image NEB path on a 1D harmonic-like surface
 // and seed image energies + gradients so computeNEBForces() produces
 // a deterministic non-zero band force for the band objective adapter.
-static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
+static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof)
 {
     Eigen::VectorXd initial = Eigen::VectorXd::Zero(dof);
     initial(0) = -1.0;
