@@ -10458,7 +10458,7 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
-     GpBandFallbackWaitsForQuietStallBeforeFirstExactStencilLease)
+     GpBandFallbackRequiresTrapOrInformationExhaustionForFirstLease)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -10474,12 +10474,14 @@ TEST(OCINEBControllerTest,
                                      /*handoff_data_ready=*/true);
     ASSERT_GT(controller.threshold(), ci_force);
 
-    const auto should_trigger = [&](bool acquisition_quiet) {
+    const auto should_trigger = [&](bool acquisition_quiet,
+                                    bool trap_detected = false,
+                                    bool information_exhausted = false) {
         return controller.shouldTrigger(
             ci_force, /*ci_active=*/true, ci, n_images,
-            /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+            /*ci_posterior_confident=*/true, trap_detected,
             /*ntrain_now=*/8, /*ci_is_energy_maximum=*/true,
-            /*band_information_exhausted=*/false, acquisition_quiet,
+            information_exhausted, acquisition_quiet,
             /*rejected_seed_replay=*/false,
             /*current_chain_certificate=*/true,
             /*current_saddle_stencil_certificate=*/true);
@@ -10495,7 +10497,13 @@ TEST(OCINEBControllerTest,
     controller.recordMmfHandoffForce(ci_force,
                                      /*handoff_data_ready=*/true);
     EXPECT_TRUE(controller.diagnostics().oie_quiet_handoff_stalled);
-    EXPECT_TRUE(should_trigger(/*acquisition_quiet=*/true));
+    EXPECT_FALSE(should_trigger(/*acquisition_quiet=*/true));
+
+    EXPECT_TRUE(should_trigger(/*acquisition_quiet=*/false,
+                               /*trap_detected=*/true));
+    EXPECT_TRUE(should_trigger(/*acquisition_quiet=*/false,
+                               /*trap_detected=*/false,
+                               /*information_exhausted=*/true));
 }
 
 TEST(OCINEBControllerTest, AutoHandoffPolicyUsesGpBandFallbackOnlyWithGp)
