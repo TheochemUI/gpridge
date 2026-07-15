@@ -6273,7 +6273,7 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
         /*oracle_target_selected=*/false));
 }
 
-TEST(GPNEBTest, OiePosteriorAcquisitionReplacesAcceptedDriftEvidence)
+TEST(GPNEBTest, OieAcceptedDriftEvidencePreemptsPosteriorAcquisition)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -6297,8 +6297,9 @@ TEST(GPNEBTest, OiePosteriorAcquisitionReplacesAcceptedDriftEvidence)
         fallback, /*image_index=*/3,
         gpr::neb::detail::OieOracleSelectionArm::TPE);
 
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_EQ(decision.image_index, 2);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
 }
 
 TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
