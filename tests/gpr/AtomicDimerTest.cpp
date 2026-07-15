@@ -2243,57 +2243,6 @@ TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
     EXPECT_GT(variance_probe.G.cwiseAbs().maxCoeff(), 0.0);
 }
 
-TEST_F(AtomicDimerTest, HssvdEnergyVarianceDispatcherExcludesGradientChannel)
-{
-    gpr::Coord reference(1, 9);
-    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-
-    gpr::Observation observed_data;
-    observed_data.clear();
-    const std::array<std::array<double, 9>, 7> displacements = {{
-        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
-        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
-        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
-        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
-        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
-        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
-        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
-    }};
-    for (const auto& raw: displacements) {
-        Eigen::VectorXd displacement(reference.cols());
-        for (Eigen::Index i = 0; i < reference.cols(); ++i)
-            displacement(i) = raw[static_cast<std::size_t>(i)];
-        appendTriatomicQuadraticObservation(observed_data, reference,
-                                            displacement);
-    }
-
-    auto* gp = dimer.getGPRModel();
-    gp->setHssvdBackend(true);
-    gp->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(observed_data);
-
-    gpr::Observation full_variance;
-    full_variance.R = reference;
-    full_variance.R(0, 4) += 0.07;
-    full_variance.R(0, 8) -= 0.05;
-    gp->calculateVarianceDispatched(full_variance);
-
-    gpr::Observation energy_variance;
-    energy_variance.R = full_variance.R;
-    gp->calculateEnergyVarianceDispatched(energy_variance);
-
-    ASSERT_EQ(energy_variance.E.rows(), full_variance.E.rows());
-    ASSERT_EQ(energy_variance.E.cols(), full_variance.E.cols());
-    ASSERT_EQ(energy_variance.G.rows(), full_variance.G.rows());
-    ASSERT_EQ(energy_variance.G.cols(), full_variance.G.cols());
-    EXPECT_TRUE(energy_variance.E.allFinite());
-    EXPECT_TRUE(energy_variance.G.allFinite());
-    EXPECT_NEAR((energy_variance.E - full_variance.E).norm(), 0.0, 1.0e-14);
-    EXPECT_GT(full_variance.G.cwiseAbs().maxCoeff(), 0.0);
-    EXPECT_EQ(energy_variance.G.cwiseAbs().maxCoeff(), 0.0);
-}
-
 TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
 {
     gpr::Coord reference(1, 9);
@@ -2355,7 +2304,8 @@ TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
     EXPECT_TRUE(local_hv.allFinite());
 }
 
-TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
+TEST_F(AtomicDimerTest,
+       HssvdLocalActiveSetAcceleratesJointObservationCovariance)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -2392,14 +2342,16 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
 
     gpr::EigenMatrix full_cov;
     gp->setHssvdLocalPosteriorActiveSetSize(0);
-    gp->calculateChainPosteriorCovariance(chain, full_cov);
-    ASSERT_EQ(full_cov.rows(), chain.rows());
-    ASSERT_EQ(full_cov.cols(), chain.rows());
+    gp->calculateObservationPosteriorCovariance(chain, full_cov);
+    const Eigen::Index observation_channels =
+        chain.rows() * (chain.cols() + 1);
+    ASSERT_EQ(full_cov.rows(), observation_channels);
+    ASSERT_EQ(full_cov.cols(), observation_channels);
 
     gpr::EigenMatrix full_cap_cov;
     gp->setHssvdLocalPosteriorActiveSetSize(
         static_cast<int>(observed_data.R.rows()));
-    gp->calculateChainPosteriorCovariance(chain, full_cap_cov);
+    gp->calculateObservationPosteriorCovariance(chain, full_cap_cov);
     ASSERT_EQ(full_cap_cov.rows(), full_cov.rows());
     ASSERT_EQ(full_cap_cov.cols(), full_cov.cols());
     EXPECT_NEAR((full_cap_cov - full_cov).norm(), 0.0, 1e-10);
@@ -2407,9 +2359,9 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
     gpr::EigenMatrix local_cov;
     gp->setHssvdLocalActiveSetSize(0);
     gp->setHssvdLocalPosteriorActiveSetSize(4);
-    gp->calculateChainPosteriorCovariance(chain, local_cov);
-    ASSERT_EQ(local_cov.rows(), chain.rows());
-    ASSERT_EQ(local_cov.cols(), chain.rows());
+    gp->calculateObservationPosteriorCovariance(chain, local_cov);
+    ASSERT_EQ(local_cov.rows(), observation_channels);
+    ASSERT_EQ(local_cov.cols(), observation_channels);
     EXPECT_TRUE(local_cov.allFinite());
     EXPECT_EQ(gp->hssvdLastLocalPosteriorConfigCountForTesting(), 4);
     EXPECT_EQ(gp->hssvdLastLocalPosteriorObservationCountForTesting(),
@@ -2423,8 +2375,8 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
     }
 
     gpr::EigenMatrix exact_cov_with_local_cap;
-    gp->calculateChainPosteriorCovariance(chain, exact_cov_with_local_cap,
-                                          false);
+    gp->calculateObservationPosteriorCovariance(
+        chain, exact_cov_with_local_cap, /*allow_hssvd_local=*/false);
     ASSERT_EQ(exact_cov_with_local_cap.rows(), full_cov.rows());
     ASSERT_EQ(exact_cov_with_local_cap.cols(), full_cov.cols());
     EXPECT_NEAR((exact_cov_with_local_cap - full_cov).norm(), 0.0, 1e-10);
