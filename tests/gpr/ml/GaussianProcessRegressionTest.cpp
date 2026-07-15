@@ -1058,6 +1058,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        HssvdFullDataRefreshAvoidsTrainingCholeskyAssembly)
 {
+    constexpr double likelihood_sigma2 = 1.0e-8;
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
     gpr::AtomsConfiguration hssvd_conf = conf_info;
@@ -1074,7 +1075,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::GPRSetup gpr_parameters;
     gpr_parameters.jitter_sigma2 = 0.0;
     this->setParameters(gpr_parameters);
-    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getLikGaussian().setSigma2(likelihood_sigma2);
     this->getConstantCovarianceFunction().setConstSigma2(1.0);
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
     this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
@@ -1151,10 +1152,15 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_GT(variance_calibration, 0.0);
     EXPECT_DOUBLE_EQ(this->reportedVarianceCalibrationFactor(),
                      variance_calibration);
+    const double observed_row_ceiling = std::nextafter(
+        variance_calibration * likelihood_sigma2,
+        std::numeric_limits<double>::infinity());
     for (Eigen::Index image = 0; image < n_query; ++image) {
         EXPECT_NEAR(variance_calibration *
                         observation_covariance(image, image),
                     full_variance.E(0, image), 1.0e-10);
+        EXPECT_GE(full_variance.E(0, image), 0.0);
+        EXPECT_LE(full_variance.E(0, image), observed_row_ceiling);
         for (Eigen::Index dimension = 0; dimension < n_dimensions;
              ++dimension) {
             const Eigen::Index channel =
@@ -1162,6 +1168,9 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_NEAR(variance_calibration *
                             observation_covariance(channel, channel),
                         full_variance.G(image, dimension), 1.0e-10);
+            EXPECT_GE(full_variance.G(image, dimension), 0.0);
+            EXPECT_LE(full_variance.G(image, dimension),
+                      observed_row_ceiling);
         }
     }
     EXPECT_TRUE(observation_covariance.isApprox(
