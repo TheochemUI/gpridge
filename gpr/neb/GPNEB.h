@@ -1352,6 +1352,10 @@ public:
         const NEBPath& source_path, double trial_energy,
         const Eigen::VectorXd& trial_gradient,
         double energy_force_tol) const;
+    [[nodiscard]] AdjacentMepTrialAssessment observePendingTrial(
+        const NEBPath& source_path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient,
+        double energy_force_tol);
     [[nodiscard]] bool commitPendingTrial(
         NEBPath& path, double trial_energy,
         const Eigen::VectorXd& trial_gradient);
@@ -1375,6 +1379,9 @@ private:
     Eigen::VectorXd source_perpendicular_force_;
     Eigen::VectorXd pending_trial_position_;
     std::optional<double> measured_inverse_curvature_;
+
+    void retainMeasuredInverseCurvature(
+        const Eigen::VectorXd& trial_gradient);
 };
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
