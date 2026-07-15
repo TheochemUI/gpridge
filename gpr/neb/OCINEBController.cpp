@@ -2997,7 +2997,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
     // NEB force at the dimer endpoint (chain objective), same metric as
-    // force-improving recovery. Used to override the energy-only basin guard.
+    // force-improving recovery. Used to override the energy-basin guard.
     const double helped_neb_force = [&]() -> double {
         if (!(dimer.getConverged() &&
               dimer_final_pos.size() == savedPositions.size() &&

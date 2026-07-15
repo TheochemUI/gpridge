@@ -8,7 +8,7 @@
 #
 # HS-SVD stable basis for the GRADIENT-ENHANCED, d-DIMENSIONAL Gaussian kernel --
 # the prototype that gates the C++ multi-D + gradient port. It proves that the
-# SAME thin-SVD-of-A construction that fixed the 1D energy-only conditioning
+# SAME thin-SVD-of-A construction that fixed the 1D value-channel conditioning
 # (scripts/hssvd_prototype.py) also conditions the full gradient-enhanced system
 #   [[K_EE, K_Eg],[K_gE, K_gg]]
 # down to O(1), while reproducing BOTH the energy and the gradient of a smooth
