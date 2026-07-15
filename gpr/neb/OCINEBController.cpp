@@ -2049,6 +2049,19 @@ void OCINEBController::retireTrustedRetryIfProgressed(double handoff_force)
     trap_surface_updated_ = false;
 }
 
+bool OCINEBController::shouldPrepareMmfHandoff(
+    bool trap_detected, bool band_information_exhausted,
+    bool current_chain_certificate) const
+{
+    const bool trap_retry_ready =
+        trap_detected && (!trap_backoff_active_ || trap_surface_updated_);
+    const bool certified_band_information_exhausted =
+        band_information_exhausted && current_chain_certificate;
+    return cfg_.handoff_policy != MmfHandoffPolicy::GpBandFallback ||
+           mmf_attempted_ || trap_retry_ready ||
+           certified_band_information_exhausted;
+}
+
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool ci_posterior_confident,
@@ -2191,16 +2204,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool trap_retry_ready = trap_detected &&
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
-    const bool first_gp_fallback_lease_ready =
-        trap_retry_ready || certified_band_information_exhausted;
     // An exact local stencil proves that MMF has current data, but it does not
     // prove that the GP band has settled onto the connecting path. GP-assisted
     // modes retain the first lease while TPE can still improve the band. A
     // measured trap or likelihood-floor exhaustion transfers ownership
     // without a system-specific force threshold. Repeated stored CI forces do
     // not certify a fixed band while TPE can still move other images.
-    if (cfg_.handoff_policy == MmfHandoffPolicy::GpBandFallback &&
-        !mmf_attempted_ && !first_gp_fallback_lease_ready) {
+    if (!shouldPrepareMmfHandoff(trap_detected, band_information_exhausted,
+                                 current_chain_certificate)) {
         return false;
     }
     // Pure restore-reject lock is global until residual progress,
@@ -2471,6 +2482,12 @@ bool OCINEBController::wantsCurrentCiOracle(
         (active_recovery_needs_oracle || exhausted_recovery_needs_oracle)) {
         return true;
     }
+    const bool trap_retry_needs_oracle =
+        detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+            trap_surface_updated_, trusted_recovery_active_,
+            trusted_retry_reject_force_, convForce, current_threshold_);
+    const bool effective_trap = trap_detected || trap_retry_needs_oracle;
+    if (!shouldPrepareMmfHandoff(effective_trap)) return false;
     // An unseeded confident saddle requests the exact local data needed to
     // decide whether the dimer can consume this geometry. The request builds
     // a certificate; it does not itself lease an MMF burst.
@@ -2482,14 +2499,9 @@ bool OCINEBController::wantsCurrentCiOracle(
                std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
                convForce > force_tolerance;
     }
-    const bool trap_retry_needs_oracle =
-        detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
-            trap_surface_updated_, trusted_recovery_active_,
-            trusted_retry_reject_force_, convForce, current_threshold_);
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
-                         trap_detected || trap_retry_needs_oracle, ntrain_now,
-                         ci_is_energy_maximum);
+                         effective_trap, ntrain_now, ci_is_energy_maximum);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -3741,7 +3753,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
     neb_cfg_with_hook.oie_inner_handoff_priority =
         [controller, kappa = neb_config.ucb_kappa,
-         dimer_use_global_gp = neb_config.dimer_use_global_gp](
+         dimer_use_global_gp = neb_config.dimer_use_global_gp,
+         inner_unc_relative = neb_config.inner_unc_relative](
             const NEBPath& path, int ci_image_idx, int outer_iter,
             double ci_force, double max_chain_energy_variance,
             double posterior_variance_threshold, bool current_chain_certificate,
@@ -3751,6 +3764,16 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             (void)ci_force;
             if (!(ci_image_idx > 0 &&
                   ci_image_idx < path.numImages() - 1)) {
+                return false;
+            }
+            const bool band_information_exhausted =
+                sess != nullptr &&
+                detail::isBandInformationExhaustedForMmf(
+                    max_chain_energy_variance, sess->gp.getSigma2(),
+                    posterior_variance_threshold, inner_unc_relative);
+            if (!controller->shouldPrepareMmfHandoff(
+                    /*trap_detected=*/false, band_information_exhausted,
+                    current_chain_certificate)) {
                 return false;
             }
             const auto diagnostics = controller->diagnostics();
