@@ -10798,9 +10798,11 @@ TEST(OCINEBControllerTest,
         true, true, true, false, false, true, false));
 }
 
-TEST(OCINEBControllerTest, ExhaustedRecoveryRequestsDataWithoutHoldingGeometry)
+TEST(OCINEBControllerTest,
+     ExhaustedRecoveryAnchorsRejectedGeometryWithoutBlockingAcquisition)
 {
     using gpr::neb::detail::activeMmfRecoveryOwnsClimbingImage;
+    using gpr::neb::detail::makeOieExhaustedRecoveryFixedImageLease;
     using gpr::neb::detail::shouldRequestCurrentCiOracleForExhaustedRecovery;
     using gpr::neb::detail::shouldHoldOieFixedImage;
 
@@ -10835,6 +10837,27 @@ TEST(OCINEBControllerTest, ExhaustedRecoveryRequestsDataWithoutHoldingGeometry)
     EXPECT_FALSE(shouldHoldOieFixedImage(
         /*force_improving_recovery_active=*/false,
         /*trusted_recovery_active=*/false));
+
+    const auto exhausted_lease = makeOieExhaustedRecoveryFixedImageLease(
+        /*ci_image_idx=*/9,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9);
+    EXPECT_EQ(exhausted_lease.image_index, 9);
+    EXPECT_TRUE(exhausted_lease.retain_climbing_marker);
+    EXPECT_FALSE(exhausted_lease.model_growth_required);
+    EXPECT_TRUE(exhausted_lease.allow_replaceable_acquisition);
+
+    const auto mismatched_lease = makeOieExhaustedRecoveryFixedImageLease(
+        /*ci_image_idx=*/10,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9);
+    EXPECT_EQ(mismatched_lease.image_index, -1);
+
+    const auto inactive_lease = makeOieExhaustedRecoveryFixedImageLease(
+        /*ci_image_idx=*/9,
+        /*exhausted_recovery_reject_active=*/false,
+        /*reject_climbing_image=*/9);
+    EXPECT_EQ(inactive_lease.image_index, -1);
 }
 
 TEST(OCINEBControllerTest,
