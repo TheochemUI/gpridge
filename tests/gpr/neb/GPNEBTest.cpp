@@ -3053,6 +3053,43 @@ TEST(GPNEBTest, AdjacentMepRecoveryRetainsAcceptedCurvatureForSameTarget)
     EXPECT_FALSE(recovery.takeMeasuredInverseCurvature().has_value());
 }
 
+TEST(GPNEBTest, AdjacentMepRecoveryRetainsRejectedTrialCurvature)
+{
+    Eigen::VectorXd init(3), final_state(3);
+    init << 0.0, 0.0, 0.0;
+    final_state << 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(3);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient << 0.0, -1.0, 0.0;
+
+    gpr::neb::detail::AdjacentMepRecoveryState recovery;
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.05));
+    path.image(1).positions(1) += 0.2;
+    ASSERT_TRUE(recovery.stageTrial(path));
+    ASSERT_TRUE(recovery.restoreSource(path));
+
+    Eigen::VectorXd trial_gradient(3);
+    trial_gradient << 0.0, -0.5, -1.2;
+    const auto assessment = recovery.observePendingTrial(
+        path, /*trial_energy=*/0.5, trial_gradient,
+        /*energy_force_tol=*/0.05);
+    ASSERT_EQ(assessment.step.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
+    recovery.clearPendingTrial();
+
+    ASSERT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1,
+                             /*force_tol=*/0.05));
+    const auto seed = recovery.takeMeasuredInverseCurvature();
+    ASSERT_TRUE(seed.has_value());
+    EXPECT_NEAR(*seed, 0.4, 1e-12);
+}
+
 TEST(GPNEBTest, AdjacentMepRecoveryRejectsTrialAboveCertifiedSaddle)
 {
     Eigen::VectorXd init(2), final_state(2);
