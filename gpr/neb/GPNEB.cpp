@@ -3909,8 +3909,7 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
-           arm == OieOracleSelectionArm::FirstUnobserved ||
-           arm == OieOracleSelectionArm::AcceptedDrift;
+           arm == OieOracleSelectionArm::FirstUnobserved;
 }
 
 }  // namespace
@@ -8688,13 +8687,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oie::TpeObjective::ForceAccuracy;
             bool tpe_objective_evaluated = false;
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
-            // the adaptive acquisition tier, including accepted drift evidence;
-            // the rejected-trust latch and the CI-activation / frozen-sweep
-            // arms preempt it exactly as the priority cascade does. When none
-            // of those higher-priority arms made the selection, the TPE pick
-            // over the standardized information-gain utility supplies the
-            // spatial choice and the GP-UCB beta_t schedule supplies the
-            // explore/exploit balance (no kappa, no magic thresholds).
+            // only discretionary variance acquisition. Accepted path motion,
+            // rejected trust steps, CI certificates, and frozen sweeps carry
+            // geometry-specific evidence and retain priority. The TPE pick over
+            // the standardized information-gain utility supplies the spatial
+            // choice and the GP-UCB beta_t schedule supplies the explore/exploit
+            // balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
                 local_oracle_decision.replaceableByPosteriorAcquisition()) {
