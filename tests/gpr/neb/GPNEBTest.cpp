@@ -1151,7 +1151,7 @@ TEST(GPNEBTest, CurrentChainGeometryMarkerRequiresExactMeasurement)
     EXPECT_FALSE(session.hasCurrentChainCertificate(2, position));
 
     session.appendObservation(/*image_idx=*/2, position, /*energy=*/3.0,
-                              gradient, /*certificate_row=*/true);
+                              gradient);
 
     EXPECT_TRUE(session.hasCurrentChainCertificate(2, position));
 }
@@ -2599,8 +2599,7 @@ TEST(GPNEBTest, OciHandoffCertificateTargetsRequireSessionOwnership)
         image.gradient = Eigen::VectorXd::Zero(image.positions.size());
         image.evaluated = true;
         session.appendObservation(image_idx, image.positions, image.energy,
-                                  image.gradient,
-                                  /*certificate_row=*/true);
+                                  image.gradient);
     }
     session.recordCurrentChainCertificate(
         /*image_idx=*/2, path.image(2).positions);
@@ -5229,32 +5228,6 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
     pending.clear();
     EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
         pending, /*candidate_applied=*/true));
-}
-
-TEST(GPNEBTest, RejectedProposalOracleRowRequiresDurableAdmission)
-{
-    EXPECT_TRUE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
-        /*rejected_position=*/true,
-        /*posterior_acquisition=*/false,
-        /*current_chain_certificate=*/false, /*force_stencil=*/false,
-        /*updates_current_path=*/false, /*gradient_norm=*/10.0,
-        /*conv_tol=*/0.05));
-    EXPECT_FALSE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
-        /*rejected_position=*/false,
-        /*posterior_acquisition=*/false,
-        /*current_chain_certificate=*/false, /*force_stencil=*/false,
-        /*updates_current_path=*/false, /*gradient_norm=*/10.0,
-        /*conv_tol=*/0.05));
-}
-
-TEST(GPNEBTest, PosteriorAcquisitionOracleRowRequiresDurableAdmission)
-{
-    EXPECT_TRUE(gpr::neb::detail::shouldForceAdmitOieOracleRow(
-        /*rejected_position=*/false,
-        /*posterior_acquisition=*/true,
-        /*current_chain_certificate=*/false, /*force_stencil=*/false,
-        /*updates_current_path=*/true, /*gradient_norm=*/10.0,
-        /*conv_tol=*/0.05));
 }
 
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
