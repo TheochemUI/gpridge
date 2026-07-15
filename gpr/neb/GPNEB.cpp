@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
@@ -989,21 +990,24 @@ bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     return true;
 }
 
-double observationEnergyVariance(const gpr::Observation& variance)
+ObservationVariance jointObservationVariance(const gpr::Observation& variance)
 {
+    ObservationVariance result;
     if (variance.E.rows() > 0 && variance.E.cols() > 0) {
-        return sanitizePosteriorVariance(variance.E(0, 0));
+        result.energy = sanitizePosteriorVariance(variance.E(0, 0));
     }
-    return 0.0;
+    if (variance.G.rows() > 0 && variance.G.cols() > 0) {
+        result.gradient.resize(variance.G.cols());
+        for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
+            result.gradient(j) = sanitizePosteriorVariance(variance.G(0, j));
+        }
+    }
+    return result;
 }
 
-double observationGradientVarianceTrace(const gpr::Observation& variance)
+double observationGradientVarianceTrace(const ObservationVariance& variance)
 {
-    double trace = 0.0;
-    if (variance.G.rows() == 0 || variance.G.cols() == 0) return trace;
-    for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
-        trace += sanitizePosteriorVariance(variance.G(0, j));
-    }
+    const double trace = variance.gradient.sum();
     return (trace > 0.0 && std::isfinite(trace)) ? trace : 0.0;
 }
 
@@ -5975,8 +5979,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::OwnedImageState local_state;
                 local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
                 local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
-                local_state.variance.assign(static_cast<std::size_t>(n_im),
-                                            0.0);
                 local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
                 auto compute_owned = [&](gpr::GaussianProcessRegression&
                                              model) {
@@ -6041,25 +6043,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
         };
-        auto computeGlobalVariances = [&](const std::vector<char>& required,
-                                          std::vector<double>& global_variance,
-                                          const auto& scoreVariance) {
+        auto computeGlobalObservationVariances = [&](const std::vector<char>&
+                                                         required,
+                                                     std::vector<
+                                                         ObservationVariance>&
+                                                         global_variances) {
             const int n_im = path.numImages();
-            const double nan = std::numeric_limits<double>::quiet_NaN();
-            global_variance.assign(n_im, 0.0);
+            const int dof = static_cast<int>(path.image(0).positions.size());
+            global_variances.assign(n_im, ObservationVariance{});
+            for (auto& variance: global_variances) {
+                variance.gradient = Eigen::VectorXd::Zero(dof);
+            }
             bool any_required = false;
             for (int i = 1; i < n_im - 1; ++i) {
                 any_required = any_required || required[i] != 0;
             }
             if (!any_required) return;
             if (gp.hasReusableHssvdPosterior()) {
-                const int dof =
-                    static_cast<int>(path.image(0).positions.size());
                 detail::OwnedImageState local_state;
                 local_state.valid.assign(static_cast<std::size_t>(n_im), 0);
                 local_state.energy.assign(static_cast<std::size_t>(n_im), 0.0);
-                local_state.variance.assign(static_cast<std::size_t>(n_im),
-                                            0.0);
                 local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
                 auto compute_owned =
                     [&](gpr::GaussianProcessRegression& model) {
@@ -6071,10 +6074,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             // Chain probes always return the complete joint
                             // energy-and-gradient variance observation.
                             model.calculateVarianceDispatched(probe);
-                            const double score = scoreVariance(probe);
+                            const auto variance =
+                                detail::jointObservationVariance(probe);
+                            if (variance.gradient.size() != dof) {
+                                throw std::logic_error(
+                                    "GP variance probe did not return every "
+                                    "gradient channel");
+                            }
                             local_state.valid[static_cast<std::size_t>(i)] = 1;
-                            local_state.variance[static_cast<std::size_t>(i)] =
-                                score > 0.0 ? score : nan;
+                            local_state.energy[static_cast<std::size_t>(i)] =
+                                variance.energy;
+                            local_state.gradient.row(i) =
+                                variance.gradient.transpose();
                         }
                     };
                 if (session) {
@@ -6087,10 +6098,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::allreduceOwnedImageState(local_state);
                 for (int i = 1; i < n_im - 1; ++i) {
                     if (!required[i]) continue;
-                    global_variance[i] =
-                        consensus.valid[static_cast<std::size_t>(i)] != 0
-                            ? consensus.variance[static_cast<std::size_t>(i)]
-                            : nan;
+                    if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
+                        continue;
+                    }
+                    global_variances[i].energy =
+                        consensus.energy[static_cast<std::size_t>(i)];
+                    global_variances[i].gradient =
+                        consensus.gradient.row(i).transpose();
                 }
                 return;
             }
@@ -6099,8 +6113,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (!required[i]) continue;
                     gpr::Observation probe = makeProbe(i);
                     model.calculateVarianceDispatched(probe);
-                    const double score = scoreVariance(probe);
-                    global_variance[i] = score > 0.0 ? score : nan;
+                    global_variances[i] =
+                        detail::jointObservationVariance(probe);
+                    if (global_variances[i].gradient.size() != dof) {
+                        throw std::logic_error(
+                            "GP variance probe did not return every gradient "
+                            "channel");
+                    }
                 }
             };
             if (session) {
@@ -7013,12 +7032,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // calls; the post-loop picker still calls with
             // force_global_only=false to retain the per-image GP
             // refinement for acquisition scoring.
-            auto probeChainVariance = [&](std::vector<double>* per_image_var,
-                                          const auto& scoreVariance,
-                                          bool force_global_only) {
+            struct ChainObservationVarianceProbe {
+                std::vector<ObservationVariance> per_image;
+                std::pair<double, int> max_energy{0.0, 1};
+                std::pair<double, int> max_gradient_trace{0.0, 1};
+            };
+            auto probeChainObservationVariance = [&](bool force_global_only =
+                                                         false) {
                 const int n_im = path.numImages();
-                if (per_image_var) {
-                    per_image_var->assign(n_im, 0.0);
+                const int dof =
+                    static_cast<int>(path.image(0).positions.size());
+                ChainObservationVarianceProbe result;
+                result.per_image.assign(n_im, ObservationVariance{});
+                for (auto& variance: result.per_image) {
+                    variance.gradient = Eigen::VectorXd::Zero(dof);
                 }
                 std::vector<char> local_required(n_im, 0);
                 std::vector<char> global_required(n_im, 0);
@@ -7028,16 +7055,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     local_required[i] = eligible_local ? 1 : 0;
                     global_required[i] = local_required[i] ? 0 : 1;
                 }
-                std::vector<double> global_variance;
-                computeGlobalVariances(global_required, global_variance,
-                                       scoreVariance);
-                double max_var = 0.0;
-                int max_idx = 1;
+                std::vector<ObservationVariance> global_variances;
+                computeGlobalObservationVariances(global_required,
+                                                  global_variances);
                 for (int i = 1; i < n_im - 1; ++i) {
-                    double raw_variance =
-                        global_required[i]
-                            ? global_variance[i]
-                            : std::numeric_limits<double>::quiet_NaN();
+                    ObservationVariance variance = global_variances[i];
                     if (local_required[i]) {
                         gpr::Observation local_variance = makeProbe(i);
                         {
@@ -7045,47 +7067,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             model.gp().calculateVarianceDispatched(
                                 local_variance);
                         }
-                        const double local_variance_score =
-                            scoreVariance(local_variance);
-                        const double local_var =
-                            local_variance_score > 0.0
-                                ? local_variance_score
-                                : std::numeric_limits<double>::quiet_NaN();
-                        raw_variance = local_var;
+                        variance =
+                            detail::jointObservationVariance(local_variance);
                     }
-                    const double v =
-                        detail::sanitizePosteriorVariance(raw_variance);
-                    if (per_image_var) {
-                        (*per_image_var)[i] = v;
+                    if (variance.gradient.size() != dof) {
+                        throw std::logic_error(
+                            "GP variance probe did not return every gradient "
+                            "channel");
                     }
-                    if (v > max_var) {
-                        max_var = v;
-                        max_idx = i;
+                    result.per_image[i] = std::move(variance);
+                    const double energy_variance = result.per_image[i].energy;
+                    if (energy_variance > result.max_energy.first) {
+                        result.max_energy = {energy_variance, i};
+                    }
+                    const double gradient_trace =
+                        detail::observationGradientVarianceTrace(
+                            result.per_image[i]);
+                    if (gradient_trace > result.max_gradient_trace.first) {
+                        result.max_gradient_trace = {gradient_trace, i};
                     }
                 }
-                return std::pair<double, int>{max_var, max_idx};
+                return result;
             };
-            auto probeChainEnergyVariance =
-                [&](std::vector<double>* per_image_var,
-                    bool force_global_only = false) {
-                    return probeChainVariance(
-                        per_image_var,
-                        [](const gpr::Observation& variance) {
-                            return detail::observationEnergyVariance(variance);
-                        },
-                        force_global_only);
-                };
-            auto probeChainGradientVariance =
-                [&](std::vector<double>* per_image_var,
-                    bool force_global_only = false) {
-                    return probeChainVariance(
-                        per_image_var,
-                        [](const gpr::Observation& variance) {
-                            return detail::observationGradientVarianceTrace(
-                                variance);
-                        },
-                        force_global_only);
-                };
             detail::NEBBandObjectiveGeodesicOptions geodesic_options;
             geodesic_options.enabled = config.sidpp_geodesic;
             geodesic_options.n_atoms = config.n_atoms;
@@ -7673,25 +7676,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     {
                         band_objective.setPositions(acquisition_positions);
                         if (band_objective.refresh(false)) {
+                            const auto acquisition_variance_probe =
+                                probeChainObservationVariance(
+                                    /*force_global_only=*/true);
+                            for (int i = 1; i < path.numImages() - 1; ++i) {
+                                acquisition_energy_var[i] =
+                                    acquisition_variance_probe.per_image[i]
+                                        .energy;
+                                acquisition_per_image_var[i] =
+                                    detail::observationGradientVarianceTrace(
+                                        acquisition_variance_probe
+                                            .per_image[i]);
+                            }
                             if (detail::shouldProbeRejectedProposalVariance(
                                     certified, drift_break)) {
-                                const auto acquisition_variance_probe =
-                                    probeChainGradientVariance(
-                                        &acquisition_per_image_var,
-                                        /*force_global_only=*/true);
                                 acquisition_var_idx =
-                                    acquisition_variance_probe.second;
+                                    acquisition_variance_probe
+                                        .max_gradient_trace.second;
                             }
-                            // Information gate for the acquisition itself:
-                            // predictive energy variance at each candidate
-                            // position. A candidate the posterior already
-                            // predicts within the likelihood noise buys no
-                            // information; oracling it produces a row the
-                            // admission gate drops and the outer state repeats
-                            // without new information.
-                            probeChainEnergyVariance(
-                                &acquisition_energy_var,
-                                /*force_global_only=*/true);
                         }
                     }
                     const double acquisition_noise_floor =
@@ -7844,10 +7846,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::numeric_limits<double>::quiet_NaN();
             double imspe_chain_trace = std::numeric_limits<double>::quiet_NaN();
             std::vector<double> per_image_var(n_im, 0.0);
-            const auto variance_probe =
-                probeChainEnergyVariance(&per_image_var);
-            max_chain_var = variance_probe.first;
-            max_var_idx = variance_probe.second;
+            std::vector<double> per_image_gradient_var(n_im, 0.0);
+            const auto variance_probe = probeChainObservationVariance();
+            for (int i = 1; i < n_im - 1; ++i) {
+                per_image_var[i] = variance_probe.per_image[i].energy;
+                per_image_gradient_var[i] =
+                    detail::observationGradientVarianceTrace(
+                        variance_probe.per_image[i]);
+            }
+            max_chain_var = variance_probe.max_energy.first;
+            max_var_idx = variance_probe.max_energy.second;
             const double uncertainty_threshold =
                 detail::effectivePosteriorVarianceThreshold(
                     config,
@@ -7926,10 +7934,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             path.nebForce(i).norm();
                     }
                 }
-                std::vector<double> force_variance(path.numImages(), 0.0);
-                probeChainGradientVariance(&force_variance);
                 return oie::selectTpeOracleTarget(
-                           energies, per_image_var, force_norm, force_variance,
+                           energies, per_image_var, force_norm,
+                           per_image_gradient_var,
                            outer + 1 + config.acquisition_seed_offset)
                     .image_index;
             };
@@ -8049,15 +8056,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // exploration term must be a FORCE standard deviation;
                     // adding sqrt(energy variance) (eV) mixed dimensions
                     // and mis-weighted exploration by the energy scale.
-                    std::vector<double> ucb_grad_var(n_im, 0.0);
-                    probeChainGradientVariance(&ucb_grad_var);
                     for (int i = 1; i < n_im - 1; ++i) {
                         const double v_minus =
-                            (i - 1 >= 1) ? ucb_grad_var[i - 1] : 0.0;
+                            (i - 1 >= 1) ? per_image_gradient_var[i - 1] : 0.0;
                         const double v_plus =
-                            (i + 1 <= n_im - 2) ? ucb_grad_var[i + 1] : 0.0;
+                            (i + 1 <= n_im - 2) ? per_image_gradient_var[i + 1]
+                                                : 0.0;
                         const double v_triplet =
-                            ucb_grad_var[i] + v_minus + v_plus;
+                            per_image_gradient_var[i] + v_minus + v_plus;
                         const double f_neb = path.nebForce(i).norm();
                         const double score =
                             f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
@@ -8069,7 +8075,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
                 if (variance_exceeded && max_var_idx <= 0) {
-                    max_var_idx = variance_probe.second;
+                    max_var_idx = variance_probe.max_energy.second;
                 }
                 max_var_idx = detail::selectUnobservedAcquisitionIndex(
                     acquisition_score, acquisition_eligible,
@@ -8620,8 +8626,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // confidence channel; passing it (rather than an empty vector)
                 // lets the explore-only utility rank images by force
                 // uncertainty instead of energy variance alone.
-                std::vector<double> tpe_force_variance(n_im_tpe, 0.0);
-                probeChainGradientVariance(&tpe_force_variance);
                 const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
                 std::vector<char> tpe_eligible(
                     static_cast<std::size_t>(n_im_tpe), 0);
@@ -8646,7 +8650,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const oie::AcquisitionPolicy tpe_policy(std::move(tpe_eligible),
                                                         tpe_objective);
                 const oie::TpePickResult tpe = tpe_policy.selectTpeOracleTarget(
-                    tpe_energies, per_image_var, tpe_force, tpe_force_variance,
+                    tpe_energies, per_image_var, tpe_force,
+                    per_image_gradient_var,
                     outer + 1 + config.acquisition_seed_offset);
                 tpe_candidate_idx = tpe.image_index;
                 if (tpe.image_index >= 1 &&
