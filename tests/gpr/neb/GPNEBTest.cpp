@@ -10778,20 +10778,24 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/true,
         /*rejected_seed_replay=*/false,
+        /*rejected_seed_position_matches=*/false,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        false, true, true, false, true, true));
+        false, true, true, false, false, true, true));
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, false, true, false, true, true));
+        true, false, true, false, false, true, true));
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, false, false, true, true));
+        true, true, false, false, false, true, true));
+    // A changed GP action at the same rejected geometry is not a moved saddle.
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, true, true, true));
+        true, true, true, false, true, true, true));
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, false, false, true));
+        true, true, true, true, true, true, true));
     EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, false, true, false));
+        true, true, true, false, false, false, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
+        true, true, true, false, false, true, false));
 }
 
 TEST(OCINEBControllerTest, ExhaustedRecoveryRequestsDataWithoutHoldingGeometry)
