@@ -377,15 +377,14 @@ bool oieLocalRecoveryOwnsReplaceableWork(
 }
 
 bool oieLocalRecoverySuppressesReplaceableWork(
-    bool local_recovery_owns_replaceable_work, bool model_growth_required)
+    bool local_recovery_owns_replaceable_work)
 {
-    return local_recovery_owns_replaceable_work && !model_growth_required;
+    return local_recovery_owns_replaceable_work;
 }
 
-bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required,
-                                      bool dimer_use_global_gp)
+bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required)
 {
-    return model_growth_required && !dimer_use_global_gp;
+    return model_growth_required;
 }
 
 int selectOieRecoveryCandidateCertificateImage(
@@ -3548,7 +3547,7 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
     const std::vector<double>& per_image_var, double acquisition_noise_floor,
-    int local_recovery_image, bool local_recovery_model_growth_required)
+    int local_recovery_image)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -3558,9 +3557,7 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       image_posterior_certified_current_(image_posterior_certified_current),
       per_image_var_(per_image_var),
       acquisition_noise_floor_(acquisition_noise_floor),
-      local_recovery_image_(local_recovery_image),
-      local_recovery_model_growth_required_(
-          local_recovery_model_growth_required)
+      local_recovery_image_(local_recovery_image)
 {
 }
 
@@ -3709,8 +3706,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     if (oieLocalRecoverySuppressesReplaceableWork(
             oieLocalRecoveryOwnsReplaceableWork(
                 n_images_, local_recovery_image_, image_evaluated_,
-                image_observed_current_),
-            local_recovery_model_growth_required_)) {
+                image_observed_current_))) {
         return decision(-1, OieOracleSelectionArm::None);
     }
 
@@ -7881,8 +7877,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double recovery_growth_trust_distance =
                 std::numeric_limits<double>::quiet_NaN();
             if (detail::shouldAcquireOieOwnerModelGrowth(
-                    fixed_image_lease.model_growth_required,
-                    config.dimer_use_global_gp) &&
+                    fixed_image_lease.model_growth_required) &&
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
                 const std::vector<Eigen::VectorXd> measured_proposal =
@@ -8051,8 +8046,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     image_observed_current);
             const bool local_recovery_suppresses_replaceable_work =
                 detail::oieLocalRecoverySuppressesReplaceableWork(
-                    local_recovery_owns_replaceable_work,
-                    fixed_image_lease.model_growth_required);
+                    local_recovery_owns_replaceable_work);
             const bool local_recovery_acquisition_hold =
                 local_recovery_suppresses_replaceable_work;
             const detail::OieOracleTargetPlanner oracle_target_planner(
@@ -8060,8 +8054,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 std::max(0.0, gp.getSigma2()),
-                local_recovery_image,
-                fixed_image_lease.model_growth_required);
+                local_recovery_image);
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
