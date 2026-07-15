@@ -3367,9 +3367,10 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
-    bool candidate_applied)
+    bool candidate_applied, int current_band_acquisition_image)
 {
-    return static_cast<bool>(pending_acquisition) || candidate_applied;
+    return static_cast<bool>(pending_acquisition) || candidate_applied ||
+           current_band_acquisition_image > 0;
 }
 
 namespace {
@@ -3690,7 +3691,8 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
     double current_true_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
-    double confidence_width, double variance_ceiling, int certified_ci_idx)
+    double confidence_width, double variance_ceiling, int certified_ci_idx,
+    bool force_posterior_resolved)
 {
     OieClimbingImageActivationState state;
     state.ci_active = ci_active;
@@ -3739,8 +3741,10 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             std::max(max_band_posterior_variance,
                      posterior_energy_variance[i]);
     }
-    const bool band_posterior_resolved = posteriorVarianceConverged(
-        max_band_posterior_variance, variance_ceiling);
+    const bool band_posterior_resolved =
+        force_posterior_resolved &&
+        posteriorVarianceConverged(max_band_posterior_variance,
+                                   variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
         force_gate_ready, posterior_peak_confident, local_triplet_evaluated,
         saddle_exists, band_posterior_resolved);
