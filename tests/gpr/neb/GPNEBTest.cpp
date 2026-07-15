@@ -6569,7 +6569,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotReplaceOciHandoffCertificate)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
-TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
+TEST(GPNEBTest, OieOracleTargetResolvesBandBeforeActivationPriority)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -6583,6 +6583,15 @@ TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
                   /*ci_active=*/false, /*ci_idx=*/2, evaluated,
                   observed_current, variances, rejected,
                   /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2),
+              3);
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/false, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/false,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2),
               2);
