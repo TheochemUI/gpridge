@@ -373,7 +373,7 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
     k_star = _dk_cross_analytical(X, x_q, theta_star, 0)
 
     # Analytical z_d and beta_ij
-    z = np.zeros((p, n))
+    z = np.zeros((p, 2 * n))
     for d in range(p):
         Kd = _dK_analytical(theta_star, X, d)
         z[d] = np.linalg.solve(K_star, Kd @ alpha_star)
