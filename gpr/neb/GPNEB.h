@@ -732,6 +732,8 @@ struct OieRecoveryGrowthTrial {
     Eigen::VectorXd positions;
     double energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd gradient;
+    Eigen::VectorXd source_force_vector;
+    Eigen::VectorXd trial_force_vector;
     double source_force = std::numeric_limits<double>::infinity();
     double trial_force = std::numeric_limits<double>::infinity();
 
@@ -1965,6 +1967,12 @@ enum class MeasuredNebStepStatus {
     const Eigen::VectorXd& source,
     const Eigen::VectorXd& measured_proposal,
     const gpr::Observation& local_observations);
+
+[[nodiscard]] int selectOieRecoveryGrowthCandidate(
+    const std::vector<char>& admissible,
+    const std::vector<double>& variances,
+    const std::vector<double>& trust_distances, int measured_step_index,
+    int secant_backtrack_index);
 
 /// Build a candidate band that moves only the selected interior image to its
 /// proposed position. This lets one oracle call produce a fully measured band
