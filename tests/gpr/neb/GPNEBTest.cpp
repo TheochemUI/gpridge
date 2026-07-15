@@ -5271,7 +5271,7 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
-TEST(GPNEBTest, OieOraclePlannerSelectsInformativePsBaxActionGeometry)
+TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
     std::vector<char> observed_current = {1, 0, 1, 0, 1};
@@ -5294,9 +5294,10 @@ TEST(GPNEBTest, OieOraclePlannerSelectsInformativePsBaxActionGeometry)
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
-    EXPECT_EQ(selected.image_index, 2);
-    EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
-    EXPECT_TRUE(selected.requires_force_quality);
+    EXPECT_EQ(selected.image_index, fallback.image_index);
+    EXPECT_EQ(selected.arm, fallback.arm);
+    EXPECT_EQ(selected.requires_force_quality,
+              fallback.requires_force_quality);
 
     const auto below_noise = planner.selectPosteriorActionTarget(
         fallback, action_target, /*target_within_training_trust=*/true,
