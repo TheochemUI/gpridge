@@ -1757,20 +1757,14 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         if (force_quiet_adjacent && force_exceeds_tol(neigh)) continue;
         if (!(neigh.energy < saddle.energy)) return false;
     }
-    // The certificate is a band-maximum claim, not an above-the-endpoints
-    // claim. A counterexample must itself be force-quiet: a
-    // non-stationary evaluated image relaxes downhill, so its energy is
-    // an UPPER bound on the MEP nearby and refutes nothing about the
-    // pass height (a wall-stuck discretization artifact would otherwise
-    // veto a dimer-certified saddle forever). A force-quiet interior
-    // image holding a HIGHER true-PES energy is a genuine
-    // counterexample: the refined point is a shoulder or side stationary
-    // point, not the barrier top.
+    // A terminal saddle certificate represents the highest crossing of the
+    // endpoint-connected band. Any higher evaluated image refutes it. A large
+    // force marks that branch as unresolved: it must relax below the candidate
+    // or become the next climbing image before the candidate can terminate.
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == saddle_index) continue;
         const auto& image = path.image(i);
         if (!image.evaluated || !std::isfinite(image.energy)) continue;
-        if (force_exceeds_tol(image)) continue;
         if (image.energy > saddle.energy) return false;
     }
     return true;
