@@ -10506,6 +10506,39 @@ TEST(OCINEBControllerTest,
                                /*information_exhausted=*/true));
 }
 
+TEST(OCINEBControllerTest,
+     GpBandFallbackPreservesGpAcquisitionUntilLeaseEvidence)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.handoff_policy = gpr::neb::MmfHandoffPolicy::GpBandFallback;
+    cfg.force_tolerance = 0.05;
+    gpr::neb::OCINEBController controller(cfg);
+
+    EXPECT_FALSE(controller.shouldPrepareMmfHandoff(
+        /*trap_detected=*/false,
+        /*band_information_exhausted=*/false,
+        /*current_chain_certificate=*/true));
+    EXPECT_TRUE(controller.shouldPrepareMmfHandoff(
+        /*trap_detected=*/true,
+        /*band_information_exhausted=*/false,
+        /*current_chain_certificate=*/true));
+    EXPECT_FALSE(controller.shouldPrepareMmfHandoff(
+        /*trap_detected=*/false,
+        /*band_information_exhausted=*/true,
+        /*current_chain_certificate=*/false));
+    EXPECT_TRUE(controller.shouldPrepareMmfHandoff(
+        /*trap_detected=*/false,
+        /*band_information_exhausted=*/true,
+        /*current_chain_certificate=*/true));
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/4.87334, /*ci_active=*/true, /*climbingImage=*/4,
+        /*numImages=*/8, /*outerIter=*/3,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/7, /*ci_is_energy_maximum=*/true));
+}
+
 TEST(OCINEBControllerTest, AutoHandoffPolicyUsesGpBandFallbackOnlyWithGp)
 {
     using gpr::neb::MmfHandoffPolicy;
