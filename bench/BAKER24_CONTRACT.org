@@ -22,17 +22,31 @@ and oracle-call comparisons remain visible for every system.  The campaign is
 The machine-readable input contract is
 =bench_data/baker/manifest.json=.  It pins:
 
-- the 24 reactant and product files and their SHA-256 hashes;
+- Materials Cloud Archive record =2026.29= (record ID =6a71t-p8d49=,
+  DOI =10.24435/materialscloud:6q-ev=);
+- archive =eonRuns_results.tar.xz=, its MD5 hash and byte size;
+- the 24 =results/01_endpoints/{label}/{role}.con= reactant and product
+  members and their SHA-256 hashes;
+- the =results/00_models/pet-mad-v1.1.0.pt= member, SHA-256 hash, and byte
+  size;
 - the 24 reference saddle geometries and their SHA-256 hashes;
-- the source =nebmmf_repro= revision;
 - the =baker_bench.csv= SHA-256 hash;
-- the PET-MAD v1.1.0 checkpoint URL, checkpoint hash, exported model hash,
-  exporter version, and exported size.
+- the PET-MAD v1.1.0 checkpoint URL, checkpoint hash, and exporter version
+  as supplementary model lineage;
+- the source =nebmmf_repro= revision as supplementary endpoint lineage.
 
-The exported model is a prepared asset at
-=bench_data/petmad/pet-mad-v1.1.0.pt=.  A campaign cell records the model,
-endpoint, executable, runtime-library, source-tree, algorithm, and =rgpot=
-hashes in its =summary.json=.
+The Materials Cloud archive is the byte-level authority.  The supplementary
+repository snapshot and checkpoint export do not substitute for its endpoint
+or exported-model members.  The checked-in endpoint files are exact copies of
+the archive members.  The model remains an external prepared asset at
+=bench_data/petmad/pet-mad-v1.1.0.pt=; the campaign does not fetch or export
+it.  That path, or an explicit =PETMAD_MODEL= override, must contain the exact
+archived bytes.
+
+Before launching =gprn=, every campaign cell validates endpoint and model
+SHA-256 hashes and byte sizes against the manifest.  It records the manifest,
+archive, member, model, endpoint, executable, runtime-library, source-tree,
+algorithm, and =rgpot= provenance in its =summary.json=.
 
 * Reference calculation
 
@@ -107,10 +121,11 @@ same barrier/channel contract.
 
 | Artifact | Path |
 |----------+------|
+| archive authority | Materials Cloud Archive =2026.29=, DOI =10.24435/materialscloud:6q-ev= |
 | PET-MAD/eOn baseline | =bench/elja/baselines/baker_bench.csv= |
 | Marks--Gomes calls | =bench/elja/baselines/marks_gomes_baker_table4.csv= |
 | endpoint/model/saddle manifest | =bench_data/baker/manifest.json= |
-| versioned endpoints | =bench_data/baker/endpoints/= |
+| exact archived endpoints | =bench_data/baker/endpoints/= |
 | versioned saddles | =bench_data/baker/reference_saddles/= |
 | campaign task | =bench/fireworks/scripts/baker_firetasks.py= |
 | campaign summary | =bench/fireworks/scripts/summarize_launches.py= |
