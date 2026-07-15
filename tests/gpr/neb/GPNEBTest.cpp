@@ -5887,6 +5887,32 @@ TEST(GPNEBTest, OieLocalRecoveryLeasePreservesCurrentChainPriority)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
+TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
+{
+    std::vector<char> evaluated = {1, 1, 1, 1, 1};
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 0.1, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances, /*acquisition_noise_floor=*/0.0,
+        /*local_recovery_image=*/2);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+    ASSERT_EQ(fallback.image_index, -1);
+
+    const auto decision = planner.selectRequiredCurrentChainMeasurementTarget(
+        fallback, /*image_index=*/1);
+
+    EXPECT_EQ(decision.image_index, 1);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+    EXPECT_TRUE(decision.requires_force_quality);
+}
+
 TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
 {
     using gpr::neb::detail::resolveOieLocalRecoveryImage;
