@@ -6378,7 +6378,7 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
         /*oracle_target_selected=*/false));
 }
 
-TEST(GPNEBTest, OieAcceptedDriftEvidencePreemptsPosteriorAcquisition)
+TEST(GPNEBTest, OieBandResolutionPrecedesAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -6390,6 +6390,13 @@ TEST(GPNEBTest, OieAcceptedDriftEvidencePreemptsPosteriorAcquisition)
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
         /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
         variances);
+    const auto unresolved = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1, /*accepted_drift_idx=*/2);
+    EXPECT_EQ(unresolved.image_index, 3);
+    EXPECT_EQ(unresolved.arm,
+              gpr::neb::detail::OieOracleSelectionArm::Variance);
+
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
         /*current_chain_priority_idx=*/-1, /*accepted_drift_idx=*/2);
