@@ -214,10 +214,10 @@ Qed.
 *)
 
 (** The power function with a derivative observation is smaller
-    than with an energy-only observation. *)
+    than with an value-channel observation. *)
 Axiom derivative_improves_power :
   forall (k : R -> R -> R) (x1 x : R),
     k x1 x1 > 0 ->
     (* power function with energy + gradient at x1 *)
-    (* <= power function with energy only at x1 *)
+    (* <= power function with the energy channel alone at x1 *)
     True.  (* Formal proof requires the derivative kernel block structure *)

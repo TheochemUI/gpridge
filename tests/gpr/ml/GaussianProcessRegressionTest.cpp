@@ -2128,7 +2128,7 @@ TEST_F(GaussianProcessRegressionTest,
 
 // Viability gate for the directional-curvature eigenbasis fold
 // (scripts/derive_directional_curvature_fold.py) on the PRODUCTION
-// gradient-enhanced kernel, not the energy-only model the script validates.
+// gradient-enhanced kernel, not the value-observation model used as a bound.
 // The script proves the fold for a well-conditioned synthetic G; this test
 // measures the two properties that decide whether the fold can replace the
 // production directional-curvature oracle BIT-IDENTICALLY:
@@ -2274,7 +2274,7 @@ TEST_F(GaussianProcessRegressionTest,
     RecordProperty("multiplier_rank", static_cast<int>(mult_rank));
     RecordProperty("matrix_dim", static_cast<int>(N));
     std::fprintf(stderr,
-                 "[fold-rank] N=%ld rank(first./K)=%ld (energy-only bound "
+                 "[fold-rank] N=%ld rank(first./K)=%ld (value-channel bound "
                  "d_feat+2; production gradient-enhanced kernel measured)\n",
                  static_cast<long>(N), static_cast<long>(mult_rank));
     // The gradient-enhanced multiplier is full rank, so the Part D separable
@@ -2282,7 +2282,7 @@ TEST_F(GaussianProcessRegressionTest,
     // N^2) fold of the dense first / second assembly for this kernel.
     EXPECT_EQ(mult_rank, N)
         << "multiplier rank " << mult_rank << " < N=" << N
-        << "; the energy-only separable bound would make assembly-avoidance "
+        << "; the value-channel separable bound would make assembly-avoidance "
            "viable -- re-derive Part D for the gradient blocks";
 }
 
@@ -2535,7 +2535,7 @@ TEST_F(GaussianProcessRegressionTest,
     // (coarser than) the relative cbrt(eps) step the production gradient
     // uses internally (see localLooFiniteDifferenceStep in
     // EnergyGradient.cpp), computed here directly against the public
-    // energy-only entrypoint. This does not re-derive an analytic formula
+    // energy-channel projection. This does not re-derive an analytic formula
     // -- LOCAL_LOO's own gradient is itself a finite difference, by
     // deliberate choice (see the comment on
     // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) -- but it

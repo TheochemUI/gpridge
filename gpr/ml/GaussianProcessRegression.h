@@ -328,9 +328,9 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
-    // Energy-only entrypoint for LOCAL_LOO (also the primitive the
-    // gradient is built from via central finite differences -- see the
-    // .cpp for why an analytic dK contraction was not used here).
+    // Objective-value entrypoint for LOCAL_LOO. The hyperparameter gradient
+    // is built from this scalar objective via central finite differences; it
+    // still evaluates the complete joint training kernel and target vector.
     [[nodiscard]] double evaluateLocalNeighborhoodLooEnergy(
         const Eigen::VectorXd& w, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y);

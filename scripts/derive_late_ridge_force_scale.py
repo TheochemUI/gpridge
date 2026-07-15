@@ -13,7 +13,7 @@ satisfy CI-ahead + high variance while max NEB force is still hundreds of eV/Å
 
 Force and energy-variance share a natural scale on an SE GP: posterior energy
 variance saturates at sigma_f^2 while forces on the prior are O(sigma_f / l)
-(lengthscale l). Without an explicit l, the only energy-only force scale is
+(lengthscale l). Without an explicit l, the only value-channel force scale is
 sqrt(v) from dimensional analysis (energy / length with length absorbed into
 reduced units where the NEB trust metric is O(1)). Hence the late-ridge
 residual-force gate:
