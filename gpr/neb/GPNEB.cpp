@@ -2718,6 +2718,34 @@ AdjacentMepTrialAssessment AdjacentMepRecoveryState::assessPendingTrial(
     return assessment;
 }
 
+AdjacentMepTrialAssessment AdjacentMepRecoveryState::observePendingTrial(
+    const NEBPath& source_path, double trial_energy,
+    const Eigen::VectorXd& trial_gradient, double energy_force_tol)
+{
+    AdjacentMepTrialAssessment assessment = assessPendingTrial(
+        source_path, trial_energy, trial_gradient, energy_force_tol);
+    retainMeasuredInverseCurvature(trial_gradient);
+    return assessment;
+}
+
+void AdjacentMepRecoveryState::retainMeasuredInverseCurvature(
+    const Eigen::VectorXd& trial_gradient)
+{
+    if (source_tangent_.size() != trial_gradient.size() ||
+        !trial_gradient.allFinite()) {
+        return;
+    }
+    Eigen::VectorXd trial_perpendicular_force = -trial_gradient;
+    trial_perpendicular_force -=
+        trial_perpendicular_force.dot(source_tangent_) * source_tangent_;
+    const auto measured_inverse_curvature = oieBbForceStepLength(
+        source_image_.positions, source_perpendicular_force_,
+        pending_trial_position_, trial_perpendicular_force);
+    if (measured_inverse_curvature) {
+        measured_inverse_curvature_ = measured_inverse_curvature;
+    }
+}
+
 bool AdjacentMepRecoveryState::commitPendingTrial(
     NEBPath& path, double trial_energy,
     const Eigen::VectorXd& trial_gradient)
@@ -2734,16 +2762,7 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
     target.gradient = trial_gradient;
     target.evaluated = true;
     path.computeNEBForces();
-    if (source_tangent_.size() == trial_gradient.size()) {
-        Eigen::VectorXd trial_perpendicular_force = -trial_gradient;
-        trial_perpendicular_force -=
-            trial_perpendicular_force.dot(source_tangent_) * source_tangent_;
-        measured_inverse_curvature_ = oieBbForceStepLength(
-            source_image_.positions, source_perpendicular_force_,
-            pending_trial_position_, trial_perpendicular_force);
-    } else {
-        measured_inverse_curvature_.reset();
-    }
+    retainMeasuredInverseCurvature(trial_gradient);
     return true;
 }
 
@@ -9530,7 +9549,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             if (adjacent_mep_trial_measured) {
                 const detail::AdjacentMepTrialAssessment assessment =
-                    adjacent_mep_recovery.assessPendingTrial(
+                    adjacent_mep_recovery.observePendingTrial(
                         path, adjacent_mep_trial_energy,
                         adjacent_mep_trial_gradient, config.conv_tol);
                 auto applied_action = assessment.step.action;
