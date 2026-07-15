@@ -773,7 +773,7 @@ struct ActiveLearningSession {
         certificate.gradient = gradient;
     }
 
-    [[nodiscard]] bool hasCurrentChainCertificate(
+    [[nodiscard]] bool currentChainCertificateMatchesGeometry(
         int image_idx, const Eigen::VectorXd& positions) const
     {
         if (image_idx < 0) return false;
@@ -787,7 +787,7 @@ struct ActiveLearningSession {
     [[nodiscard]] std::optional<IndexedObservation> currentChainObservation(
         int image_idx, const Eigen::VectorXd& positions) const
     {
-        if (!hasCurrentChainCertificate(image_idx, positions)) {
+        if (!currentChainCertificateMatchesGeometry(image_idx, positions)) {
             return std::nullopt;
         }
         const auto& certificate = current_chain_certificates[
@@ -808,6 +808,12 @@ struct ActiveLearningSession {
         return IndexedObservation{image_idx, positions,
                                   training_obs.E(row, 0),
                                   training_obs.G.row(row).transpose(), true};
+    }
+
+    [[nodiscard]] bool hasCurrentChainCertificate(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        return currentChainObservation(image_idx, positions).has_value();
     }
 
     /// Rebuild image ~i~'s local training set as the trajectory-aware
