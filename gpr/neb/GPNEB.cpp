@@ -525,6 +525,8 @@ std::optional<OieRecoveryGrowthTrial> makeOieRecoveryGrowthTrial(
     trial.positions = positions;
     trial.energy = energy;
     trial.gradient = gradient;
+    trial.source_force_vector = source.nebForce(image_index);
+    trial.trial_force_vector = candidate.nebForce(image_index);
     trial.source_force = source_force;
     trial.trial_force = trial_force;
     return trial;
@@ -5037,6 +5039,43 @@ std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
     return candidates;
 }
 
+int selectOieRecoveryGrowthCandidate(
+    const std::vector<char>& admissible,
+    const std::vector<double>& variances,
+    const std::vector<double>& trust_distances, int measured_step_index,
+    int secant_backtrack_index)
+{
+    if (admissible.size() != variances.size() ||
+        admissible.size() != trust_distances.size()) {
+        return -1;
+    }
+    const auto selectable = [&](int index) {
+        return index >= 0 &&
+               index < static_cast<int>(admissible.size()) &&
+               admissible[static_cast<std::size_t>(index)] != 0;
+    };
+    if (selectable(secant_backtrack_index)) return secant_backtrack_index;
+    if (selectable(measured_step_index)) return measured_step_index;
+
+    int selected = -1;
+    double best_variance = -std::numeric_limits<double>::infinity();
+    double best_trust_distance = -std::numeric_limits<double>::infinity();
+    for (std::size_t index = 0; index < admissible.size(); ++index) {
+        if (!admissible[index] || !std::isfinite(variances[index]) ||
+            !std::isfinite(trust_distances[index])) {
+            continue;
+        }
+        if (selected < 0 || variances[index] > best_variance ||
+            (variances[index] == best_variance &&
+             trust_distances[index] > best_trust_distance)) {
+            selected = static_cast<int>(index);
+            best_variance = variances[index];
+            best_trust_distance = trust_distances[index];
+        }
+    }
+    return selected;
+}
+
 std::vector<Eigen::VectorXd> isolateBandProposalImage(
     const NEBPath& source,
     const std::vector<Eigen::VectorXd>& proposed_positions,
@@ -6176,6 +6215,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         int active_oie_fixed_image = -1;
         detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
+        detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
         // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
         // radius: the NEB force (spring + tangent projection) is
         // non-conservative, so no merit function exists to drive a
@@ -6879,6 +6919,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
             const bool recovery_stencil_changed =
                 recovery_stencil_anchor.update(path, fixed_image_lease);
+            if (recovery_stencil_changed) {
+                recovery_growth_backtrack_target.clear();
+            }
             (void)recovery_stencil_anchor.restore(path);
             if (fixed_image != active_oie_fixed_image ||
                 recovery_stencil_changed) {
@@ -8395,19 +8438,53 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (trust_obs->R.rows() > 0) {
-                        const auto candidates =
+                        auto candidates =
                             detail::oieRecoveryGrowthCandidates(
                                 path.image(fixed_image).positions,
                                 isolated_proposal[static_cast<std::size_t>(
                                     fixed_image)],
                                 *local_observations);
+                        const int measured_step_index =
+                            candidates.empty() ? -1 : 0;
+                        int secant_backtrack_index = -1;
+                        if (recovery_growth_backtrack_target &&
+                            recovery_growth_backtrack_target.image_index ==
+                                fixed_image) {
+                            const auto existing = std::find_if(
+                                candidates.begin(), candidates.end(),
+                                [&](const Eigen::VectorXd& candidate) {
+                                    return detail::positionsCoincide(
+                                        candidate,
+                                        recovery_growth_backtrack_target
+                                            .positions);
+                                });
+                            if (existing == candidates.end()) {
+                                secant_backtrack_index =
+                                    static_cast<int>(candidates.size());
+                                candidates.push_back(
+                                    recovery_growth_backtrack_target
+                                        .positions);
+                            } else {
+                                secant_backtrack_index = static_cast<int>(
+                                    std::distance(candidates.begin(),
+                                                  existing));
+                            }
+                        }
                         recovery_growth_candidate_count = candidates.size();
                         std::vector<Eigen::VectorXd> admissible_candidates;
-                        double best_variance =
-                            -std::numeric_limits<double>::infinity();
-                        double best_trust_distance =
-                            -std::numeric_limits<double>::infinity();
-                        for (const Eigen::VectorXd& candidate : candidates) {
+                        std::vector<Eigen::VectorXd> proposed_candidates(
+                            candidates.size());
+                        std::vector<char> admissible(candidates.size(), 0);
+                        std::vector<double> candidate_variances(
+                            candidates.size(),
+                            std::numeric_limits<double>::quiet_NaN());
+                        std::vector<double> candidate_trust_distances(
+                            candidates.size(),
+                            std::numeric_limits<double>::quiet_NaN());
+                        for (std::size_t index = 0; index < candidates.size();
+                             ++index) {
+                            const Eigen::VectorXd& candidate =
+                                candidates[index];
                             Eigen::VectorXd proposed = candidate;
                             (void)detail::clipImageToOuterTrust(
                                 proposed, *trust_obs, *trust_model,
@@ -8442,21 +8519,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 continue;
                             }
                             admissible_candidates.push_back(proposed);
+                            proposed_candidates[index] = std::move(proposed);
+                            admissible[index] = 1;
+                            candidate_variances[index] = variance;
+                            candidate_trust_distances[index] = trust_distance;
                             ++recovery_growth_admissible_count;
-                            if (!recovery_model_growth_target ||
-                                variance > best_variance ||
-                                (variance == best_variance &&
-                                 trust_distance > best_trust_distance)) {
-                                recovery_model_growth_target.image_index =
-                                    fixed_image;
-                                recovery_model_growth_target.positions =
-                                    std::move(proposed);
-                                best_variance = variance;
-                                best_trust_distance = trust_distance;
-                                recovery_growth_variance = variance;
-                                recovery_growth_trust_distance =
-                                    trust_distance;
-                            }
+                        }
+                        const int selected_candidate =
+                            detail::selectOieRecoveryGrowthCandidate(
+                                admissible, candidate_variances,
+                                candidate_trust_distances,
+                                measured_step_index,
+                                secant_backtrack_index);
+                        if (selected_candidate >= 0) {
+                            recovery_model_growth_target.image_index =
+                                fixed_image;
+                            recovery_model_growth_target.positions =
+                                proposed_candidates[static_cast<std::size_t>(
+                                    selected_candidate)];
+                            recovery_growth_variance =
+                                candidate_variances[static_cast<std::size_t>(
+                                    selected_candidate)];
+                            recovery_growth_trust_distance =
+                                candidate_trust_distances
+                                    [static_cast<std::size_t>(
+                                        selected_candidate)];
+                        }
+                        if (secant_backtrack_index >= 0 &&
+                            selected_candidate != secant_backtrack_index) {
+                            recovery_growth_backtrack_target.clear();
                         }
                     }
                 }
@@ -9143,9 +9234,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path, fixed_image, recovery_growth_trial_positions,
                     recovery_growth_trial_energy,
                     recovery_growth_trial_gradient);
+                detail::MeasuredResidualStepAssessment assessment;
+                if (trial) {
+                    assessment = detail::assessMeasuredResidualStep(
+                        trial->source_stencil_positions[1],
+                        trial->source_force_vector, trial->source_force,
+                        trial->positions, trial->trial_force_vector,
+                        trial->trial_force, /*trial_certificate=*/true);
+                }
                 const bool accepted =
-                    trial && detail::commitOieRecoveryGrowthTrial(path, *trial);
+                    trial && assessment.action ==
+                                 detail::MeasuredResidualStepAction::Accept &&
+                    detail::commitOieRecoveryGrowthTrial(path, *trial);
                 if (accepted) {
+                    recovery_growth_backtrack_target.clear();
                     if (session) {
                         session->appendCurrentChainObservation(
                             fixed_image, recovery_growth_trial_positions,
@@ -9159,8 +9261,40 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     any_oracle_path_update = true;
                     current_ci_oracle_updates_path =
                         current_ci_oracle_updates_path || fixed_image == ci_idx;
+                } else if (trial &&
+                           assessment.action == detail::
+                                                    MeasuredResidualStepAction::
+                                                        Backtrack &&
+                           assessment.backtrack_fraction) {
+                    const Eigen::VectorXd source =
+                        trial->source_stencil_positions[1];
+                    Eigen::VectorXd backtracked =
+                        source + *assessment.backtrack_fraction *
+                                     (trial->positions - source);
+                    if (backtracked.allFinite() &&
+                        !detail::positionsCoincide(backtracked, source) &&
+                        !detail::hasPosition(training_obs, backtracked)) {
+                        recovery_growth_backtrack_target.image_index =
+                            fixed_image;
+                        recovery_growth_backtrack_target.positions =
+                            std::move(backtracked);
+                    } else {
+                        recovery_growth_backtrack_target.clear();
+                        assessment.action =
+                            detail::MeasuredResidualStepAction::Reject;
+                    }
+                } else {
+                    recovery_growth_backtrack_target.clear();
                 }
                 if (config.verbose && log_rank == 0) {
+                    const char* action_name =
+                        accepted
+                            ? "accept"
+                        : assessment.action == detail::
+                                                  MeasuredResidualStepAction::
+                                                      Backtrack
+                            ? "backtrack"
+                            : "reject";
                     std::cout
                         << "[gp_oie] recovery trial outer=" << outer
                         << " image=" << fixed_image << " source_F="
@@ -9169,8 +9303,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " trial_F="
                         << (trial ? trial->trial_force
                                   : std::numeric_limits<double>::quiet_NaN())
-                        << " action=" << (accepted ? "accept" : "reject")
-                        << std::endl;
+                        << " action=" << action_name;
+                    if (assessment.backtrack_fraction) {
+                        std::cout << " fraction="
+                                  << *assessment.backtrack_fraction;
+                    }
+                    std::cout << std::endl;
                 }
             }
 
