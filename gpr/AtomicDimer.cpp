@@ -371,6 +371,7 @@ void AtomicDimer::clear()
 
     E_zero_level.resize(0, 0);
     phase_history_.clear();
+    first_surrogate_action_ = {};
     relaxation_termination_reason_ =
         DimerRelaxationTerminationReason::Unspecified;
     stop_citeria_dimer.clear();
@@ -634,6 +635,19 @@ double AtomicDimer::forceNormForConvergence(const gpr::Observation& obs) const
         return std::numeric_limits<double>::infinity();
     }
     return forceNormForConvergence(obs.R.row(0), obs.G.row(0));
+}
+
+double AtomicDimer::surrogateForceTolerance(
+    const gpr::Observation& oracle_middle_point) const
+{
+    const double floor = stop_citeria_dimer.force * 0.1;
+    if (!(std::isfinite(divisor_stop_criteria_gpr) &&
+          divisor_stop_criteria_gpr > 0.0)) {
+        return floor;
+    }
+    const double force = forceNormForConvergence(oracle_middle_point);
+    if (!std::isfinite(force)) return floor;
+    return std::max(force / divisor_stop_criteria_gpr, floor);
 }
 
 double AtomicDimer::bestObservedForceNorm() const
@@ -1139,7 +1153,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
     gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-    const size_t& outer_iter_idx, bool& require_midpoint_oracle)
+    const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+    DimerSurrogateActionCertificate* first_action,
+    bool stop_after_first_action)
 {
     (void)outer_iter_idx;
     (void)R_latest_conv;
@@ -1153,6 +1169,23 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Index_t inner_iter;
     double curvature = 0.;
     require_midpoint_oracle = false;
+    if (first_action != nullptr) *first_action = {};
+    const auto record_first_action =
+        [&](DimerSurrogateActionTermination termination, double action_curvature,
+            DimerProposalGlobalizationAction proposal_action,
+            DimerResidualGlobalizationAction residual_action) {
+            if (first_action == nullptr || first_action->valid) return;
+            first_action->termination = termination;
+            first_action->proposal_action = proposal_action;
+            first_action->residual_action = residual_action;
+            first_action->mode = orient;
+            first_action->curvature = action_curvature;
+            first_action->rotation_tolerance =
+                stop_citeria_gpr.angle_rotation;
+            first_action->force_norm = convergence_force_norm;
+            first_action->valid =
+                termination != DimerSurrogateActionTermination::Uncertifiable;
+        };
 
     rot_info.clear();
     rot_info.num_cg_iter = middle_point.R.cols();
@@ -1163,8 +1196,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     trans_info.num_lbfgs_iter = middle_point.R.cols();
 
     // Preceding accepted geometry for the period-two cycle certificate.
-    // Empty until the first step is accepted; force scale is max-abs GP
-    // gradient component, matching the surrogate force stop criterion.
+    // Empty until the first step is accepted; force scale uses the configured
+    // dimer convergence norm, matching the surrogate force stop criterion.
     gpr::Coord R_cycle_preceding;
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
@@ -1181,13 +1214,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 
-        const double force_now =
-            approx_obs.G.row(0).cwiseAbs().maxCoeff();
+        const double force_now = forceNormForConvergence(
+            middle_point.R.row(0), approx_obs.G.row(0));
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
         if (force_now < stop_dimer_gp) {
+            record_first_action(
+                DimerSurrogateActionTermination::ForceConverged,
+                std::numeric_limits<double>::quiet_NaN(),
+                DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                DimerResidualGlobalizationAction::AcceptTrial);
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
@@ -1203,6 +1241,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // reached
         if (max_iter_new_pairs.inner > 0 &&
             inner_iter == max_iter_new_pairs.inner - 1) {
+            record_first_action(
+                DimerSurrogateActionTermination::IterationBudget,
+                std::numeric_limits<double>::quiet_NaN(),
+                DimerProposalGlobalizationAction::OracleTrustedTrial,
+                DimerResidualGlobalizationAction::OracleTrustedTrial);
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
@@ -1269,6 +1312,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                             preceding_ptr, force_now,
                                             force_cycle_preceding);
             if (cycle.terminate) {
+                record_first_action(
+                    DimerSurrogateActionTermination::GeometryCycle, curvature,
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                    DimerResidualGlobalizationAction::AcceptTrial);
                 if (!cycle.retain_current) {
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
@@ -1325,6 +1372,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
             R_previous = middle_point.R;
             orient_previous = orient;
+            record_first_action(
+                DimerSurrogateActionTermination::InteratomicTrustBoundary,
+                curvature,
+                DimerProposalGlobalizationAction::OracleTrustedTrial,
+                DimerResidualGlobalizationAction::OracleTrustedTrial);
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
@@ -1390,6 +1442,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             return selectDimerResidualGlobalizationAction(
                 curvature, current_residual, backtrack.accepted);
         }();
+        record_first_action(DimerSurrogateActionTermination::Continue, curvature,
+                            proposal_action, residual_action);
         if (residual_action ==
             DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
             const bool shortened =
@@ -1431,6 +1485,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         force_cycle_preceding = force_now;
         middle_point.R = R_new;
 
+        if (stop_after_first_action) break;
+
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
 #ifdef WITH_HDF5
         writeHDF5(
@@ -1447,6 +1503,44 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
     if (std::isfinite(curvature)) latest_mode_curvature_ = curvature;
     return curvature;
+}
+
+DimerSurrogateActionCertificate AtomicDimer::previewFirstSurrogateAction(
+    const gpr::Observation& oracle_middle_point,
+    const gpr::Coord& initial_orientation)
+{
+    DimerSurrogateActionCertificate action;
+    if (gpr_model == nullptr || oracle_middle_point.R.rows() != 1 ||
+        oracle_middle_point.R.cols() == 0 ||
+        oracle_middle_point.G.rows() != 1 ||
+        oracle_middle_point.G.cols() != oracle_middle_point.R.cols() ||
+        initial_orientation.rows() != 1 ||
+        initial_orientation.cols() != oracle_middle_point.R.cols() ||
+        !oracle_middle_point.R.allFinite() ||
+        !oracle_middle_point.G.allFinite() ||
+        !initial_orientation.allFinite() ||
+        !(initial_orientation.norm() > 0.0)) {
+        return action;
+    }
+
+    gpr::Observation middle_point = oracle_middle_point;
+    gpr::Coord orient = initial_orientation / initial_orientation.norm();
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    bool require_midpoint_oracle = false;
+    const double stop_dimer_gp =
+        surrogateForceTolerance(oracle_middle_point);
+    (void)performRotationAndTranslationWithGPR(
+        stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+        /*outer_iter_idx=*/0, require_midpoint_oracle, &action,
+        /*stop_after_first_action=*/true);
+    return action;
 }
 
 #ifdef WITH_HDF5
@@ -2839,6 +2933,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         !preserve_initial_alignment_reference_;
     relaxation_termination_reason_ =
         DimerRelaxationTerminationReason::Unspecified;
+    first_surrogate_action_ = {};
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
@@ -2861,13 +2956,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
 
-        if (divisor_stop_criteria_gpr > 0) {
-            stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
-                                         divisor_stop_criteria_gpr,
-                                     stop_citeria_dimer.force * 0.1);
-        } else {
-            stop_dimer_gp = stop_citeria_dimer.force * 0.1;
-        }
+        stop_dimer_gp = surrogateForceTolerance(middle_point);
 
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
@@ -2880,7 +2969,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
-            outer_iter, require_midpoint_oracle);
+            outer_iter, require_midpoint_oracle,
+            outer_iter == 0 ? &first_surrogate_action_ : nullptr);
         broadcastObservation(middle_point);
         broadcastDenseMatrix(orient);
         broadcastDenseMatrix(R_latest_conv);
