@@ -152,6 +152,34 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def resolve_baker_fixtures(root: Path, fw_env: dict[str, Any]) -> Path:
+    """Resolve the endpoint set, preferring an explicit campaign override."""
+    return Path(
+        fw_env.get("BAKER_FIXTURES")
+        or os.environ.get("BAKER_FIXTURES")
+        or (root / "bench_data/baker/endpoints")
+    )
+
+
+def collect_input_provenance(
+    reactant: Path, product: Path, model: Path
+) -> dict[str, dict[str, int | str]]:
+    """Hash the coordinates and PES model that define a campaign cell."""
+    artifacts: dict[str, dict[str, int | str]] = {}
+    for name, path in (
+        ("reactant", reactant),
+        ("product", product),
+        ("model", model),
+    ):
+        resolved = path.resolve()
+        artifacts[name] = {
+            "path": str(resolved),
+            "sha256": _sha256(resolved),
+            "size": resolved.stat().st_size,
+        }
+    return artifacts
+
+
 def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]]:
     build = gprn.parent
     candidates = {
@@ -385,11 +413,7 @@ class GprnBakerNebTask(FiretaskBase):
             or os.environ.get("GPR_OPTIM_ROOT")
             or (home / "Git/Github/TheochemUI/gpr_optim")
         )
-        fixtures = Path(
-            fw_env.get("BAKER_FIXTURES")
-            or os.environ.get("BAKER_FIXTURES")
-            or (home / "Git/Github/TheochemUI/baker_neb_fixtures")
-        )
+        fixtures = resolve_baker_fixtures(root, fw_env)
         model = Path(
             fw_env.get("PETMAD_MODEL")
             or os.environ.get("PETMAD_MODEL")
@@ -416,6 +440,9 @@ class GprnBakerNebTask(FiretaskBase):
                 raise FileNotFoundError(p)
 
         provenance = collect_run_provenance(root, gprn)
+        provenance["input_artifacts"] = collect_input_provenance(
+            reactant, product, model
+        )
 
         argv = run_guide_argv(
             gprn=gprn,
