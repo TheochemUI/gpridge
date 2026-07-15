@@ -1680,6 +1680,17 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     path.image(1).evaluated = true;
     path.image(2).evaluated = true;
     path.image(3).evaluated = true;
+    const auto force_unresolved =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/confident_variance[2], confident_variance,
+            /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0,
+            /*certified_ci_idx=*/-1,
+            /*force_posterior_resolved=*/false);
+    EXPECT_FALSE(force_unresolved.ci_active);
+
     const auto certified_triplet =
         gpr::neb::detail::updateOieClimbingImageActivation(
             cfg, path, /*ci_active=*/false, /*outer=*/0,
@@ -5289,6 +5300,13 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
     pending.clear();
     EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
         pending, /*candidate_applied=*/true));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
+        pending, /*candidate_applied=*/false,
+        /*current_band_acquisition_image=*/2));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
+        pending, /*candidate_applied=*/false,
+        /*current_band_acquisition_image=*/-1));
 }
 
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
