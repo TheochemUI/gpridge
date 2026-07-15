@@ -641,6 +641,44 @@ bool mmfPosteriorActionChanged(
     return endpoint_force_delta > action_now.force_resolution;
 }
 
+double posteriorMmfForceResolution(const gpr::Coord& force_variance,
+                                   double force_tolerance,
+                                   double posterior_kappa)
+{
+    if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
+        force_variance.size() == 0 || !force_variance.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double max_force_variance =
+        force_variance.cwiseAbs().maxCoeff();
+    if (!std::isfinite(max_force_variance)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (!(std::isfinite(posterior_kappa) && posterior_kappa > 0.0)) {
+        return force_tolerance;
+    }
+    return std::max(force_tolerance,
+                    posterior_kappa * std::sqrt(max_force_variance));
+}
+
+bool posteriorMmfOracleRequired(double energy_variance,
+                                const gpr::Coord& force_variance,
+                                double force_tolerance,
+                                double energy_variance_threshold)
+{
+    if (!(std::isfinite(energy_variance) &&
+          std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+          std::isfinite(energy_variance_threshold) &&
+          energy_variance_threshold > 0.0) ||
+        force_variance.size() == 0 || !force_variance.allFinite()) {
+        return true;
+    }
+    const double max_force_variance =
+        force_variance.cwiseAbs().maxCoeff();
+    return std::abs(energy_variance) >= energy_variance_threshold ||
+           max_force_variance >= force_tolerance * force_tolerance;
+}
+
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
 {
     return gate != MmfInformationGate::Open;
