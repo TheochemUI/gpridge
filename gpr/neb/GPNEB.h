@@ -1511,6 +1511,11 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied = false, int current_band_acquisition_image = -1);
 
+[[nodiscard]] bool shouldPreemptOieInnerForPosteriorAction(
+    AcquisitionType acquisition, bool ci_active,
+    bool band_posterior_resolved,
+    const ProposalAcquisitionTarget& posterior_action) noexcept;
+
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
 
@@ -2001,6 +2006,28 @@ enum class MeasuredNebStepStatus {
 [[nodiscard]] std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
     const NEBPath& path, const Eigen::VectorXd& interior_observation_sample,
     const GPNEBConfig& config, MeasuredNebStepStatus* status = nullptr);
+
+struct PsBaxActionProposal {
+    ProposalAcquisitionTarget target;
+    MeasuredNebStepStatus status = MeasuredNebStepStatus::NotRequested;
+    double force_variance = std::numeric_limits<double>::quiet_NaN();
+    bool trust_projected = false;
+    bool trust_certified = false;
+};
+
+using PsBaxTrustProjector = std::function<bool(Eigen::VectorXd&)>;
+using PsBaxTrustCertificate =
+    std::function<bool(const Eigen::VectorXd&)>;
+
+/// Draw a joint E/G band realization, execute one production NEB action, and
+/// return the trust-certified action output with largest unresolved force
+/// variance. The accepted band and GP training set remain unchanged.
+[[nodiscard]] PsBaxActionProposal proposePsBaxActionAcquisition(
+    const NEBPath& path, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& training_obs, const GPNEBConfig& config,
+    std::uint64_t posterior_seed,
+    const PsBaxTrustProjector& project_to_trust,
+    const PsBaxTrustCertificate& trust_certified);
 
 /// Materialize a selected saddle stencil from exact observations before
 /// proposing its measured NEB step. The source path remains unchanged.
