@@ -1,7 +1,7 @@
 {
   "counts": {
-    "attempts": 1710,
-    "completed_records": 1630,
+    "attempts": 1714,
+    "completed_records": 1634,
     "incomplete_attempts": 80
   },
   "runs": [
@@ -62253,6 +62253,866 @@
         "started_at": "2026-07-15T11:13:55.150261+00:00",
         "wall": 120,
         "work": "/home/rgoswami/fw_data/launches/b24p_47a_exact_13_hf_abstraction"
+      }
+    },
+    {
+      "artifacts": {
+        "run.log": {
+          "path": "b24q_df4c_exact_03_h2co/run.log",
+          "sha256": "f1e0629163969c7aae7f5457313adf8492193c76121dcd1a34d31dce0d1c10b2",
+          "size": 347877
+        },
+        "summary.json": {
+          "path": "b24q_df4c_exact_03_h2co/summary.json",
+          "sha256": "1c99c1563e0c39c650a34ef74750c3632e3424d3183838388a96cdf889ac8ad6",
+          "size": 6651
+        },
+        "summary.txt": {
+          "path": "b24q_df4c_exact_03_h2co/summary.txt",
+          "sha256": "bd353b66510775865c0a83d980ab4316d164dec8056cb814e1e2f6fc6395f897",
+          "size": 95
+        }
+      },
+      "run_id": "b24q_df4c_exact_03_h2co",
+      "state": "recorded",
+      "summary": {
+        "acquisition": "tpe",
+        "algorithm_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "argv": [
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+          "--reactant",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+          "--product",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+          "--nimages",
+          "8",
+          "--converged-force",
+          "0.05",
+          "--max-iterations",
+          "1000",
+          "--climbing-image",
+          "true",
+          "--idpp",
+          "true",
+          "--sidpp",
+          "true",
+          "--sidpp-geodesic",
+          "true",
+          "--geometric-spring",
+          "false",
+          "--use-mmf",
+          "true",
+          "--mmf-perturb",
+          "0.05",
+          "--potential",
+          "metatomic",
+          "--model",
+          "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+          "--device",
+          "cuda",
+          "--metatomic-rotations",
+          "1",
+          "--metatomic-so3-policy",
+          "raw",
+          "--metatomic-uncertainty",
+          "1.0",
+          "--metatomic-deterministic",
+          "true",
+          "--spring-constant",
+          "9.72",
+          "--spring-constant-min",
+          "0.972",
+          "--uncertainty-mode",
+          "map",
+          "--hyperparameter-mode",
+          "scg",
+          "--hyperparameter-objective",
+          "loo",
+          "--gp-hssvd",
+          "true",
+          "--gp-no-output-norm",
+          "true",
+          "--inner-unc-relative",
+          "0.5",
+          "--endpoint-assign",
+          "false",
+          "--ls-prior",
+          "true",
+          "--rho-trust",
+          "true",
+          "--acquisition",
+          "tpe",
+          "--oie-fixed-point-measured-step",
+          "true",
+          "--oie-fixed-point-reparam",
+          "false",
+          "--oie-hook-reparam",
+          "false"
+        ],
+        "bar": null,
+        "conv": "TO",
+        "device": "cuda",
+        "finished_at": "2026-07-15T11:57:23.339479+00:00",
+        "fixed_point_measured_step": true,
+        "fixed_point_reparam": false,
+        "gprn_mtime_ns": 1784116029228795253,
+        "gprn_path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+        "gprn_sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+        "gprn_size": 4816608,
+        "hook_reparam": false,
+        "input_artifacts": {
+          "model": {
+            "path": "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+            "sha256": "25903ad20a4f4648aef557ea339b0fb41d2aae4290c4fa3ab8c5ae59c4b45e8f",
+            "size": 13395422
+          },
+          "product": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+            "sha256": "f9030168cf51d5944f854f34c250f4ae0783947c82841ed50e7c05c528711245",
+            "size": 555
+          },
+          "reactant": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+            "sha256": "10b6bf9e9934e607a2d4a8bdcc68340ddcdc56de5681fc41cb140a266775977e",
+            "size": 555
+          }
+        },
+        "input_contract": {
+          "archive": {
+            "archive_id": "2026.29",
+            "doi": "10.24435/materialscloud:6q-ev",
+            "filename": "eonRuns_results.tar.xz",
+            "md5": "b050f27b4093cef3196d690c2cbe0b44",
+            "record_id": "6a71t-p8d49",
+            "size": 664530476
+          },
+          "manifest": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/manifest.json",
+            "sha256": "a0d5521978ac339e4552588a01318c6a4ec12e0900a9bd5f01c9d898ecff7c5d",
+            "size": 20183
+          },
+          "members": {
+            "model": "results/00_models/pet-mad-v1.1.0.pt",
+            "product": "results/01_endpoints/03_h2co/product.con",
+            "reactant": "results/01_endpoints/03_h2co/reactant.con"
+          }
+        },
+        "label": "03_h2co",
+        "metatomic_deterministic": true,
+        "metatomic_rotations": 1,
+        "metatomic_so3_policy": "raw",
+        "metatomic_uncertainty": 1.0,
+        "mmf_perturb": 0.05,
+        "nimages": 8,
+        "np": 1,
+        "oracle": null,
+        "pass_id": "b24q_df4c_exact",
+        "returncode": 124,
+        "rgpot_sha": "caf0260dfbda81fcff4e0939077663a83bd290be",
+        "rgpot_tracked_clean": true,
+        "rho_trust": true,
+        "runtime_artifacts": {
+          "gprn": {
+            "mtime_ns": 1784116029228795253,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+            "sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+            "size": 4816608
+          },
+          "libcapnp_fileloader.so": {
+            "mtime_ns": 1784116018084565423,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libcapnp_fileloader.so",
+            "sha256": "43f43a515f42c4729373f8f0f2c44a9d2558b758390ad617d7889641056d5177",
+            "size": 39616
+          },
+          "libgpr_optim.so": {
+            "mtime_ns": 1784115739787189424,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libgpr_optim.so",
+            "sha256": "9719956a6370dd94e97aa68faf9f0796fb7c80f80bf7dcbb1cfa9fc6651acf63",
+            "size": 4628712
+          },
+          "rgpot/CuH2/libcuh2.so": {
+            "mtime_ns": 1784065540691214867,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so",
+            "sha256": "2d340d9219c16cd3e9b9525018ac76b33a946a517eb9d16ce17b56cf4ec74666",
+            "size": 22232
+          },
+          "rgpot/LennardJones/liblennard_jones.so": {
+            "mtime_ns": 1784065540774225954,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
+            "sha256": "50a74826c6e9e6f7a0e9f1d851dd8b720c597cf91fa3c807e6fc1c150bf66cc5",
+            "size": 21376
+          },
+          "rgpot/MetatomicPot/libmetatomicpot.so": {
+            "mtime_ns": 1784065661841926341,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/MetatomicPot/libmetatomicpot.so",
+            "sha256": "b51eed981261d1a360ee4c0f660f4ff08a3bf5caa68d5fffa55f8b7db41e8c04",
+            "size": 258952
+          },
+          "schema/libparam_capnp.so": {
+            "mtime_ns": 1784066333435223600,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/schema/libparam_capnp.so",
+            "sha256": "998d2f4185337e80fa1c0baf0ed091c279a0c549d7dca8b9f0ccd19dc5ca6ddf",
+            "size": 111784
+          },
+          "subprojects/ira/lib/libira.so": {
+            "mtime_ns": 1783847137659607209,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib/libira.so",
+            "sha256": "6cf90a98ea7f424d798869fe1760681b24195112e26a603ef4981af9fc90d5a0",
+            "size": 385712
+          }
+        },
+        "runtime_manifest_sha256": "225f618f0c19f81742e7c9172428d0d903cf5ce88ad38a62355c5f79813f3a2f",
+        "source_root": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+        "source_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "source_tracked_clean": true,
+        "started_at": "2026-07-15T11:55:23.174089+00:00",
+        "wall": 120,
+        "work": "/home/rgoswami/fw_data/launches/b24q_df4c_exact_03_h2co"
+      }
+    },
+    {
+      "artifacts": {
+        "run.log": {
+          "path": "b24q_df4c_exact_13_hf_abstraction/run.log",
+          "sha256": "1bb850a01eac6bff35b88b78fa4ef5d7c874968b50de4dd0656c3839ad71c3cf",
+          "size": 270908
+        },
+        "summary.json": {
+          "path": "b24q_df4c_exact_13_hf_abstraction/summary.json",
+          "sha256": "56346231827dd42845d6b9f037548959f31cae7510eb5e1371790d0ff6b626b5",
+          "size": 6731
+        },
+        "summary.txt": {
+          "path": "b24q_df4c_exact_13_hf_abstraction/summary.txt",
+          "sha256": "75f8c6f533ec6f9f0fda7f15b7c201a21071f05d612183bfcbf82d6833f40389",
+          "size": 95
+        }
+      },
+      "run_id": "b24q_df4c_exact_13_hf_abstraction",
+      "state": "recorded",
+      "summary": {
+        "acquisition": "tpe",
+        "algorithm_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "argv": [
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+          "--reactant",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/13_hf_abstraction/reactant.con",
+          "--product",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/13_hf_abstraction/product.con",
+          "--nimages",
+          "8",
+          "--converged-force",
+          "0.05",
+          "--max-iterations",
+          "1000",
+          "--climbing-image",
+          "true",
+          "--idpp",
+          "true",
+          "--sidpp",
+          "true",
+          "--sidpp-geodesic",
+          "true",
+          "--geometric-spring",
+          "false",
+          "--use-mmf",
+          "true",
+          "--mmf-perturb",
+          "0.05",
+          "--potential",
+          "metatomic",
+          "--model",
+          "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+          "--device",
+          "cuda",
+          "--metatomic-rotations",
+          "1",
+          "--metatomic-so3-policy",
+          "raw",
+          "--metatomic-uncertainty",
+          "1.0",
+          "--metatomic-deterministic",
+          "true",
+          "--spring-constant",
+          "9.72",
+          "--spring-constant-min",
+          "0.972",
+          "--uncertainty-mode",
+          "map",
+          "--hyperparameter-mode",
+          "scg",
+          "--hyperparameter-objective",
+          "loo",
+          "--gp-hssvd",
+          "true",
+          "--gp-no-output-norm",
+          "true",
+          "--inner-unc-relative",
+          "0.5",
+          "--endpoint-assign",
+          "false",
+          "--ls-prior",
+          "true",
+          "--rho-trust",
+          "true",
+          "--acquisition",
+          "tpe",
+          "--oie-fixed-point-measured-step",
+          "true",
+          "--oie-fixed-point-reparam",
+          "false",
+          "--oie-hook-reparam",
+          "false"
+        ],
+        "bar": null,
+        "conv": "TO",
+        "device": "cuda",
+        "finished_at": "2026-07-15T11:51:08.671264+00:00",
+        "fixed_point_measured_step": true,
+        "fixed_point_reparam": false,
+        "gprn_mtime_ns": 1784116029228795253,
+        "gprn_path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+        "gprn_sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+        "gprn_size": 4816608,
+        "hook_reparam": false,
+        "input_artifacts": {
+          "model": {
+            "path": "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+            "sha256": "25903ad20a4f4648aef557ea339b0fb41d2aae4290c4fa3ab8c5ae59c4b45e8f",
+            "size": 13395422
+          },
+          "product": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/13_hf_abstraction/product.con",
+            "sha256": "80f6721eee100ecdb7559e9d55202cc01521616246e893313a693e8f6935b5cc",
+            "size": 862
+          },
+          "reactant": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/13_hf_abstraction/reactant.con",
+            "sha256": "73ccdc94254e702f15e9158512045a20a96421f064e6fa23d1fbaf173230650e",
+            "size": 862
+          }
+        },
+        "input_contract": {
+          "archive": {
+            "archive_id": "2026.29",
+            "doi": "10.24435/materialscloud:6q-ev",
+            "filename": "eonRuns_results.tar.xz",
+            "md5": "b050f27b4093cef3196d690c2cbe0b44",
+            "record_id": "6a71t-p8d49",
+            "size": 664530476
+          },
+          "manifest": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/manifest.json",
+            "sha256": "a0d5521978ac339e4552588a01318c6a4ec12e0900a9bd5f01c9d898ecff7c5d",
+            "size": 20183
+          },
+          "members": {
+            "model": "results/00_models/pet-mad-v1.1.0.pt",
+            "product": "results/01_endpoints/13_hf_abstraction/product.con",
+            "reactant": "results/01_endpoints/13_hf_abstraction/reactant.con"
+          }
+        },
+        "label": "13_hf_abstraction",
+        "metatomic_deterministic": true,
+        "metatomic_rotations": 1,
+        "metatomic_so3_policy": "raw",
+        "metatomic_uncertainty": 1.0,
+        "mmf_perturb": 0.05,
+        "nimages": 8,
+        "np": 1,
+        "oracle": null,
+        "pass_id": "b24q_df4c_exact",
+        "returncode": 124,
+        "rgpot_sha": "caf0260dfbda81fcff4e0939077663a83bd290be",
+        "rgpot_tracked_clean": true,
+        "rho_trust": true,
+        "runtime_artifacts": {
+          "gprn": {
+            "mtime_ns": 1784116029228795253,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+            "sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+            "size": 4816608
+          },
+          "libcapnp_fileloader.so": {
+            "mtime_ns": 1784116018084565423,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libcapnp_fileloader.so",
+            "sha256": "43f43a515f42c4729373f8f0f2c44a9d2558b758390ad617d7889641056d5177",
+            "size": 39616
+          },
+          "libgpr_optim.so": {
+            "mtime_ns": 1784115739787189424,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libgpr_optim.so",
+            "sha256": "9719956a6370dd94e97aa68faf9f0796fb7c80f80bf7dcbb1cfa9fc6651acf63",
+            "size": 4628712
+          },
+          "rgpot/CuH2/libcuh2.so": {
+            "mtime_ns": 1784065540691214867,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so",
+            "sha256": "2d340d9219c16cd3e9b9525018ac76b33a946a517eb9d16ce17b56cf4ec74666",
+            "size": 22232
+          },
+          "rgpot/LennardJones/liblennard_jones.so": {
+            "mtime_ns": 1784065540774225954,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
+            "sha256": "50a74826c6e9e6f7a0e9f1d851dd8b720c597cf91fa3c807e6fc1c150bf66cc5",
+            "size": 21376
+          },
+          "rgpot/MetatomicPot/libmetatomicpot.so": {
+            "mtime_ns": 1784065661841926341,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/MetatomicPot/libmetatomicpot.so",
+            "sha256": "b51eed981261d1a360ee4c0f660f4ff08a3bf5caa68d5fffa55f8b7db41e8c04",
+            "size": 258952
+          },
+          "schema/libparam_capnp.so": {
+            "mtime_ns": 1784066333435223600,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/schema/libparam_capnp.so",
+            "sha256": "998d2f4185337e80fa1c0baf0ed091c279a0c549d7dca8b9f0ccd19dc5ca6ddf",
+            "size": 111784
+          },
+          "subprojects/ira/lib/libira.so": {
+            "mtime_ns": 1783847137659607209,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib/libira.so",
+            "sha256": "6cf90a98ea7f424d798869fe1760681b24195112e26a603ef4981af9fc90d5a0",
+            "size": 385712
+          }
+        },
+        "runtime_manifest_sha256": "225f618f0c19f81742e7c9172428d0d903cf5ce88ad38a62355c5f79813f3a2f",
+        "source_root": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+        "source_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "source_tracked_clean": true,
+        "started_at": "2026-07-15T11:49:08.503041+00:00",
+        "wall": 120,
+        "work": "/home/rgoswami/fw_data/launches/b24q_df4c_exact_13_hf_abstraction"
+      }
+    },
+    {
+      "artifacts": {
+        "run.log": {
+          "path": "b24r_df4_psbax_exact_03_h2co/run.log",
+          "sha256": "dc4cfa2cf71677ba6f82ca01c46c589f3b7a52798a69078dc7eb2ae6818411e6",
+          "size": 449372
+        },
+        "summary.json": {
+          "path": "b24r_df4_psbax_exact_03_h2co/summary.json",
+          "sha256": "fee68bc66c0e0d4ab0bb79292c5fecd325b1ca0c651c434d6fc7ea3c22270b17",
+          "size": 6665
+        },
+        "summary.txt": {
+          "path": "b24r_df4_psbax_exact_03_h2co/summary.txt",
+          "sha256": "bd353b66510775865c0a83d980ab4316d164dec8056cb814e1e2f6fc6395f897",
+          "size": 95
+        }
+      },
+      "run_id": "b24r_df4_psbax_exact_03_h2co",
+      "state": "recorded",
+      "summary": {
+        "acquisition": "psbax",
+        "algorithm_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "argv": [
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+          "--reactant",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+          "--product",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+          "--nimages",
+          "8",
+          "--converged-force",
+          "0.05",
+          "--max-iterations",
+          "1000",
+          "--climbing-image",
+          "true",
+          "--idpp",
+          "true",
+          "--sidpp",
+          "true",
+          "--sidpp-geodesic",
+          "true",
+          "--geometric-spring",
+          "false",
+          "--use-mmf",
+          "true",
+          "--mmf-perturb",
+          "0.05",
+          "--potential",
+          "metatomic",
+          "--model",
+          "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+          "--device",
+          "cuda",
+          "--metatomic-rotations",
+          "1",
+          "--metatomic-so3-policy",
+          "raw",
+          "--metatomic-uncertainty",
+          "1.0",
+          "--metatomic-deterministic",
+          "true",
+          "--spring-constant",
+          "9.72",
+          "--spring-constant-min",
+          "0.972",
+          "--uncertainty-mode",
+          "map",
+          "--hyperparameter-mode",
+          "scg",
+          "--hyperparameter-objective",
+          "loo",
+          "--gp-hssvd",
+          "true",
+          "--gp-no-output-norm",
+          "true",
+          "--inner-unc-relative",
+          "0.5",
+          "--endpoint-assign",
+          "false",
+          "--ls-prior",
+          "true",
+          "--rho-trust",
+          "true",
+          "--acquisition",
+          "psbax",
+          "--oie-fixed-point-measured-step",
+          "true",
+          "--oie-fixed-point-reparam",
+          "false",
+          "--oie-hook-reparam",
+          "false"
+        ],
+        "bar": null,
+        "conv": "TO",
+        "device": "cuda",
+        "finished_at": "2026-07-15T12:03:31.072203+00:00",
+        "fixed_point_measured_step": true,
+        "fixed_point_reparam": false,
+        "gprn_mtime_ns": 1784116029228795253,
+        "gprn_path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+        "gprn_sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+        "gprn_size": 4816608,
+        "hook_reparam": false,
+        "input_artifacts": {
+          "model": {
+            "path": "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+            "sha256": "25903ad20a4f4648aef557ea339b0fb41d2aae4290c4fa3ab8c5ae59c4b45e8f",
+            "size": 13395422
+          },
+          "product": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+            "sha256": "f9030168cf51d5944f854f34c250f4ae0783947c82841ed50e7c05c528711245",
+            "size": 555
+          },
+          "reactant": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+            "sha256": "10b6bf9e9934e607a2d4a8bdcc68340ddcdc56de5681fc41cb140a266775977e",
+            "size": 555
+          }
+        },
+        "input_contract": {
+          "archive": {
+            "archive_id": "2026.29",
+            "doi": "10.24435/materialscloud:6q-ev",
+            "filename": "eonRuns_results.tar.xz",
+            "md5": "b050f27b4093cef3196d690c2cbe0b44",
+            "record_id": "6a71t-p8d49",
+            "size": 664530476
+          },
+          "manifest": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/manifest.json",
+            "sha256": "a0d5521978ac339e4552588a01318c6a4ec12e0900a9bd5f01c9d898ecff7c5d",
+            "size": 20183
+          },
+          "members": {
+            "model": "results/00_models/pet-mad-v1.1.0.pt",
+            "product": "results/01_endpoints/03_h2co/product.con",
+            "reactant": "results/01_endpoints/03_h2co/reactant.con"
+          }
+        },
+        "label": "03_h2co",
+        "metatomic_deterministic": true,
+        "metatomic_rotations": 1,
+        "metatomic_so3_policy": "raw",
+        "metatomic_uncertainty": 1.0,
+        "mmf_perturb": 0.05,
+        "nimages": 8,
+        "np": 1,
+        "oracle": null,
+        "pass_id": "b24r_df4_psbax_exact",
+        "returncode": 124,
+        "rgpot_sha": "caf0260dfbda81fcff4e0939077663a83bd290be",
+        "rgpot_tracked_clean": true,
+        "rho_trust": true,
+        "runtime_artifacts": {
+          "gprn": {
+            "mtime_ns": 1784116029228795253,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+            "sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+            "size": 4816608
+          },
+          "libcapnp_fileloader.so": {
+            "mtime_ns": 1784116018084565423,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libcapnp_fileloader.so",
+            "sha256": "43f43a515f42c4729373f8f0f2c44a9d2558b758390ad617d7889641056d5177",
+            "size": 39616
+          },
+          "libgpr_optim.so": {
+            "mtime_ns": 1784115739787189424,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libgpr_optim.so",
+            "sha256": "9719956a6370dd94e97aa68faf9f0796fb7c80f80bf7dcbb1cfa9fc6651acf63",
+            "size": 4628712
+          },
+          "rgpot/CuH2/libcuh2.so": {
+            "mtime_ns": 1784065540691214867,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so",
+            "sha256": "2d340d9219c16cd3e9b9525018ac76b33a946a517eb9d16ce17b56cf4ec74666",
+            "size": 22232
+          },
+          "rgpot/LennardJones/liblennard_jones.so": {
+            "mtime_ns": 1784065540774225954,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
+            "sha256": "50a74826c6e9e6f7a0e9f1d851dd8b720c597cf91fa3c807e6fc1c150bf66cc5",
+            "size": 21376
+          },
+          "rgpot/MetatomicPot/libmetatomicpot.so": {
+            "mtime_ns": 1784065661841926341,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/MetatomicPot/libmetatomicpot.so",
+            "sha256": "b51eed981261d1a360ee4c0f660f4ff08a3bf5caa68d5fffa55f8b7db41e8c04",
+            "size": 258952
+          },
+          "schema/libparam_capnp.so": {
+            "mtime_ns": 1784066333435223600,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/schema/libparam_capnp.so",
+            "sha256": "998d2f4185337e80fa1c0baf0ed091c279a0c549d7dca8b9f0ccd19dc5ca6ddf",
+            "size": 111784
+          },
+          "subprojects/ira/lib/libira.so": {
+            "mtime_ns": 1783847137659607209,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib/libira.so",
+            "sha256": "6cf90a98ea7f424d798869fe1760681b24195112e26a603ef4981af9fc90d5a0",
+            "size": 385712
+          }
+        },
+        "runtime_manifest_sha256": "225f618f0c19f81742e7c9172428d0d903cf5ce88ad38a62355c5f79813f3a2f",
+        "source_root": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+        "source_sha": "df4c9198ffe7863eb7cbd62f79b5a93caa73f52c",
+        "source_tracked_clean": true,
+        "started_at": "2026-07-15T12:01:30.909698+00:00",
+        "wall": 120,
+        "work": "/home/rgoswami/fw_data/launches/b24r_df4_psbax_exact_03_h2co"
+      }
+    },
+    {
+      "artifacts": {
+        "run.log": {
+          "path": "b24s_7a34_rollback_exact_03_h2co/run.log",
+          "sha256": "166fbc47015205fb42db88177721abcefc0e5f4cb7d51bc537f61710fcd530f3",
+          "size": 242041
+        },
+        "summary.json": {
+          "path": "b24s_7a34_rollback_exact_03_h2co/summary.json",
+          "sha256": "61e0c89daaf8f1d7ffab550dc4cf0a7b6a62d970be4ffce910da90d06fd1e757",
+          "size": 6669
+        },
+        "summary.txt": {
+          "path": "b24s_7a34_rollback_exact_03_h2co/summary.txt",
+          "sha256": "1e809e0491586920fc32a64c8f5a677f8c6e5426e241be7b9d562561e1a7b252",
+          "size": 94
+        }
+      },
+      "run_id": "b24s_7a34_rollback_exact_03_h2co",
+      "state": "recorded",
+      "summary": {
+        "acquisition": "tpe",
+        "algorithm_sha": "8de65dba60daa1d51fd31a10e4da204e019c7ff1",
+        "argv": [
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+          "--reactant",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+          "--product",
+          "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+          "--nimages",
+          "8",
+          "--converged-force",
+          "0.05",
+          "--max-iterations",
+          "1000",
+          "--climbing-image",
+          "true",
+          "--idpp",
+          "true",
+          "--sidpp",
+          "true",
+          "--sidpp-geodesic",
+          "true",
+          "--geometric-spring",
+          "false",
+          "--use-mmf",
+          "true",
+          "--mmf-perturb",
+          "0.05",
+          "--potential",
+          "metatomic",
+          "--model",
+          "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+          "--device",
+          "cuda",
+          "--metatomic-rotations",
+          "1",
+          "--metatomic-so3-policy",
+          "raw",
+          "--metatomic-uncertainty",
+          "1.0",
+          "--metatomic-deterministic",
+          "true",
+          "--spring-constant",
+          "9.72",
+          "--spring-constant-min",
+          "0.972",
+          "--uncertainty-mode",
+          "map",
+          "--hyperparameter-mode",
+          "scg",
+          "--hyperparameter-objective",
+          "loo",
+          "--gp-hssvd",
+          "true",
+          "--gp-no-output-norm",
+          "true",
+          "--inner-unc-relative",
+          "0.5",
+          "--endpoint-assign",
+          "false",
+          "--ls-prior",
+          "true",
+          "--rho-trust",
+          "true",
+          "--acquisition",
+          "tpe",
+          "--oie-fixed-point-measured-step",
+          "true",
+          "--oie-fixed-point-reparam",
+          "false",
+          "--oie-hook-reparam",
+          "false"
+        ],
+        "bar": 3.14542,
+        "conv": "yes",
+        "device": "cuda",
+        "finished_at": "2026-07-15T12:11:29.192601+00:00",
+        "fixed_point_measured_step": true,
+        "fixed_point_reparam": false,
+        "gprn_mtime_ns": 1784117296996305151,
+        "gprn_path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+        "gprn_sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+        "gprn_size": 4816608,
+        "hook_reparam": false,
+        "input_artifacts": {
+          "model": {
+            "path": "/tmp/eon_exact_model/pet-mad-v1.1.0.pt",
+            "sha256": "25903ad20a4f4648aef557ea339b0fb41d2aae4290c4fa3ab8c5ae59c4b45e8f",
+            "size": 13395422
+          },
+          "product": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/product.con",
+            "sha256": "f9030168cf51d5944f854f34c250f4ae0783947c82841ed50e7c05c528711245",
+            "size": 555
+          },
+          "reactant": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/03_h2co/reactant.con",
+            "sha256": "10b6bf9e9934e607a2d4a8bdcc68340ddcdc56de5681fc41cb140a266775977e",
+            "size": 555
+          }
+        },
+        "input_contract": {
+          "archive": {
+            "archive_id": "2026.29",
+            "doi": "10.24435/materialscloud:6q-ev",
+            "filename": "eonRuns_results.tar.xz",
+            "md5": "b050f27b4093cef3196d690c2cbe0b44",
+            "record_id": "6a71t-p8d49",
+            "size": 664530476
+          },
+          "manifest": {
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/manifest.json",
+            "sha256": "a0d5521978ac339e4552588a01318c6a4ec12e0900a9bd5f01c9d898ecff7c5d",
+            "size": 20183
+          },
+          "members": {
+            "model": "results/00_models/pet-mad-v1.1.0.pt",
+            "product": "results/01_endpoints/03_h2co/product.con",
+            "reactant": "results/01_endpoints/03_h2co/reactant.con"
+          }
+        },
+        "label": "03_h2co",
+        "metatomic_deterministic": true,
+        "metatomic_rotations": 1,
+        "metatomic_so3_policy": "raw",
+        "metatomic_uncertainty": 1.0,
+        "mmf_perturb": 0.05,
+        "nimages": 8,
+        "np": 1,
+        "oracle": 203,
+        "pass_id": "b24s_7a34_rollback_exact",
+        "returncode": 0,
+        "rgpot_sha": "caf0260dfbda81fcff4e0939077663a83bd290be",
+        "rgpot_tracked_clean": true,
+        "rho_trust": true,
+        "runtime_artifacts": {
+          "gprn": {
+            "mtime_ns": 1784117296996305151,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn",
+            "sha256": "d3a7d7406a98b9a8733785bb7201001eceb4cda2962090c1e44b33bcb40817dd",
+            "size": 4816608
+          },
+          "libcapnp_fileloader.so": {
+            "mtime_ns": 1784117277115606730,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libcapnp_fileloader.so",
+            "sha256": "43f43a515f42c4729373f8f0f2c44a9d2558b758390ad617d7889641056d5177",
+            "size": 39616
+          },
+          "libgpr_optim.so": {
+            "mtime_ns": 1784117271349334427,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/libgpr_optim.so",
+            "sha256": "9fc9ae1b16dc1a11b19b4d8bae770d8cd145273422e4ca340f65d4d24eee9f9d",
+            "size": 4628680
+          },
+          "rgpot/CuH2/libcuh2.so": {
+            "mtime_ns": 1784065540691214867,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/CuH2/libcuh2.so",
+            "sha256": "2d340d9219c16cd3e9b9525018ac76b33a946a517eb9d16ce17b56cf4ec74666",
+            "size": 22232
+          },
+          "rgpot/LennardJones/liblennard_jones.so": {
+            "mtime_ns": 1784065540774225954,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
+            "sha256": "50a74826c6e9e6f7a0e9f1d851dd8b720c597cf91fa3c807e6fc1c150bf66cc5",
+            "size": 21376
+          },
+          "rgpot/MetatomicPot/libmetatomicpot.so": {
+            "mtime_ns": 1784065661841926341,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/subprojects/rgpot/CppCore/rgpot/MetatomicPot/libmetatomicpot.so",
+            "sha256": "b51eed981261d1a360ee4c0f660f4ff08a3bf5caa68d5fffa55f8b7db41e8c04",
+            "size": 258952
+          },
+          "schema/libparam_capnp.so": {
+            "mtime_ns": 1784066333435223600,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/schema/libparam_capnp.so",
+            "sha256": "998d2f4185337e80fa1c0baf0ed091c279a0c549d7dca8b9f0ccd19dc5ca6ddf",
+            "size": 111784
+          },
+          "subprojects/ira/lib/libira.so": {
+            "mtime_ns": 1783847137659607209,
+            "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib/libira.so",
+            "sha256": "6cf90a98ea7f424d798869fe1760681b24195112e26a603ef4981af9fc90d5a0",
+            "size": 385712
+          }
+        },
+        "runtime_manifest_sha256": "d257c18358329f36af9a3318f323386a529b08e1df9fd10a703cf044a94a3dd6",
+        "source_root": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+        "source_sha": "7a342b63b234f771f9e07e95037a1a412cf1ff79",
+        "source_tracked_clean": true,
+        "started_at": "2026-07-15T12:10:53.818845+00:00",
+        "wall": 35,
+        "work": "/home/rgoswami/fw_data/launches/b24s_7a34_rollback_exact_03_h2co"
       }
     },
     {
