@@ -9289,13 +9289,17 @@ TEST(OCINEBControllerTest,
 
     Action rejected;
     rejected.surrogate = Fingerprint::global(40);
-    rejected.mean_force = Eigen::Vector2d(0.4, -0.2);
-    rejected.mean_hessian = Eigen::Matrix2d::Identity();
-    rejected.force_resolution = 0.1;
-    rejected.dimer_separation = 0.01;
-    rejected.oracle_required = false;
-    rejected.valid = true;
-    rejected.hessian_valid = true;
+    rejected.action.valid = true;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial;
+    rejected.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::AcceptTrial;
+    rejected.action.mode = gpr::Coord::Zero(1, 2);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.curvature = -2.0;
+    rejected.action.rotation_tolerance = 0.1;
 
     Action current = rejected;
     current.surrogate = Fingerprint::global(41);
@@ -9306,12 +9310,13 @@ TEST(OCINEBControllerTest,
 
     current = rejected;
     current.surrogate = Fingerprint::global(41);
-    current.oracle_required = true;
+    current.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::OracleTrustedTrial;
     EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
 }
 
 TEST(OCINEBControllerTest,
-     PosteriorActionChangeUsesLiveForceResolutionAndDimerScale)
+     PosteriorActionChangeUsesDimerDecisionsAndRotationTolerance)
 {
     using Fingerprint =
         gpr::neb::ActiveLearningSession::SurrogateFingerprint;
@@ -9320,30 +9325,55 @@ TEST(OCINEBControllerTest,
 
     Action rejected;
     rejected.surrogate = Fingerprint::global(40);
-    rejected.mean_force = Eigen::Vector2d::Zero();
-    rejected.mean_hessian = Eigen::Matrix2d::Zero();
-    rejected.force_resolution = 0.1;
-    rejected.dimer_separation = 0.01;
-    rejected.oracle_required = false;
-    rejected.valid = true;
-    rejected.hessian_valid = true;
+    rejected.action.valid = true;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::SearchLocalResidualDescent;
+    rejected.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial;
+    rejected.action.mode = gpr::Coord::Zero(1, 2);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.curvature = -2.0;
+    rejected.action.rotation_tolerance = 0.1;
 
     Action current = rejected;
     current.surrogate = Fingerprint::global(41);
-    current.mean_force(0) = 0.09;
+    const double within_angle = 0.5 * rejected.action.rotation_tolerance;
+    current.action.mode << std::cos(within_angle), std::sin(within_angle);
     EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
-    current.mean_force(0) = 0.11;
+
+    const double outside_angle = 2.0 * rejected.action.rotation_tolerance;
+    current.action.mode << std::cos(outside_angle), std::sin(outside_angle);
     EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
 
     current = rejected;
     current.surrogate = Fingerprint::global(41);
-    current.mean_hessian(0, 0) = 9.0;
+    current.action.curvature = -200.0;
     EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
-    current.mean_hessian(0, 0) = 11.0;
+    current.action.curvature = 2.0;
     EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
 
-    current.force_resolution = 0.12;
-    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+    current = rejected;
+    current.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::OracleTrustedTrial;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+}
+
+TEST(OCINEBControllerTest,
+     UncertifiablePosteriorActionNeverFallsBackToRevisionGrowth)
+{
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    Action current;
+    current.surrogate = Fingerprint::global(41);
+
+    EXPECT_FALSE(
+        gpr::neb::detail::mmfPosteriorActionChanged(current, rejected));
 }
 
 TEST(OCINEBControllerTest,
@@ -9359,10 +9389,17 @@ TEST(OCINEBControllerTest,
 
     Action rejected;
     rejected.surrogate = Fingerprint::global(40);
-    rejected.mean_force = Eigen::Vector2d(0.4, -0.2);
-    rejected.force_resolution = 0.1;
-    rejected.oracle_required = false;
-    rejected.valid = true;
+    rejected.action.valid = true;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial;
+    rejected.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::AcceptTrial;
+    rejected.action.mode = gpr::Coord::Zero(1, 2);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.curvature = -1.0;
+    rejected.action.rotation_tolerance = 0.1;
 
     controller.noteMmfRejectActionSnapshot(rejected);
     Action current = rejected;
@@ -9371,49 +9408,10 @@ TEST(OCINEBControllerTest,
     EXPECT_EQ(controller.diagnostics().info_gate,
               MmfInformationGate::AwaitingFirstTrainingGrowth);
 
-    current.mean_force(0) += 0.11;
+    current.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::OracleTrustedTrial;
     controller.noteMmfActionChange(current);
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
-}
-
-TEST(OCINEBControllerTest,
-     PosteriorActionResolutionTracksLiveForceVariance)
-{
-    gpr::Coord force_variance(1, 2);
-    force_variance << 0.04, 0.01;
-
-    EXPECT_NEAR(gpr::neb::detail::posteriorMmfForceResolution(
-                    force_variance, /*force_tolerance=*/0.1,
-                    /*posterior_kappa=*/2.0),
-                0.4, 1e-12);
-
-    force_variance << 0.0004, 0.0001;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::posteriorMmfForceResolution(
-                         force_variance, /*force_tolerance=*/0.1,
-                         /*posterior_kappa=*/2.0),
-                     0.1);
-}
-
-TEST(OCINEBControllerTest,
-     PosteriorActionOracleDecisionMatchesDimerVarianceGate)
-{
-    gpr::Coord force_variance(1, 2);
-    force_variance << 0.0004, 0.0001;
-
-    EXPECT_FALSE(gpr::neb::detail::posteriorMmfOracleRequired(
-        /*energy_variance=*/0.01, force_variance,
-        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
-    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
-        /*energy_variance=*/0.02, force_variance,
-        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
-
-    force_variance(0, 0) = 0.1 * 0.1;
-    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
-        /*energy_variance=*/0.01, force_variance,
-        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
-    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
-        /*energy_variance=*/0.0, force_variance,
-        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.0));
 }
 
 TEST(OCINEBControllerTest,
@@ -9436,24 +9434,23 @@ TEST(OCINEBControllerTest,
     }
     session.refitGP(true);
 
-    gpr::neb::detail::MmfPosteriorActionProbeConfig config;
-    config.force_tolerance = 0.1;
-    config.posterior_kappa = 2.0;
-    config.energy_variance_threshold = 1.0;
-    config.dimer_separation = 0.01;
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.gp_setup = session.gp_setup;
+    gpr::neb::OCINEBConfig oci_config;
+    oci_config.force_tolerance = 0.1;
+    Eigen::VectorXd seed_gradient = Eigen::VectorXd::Zero(base.size());
+    Eigen::VectorXd seed_mode = Eigen::VectorXd::Zero(base.size());
+    seed_mode(2) = -1.0;
+    seed_mode(5) = 1.0;
+    seed_mode.normalize();
     const auto action = gpr::neb::detail::probeMmfPosteriorAction(
-        session, /*image_idx=*/1, /*dimer_use_global_gp=*/true, base, config);
+        session, /*image_idx=*/1, /*dimer_use_global_gp=*/true, base,
+        seed_gradient, seed_mode, neb_config, oci_config);
 
-    gpr::Observation direct;
-    direct.R = base.transpose();
-    session.predictAtImage(/*image_idx=*/-1, direct);
-
-    EXPECT_TRUE(action.valid);
+    EXPECT_TRUE(action.action.valid);
     EXPECT_EQ(action.surrogate.owner, -1);
-    EXPECT_EQ(action.mean_force.size(), base.size());
-    EXPECT_NEAR((action.mean_force + direct.G.row(0).transpose()).norm(), 0.0,
-                1e-12);
-    EXPECT_DOUBLE_EQ(action.dimer_separation, config.dimer_separation);
+    EXPECT_EQ(action.action.mode.size(), base.size());
+    EXPECT_TRUE(std::isfinite(action.action.curvature));
 }
 
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
