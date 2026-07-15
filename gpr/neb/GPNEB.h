@@ -1876,6 +1876,12 @@ private:
     const NEBPath& path, const GPNEBConfig& config,
     int selected_image = -1);
 
+/// Materialize a selected saddle stencil from exact observations before
+/// proposing its measured NEB step. The source path remains unchanged.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const gpr::Observation& observations,
+    const GPNEBConfig& config, int selected_image);
+
 /// Derive distinct owner-local growth candidates from a measured NEB step and
 /// the observed local trajectory. Trust and posterior ranking remain caller
 /// policies because they depend on the active image model.
