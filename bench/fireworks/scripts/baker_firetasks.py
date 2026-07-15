@@ -58,6 +58,8 @@ BAKER_ACQUISITIONS = (
     "thompson",
 )
 
+BAKER_INPUT_CONTRACT = Path("bench_data/baker/manifest.json")
+
 ALGORITHM_PATHS = (
     "backend",
     "gpr",
@@ -187,6 +189,83 @@ def collect_input_provenance(
             "size": resolved.stat().st_size,
         }
     return artifacts
+
+
+def load_baker_input_contract(root: Path) -> dict[str, Any]:
+    """Load and structurally validate the Baker archive input manifest."""
+    manifest_path = root / BAKER_INPUT_CONTRACT
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != 2:
+        raise ValueError(
+            f"unsupported Baker input contract schema in {manifest_path}"
+        )
+    if manifest.get("labels") != BAKER_LABELS:
+        raise ValueError("Baker input contract labels do not match the campaign")
+    systems = manifest.get("systems")
+    if not isinstance(systems, dict) or list(systems) != BAKER_LABELS:
+        raise ValueError("Baker input contract systems do not match the campaign")
+    source = manifest.get("source")
+    if not isinstance(source, dict) or source.get("authority") != (
+        "materials_cloud_archive"
+    ):
+        raise ValueError("Baker input contract has no archive authority")
+    return manifest
+
+
+def validate_baker_input_contract(
+    root: Path,
+    label: str,
+    reactant: Path,
+    product: Path,
+    model: Path,
+) -> dict[str, Any]:
+    """Validate one campaign cell against the archived Baker inputs."""
+    manifest_path = root / BAKER_INPUT_CONTRACT
+    manifest = load_baker_input_contract(root)
+    if label not in manifest["systems"]:
+        raise ValueError(f"unknown Baker label in input contract: {label}")
+
+    artifacts = collect_input_provenance(reactant, product, model)
+    expected = {
+        "reactant": manifest["systems"][label]["reactant"],
+        "product": manifest["systems"][label]["product"],
+        "model": manifest["model"],
+    }
+    for name, actual in artifacts.items():
+        record = expected[name]
+        if (
+            actual["sha256"] != record["sha256"]
+            or actual["size"] != record["size"]
+        ):
+            raise ValueError(
+                f"{name} does not match the Baker input contract for {label}: "
+                f"expected SHA-256 {record['sha256']} and size "
+                f"{record['size']}, got SHA-256 {actual['sha256']} and size "
+                f"{actual['size']}"
+            )
+
+    source = manifest["source"]
+    archive = source["archive"]
+    manifest_stat = manifest_path.stat()
+    return {
+        "manifest": {
+            "path": str(manifest_path.resolve()),
+            "sha256": _sha256(manifest_path),
+            "size": manifest_stat.st_size,
+        },
+        "archive": {
+            "record_id": source["record_id"],
+            "archive_id": source["archive_id"],
+            "doi": source["doi"],
+            "filename": archive["filename"],
+            "md5": archive["md5"],
+            "size": archive["size"],
+        },
+        "members": {
+            name: record["archive_member"] for name, record in expected.items()
+        },
+        "artifacts": artifacts,
+    }
 
 
 def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]]:
@@ -444,10 +523,16 @@ class GprnBakerNebTask(FiretaskBase):
             if not p.exists():
                 raise FileNotFoundError(p)
 
-        provenance = collect_run_provenance(root, gprn)
-        provenance["input_artifacts"] = collect_input_provenance(
-            reactant, product, model
+        validated_input = validate_baker_input_contract(
+            root, label, reactant, product, model
         )
+        provenance = collect_run_provenance(root, gprn)
+        provenance["input_artifacts"] = validated_input["artifacts"]
+        provenance["input_contract"] = {
+            key: value
+            for key, value in validated_input.items()
+            if key != "artifacts"
+        }
 
         argv = run_guide_argv(
             gprn=gprn,
