@@ -3472,7 +3472,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // Accurate dimer rows remain useful even when their geometry is rejected.
     // Helped commits its trajectory, trusted recovery certifies the accepted
     // chain row, and restore-reject commits only rows inside the local-spacing
-    // trust ball as non-certificate observations.
+    // trust ball.
     const bool harvest_helped_trajectory = result.status == MMFStatus::Helped;
     if (harvest_helped_trajectory) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
@@ -3486,8 +3486,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 continue;
             }
             session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient,
-                                      /*certificate_row=*/is_final);
+                                      staged.energy, staged.gradient);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
@@ -3505,8 +3504,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 continue;
             }
             session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient,
-                                      /*certificate_row=*/false);
+                                      staged.energy, staged.gradient);
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {
