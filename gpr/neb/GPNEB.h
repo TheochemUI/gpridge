@@ -737,6 +737,20 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
+struct OieChainCertificateTarget {
+    double deficit = 0.0;
+    int image_index = -1;
+};
+
+[[nodiscard]] OieChainCertificateTarget
+selectCurrentOieChainCertificateTarget(
+    bool saddle_handoff_needs_ci_oracle, int ci_idx,
+    bool climbing_image_converged_only, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double force_tolerance, double variance_threshold,
+    int adjacent_recovery_target_idx = -1,
+    double adjacent_recovery_deficit = 0.0);
+
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config);
