@@ -3440,6 +3440,32 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorActionResolutionTracksTheLiveForceScale)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    const double far_from_convergence_scale =
+        atmd::dimerPosteriorActionForceScale(
+            /*current_residual=*/1.0, force_tolerance);
+    EXPECT_DOUBLE_EQ(far_from_convergence_scale, 1.0);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  far_from_convergence_scale,
+                  /*proposed_force_variance=*/0.25),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  far_from_convergence_scale,
+                  /*proposed_force_variance=*/1.0),
+              Action::OracleTrustedTrial);
+
+    EXPECT_DOUBLE_EQ(atmd::dimerPosteriorActionForceScale(
+                         /*current_residual=*/0.1, force_tolerance),
+                     force_tolerance);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      TrustedLocalForceBasinRequiresResidualDescentSearch)
 {
     using Action = atmd::DimerProposalGlobalizationAction;
