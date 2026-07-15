@@ -699,6 +699,12 @@ namespace detail {
     const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
     int outer_iter);
 
+/// Gives a staged adjacent-MEP trial exclusive band ownership over a
+/// competing CI-local recovery lease.
+[[nodiscard]] OieFixedImageLease arbitrateOieRecoveryBandOwnership(
+    OieFixedImageLease local_recovery_lease, int ci_idx,
+    int adjacent_recovery_ci_idx, int adjacent_recovery_target_idx);
+
 /// Holds the measured local geometry required by a recovery model-growth
 /// lease across whole-band restarts and inner surrogate relaxation.
 class OieRecoveryStencilAnchor {
