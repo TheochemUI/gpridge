@@ -1114,7 +1114,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool saddle_handoff_needs_ci_oracle,
                                            bool ci_candidate_handover_needs_oracle,
                                            bool ci_convergence_needs_oracle,
-                                           int chain_certificate_idx)
+                                           int chain_certificate_idx,
+                                           bool accepted_drift_pending)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding oracle certificate. Ordinary OIE progress uses the
@@ -1154,6 +1155,10 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
         return ci_candidate_idx;
     }
     if (chain_unmet) return chain_certificate_idx;
+    // Accepted path motion carries current-geometry evidence. Once both
+    // uncertainty certificates are met, measure that frontier before replaying
+    // the already-certified saddle candidate.
+    if (accepted_drift_pending) return -1;
     // Confirmation: when both uncertainty certificates are met, still oracle
     // the climbing-image candidate so the true-PES saddle is bound before
     // posterior exploration may move the acquisition elsewhere.
@@ -8621,7 +8626,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle,
                     ci_convergence_needs_oracle,
-                    current_chain_certificate.image_index);
+                    current_chain_certificate.image_index,
+                    accepted_drift_priority_idx > 0);
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
