@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -223,6 +224,201 @@ def score_result(
     }
 
 
+CAMPAIGN_CONFIGURATION_FIELDS = (
+    "np",
+    "device",
+    "nimages",
+    "metatomic_rotations",
+    "metatomic_so3_policy",
+    "metatomic_uncertainty",
+    "metatomic_deterministic",
+    "acquisition",
+    "rho_trust",
+    "fixed_point_measured_step",
+    "fixed_point_reparam",
+    "hook_reparam",
+    "mmf_perturb",
+)
+
+CAMPAIGN_PROVENANCE_FIELDS = (
+    "source_sha",
+    "algorithm_sha",
+    "source_tracked_clean",
+    "rgpot_sha",
+    "rgpot_tracked_clean",
+    "gprn_sha256",
+    "gprn_size",
+    "runtime_manifest_sha256",
+)
+
+
+def normalize_campaign_argv(argv: list[str]) -> list[str]:
+    """Replace cell-specific paths while retaining every algorithm option."""
+    if not argv:
+        raise ValueError("campaign summary has an empty argv")
+    normalized = list(argv)
+    path_options = {
+        "--reactant": "<reactant>",
+        "--product": "<product>",
+        "--model": "<model>",
+    }
+    for option, placeholder in path_options.items():
+        try:
+            option_index = normalized.index(option)
+        except ValueError as error:
+            raise ValueError(f"campaign argv is missing {option}") from error
+        if option_index + 1 >= len(normalized):
+            raise ValueError(f"campaign argv has no value for {option}")
+        normalized[option_index + 1] = placeholder
+    reactant_index = normalized.index("--reactant")
+    if reactant_index == 0:
+        raise ValueError("campaign argv has no gprn executable")
+    normalized[reactant_index - 1] = "<gprn>"
+    if Path(normalized[0]).name == "mpirun":
+        normalized[0] = "<mpirun>"
+    return normalized
+
+
+def _artifact_identity(record: dict | None) -> dict | None:
+    if record is None:
+        return None
+    return {
+        key: record[key]
+        for key in ("sha256", "md5", "size")
+        if key in record
+    }
+
+
+def _campaign_configuration(summary: dict) -> dict:
+    configuration = {
+        field: summary.get(field) for field in CAMPAIGN_CONFIGURATION_FIELDS
+    }
+    configuration["argv"] = normalize_campaign_argv(summary.get("argv", []))
+    return configuration
+
+
+def _campaign_provenance(summary: dict) -> dict:
+    return {field: summary.get(field) for field in CAMPAIGN_PROVENANCE_FIELDS}
+
+
+def _campaign_input_contract(summary: dict) -> dict:
+    contract = summary.get("input_contract") or {}
+    artifacts = summary.get("input_artifacts") or {}
+    return {
+        "manifest": _artifact_identity(contract.get("manifest")),
+        "archive": contract.get("archive"),
+        "model": _artifact_identity(artifacts.get("model")),
+    }
+
+
+def _require_homogeneous(
+    expected: dict, actual: dict, *, kind: str, label: str
+) -> None:
+    if actual != expected:
+        differing = sorted(
+            key
+            for key in set(expected) | set(actual)
+            if expected.get(key) != actual.get(key)
+        )
+        raise ValueError(
+            f"mixed campaign {kind} for {label}: " + ", ".join(differing)
+        )
+
+
+def build_campaign_manifest(
+    pass_id: str,
+    summaries: list[dict],
+    references: dict[str, dict[str, float | int]],
+) -> dict:
+    """Build a homogeneous, machine-readable campaign provenance record."""
+    if not summaries:
+        raise ValueError("campaign has no cell summaries")
+
+    configuration = _campaign_configuration(summaries[0])
+    provenance = _campaign_provenance(summaries[0])
+    input_contract = _campaign_input_contract(summaries[0])
+    cells: list[dict] = []
+    labels: set[str] = set()
+
+    for summary in summaries:
+        label = str(summary.get("label", ""))
+        if not label:
+            raise ValueError("campaign summary has no label")
+        if label in labels:
+            raise ValueError(f"duplicate campaign summary: {label}")
+        labels.add(label)
+        if summary.get("pass_id") != pass_id:
+            raise ValueError(
+                f"campaign pass mismatch for {label}: {summary.get('pass_id')!r}"
+            )
+        _require_homogeneous(
+            configuration,
+            _campaign_configuration(summary),
+            kind="configuration",
+            label=label,
+        )
+        _require_homogeneous(
+            provenance,
+            _campaign_provenance(summary),
+            kind="provenance",
+            label=label,
+        )
+        _require_homogeneous(
+            input_contract,
+            _campaign_input_contract(summary),
+            kind="input contract",
+            label=label,
+        )
+
+        bar = summary.get("bar")
+        oracle = summary.get("oracle")
+        wall = summary.get("wall")
+        score = score_result(
+            label,
+            bar=float(bar) if bar is not None else None,
+            conv=str(summary.get("conv", "?")),
+            oracle=int(oracle) if oracle is not None else None,
+            wall=float(wall) if wall is not None else None,
+            references=references,
+        )
+        cell = {
+            key: summary.get(key)
+            for key in (
+                "label",
+                "conv",
+                "bar",
+                "oracle",
+                "wall",
+                "returncode",
+                "started_at",
+                "finished_at",
+            )
+        }
+        cell["score"] = score
+        cell["input_artifacts"] = {
+            name: _artifact_identity(record)
+            for name, record in (summary.get("input_artifacts") or {}).items()
+        }
+        if summary.get("_summary_path"):
+            cell["source_summary"] = {
+                "path": summary["_summary_path"],
+                "sha256": summary.get("_summary_sha256"),
+            }
+        cells.append(cell)
+
+    return {
+        "schema_version": 1,
+        "pass_id": pass_id,
+        "system_count": len(cells),
+        "converged_count": sum(cell["conv"] == "yes" for cell in cells),
+        "accepted_count": sum(cell["score"]["accepted"] for cell in cells),
+        "configuration": configuration,
+        "provenance": provenance,
+        "input_contract": input_contract,
+        "cells": cells,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--launches", type=Path, required=True)
@@ -230,12 +426,14 @@ def main() -> int:
     ap.add_argument("--baseline", type=Path, default=None)
     ap.add_argument("--marks-baseline", type=Path, default=None)
     ap.add_argument("-o", "--output", type=Path, required=True)
+    ap.add_argument("--json-output", type=Path, default=None)
     args = ap.parse_args()
 
     references = load_baker_acceptance_references(
         args.baseline, args.marks_baseline
     )
     lines: list[str] = []
+    summaries: list[dict] = []
     accepted = 0
     converged = 0
     for label in BAKER_LABELS:
@@ -247,6 +445,9 @@ def main() -> int:
             )
             continue
         s = json.loads(sj.read_text(encoding="utf-8"))
+        s["_summary_path"] = str(sj.resolve())
+        s["_summary_sha256"] = hashlib.sha256(sj.read_bytes()).hexdigest()
+        summaries.append(s)
         bar = s.get("bar")
         orc = s.get("oracle")
         conv = str(s.get("conv", "?"))
@@ -302,6 +503,13 @@ def main() -> int:
         )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if args.json_output is not None:
+        manifest = build_campaign_manifest(args.pass_id, summaries, references)
+        args.json_output.parent.mkdir(parents=True, exist_ok=True)
+        args.json_output.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
     print(
         f"wrote {args.output} converged={converged}/{len(BAKER_LABELS)} "
         f"accepted={accepted}/{len(BAKER_LABELS)}"
