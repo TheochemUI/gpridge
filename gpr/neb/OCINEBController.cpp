@@ -2192,13 +2192,13 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
     const bool first_gp_fallback_lease_ready =
-        trap_retry_ready || certified_band_information_exhausted ||
-        (soft_quiet && oie_quiet_handoff_stalled_);
+        trap_retry_ready || certified_band_information_exhausted;
     // An exact local stencil proves that MMF has current data, but it does not
     // prove that the GP band has settled onto the connecting path. GP-assisted
     // modes retain the first lease while TPE can still improve the band. A
-    // measured trap, likelihood-floor exhaustion, or a quiet residual fixed
-    // point transfers ownership without a system-specific force threshold.
+    // measured trap or likelihood-floor exhaustion transfers ownership
+    // without a system-specific force threshold. Repeated stored CI forces do
+    // not certify a fixed band while TPE can still move other images.
     if (cfg_.handoff_policy == MmfHandoffPolicy::GpBandFallback &&
         !mmf_attempted_ && !first_gp_fallback_lease_ready) {
         return false;
