@@ -7120,14 +7120,51 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     global_required[i] = local_required[i] ? 0 : 1;
                 }
                 std::vector<ObservationVariance> global_variances;
+                // Force certification must see the model that owns the
+                // observation: global training rows only condition the global
+                // GP. Local neighbourhood GPs can be eligible for prediction
+                // without the current band geometry, which left force
+                // residual at prior scale and deadlocked acquisition once
+                // every image was "observed" globally.
+                std::vector<char> global_for_force_cert = global_required;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    if (detail::findRestorableObservationRow(
+                            training_obs, path.image(i)) >= 0) {
+                        global_for_force_cert[i] = 1;
+                    }
+                }
                 computeGlobalObservationVariances(global_required,
                                                   global_variances);
+                std::vector<ObservationVariance> global_force_cert_variances;
+                const bool need_extra_global_force_cert = [&]() {
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (global_for_force_cert[i] && !global_required[i]) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }();
+                if (need_extra_global_force_cert) {
+                    computeGlobalObservationVariances(
+                        global_for_force_cert, global_force_cert_variances);
+                } else {
+                    global_force_cert_variances = global_variances;
+                }
                 const double global_variance_calibration =
                     gp.reportedVarianceCalibrationFactor();
                 for (int i = 1; i < n_im - 1; ++i) {
                     ObservationVariance variance = global_variances[i];
                     double variance_calibration =
                         global_variance_calibration;
+                    ObservationVariance force_cert_variance =
+                        global_force_cert_variances[i].gradient.size() == dof
+                            ? global_force_cert_variances[i]
+                            : variance;
+                    double force_cert_calibration =
+                        global_variance_calibration;
+                    const bool global_owns_geometry =
+                        detail::findRestorableObservationRow(
+                            training_obs, path.image(i)) >= 0;
                     if (local_required[i]) {
                         gpr::Observation local_variance = makeProbe(i);
                         {
@@ -7137,29 +7174,43 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             variance_calibration =
                                 model.gp()
                                     .reportedVarianceCalibrationFactor();
+                            // Force cert stays on the global GP when that GP
+                            // owns the geometry. Local variance is retained
+                            // for acquisition/energy reporting only.
+                            if (!global_owns_geometry) {
+                                force_cert_calibration = variance_calibration;
+                            }
                         }
                         variance =
                             detail::jointObservationVariance(local_variance);
+                        if (!global_owns_geometry) {
+                            force_cert_variance = variance;
+                        }
                     }
                     if (variance.gradient.size() != dof) {
                         throw std::logic_error(
                             "GP variance probe did not return every gradient "
                             "channel");
                     }
+                    if (force_cert_variance.gradient.size() != dof) {
+                        force_cert_variance = variance;
+                        force_cert_calibration = variance_calibration;
+                    }
                     result.per_image[i] = variance;
                     result.force_certification_per_image[i] =
                         detail::jointForceCertificationVariance(
-                            variance, variance_calibration);
+                            force_cert_variance, force_cert_calibration);
                     result.max_reported_variance_calibration = std::max(
                         result.max_reported_variance_calibration,
-                        variance_calibration);
+                        std::max(variance_calibration,
+                                 force_cert_calibration));
                     const double energy_variance = result.per_image[i].energy;
                     if (energy_variance > result.max_energy.first) {
                         result.max_energy = {energy_variance, i};
                     }
                     const double gradient_trace =
                         detail::observationGradientVarianceTrace(
-                            result.per_image[i]);
+                            result.force_certification_per_image[i]);
                     if (gradient_trace > result.max_gradient_trace.first) {
                         result.max_gradient_trace = {gradient_trace, i};
                     }
