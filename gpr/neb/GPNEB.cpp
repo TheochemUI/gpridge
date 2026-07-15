@@ -1726,7 +1726,13 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
         path, ci_idx, mep_force_tol);
     if (target < 0) return -1;
 
-    const Eigen::VectorXd& ci_force = path.nebForce(ci_idx);
+    const Image& ci_image = path.image(ci_idx);
+    Eigen::VectorXd ci_force = -ci_image.gradient;
+    const Eigen::VectorXd ci_tangent = path.tangentAt(ci_idx);
+    if (ci_force.size() == ci_tangent.size() && ci_tangent.allFinite()) {
+        ci_force +=
+            2.0 * ci_image.gradient.dot(ci_tangent) * ci_tangent;
+    }
     const double ci_residual =
         ci_force.size() > 0 && ci_force.allFinite()
             ? ci_force.lpNorm<Eigen::Infinity>()
