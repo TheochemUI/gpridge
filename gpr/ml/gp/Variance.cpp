@@ -210,14 +210,29 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         positions, query_rows, query_indices);
 
     EigenMatrix prior;
-    const bool has_training_factor =
-        R_matrix.rows() > 0 && R_indices.size() > 0;
-    if (!has_training_factor) {
-        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                                 query_indices, K_post,
-                                 /*serial_per_rank=*/true);
-        return;
-    }
+    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                             query_indices, prior,
+                             /*serial_per_rank=*/true);
+
+    if (canUseHssvdVariance()) {
+        EigenMatrix cross_covariance;
+        if (!assembleHssvdDualFullCrossCovariance(
+                positions, cross_covariance, nullptr)) {
+            evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
+                                     query_indices, cross_covariance,
+                                     /*serial_per_rank=*/true);
+        }
+        const double total_sigma2 =
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+        if (cross_covariance.rows() != hssvd_basis_.numObs() ||
+            cross_covariance.cols() != query_rows.rows() ||
+            !subtractStableBasisProjectedCovariance(
+                hssvd_basis_, cross_covariance, prior, total_sigma2, K_post)) {
+            K_post = prior;
+        }
+    } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
+        K_post = prior;
+    } else {
 
 #ifdef GPR_LINALG_SCALAPACK
     const Eigen::Index n_channels = query_rows.rows();
@@ -267,9 +282,6 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
             L, std::move(cross_covariance), descriptor,
             static_cast<int>(training_rows.rows()),
             static_cast<int>(n_padded));
-    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                             query_indices, prior,
-                             /*serial_per_rank=*/true);
     EigenMatrix projected_derivative_major =
         EigenMatrix::Zero(n_channels, n_channels);
     for (Eigen::Index row = 0; row < n_channels; ++row) {
@@ -291,11 +303,9 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     cross_covariance = permuteTrainingRows(cross_covariance);
     const EigenMatrix solved =
         linalg::forward_solve_mat(L, cross_covariance);
-    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                             query_indices, prior,
-                             /*serial_per_rank=*/true);
     K_post = prior - solved.transpose() * solved;
 #endif
+    }
 
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
