@@ -8376,7 +8376,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " ci_deficit=" << ci_certificate_deficit
                               << " chain_deficit="
                               << current_chain_certificate_deficit
-                              << " mep_priority="
+                              << " chain_priority="
+                              << current_chain_certificate.image_index
+                              << " adjacent_mep_priority="
                               << (adjacent_mep_recovery_active
                                       ? adjacent_mep_recovery.targetImage()
                                       : -1)
