@@ -9279,6 +9279,73 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
                          MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
+TEST(OCINEBControllerTest,
+     PosteriorActionChangeRejectsRevisionOnlyGrowth)
+{
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    using gpr::neb::detail::mmfPosteriorActionChanged;
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.mean_force = Eigen::Vector2d(0.4, -0.2);
+    rejected.mean_hessian = Eigen::Matrix2d::Identity();
+    rejected.force_resolution = 0.1;
+    rejected.dimer_separation = 0.01;
+    rejected.oracle_required = false;
+    rejected.valid = true;
+    rejected.hessian_valid = true;
+
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+
+    current.surrogate = Fingerprint::image(5, 1);
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+
+    current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.oracle_required = true;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+}
+
+TEST(OCINEBControllerTest,
+     PosteriorActionChangeUsesLiveForceResolutionAndDimerScale)
+{
+    using Fingerprint =
+        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    using gpr::neb::detail::mmfPosteriorActionChanged;
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.mean_force = Eigen::Vector2d::Zero();
+    rejected.mean_hessian = Eigen::Matrix2d::Zero();
+    rejected.force_resolution = 0.1;
+    rejected.dimer_separation = 0.01;
+    rejected.oracle_required = false;
+    rejected.valid = true;
+    rejected.hessian_valid = true;
+
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.mean_force(0) = 0.09;
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+    current.mean_force(0) = 0.11;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+
+    current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.mean_hessian(0, 0) = 9.0;
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+    current.mean_hessian(0, 0) = 11.0;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+
+    current.force_resolution = 0.12;
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+}
+
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {
     using Session = gpr::neb::ActiveLearningSession;
