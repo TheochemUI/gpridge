@@ -267,22 +267,23 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
             L, std::move(cross_covariance), descriptor,
             static_cast<int>(training_rows.rows()),
             static_cast<int>(n_padded));
-    evaluateCovarianceMatrix(query_rows_permuted, query_rows_permuted,
-                             query_indices_permuted,
-                             query_indices_permuted, prior,
+    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                             query_indices, prior,
                              /*serial_per_rank=*/true);
-    const EigenMatrix posterior_permuted = prior - projected;
-    K_post.resize(n_channels, n_channels);
+    EigenMatrix projected_derivative_major =
+        EigenMatrix::Zero(n_channels, n_channels);
     for (Eigen::Index row = 0; row < n_channels; ++row) {
         const Index_t destination_row =
             query_permutation[static_cast<std::size_t>(row)];
         for (Eigen::Index column = 0; column < n_channels; ++column) {
             const Index_t destination_column =
                 query_permutation[static_cast<std::size_t>(column)];
-            K_post(destination_row, destination_column) =
-                posterior_permuted(row, column);
+            projected_derivative_major(destination_row,
+                                       destination_column) =
+                projected(row, column);
         }
     }
+    K_post = prior - projected_derivative_major;
 #else
     EigenMatrix cross_covariance;
     evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
