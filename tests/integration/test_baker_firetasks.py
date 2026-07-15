@@ -279,6 +279,80 @@ def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_pa
         ).hexdigest()
 
 
+def test_default_baker_fixtures_are_versioned_with_the_repository(
+    monkeypatch, tmp_path
+):
+    monkeypatch.delenv("BAKER_FIXTURES", raising=False)
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+        root = tmp_path / script.parent.name
+
+        fixtures = baker.resolve_baker_fixtures(root, {})
+
+        assert fixtures == root / "bench_data/baker/endpoints"
+
+
+def test_baker_fixture_override_remains_explicit(monkeypatch, tmp_path):
+    monkeypatch.setenv("BAKER_FIXTURES", str(tmp_path / "environment"))
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        fixtures = baker.resolve_baker_fixtures(
+            tmp_path / "root", {"BAKER_FIXTURES": str(tmp_path / "worker")}
+        )
+
+        assert fixtures == tmp_path / "worker"
+
+
+def test_collect_input_provenance_hashes_all_pes_inputs(monkeypatch, tmp_path):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+        reactant = tmp_path / script.parent.name / "reactant.con"
+        product = reactant.with_name("product.con")
+        model = reactant.with_name("pet-mad-s.pt")
+        reactant.parent.mkdir(parents=True)
+        reactant.write_bytes(b"reactant")
+        product.write_bytes(b"product")
+        model.write_bytes(b"model")
+
+        provenance = baker.collect_input_provenance(reactant, product, model)
+
+        assert provenance == {
+            "reactant": {
+                "path": str(reactant.resolve()),
+                "sha256": hashlib.sha256(b"reactant").hexdigest(),
+                "size": len(b"reactant"),
+            },
+            "product": {
+                "path": str(product.resolve()),
+                "sha256": hashlib.sha256(b"product").hexdigest(),
+                "size": len(b"product"),
+            },
+            "model": {
+                "path": str(model.resolve()),
+                "sha256": hashlib.sha256(b"model").hexdigest(),
+                "size": len(b"model"),
+            },
+        }
+
+
+def test_versioned_baker_fixture_manifest_covers_campaign():
+    fixture_root = ROOT / "bench_data/baker/endpoints"
+    manifest = json.loads(
+        (fixture_root.parent / "manifest.json").read_text(encoding="utf-8")
+    )
+
+    assert set(manifest["systems"]) == set(manifest["labels"])
+    assert len(manifest["labels"]) == 24
+    for label in manifest["labels"]:
+        for endpoint in ("reactant", "product"):
+            record = manifest["systems"][label][endpoint]
+            path = fixture_root / label / f"{endpoint}.con"
+            assert path.is_file()
+            assert record["path"] == f"endpoints/{label}/{endpoint}.con"
+            assert record["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def test_validate_run_id_accepts_unique_slug_and_rejects_path_escape(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
