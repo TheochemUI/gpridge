@@ -5983,6 +5983,34 @@ TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
                             [](char active) { return active != 0; }));
 }
 
+TEST(GPNEBTest, OieRecoveryGrowthTrialCommitsExactForceImprovement)
+{
+    auto path = makeHarmonicBand(3);
+    const int owner = 2;
+    for (int image = 0; image < path.numImages(); ++image) {
+        path.image(image).energy = 0.0;
+        path.image(image).gradient.setZero();
+    }
+    path.image(owner).gradient(1) = 1.0;
+    path.computeNEBForces();
+
+    Eigen::VectorXd trial_positions = path.image(owner).positions;
+    trial_positions(1) += 0.01;
+    const Eigen::VectorXd trial_gradient =
+        Eigen::VectorXd::Zero(trial_positions.size());
+    const auto trial = gpr::neb::detail::makeOieRecoveryGrowthTrial(
+        path, owner, trial_positions, /*energy=*/0.0, trial_gradient);
+
+    ASSERT_TRUE(trial.has_value());
+    EXPECT_TRUE(trial->improvesForce());
+    EXPECT_LT(trial->trial_force, trial->source_force);
+    ASSERT_TRUE(gpr::neb::detail::commitOieRecoveryGrowthTrial(path, *trial));
+    EXPECT_TRUE(path.image(owner).positions.isApprox(trial_positions));
+    EXPECT_TRUE(path.image(owner).gradient.isApprox(trial_gradient));
+    EXPECT_TRUE(path.image(owner).evaluated);
+    EXPECT_LT(path.nebForce(owner).norm(), trial->source_force);
+}
+
 TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
 {
     using gpr::neb::detail::resolveOieLocalRecoveryImage;
