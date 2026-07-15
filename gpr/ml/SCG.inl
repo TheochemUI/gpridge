@@ -70,8 +70,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // with the Cartesian gradients; x is N_cfg*(D+1) x (D+1), so the
         // energy block is the leading y.size()/x.cols() entries. Peel the
         // energy block when the [E;G] split is exact; fall back to the whole
-        // vector otherwise (mapRobustSignalVarianceAnchor then degrades to a
-        // plain energy-only robust variance, matching the un-split case).
+        // vector otherwise (mapRobustSignalVarianceAnchor then uses a robust
+        // variance over the complete target vector).
         const Eigen::Index dcol = x.cols();
         Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
         if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
@@ -79,7 +79,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // Anchor to the larger of the energy-block MAD variance and the
         // gradient-implied amplitude floor (mapRobustSignalVarianceAnchor,
         // gpr/ml/MapObjective.h): the GP fits energies AND gradients under
-        // one shared amplitude, so an energy-only anchor can pin magnSigma2
+        // one shared amplitude, so an energy-channel anchor can pin magnSigma2
         // (and thus the posterior variance, which is bounded by it) below
         // what the observed force residuals need to be representable as
         // uncertainty (Baker 21). The MAD (both blocks) tracks the physical
