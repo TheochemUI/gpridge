@@ -726,8 +726,7 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
         readiness.per_image_deficit[i] = deficit;
         const bool observed = i < image_observed_current.size() &&
                               image_observed_current[i] != 0;
-        if (!observed && std::isfinite(deficit) &&
-            deficit > best_unobserved_deficit) {
+        if (!observed && deficit > best_unobserved_deficit) {
             best_unobserved_deficit = deficit;
             readiness.acquisition_image = static_cast<int>(i);
         }
