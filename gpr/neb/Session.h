@@ -628,62 +628,15 @@ struct ActiveLearningSession {
         markActiveModel(-1);
     }
 
-    /// Bayesian admission gate. A candidate row is informative when
-    /// the current posterior is either uncertain at its position
-    /// (predictive energy variance above the likelihood noise floor
-    /// sigma_n^2) or surprised by its energy (squared residual beyond
-    /// one predictive standard deviation, variance plus noise). A row
-    /// failing both tests is data the model already predicts within
-    /// noise: it carries under half a bit of information, drives the
-    /// covariance toward singularity (near-duplicate rows against a
-    /// tiny noise floor), and a near-singular covariance makes the
-    /// SCG refit objective non-finite so the hyperparameters freeze.
-    /// Both comparison scales come from the model itself; every
-    /// probe failure admits the row (fail-open).
-    [[nodiscard]] bool rowInformative(const Eigen::VectorXd& positions,
-                                      double energy)
-    {
-        if (!initialised) return true;
-        if (training_obs.R.rows() == 0) return true;
-        // The global gp only holds a usable predictive model after the
-        // first refit or covariance refresh; the active-owner marker
-        // alone does not imply materialized training state, and a
-        // variance probe through a data-less gp reads empty internal
-        // matrices. Admit unconditionally until a model exists.
-        if (!gp_model_ready_) return true;
-        const double sigma2 = gp.getSigma2();
-        if (!std::isfinite(sigma2) || !(sigma2 > 0.0)) return true;
-        gpr::Observation mean_probe;
-        mean_probe.R.resize(1, positions.size());
-        mean_probe.R.row(0) = positions.transpose();
-        gpr::Observation var_probe = mean_probe;
-        {
-            auto model = acquireGlobalModel();
-            model.gp().calculateEnergyVarianceDispatched(var_probe);
-            model.gp().calculatePotentialDispatched(mean_probe);
-        }
-        const double variance =
-            var_probe.E.size() > 0
-                ? var_probe.E(0, 0)
-                : std::numeric_limits<double>::quiet_NaN();
-        const double mean = mean_probe.E.size() > 0
-                                ? mean_probe.E(0, 0)
-                                : std::numeric_limits<double>::quiet_NaN();
-        if (!std::isfinite(variance) || !std::isfinite(mean)) return true;
-        if (variance > sigma2) return true;
-        const double residual = energy - mean;
-        return residual * residual > std::max(variance, 0.0) + sigma2;
-    }
-
     /// Append one observation row to ~training_obs~. Mirrors the
     /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
     /// so the controller can use it directly without leaking that
-    /// helper. Rows failing the ~rowInformative~ gate are dropped.
+    /// helper. Every distinct oracle acquisition is a joint energy-and-force
+    /// observation and is retained in full.
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
         if (detail::hasPosition(training_obs, positions)) return;
-        if (!rowInformative(positions, energy)) return;
         detail::appendObservationRow(training_obs, positions, energy, gradient);
         recordTrainingMutation();
     }
