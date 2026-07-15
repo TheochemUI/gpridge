@@ -1099,6 +1099,31 @@ TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
 }
 
 TEST_CASE(
+    "StableBasisND: latent training-row variance is eta2 - eta2^2 q_ii and "
+    "lies in (0, eta2]",
+    "[hssvd][dual][latent][force-readiness]")
+{
+    // Exact identity used by applyHssvdTrainingRowLatentVariance: under K_r,
+    // Sigma = eta2 I - eta2^2 (K_r+eta2 I)^{-1}, so every train-row channel
+    // (energy and force) is bounded by the same-frame noise eta2.
+    std::mt19937 rng(11);
+    const Eigen::MatrixXd X = jitteredGrid(4, -1.0, 1.0, 0.05, rng);
+    const Eigen::MatrixXd K = directKernelFull(X);
+    constexpr double eta2 = 1.0e-4;
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd q = sb.noisyInverseDiagonal(eta2);
+    REQUIRE(q.size() == K.rows());
+    for (Eigen::Index i = 0; i < q.size(); ++i) {
+        REQUIRE(q(i) > 0.0);
+        const double latent = eta2 - eta2 * eta2 * q(i);
+        CHECK(std::isfinite(latent));
+        CHECK(latent >= 0.0);
+        CHECK(latent <= eta2 * (1.0 + 1e-12));
+    }
+}
+
+TEST_CASE(
     "StableBasisND: variance calibration factor matches a dense LOO "
     "reference and reports c=1 on a well-specified draw vs c>>1 on an "
     "amplitude-mismatched one",

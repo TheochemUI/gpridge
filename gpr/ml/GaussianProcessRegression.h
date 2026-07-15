@@ -2397,6 +2397,14 @@ private:
     [[nodiscard]] bool assembleHssvdDualFullCrossCovariance(
         const EigenMatrix& positions, EigenMatrix& Kstar,
         Eigen::VectorXd* prior_diag) const;
+    /// Replace dual/full-prior residuals at queries that coincide with a
+    /// training configuration by the HS-SVD model's latent train-row variance
+    /// eta2 - eta2^2 diag((K_r+eta2 I)^{-1}). Dual prior minus rank-r
+    /// projection leaves O(prior) force residual on observed rows and
+    /// deadlocks joint force readiness once the band is fully observed.
+    void applyHssvdTrainingRowLatentVariance(
+        const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
+        double total_sigma2) const;
     void calculateVarianceHssvdDual(Observation& image1);
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
     bool refreshFullDataPosteriorHssvd();

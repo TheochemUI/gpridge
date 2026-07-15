@@ -3584,6 +3584,56 @@ TEST(GPNEBTest, JointForceCertificatePreservesUnscaledVariance)
     }
 }
 
+TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
+{
+    // After undoing LOO calibration, observed-row latent force covariance
+    // is bounded by D * eta2. Readiness must then resolve without needing
+    // a re-acquisition target (no duplicate-row path).
+    std::vector<gpr::neb::ObservationVariance> variance(5);
+    const double eta2 = 1.0e-5;
+    const int D = 3;
+    for (auto& image_variance: variance) {
+        image_variance.energy = 0.5 * eta2;
+        image_variance.gradient = Eigen::VectorXd::Constant(D, 0.5 * eta2);
+    }
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
+
+    const auto readiness =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05,
+            /*force_tolerance=*/0.05,
+            /*likelihood_noise_variance=*/eta2, observed_current);
+
+    EXPECT_TRUE(readiness.energy_resolved);
+    EXPECT_TRUE(readiness.force_resolved);
+    EXPECT_TRUE(readiness.resolved());
+    EXPECT_EQ(readiness.acquisition_image, -1);
+    EXPECT_LE(readiness.max_force_ratio, 1.0);
+}
+
+TEST(GPNEBTest, JointForceReadinessDeadlocksWithoutLatentForceFloor)
+{
+    // Documents the pre-fix failure mode: all images "observed" so
+    // acquisition_image stays -1 while force residual remains prior-scale.
+    std::vector<gpr::neb::ObservationVariance> variance(5);
+    for (auto& image_variance: variance) {
+        image_variance.energy = 1.0e-6;
+        image_variance.gradient = Eigen::VectorXd::Constant(3, 1.0);
+    }
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
+
+    const auto readiness =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05,
+            /*force_tolerance=*/0.05,
+            /*likelihood_noise_variance=*/1.0e-5, observed_current);
+
+    EXPECT_TRUE(readiness.energy_resolved);
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_EQ(readiness.acquisition_image, -1);
+    EXPECT_GT(readiness.max_force_ratio, 1.0);
+}
+
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;
