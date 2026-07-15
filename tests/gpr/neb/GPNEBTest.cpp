@@ -12417,6 +12417,42 @@ TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
                                                   1e-12));
 }
 
+TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
+{
+    auto path = makeHarmonicBand(5);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
+    const int selected_image = 2;
+    const Eigen::VectorXd source = path.image(selected_image).positions;
+    const Eigen::VectorXd force = path.nebForce(selected_image);
+
+    gpr::Observation training;
+    for (int i = selected_image - 1; i <= selected_image + 1; ++i) {
+        gpr::neb::detail::appendObservationRow(
+            training, path.image(i).positions, path.image(i).energy,
+            path.image(i).gradient);
+        path.image(i).energy = -10.0;
+        path.image(i).gradient.setZero();
+        path.image(i).evaluated = false;
+    }
+
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    const auto proposal =
+        gpr::neb::detail::proposeCertifiedMeasuredNebStep(
+            path, training, config, selected_image);
+
+    ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
+    EXPECT_TRUE(proposal[selected_image].isApprox(source + 0.01 * force,
+                                                  1e-12));
+    EXPECT_FALSE(path.image(selected_image).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
+}
+
 TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
 {
     Eigen::VectorXd source(1);
