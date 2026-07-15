@@ -12,6 +12,15 @@ if [[ -z "${CONDA_PREFIX:-}" ]]; then
     exit 2
 fi
 
+# Conda CUDA packages install headers in a target-specific directory, while
+# PyTorch's CMake package still delegates to FindCUDA and consults
+# CUDA_INC_PATH. Export the standard target location when the caller has not
+# selected another toolkit include tree.
+cuda_target_include="$CONDA_PREFIX/targets/$(uname -m)-linux/include"
+if [[ -z "${CUDA_INC_PATH:-}" && -f "$cuda_target_include/cuda.h" ]]; then
+    export CUDA_INC_PATH="$cuda_target_include"
+fi
+
 enable_xtb=0
 enable_metatomic=0
 case "$mode" in
