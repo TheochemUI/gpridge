@@ -68,6 +68,14 @@ class TestSurrogateConvergenceToTrueSaddle:
 
     @staticmethod
     def _predict_energy(x_test, x_train, alpha, lengthscale=1.0, s2=10.0):
+        k_star = TestSurrogateConvergenceToTrueSaddle._energy_cross_covariance(
+            x_test, x_train, lengthscale, s2
+        )
+        return k_star @ alpha
+
+    @staticmethod
+    def _energy_cross_covariance(x_test, x_train, lengthscale=1.0, s2=10.0):
+        """Covariance of query energy with joint [E; Gx; Gy] observations."""
         n = len(x_train)
 
         def k(xi, xj):
@@ -81,7 +89,19 @@ class TestSurrogateConvergenceToTrueSaddle:
             k_star[j] = k(x_test, x_train[j])
             for d in range(2):
                 k_star[(1 + d) * n + j] = dk(x_test, x_train[j], d)
-        return k_star @ alpha
+        return k_star
+
+    @staticmethod
+    def _joint_targets(x_train, energy, gradient):
+        """Pack complete observations in the kernel's channel-major order."""
+        gradients = np.asarray([gradient(point) for point in x_train])
+        return np.concatenate(
+            [
+                np.asarray([energy(point) for point in x_train]),
+                gradients[:, 0],
+                gradients[:, 1],
+            ]
+        )
 
     @staticmethod
     def _find_saddle_on_gp(x_train, alpha, lengthscale, s2, x0, n_steps=200):
@@ -223,17 +243,18 @@ class TestSurrogateConvergenceToTrueSaddle:
         )
 
     def test_energy_error_decreases_with_observations(self):
-        """Energy-only GP: the prediction error at the saddle decreases
-        as observations are added near the saddle.
+        """Joint-GP energy error at the saddle decreases with observations.
 
-        Uses energy-only GP on E = x^2 - y^2 with asymmetric initial
-        observations. The key property: observations near the saddle
-        reduce the error at the saddle faster than random observations.
+        The E = x^2 - y^2 observations include complete gradients. Nearby
+        observations reduce the energy projection error at the saddle.
         """
         true_saddle = np.array([0.0, 0.0])
 
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
+
+        def true_G(p):
+            return np.array([2.0 * p[0], -2.0 * p[1]])
 
         lengthscale, s2, noise = 1.5, 20.0, 1e-8
 
@@ -242,33 +263,13 @@ class TestSurrogateConvergenceToTrueSaddle:
 
         errors_targeted = []
         for outer in range(6):
-            n = len(x_train)
             x_arr = np.array(x_train)
-            y = np.array([true_E(p) for p in x_train])
-            K = np.array(
-                [
-                    [
-                        s2
-                        * np.exp(
-                            -0.5 * np.sum((x_arr[i] - x_arr[j]) ** 2) / lengthscale**2
-                        )
-                        for j in range(n)
-                    ]
-                    for i in range(n)
-                ]
-            )
-            K += noise * np.eye(n)
+            y = self._joint_targets(x_train, true_E, true_G)
+            K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
             alpha = np.linalg.solve(K, y)
-            k_star = np.array(
-                [
-                    s2
-                    * np.exp(
-                        -0.5 * np.sum((true_saddle - x_arr[j]) ** 2) / lengthscale**2
-                    )
-                    for j in range(n)
-                ]
+            mu = self._predict_energy(
+                true_saddle, x_arr, alpha, lengthscale, s2
             )
-            mu = k_star @ alpha
             errors_targeted.append(abs(mu - 0.0))
 
             # Add observation NEAR the saddle (targeted)
@@ -348,12 +349,7 @@ class TestSurrogateConvergenceToTrueSaddle:
             )
 
     def test_variance_at_saddle_decreases_with_targeted_observations(self):
-        """Energy-only GP variance at the saddle decreases with nearby obs.
-
-        Uses energy-only kernel (no derivatives) to avoid cross-covariance
-        sign issues. The variance k** - k*^T K^{-1} k* is guaranteed
-        non-negative and monotonically decreasing for energy-only GP.
-        """
+        """Joint-GP energy variance at the saddle decreases with nearby obs."""
         true_saddle = np.array([0.0, 0.0])
         lengthscale, s2, noise = 2.0, 20.0, 1e-8
 
@@ -361,36 +357,12 @@ class TestSurrogateConvergenceToTrueSaddle:
 
         variances = []
         for outer in range(8):
-            n = len(x_train)
             x_arr = np.array(x_train)
-
-            K = np.array(
-                [
-                    [
-                        s2
-                        * np.exp(
-                            -0.5 * np.sum((x_arr[i] - x_arr[j]) ** 2) / lengthscale**2
-                        )
-                        for j in range(n)
-                    ]
-                    for i in range(n)
-                ]
+            K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
+            k_star = self._energy_cross_covariance(
+                true_saddle, x_arr, lengthscale, s2
             )
-            K += noise * np.eye(n)
-
-            k_star = np.array(
-                [
-                    s2
-                    * np.exp(
-                        -0.5 * np.sum((true_saddle - x_arr[j]) ** 2) / lengthscale**2
-                    )
-                    for j in range(n)
-                ]
-            )
-
-            L = np.linalg.cholesky(K)
-            v = np.linalg.solve(L, k_star)
-            var_saddle = s2 - v @ v
+            var_saddle = s2 - k_star @ np.linalg.solve(K, k_star)
             variances.append(var_saddle)
 
             # Add observation near saddle
@@ -411,7 +383,7 @@ class TestSurrogateConvergenceToTrueSaddle:
         )
 
     def test_posterior_mean_error_at_saddle_decreases(self):
-        """Energy-only GP posterior mean converges to true energy at saddle.
+        """Joint-GP posterior mean converges to true energy at saddle.
 
         Start with asymmetric initial observations (not at corners) so
         the initial prediction at the saddle is nonzero. Then add
@@ -423,6 +395,9 @@ class TestSurrogateConvergenceToTrueSaddle:
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
+        def true_G(p):
+            return np.array([2.0 * p[0], -2.0 * p[1]])
+
         lengthscale, s2, noise = 2.0, 20.0, 1e-8
 
         # Asymmetric initial observations
@@ -430,35 +405,13 @@ class TestSurrogateConvergenceToTrueSaddle:
 
         energy_errors = []
         for outer in range(8):
-            n = len(x_train)
             x_arr = np.array(x_train)
-            y_train = np.array([true_E(p) for p in x_train])
-
-            K = np.array(
-                [
-                    [
-                        s2
-                        * np.exp(
-                            -0.5 * np.sum((x_arr[i] - x_arr[j]) ** 2) / lengthscale**2
-                        )
-                        for j in range(n)
-                    ]
-                    for i in range(n)
-                ]
-            )
-            K += noise * np.eye(n)
+            y_train = self._joint_targets(x_train, true_E, true_G)
+            K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
             alpha = np.linalg.solve(K, y_train)
-
-            k_star = np.array(
-                [
-                    s2
-                    * np.exp(
-                        -0.5 * np.sum((true_saddle - x_arr[j]) ** 2) / lengthscale**2
-                    )
-                    for j in range(n)
-                ]
+            mu = self._predict_energy(
+                true_saddle, x_arr, alpha, lengthscale, s2
             )
-            mu = k_star @ alpha
 
             energy_errors.append(abs(mu - true_E_at_saddle))
 
