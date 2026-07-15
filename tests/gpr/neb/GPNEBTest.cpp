@@ -3509,6 +3509,25 @@ TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
     EXPECT_EQ(readiness.acquisition_image, -1);
 }
 
+TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
+{
+    std::vector<gpr::neb::ObservationVariance> variance(3);
+    for (auto& image_variance: variance) {
+        image_variance.gradient = Eigen::VectorXd::Zero(2);
+    }
+    variance[1].gradient(0) = std::numeric_limits<double>::infinity();
+
+    const auto readiness =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05,
+            /*force_tolerance=*/0.05,
+            /*likelihood_noise_variance=*/1.0e-5);
+
+    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_TRUE(std::isinf(readiness.max_force_ratio));
+    EXPECT_EQ(readiness.acquisition_image, 1);
+}
+
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;
