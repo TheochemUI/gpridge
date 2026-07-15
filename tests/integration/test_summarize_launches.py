@@ -177,3 +177,111 @@ def test_result_does_not_pass_by_tying_or_missing_any_target():
         assert wrong_barrier["barrier_class"] == "HIGHER"
         assert wrong_barrier["accepted"] is False
         assert unconverged["accepted"] is False
+
+
+def _campaign_summary(label: str, *, acquisition: str = "tpe") -> dict:
+    return {
+        "label": label,
+        "pass_id": "contract-pass",
+        "conv": "yes",
+        "bar": 2.918240,
+        "oracle": 25,
+        "wall": 5,
+        "np": 1,
+        "device": "cuda",
+        "nimages": 8,
+        "metatomic_rotations": 1,
+        "metatomic_so3_policy": "raw",
+        "metatomic_uncertainty": 1.0,
+        "metatomic_deterministic": True,
+        "acquisition": acquisition,
+        "rho_trust": True,
+        "fixed_point_measured_step": True,
+        "fixed_point_reparam": False,
+        "hook_reparam": False,
+        "mmf_perturb": 0.05,
+        "returncode": 0,
+        "started_at": "2026-07-15T10:00:00+00:00",
+        "finished_at": "2026-07-15T10:00:05+00:00",
+        "source_sha": "source-sha",
+        "algorithm_sha": "algorithm-sha",
+        "source_tracked_clean": True,
+        "rgpot_sha": "rgpot-sha",
+        "rgpot_tracked_clean": True,
+        "gprn_sha256": "gprn-sha256",
+        "runtime_manifest_sha256": "runtime-sha256",
+        "argv": [
+            "/build/gprn",
+            "--reactant",
+            f"/fixtures/{label}/reactant.con",
+            "--product",
+            f"/fixtures/{label}/product.con",
+            "--model",
+            "/models/pet-mad-v1.1.0.pt",
+            "--acquisition",
+            acquisition,
+        ],
+        "input_artifacts": {
+            "reactant": {"sha256": f"{label}-reactant", "size": 10},
+            "product": {"sha256": f"{label}-product", "size": 11},
+            "model": {"sha256": "model-sha256", "size": 12},
+        },
+        "input_contract": {
+            "manifest": {"sha256": "manifest-sha256", "size": 13},
+            "archive": {"doi": "10.0/example", "md5": "archive-md5"},
+        },
+    }
+
+
+def test_campaign_manifest_records_normalized_argv_and_provenance():
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        summary = _campaign_summary("01_hcn")
+
+        manifest = summarize.build_campaign_manifest(
+            "contract-pass", [summary], summarize.load_baker_acceptance_references()
+        )
+
+        assert manifest["schema_version"] == 1
+        assert manifest["pass_id"] == "contract-pass"
+        assert manifest["configuration"]["argv"] == [
+            "<gprn>",
+            "--reactant",
+            "<reactant>",
+            "--product",
+            "<product>",
+            "--model",
+            "<model>",
+            "--acquisition",
+            "tpe",
+        ]
+        assert manifest["configuration"]["acquisition"] == "tpe"
+        assert manifest["provenance"]["algorithm_sha"] == "algorithm-sha"
+        assert manifest["provenance"]["runtime_manifest_sha256"] == (
+            "runtime-sha256"
+        )
+        assert manifest["cells"][0]["input_artifacts"]["reactant"] == {
+            "sha256": "01_hcn-reactant",
+            "size": 10,
+        }
+
+
+def test_campaign_manifest_rejects_mixed_algorithm_settings():
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        summaries = [
+            _campaign_summary("01_hcn"),
+            _campaign_summary("02_hcch", acquisition="imspe"),
+        ]
+
+        try:
+            summarize.build_campaign_manifest(
+                "contract-pass",
+                summaries,
+                summarize.load_baker_acceptance_references(),
+            )
+        except ValueError as error:
+            assert "mixed campaign configuration" in str(error)
+            assert "02_hcch" in str(error)
+        else:
+            raise AssertionError("mixed campaign settings were accepted")
