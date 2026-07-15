@@ -4633,33 +4633,63 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     }
 }
 
-std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
-    const NEBPath& path, const GPNEBConfig& config, int selected_image)
+const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
 {
-    if (path.numImages() <= 2) return {};
+    switch (status) {
+        case MeasuredNebStepStatus::NotRequested: return "not_requested";
+        case MeasuredNebStepStatus::Proposed: return "proposed";
+        case MeasuredNebStepStatus::InvalidPath: return "invalid_path";
+        case MeasuredNebStepStatus::InvalidSelection:
+            return "invalid_selection";
+        case MeasuredNebStepStatus::InvalidImageState:
+            return "invalid_image_state";
+        case MeasuredNebStepStatus::MissingMeasurement:
+            return "missing_measurement";
+        case MeasuredNebStepStatus::NonFiniteForce:
+            return "nonfinite_force";
+        case MeasuredNebStepStatus::Stationary: return "stationary";
+        case MeasuredNebStepStatus::OptimizerRejected:
+            return "optimizer_rejected";
+    }
+    return "unknown";
+}
+
+std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
+    const NEBPath& path, const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status)
+{
+    const auto fail = [status](MeasuredNebStepStatus reason) {
+        if (status) *status = reason;
+        return std::vector<Eigen::VectorXd>{};
+    };
+    if (path.numImages() <= 2) {
+        return fail(MeasuredNebStepStatus::InvalidPath);
+    }
     const bool targeted = selected_image > 0 &&
                           selected_image < path.numImages() - 1;
-    if (selected_image >= 0 && !targeted) return {};
+    if (selected_image >= 0 && !targeted) {
+        return fail(MeasuredNebStepStatus::InvalidSelection);
+    }
     for (int i = 0; i < path.numImages(); ++i) {
         const auto& image = path.image(i);
         if (!std::isfinite(image.energy) || !image.positions.allFinite()) {
-            return {};
+            return fail(MeasuredNebStepStatus::InvalidImageState);
         }
         if (i > 0 && i < path.numImages() - 1 &&
             (image.gradient.size() != image.positions.size() ||
              !image.gradient.allFinite())) {
-            return {};
+            return fail(MeasuredNebStepStatus::InvalidImageState);
         }
         if (i > 0 && i < path.numImages() - 1 && !targeted &&
             !image.evaluated) {
-            return {};
+            return fail(MeasuredNebStepStatus::MissingMeasurement);
         }
     }
     if (targeted) {
         for (int i = selected_image - 1; i <= selected_image + 1; ++i) {
             if (i > 0 && i < path.numImages() - 1 &&
                 !path.image(i).evaluated) {
-                return {};
+                return fail(MeasuredNebStepStatus::MissingMeasurement);
             }
         }
     }
@@ -4669,12 +4699,14 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     bool has_finite_force = false;
     for (int i = 1; i < candidate.numImages() - 1; ++i) {
         const Eigen::VectorXd& force = candidate.nebForce(i);
-        if (!force.allFinite()) return {};
+        if (!force.allFinite()) {
+            return fail(MeasuredNebStepStatus::NonFiniteForce);
+        }
         if (!targeted || i == selected_image) {
             has_finite_force = has_finite_force || force.squaredNorm() > 0.0;
         }
     }
-    if (!has_finite_force) return {};
+    if (!has_finite_force) return fail(MeasuredNebStepStatus::Stationary);
 
     GlobalLBFGSOptions options;
     options.memory = config.lbfgs_memory;
@@ -4710,20 +4742,25 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
         std::move(geodesic), /*fixed_image_index=*/-1,
         std::move(active_images));
     GlobalLBFGSOptimizer optimizer(options);
-    if (!optimizer.step(objective, config.lbfgs_max_move)) return {};
+    if (!optimizer.step(objective, config.lbfgs_max_move)) {
+        return fail(MeasuredNebStepStatus::OptimizerRejected);
+    }
 
     std::vector<Eigen::VectorXd> proposed(candidate.numImages());
     for (int i = 0; i < candidate.numImages(); ++i) {
         proposed[i] = candidate.image(i).positions;
     }
+    if (status) *status = MeasuredNebStepStatus::Proposed;
     return proposed;
 }
 
 std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
     const NEBPath& path, const gpr::Observation& observations,
-    const GPNEBConfig& config, int selected_image)
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status)
 {
     if (selected_image <= 0 || selected_image >= path.numImages() - 1) {
+        if (status) *status = MeasuredNebStepStatus::InvalidSelection;
         return {};
     }
     NEBPath measured_path = path;
@@ -4732,11 +4769,13 @@ std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
         if (image > 0 && image < measured_path.numImages() - 1 &&
             !restoreObservedImageIfPresent(observations,
                                            measured_path.image(image))) {
+            if (status) *status = MeasuredNebStepStatus::MissingMeasurement;
             return {};
         }
     }
     measured_path.computeNEBForces();
-    return proposeMeasuredNebStep(measured_path, config, selected_image);
+    return proposeMeasuredNebStep(measured_path, config, selected_image,
+                                  status);
 }
 
 std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
@@ -8089,13 +8128,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::numeric_limits<double>::quiet_NaN();
             double recovery_growth_trust_distance =
                 std::numeric_limits<double>::quiet_NaN();
+            detail::MeasuredNebStepStatus recovery_proposal_status =
+                detail::MeasuredNebStepStatus::NotRequested;
             if (detail::shouldAcquireOieOwnerModelGrowth(
                     fixed_image_lease.model_growth_required) &&
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
                 const std::vector<Eigen::VectorXd> measured_proposal =
                     detail::proposeCertifiedMeasuredNebStep(
-                        path, training_obs, config, fixed_image);
+                        path, training_obs, config, fixed_image,
+                        &recovery_proposal_status);
                 const std::vector<Eigen::VectorXd> isolated_proposal =
                     detail::isolateBandProposalImage(
                         path, measured_proposal, fixed_image);
@@ -8465,6 +8507,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << recovery_candidate_certificate_image
                               << " recovery_proposal="
                               << (recovery_model_growth_target ? 1 : 0)
+                              << " recovery_proposal_status="
+                              << detail::measuredNebStepStatusName(
+                                     recovery_proposal_status)
                               << " recovery_candidates="
                               << recovery_growth_candidate_count
                               << " recovery_admissible="
