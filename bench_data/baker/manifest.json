@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/HaoZeke/nebmmf_repro",
+    "revision": "e73842b92f01b06243e28647e6c1da8ca09d40c9",
+    "endpoint_path": "eonRuns/resources/icFSM/baker/{label}/initial/ipath_{000,001}.con"
+  },
+  "baseline": {
+    "path": "../../bench/elja/baselines/baker_bench.csv",
+    "sha256": "186acaaf284ca3115cfe778cff6efd683556b32c6a47fb55d5055feb0ee4d462"
+  },
+  "labels": [
+    "01_hcn",
+    "02_hcch",
+    "03_h2co",
+    "04_ch3o",
+    "05_cyclopropyl",
+    "06_bicyclobutane",
+    "08_formyloxyethyl",
+    "09_parentdielsalder",
+    "10_tetrazine",
+    "11_trans_butadiene",
+    "12_ethane_h2_abstraction",
+    "13_hf_abstraction",
+    "14_vinyl_alcohol",
+    "15_hocl",
+    "16_h2po4_anion",
+    "17_claisen",
+    "18_silylene_insertion",
+    "19_hnccs",
+    "20_hconh3_cation",
+    "21_acrolein_rot",
+    "22_hconhoh",
+    "23_hcn_h2",
+    "24_h2cnh",
+    "25_hcnh2"
+  ],
+  "systems": {
+    "01_hcn": {
+      "product": {
+        "path": "endpoints/01_hcn/product.con",
+        "sha256": "827b489d14a4605fde52c5b0d3d4eebb0f3b4f3533ebc705ceea5ce23157c1f3",
+        "size": 479
+      },
+      "reactant": {
+        "path": "endpoints/01_hcn/reactant.con",
+        "sha256": "452ecd8c0d3670f560eafff79deeb29cae8253402ddea89a947b66db5b1144b4",
+        "size": 479
+      }
+    },
+    "02_hcch": {
+      "product": {
+        "path": "endpoints/02_hcch/product.con",
+        "sha256": "a1e09db9a9c04f9924f62585ff1453ef22fdb121343bba2e5c5bbe9f67fcfb68",
+        "size": 517
+      },
+      "reactant": {
+        "path": "endpoints/02_hcch/reactant.con",
+        "sha256": "aa4a4aa6fdf6464ec398a182ade11612f26e2256217de0888b03e377c68f64a6",
+        "size": 517
+      }
+    },
+    "03_h2co": {
+      "product": {
+        "path": "endpoints/03_h2co/product.con",
+        "sha256": "ea0ccbfd09c65eee2fe967edae379bbd7e10327f1492bc9fa93e49735a3a75a6",
+        "size": 555
+      },
+      "reactant": {
+        "path": "endpoints/03_h2co/reactant.con",
+        "sha256": "2ad6950a10036183ee9e16c9df4f78806745ebfae447e78a59986bd99c790fe7",
+        "size": 555
+      }
+    },
+    "04_ch3o": {
+      "product": {
+        "path": "endpoints/04_ch3o/product.con",
+        "sha256": "2efee7d9170e81cfd136ccce1159fceda10684f8869ee272b7c807ff48c330f2",
+        "size": 631
+      },
+      "reactant": {
+        "path": "endpoints/04_ch3o/reactant.con",
+        "sha256": "1a8f75fb911cf6b4487e54c2a2dd16d7e9b8d799c9492962d72770c7c6604add",
+        "size": 631
+      }
+    },
+    "05_cyclopropyl": {
+      "product": {
+        "path": "endpoints/05_cyclopropyl/product.con",
+        "sha256": "a3da9a22a5d5f8a96ff95877e72252843b79ee9f31c8aa8680e7e232798ede84",
+        "size": 821
+      },
+      "reactant": {
+        "path": "endpoints/05_cyclopropyl/reactant.con",
+        "sha256": "31d7cc73fe52a58704b660d44cc509bf182eded069a73614832936237b4dc3a8",
+        "size": 821
+      }
+    },
+    "06_bicyclobutane": {
+      "product": {
+        "path": "endpoints/06_bicyclobutane/product.con",
+        "sha256": "0ad66629ae0c269a1aa8206e684db6d767e33d2d7f888cb614ca6a817f0eb801",
+        "size": 973
+      },
+      "reactant": {
+        "path": "endpoints/06_bicyclobutane/reactant.con",
+        "sha256": "8b858d45f7eb99751f114b56cdfe431a45dd55f0760ee9bdf4f759ab5b44decd",
+        "size": 973
+      }
+    },
+    "08_formyloxyethyl": {
+      "product": {
+        "path": "endpoints/08_formyloxyethyl/product.con",
+        "sha256": "df648fccbec538e741c070af627243177a3730f386b4cad22718a0746f69559f",
+        "size": 1011
+      },
+      "reactant": {
+        "path": "endpoints/08_formyloxyethyl/reactant.con",
+        "sha256": "2f54e95ae40ff669bf1d5776fa5a12c77e96de623020c10889ece9ed2024d663",
+        "size": 1011
+      }
+    },
+    "09_parentdielsalder": {
+      "product": {
+        "path": "endpoints/09_parentdielsalder/product.con",
+        "sha256": "2d3c87e77e08fe4773f81231ae3fc60efae1a854df0aad6cf5e0830d220d73bf",
+        "size": 1430
+      },
+      "reactant": {
+        "path": "endpoints/09_parentdielsalder/reactant.con",
+        "sha256": "45a16947ffcd7a74449f982c9c21462cd60543fcd5ebfe20f134c57c77fcb187",
+        "size": 1430
+      }
+    },
+    "10_tetrazine": {
+      "product": {
+        "path": "endpoints/10_tetrazine/product.con",
+        "sha256": "9c5a4755145f85907bf14a4e78e99efdb7c391dc10461098f9ef926942eaffd4",
+        "size": 859
+      },
+      "reactant": {
+        "path": "endpoints/10_tetrazine/reactant.con",
+        "sha256": "41615b06d86eee91bda40d6831cbe81b08af4d90f82ec9bd688bf13c2dfb401b",
+        "size": 859
+      }
+    },
+    "11_trans_butadiene": {
+      "product": {
+        "path": "endpoints/11_trans_butadiene/product.con",
+        "sha256": "55481939e66c37a659bbd701ebc475d96ba120e3af9d41df0967e1949011ae90",
+        "size": 973
+      },
+      "reactant": {
+        "path": "endpoints/11_trans_butadiene/reactant.con",
+        "sha256": "1aa94dd77975bfcb5cc0c14cceff8bcbe60e8cc716d5ba91285ad882396c860e",
+        "size": 973
+      }
+    },
+    "12_ethane_h2_abstraction": {
+      "product": {
+        "path": "endpoints/12_ethane_h2_abstraction/product.con",
+        "sha256": "41a8d04048364dff0a0f863123a4dc2e9a98f7b60d1743b7368d5470244652b2",
+        "size": 821
+      },
+      "reactant": {
+        "path": "endpoints/12_ethane_h2_abstraction/reactant.con",
+        "sha256": "c87795dc6fa3c7728d2f1555706212629261b3afadc84f3ae00cfe053e825514",
+        "size": 821
+      }
+    },
+    "13_hf_abstraction": {
+      "product": {
+        "path": "endpoints/13_hf_abstraction/product.con",
+        "sha256": "9d03b9d2a871b0353294ff82c122692db3fa65d89de3849fc52d918d13c65f0f",
+        "size": 865
+      },
+      "reactant": {
+        "path": "endpoints/13_hf_abstraction/reactant.con",
+        "sha256": "92549661354ed2831fb6960bc71e37ea5b0460ef2d5b158c827db756f6e0d21b",
+        "size": 865
+      }
+    },
+    "14_vinyl_alcohol": {
+      "product": {
+        "path": "endpoints/14_vinyl_alcohol/product.con",
+        "sha256": "f2273b7e28cac9227809170f7bf3d6e9ca8d4ab85970357a6940206568b170d2",
+        "size": 783
+      },
+      "reactant": {
+        "path": "endpoints/14_vinyl_alcohol/reactant.con",
+        "sha256": "c94430e57d754062ae29fc3fcead0f2a02afd75387b3952fe5546f6665733eda",
+        "size": 783
+      }
+    },
+    "15_hocl": {
+      "product": {
+        "path": "endpoints/15_hocl/product.con",
+        "sha256": "86795e7dba1e842739ae32e0bcb2799ef391b837ab97931f4691de61aefe2845",
+        "size": 593
+      },
+      "reactant": {
+        "path": "endpoints/15_hocl/reactant.con",
+        "sha256": "3d8b7d541cc3da0f3369de3adfc15a13ba1bc9e7930d3bf747133247d2dfec5b",
+        "size": 593
+      }
+    },
+    "16_h2po4_anion": {
+      "product": {
+        "path": "endpoints/16_h2po4_anion/product.con",
+        "sha256": "e0d993a6249b2b174dd7e1d46f7180a593af7df7925f466a65a7ed54d13da22f",
+        "size": 789
+      },
+      "reactant": {
+        "path": "endpoints/16_h2po4_anion/reactant.con",
+        "sha256": "04bee630ef2a62ca5e365e0db6df4fced65bc8f5e753b5a39cc4e61f21e43264",
+        "size": 789
+      }
+    },
+    "17_claisen": {
+      "product": {
+        "path": "endpoints/17_claisen/product.con",
+        "sha256": "c738079dde39cc77aa12bf814537a3523a53c2e1c7928f01892d75a600f71623",
+        "size": 1315
+      },
+      "reactant": {
+        "path": "endpoints/17_claisen/reactant.con",
+        "sha256": "28733e34c97165833ce0327923d7d3f9afe296f087f2b88393b3ec1b95b2c81d",
+        "size": 1315
+      }
+    },
+    "18_silylene_insertion": {
+      "product": {
+        "path": "endpoints/18_silylene_insertion/product.con",
+        "sha256": "82dee6a8aa3df5935826b6c50088b1d2bcc7edc0702937de3f14936d20dfd8c2",
+        "size": 1088
+      },
+      "reactant": {
+        "path": "endpoints/18_silylene_insertion/reactant.con",
+        "sha256": "c65546bb718095fc257c340b73ae3f179aff9f4e42e14ab12250079c102f4d75",
+        "size": 1088
+      }
+    },
+    "19_hnccs": {
+      "product": {
+        "path": "endpoints/19_hnccs/product.con",
+        "sha256": "efdd2c80f8de30bab30c98edc2541d895444e014ea0c3224ce4e06abdf6af64a",
+        "size": 668
+      },
+      "reactant": {
+        "path": "endpoints/19_hnccs/reactant.con",
+        "sha256": "c079a2b90066973f69c822872438c876ce5364dadf91aa3c0329519997130634",
+        "size": 668
+      }
+    },
+    "20_hconh3_cation": {
+      "product": {
+        "path": "endpoints/20_hconh3_cation/product.con",
+        "sha256": "0b886238dd2b073f860eeb543613fd1a56a4ac414546179ff766b0a2f2b2e4df",
+        "size": 821
+      },
+      "reactant": {
+        "path": "endpoints/20_hconh3_cation/reactant.con",
+        "sha256": "2f1a2003a1395dc2af48399fb09046f0cf4fa6deb21695b14d65e0d963950633",
+        "size": 821
+      }
+    },
+    "21_acrolein_rot": {
+      "product": {
+        "path": "endpoints/21_acrolein_rot/product.con",
+        "sha256": "a1388bbaa4051d127bcd8d74b80af4ab046ff635a4edcfe3fc1e31fbb17f66fc",
+        "size": 859
+      },
+      "reactant": {
+        "path": "endpoints/21_acrolein_rot/reactant.con",
+        "sha256": "3cbaa1188413287738425104dc5b7abd1a9a88d0b77a3409a9657e5379d80dd0",
+        "size": 859
+      }
+    },
+    "22_hconhoh": {
+      "product": {
+        "path": "endpoints/22_hconhoh/product.con",
+        "sha256": "87edde29b36e24580d22dc64e8376883cc7bf3377e7a843e9cecf5695b1f090e",
+        "size": 821
+      },
+      "reactant": {
+        "path": "endpoints/22_hconhoh/reactant.con",
+        "sha256": "98f0a487cdc19b38bd88dc7c4d6ffe64f585b08234f66e4b9f977a6d26a7f9a7",
+        "size": 821
+      }
+    },
+    "23_hcn_h2": {
+      "product": {
+        "path": "endpoints/23_hcn_h2/product.con",
+        "sha256": "44ba6561eb1cc66a32a6fb6e237cdb3f31f44625928f4d5ccb10635097a28ebe",
+        "size": 631
+      },
+      "reactant": {
+        "path": "endpoints/23_hcn_h2/reactant.con",
+        "sha256": "95666dde07a80cc43a4df5d123c89245bc2c7e5626929da75fdaf8a7c52955c6",
+        "size": 631
+      }
+    },
+    "24_h2cnh": {
+      "product": {
+        "path": "endpoints/24_h2cnh/product.con",
+        "sha256": "41b09ad4fde92347d4ba66118bdcb0a42348aae12d5f9d61ff3af15e4e20c789",
+        "size": 631
+      },
+      "reactant": {
+        "path": "endpoints/24_h2cnh/reactant.con",
+        "sha256": "dabba73a166d4f32f0cf3176bd0efd4db74c82bc05eaf8b3a5009057e595fe3d",
+        "size": 631
+      }
+    },
+    "25_hcnh2": {
+      "product": {
+        "path": "endpoints/25_hcnh2/product.con",
+        "sha256": "a510dece61c06db8c766a9ea6de137e1d4b22b01fa7c82f1d2c1ee697c395786",
+        "size": 631
+      },
+      "reactant": {
+        "path": "endpoints/25_hcnh2/reactant.con",
+        "sha256": "2f2d1b45f8758ed24156bfef6a023b693324dc0b8691d7b2ace5985d88557851",
+        "size": 631
+      }
+    }
+  }
+}
