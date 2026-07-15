@@ -92,11 +92,23 @@ struct NEBOracleEvaluationContext {
 };
 
 struct NEBOracleOptimizationOutcome {
+    int image_index = -1;
     double force_before = std::numeric_limits<double>::quiet_NaN();
     double force_after = std::numeric_limits<double>::quiet_NaN();
-    bool true_pes_certified = false;
+    bool comparable_true_pes_forces = false;
     bool certified_lower_saddle = false;
     bool converged = false;
+};
+
+class OracleForceProgressTracker {
+public:
+    explicit OracleForceProgressTracker(int n_images);
+
+    [[nodiscard]] std::optional<NEBOracleOptimizationOutcome> observe(
+        int image_index, double force_norm);
+
+private:
+    std::vector<double> previous_force_norm_;
 };
 
 struct NEBOracleSessionCheckpoint {
@@ -142,9 +154,10 @@ enum class AdaptiveSo3EvaluationMode {
  * @brief Run-scoped adaptive SO(3) state.
  *
  * Force-critical contexts request scatter probes while the session uses the
- * raw oracle. A local scatter sample above the requested force resolution
- * requests a clean session restart; the replacement session uses one
- * orbit-averaged oracle surface for every evaluation.
+ * raw oracle. A scatter sample above the requested force resolution is
+ * adjudicated against comparable exact-force progress on the same image.
+ * Raw progress leases the cheap surface; unresolved scatter requests a clean
+ * session restart on one orbit-averaged oracle surface.
  */
 class AdaptiveSo3SessionPolicy {
 public:
@@ -165,6 +178,12 @@ public:
     [[nodiscard]] bool averagedSession() const noexcept;
 
 private:
+    enum class ProgressState {
+        Probeable,
+        AwaitingOutcome,
+        RawLease,
+    };
+
     AdaptiveSo3Policy probe_policy_;
     double component_force_tolerance_ = 0.0;
     Eigen::Index degrees_of_freedom_ = 0;
@@ -172,9 +191,11 @@ private:
     std::atomic<AdaptiveSo3EvaluationMode> evaluation_mode_{
         AdaptiveSo3EvaluationMode::Raw};
     std::atomic<bool> averaged_session_{false};
-    std::atomic<bool> raw_progress_lease_{false};
+    std::atomic<ProgressState> progress_state_{ProgressState::Probeable};
     std::atomic<bool> restart_requested_{false};
     std::atomic<double> trigger_force_noise_{0.0};
+    std::atomic<int> current_context_image_{-1};
+    std::atomic<int> trigger_image_{-1};
 };
 
 struct OracleSessionRestartRequested {};
