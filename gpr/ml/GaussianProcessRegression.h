@@ -1176,6 +1176,11 @@ public:
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
     }
+    [[nodiscard]] double hssvdVarianceCalibrationFactorForTesting()
+        const noexcept
+    {
+        return hssvd_variance_calibration_factor_;
+    }
     [[nodiscard]] bool hssvdObjectiveBasisValidForTesting() const noexcept
     {
         return hssvd_objective_basis_valid_;
