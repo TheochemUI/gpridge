@@ -3969,6 +3969,14 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     bool variance_exceeded, int max_var_idx, int current_chain_priority_idx,
     OieAcceptedDriftTarget accepted_drift, bool current_chain_required) const
 {
+    const int variance_target = bestVarianceTarget(max_var_idx);
+    // CI activation depends on a resolved whole-band posterior. An unresolved
+    // band owns pre-CI acquisition ahead of the local activation stencil and
+    // off-path proposals.
+    if (!ci_active_ && variance_exceeded && isInterior(variance_target)) {
+        return decision(variance_target, OieOracleSelectionArm::Variance);
+    }
+
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx);
@@ -4052,7 +4060,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
 
     const bool ci_needs_current_data =
         ci_active_ && isInterior(ci_idx_) && !hasTrueCurrentOracleData(ci_idx_);
-    const int variance_target = bestVarianceTarget(max_var_idx);
     if (variance_exceeded && isInterior(variance_target)) {
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
