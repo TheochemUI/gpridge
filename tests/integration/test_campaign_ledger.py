@@ -16,7 +16,7 @@ def _load_ledger_module():
     return module
 
 
-def test_ledger_preserves_completed_and_incomplete_attempts(tmp_path):
+def test_ledger_preserves_every_baker_attempt_regardless_of_run_prefix(tmp_path):
     completed = tmp_path / "b24p_exact_13_hf_abstraction"
     completed.mkdir()
     summary = {
@@ -37,22 +37,38 @@ def test_ledger_preserves_completed_and_incomplete_attempts(tmp_path):
     incomplete.mkdir()
     (incomplete / "run.log").write_text("provider initialization failed\n", encoding="utf-8")
 
+    legacy = tmp_path / "passH_01_hcn"
+    legacy.mkdir()
+    legacy_summary = {
+        "pass_id": "passH",
+        "label": "01_hcn",
+        "conv": "yes",
+        "bar": 2.16145,
+    }
+    (legacy / "summary.json").write_text(
+        json.dumps(legacy_summary) + "\n", encoding="utf-8"
+    )
+
     ignored = tmp_path / "unrelated_01_hcn"
     ignored.mkdir()
     (ignored / "summary.json").write_text("{}\n", encoding="utf-8")
 
-    ledger = _load_ledger_module().build_run_ledger(tmp_path, prefix="b24")
+    ledger = _load_ledger_module().build_run_ledger(
+        tmp_path,
+        baker_labels={"01_hcn", "08_formyloxyethyl", "13_hf_abstraction"},
+    )
 
     assert ledger["schema_version"] == 1
-    assert ledger["prefix"] == "b24"
+    assert ledger["selection"] == "canonical_baker_labels"
     assert ledger["counts"] == {
-        "attempts": 2,
-        "completed_records": 1,
+        "attempts": 3,
+        "completed_records": 2,
         "incomplete_attempts": 1,
     }
     assert [record["run_id"] for record in ledger["runs"]] == [
         "b24p_exact_13_hf_abstraction",
         "b24q_failed_start_08_formyloxyethyl",
+        "passH_01_hcn",
     ]
 
     completed_record = ledger["runs"][0]
@@ -68,3 +84,7 @@ def test_ledger_preserves_completed_and_incomplete_attempts(tmp_path):
     assert incomplete_record["state"] == "incomplete"
     assert "summary" not in incomplete_record
     assert incomplete_record["artifacts"]["run.log"]["size"] > 0
+
+    legacy_record = ledger["runs"][2]
+    assert legacy_record["state"] == "recorded"
+    assert legacy_record["summary"] == legacy_summary
