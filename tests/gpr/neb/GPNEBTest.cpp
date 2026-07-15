@@ -1984,6 +1984,33 @@ TEST(GPNEBTest, OieConvergenceCertificatePreemptsPosteriorAcquisition)
               7);
 }
 
+TEST(GPNEBTest, OieAcceptedDriftPreemptsRedundantSaddleConfirmation)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/6,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/6, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/false,
+                  /*chain_certificate_idx=*/4,
+                  /*accepted_drift_pending=*/true),
+              -1);
+
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/6,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/6, /*ci_deficit=*/2.0,
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/false,
+                  /*chain_certificate_idx=*/4,
+                  /*accepted_drift_pending=*/true),
+              6);
+}
+
 TEST(GPNEBTest, OieCurrentChainPriorityReturnsBindingAdjacentMepImage)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
