@@ -5224,6 +5224,55 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
+TEST(GPNEBTest, OieOraclePlannerSelectsInformativePsBaxActionGeometry)
+{
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.0, 0.4, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget no_rejected;
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/false,
+        /*ci_idx=*/-1, evaluated, observed_current,
+        posterior_certified_current, variances);
+    const auto fallback = planner.selectPriorityTarget(
+        no_rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::Variance);
+
+    gpr::neb::detail::ProposalAcquisitionTarget action_target;
+    action_target.image_index = 2;
+    action_target.positions = Eigen::VectorXd::Ones(2);
+    const auto selected = planner.selectPosteriorActionTarget(
+        fallback, action_target, /*posterior_force_variance=*/2.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.image_index, 2);
+    EXPECT_EQ(selected.arm,
+              gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_TRUE(selected.requires_force_quality);
+
+    const auto below_noise = planner.selectPosteriorActionTarget(
+        fallback, action_target, /*posterior_force_variance=*/1.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(below_noise.image_index, fallback.image_index);
+    EXPECT_EQ(below_noise.arm, fallback.arm);
+
+    gpr::neb::detail::ProposalAcquisitionTarget rejected = action_target;
+    rejected.image_index = 1;
+    const auto mandatory = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+    ASSERT_EQ(mandatory.arm,
+              gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
+    const auto preserved = planner.selectPosteriorActionTarget(
+        mandatory, action_target, /*posterior_force_variance=*/2.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(preserved.image_index, mandatory.image_index);
+    EXPECT_EQ(preserved.arm, mandatory.arm);
+}
+
 TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
 {
     using Arm = gpr::neb::detail::OieOracleSelectionArm;
