@@ -1711,16 +1711,31 @@ int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
     return selected;
 }
 
-int selectOieAdjacentMepRecoveryTarget(bool ci_active, const NEBPath& path,
-                                       int ci_idx, double energy_force_tol,
+int selectOieAdjacentMepRecoveryTarget(bool ci_active,
+                                       bool local_recovery_owner,
+                                       const NEBPath& path, int ci_idx,
+                                       double energy_force_tol,
                                        double mep_force_tol)
 {
-    if (!ci_active || !hasTruePesSaddleEnergyCertificate(
-                          path, ci_idx, energy_force_tol)) {
+    if (!ci_active || local_recovery_owner ||
+        !hasTruePesSaddleEnergyCertificate(path, ci_idx,
+                                           energy_force_tol)) {
         return -1;
     }
-    return selectLargestFailingCiAdjacentPerpendicularForce(
+    const int target = selectLargestFailingCiAdjacentPerpendicularForce(
         path, ci_idx, mep_force_tol);
+    if (target < 0) return -1;
+
+    const Eigen::VectorXd& ci_force = path.nebForce(ci_idx);
+    const double ci_residual =
+        ci_force.size() > 0 && ci_force.allFinite()
+            ? ci_force.lpNorm<Eigen::Infinity>()
+            : std::numeric_limits<double>::infinity();
+    const double adjacent_residual =
+        ciPerpendicularForceResidual(path, target);
+    return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
+               ? target
+               : -1;
 }
 
 bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
@@ -9192,8 +9207,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto refreshAdjacentMepRecovery = [&]() {
                 const int target =
                     detail::selectOieAdjacentMepRecoveryTarget(
-                        ci_active, path, conv_ci_idx, config.conv_tol,
-                        model_noise_tol);
+                        ci_active, fixed_image > 0, path, conv_ci_idx,
+                        config.conv_tol, model_noise_tol);
                 if (target > 0) {
                     return adjacent_mep_recovery.arm(
                         path, conv_ci_idx, target, model_noise_tol);
@@ -10106,6 +10121,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     best_climb_oracle_force = hook_ci_merit_force;
                     recordBestClimbRestartSnapshot(hook_ci_idx);
                 }
+            }
+
+            if (hook_ran) {
+                // A hook handback owns the local geometry. Retaining an
+                // adjacent-recovery source across it would restore a competing
+                // path snapshot.
+                adjacent_mep_recovery.clear();
             }
 
             if (config.verbose && log_rank == 0) {
