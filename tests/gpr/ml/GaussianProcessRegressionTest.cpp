@@ -1178,6 +1178,62 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       HssvdTrainingRowVarianceExcludesNumericalJitter)
+{
+    constexpr double physical_likelihood_sigma2 = 1.0e-5;
+    constexpr double training_likelihood_sigma2 = 5.0e-6;
+    constexpr double training_jitter_sigma2 = 1.0e-4;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+
+    configureLikelihoodNoiseFloorModel(
+        *this, observation, conf_info,
+        /*disable_output_normalization=*/false, physical_likelihood_sigma2,
+        training_likelihood_sigma2);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setJitterSigma2(training_jitter_sigma2);
+    this->updateModelWithFullData(observation);
+
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_DOUBLE_EQ(this->getSigma2(), physical_likelihood_sigma2);
+    ASSERT_DOUBLE_EQ(this->getLikGaussian().getSigma2(),
+                     training_likelihood_sigma2);
+
+    gpr::Observation reported_variance;
+    reported_variance.R = observation.R;
+    this->calculateVarianceDispatched(reported_variance);
+
+    gpr::EigenMatrix latent_covariance;
+    this->calculateObservationPosteriorCovariance(
+        observation.R, latent_covariance, /*allow_hssvd_local=*/false);
+
+    const Eigen::Index n_query = observation.R.rows();
+    const Eigen::Index dimensions = observation.R.cols();
+    const double calibration =
+        this->hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_TRUE(std::isfinite(calibration));
+    ASSERT_GE(calibration, 1.0);
+    const double latent_ceiling = std::nextafter(
+        physical_likelihood_sigma2, std::numeric_limits<double>::infinity());
+    const double reported_ceiling = std::nextafter(
+        calibration * physical_likelihood_sigma2,
+        std::numeric_limits<double>::infinity());
+
+    for (Eigen::Index image = 0; image < n_query; ++image) {
+        EXPECT_LE(latent_covariance(image, image), latent_ceiling);
+        EXPECT_LE(reported_variance.E(0, image), reported_ceiling);
+        for (Eigen::Index dimension = 0; dimension < dimensions; ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + image;
+            EXPECT_LE(latent_covariance(channel, channel), latent_ceiling);
+            EXPECT_LE(reported_variance.G(image, dimension),
+                      reported_ceiling);
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        HssvdFullDataRefreshReusesIdenticalPosterior)
 {
     gpr::InputParameters params;
