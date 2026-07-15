@@ -60,3 +60,18 @@ Manifest generation rejects mixed normalized argv, source/runtime provenance,
 or input contracts. The normalized argv retains every algorithm option while
 replacing only the executable, endpoint, and model paths. Versioned campaign
 records and their interpretation live in [`results/`](results/README.md).
+
+Index the complete Baker launch history, including directories where execution
+ended before `summary.json` was written:
+
+```bash
+pixi run -e python python bench/fireworks/scripts/index_campaign_runs.py \
+  --launches "$FW_LAUNCH_DIR" \
+  --prefix b24 \
+  --output bench/fireworks/results/baker_campaign_runs.json
+```
+
+The ledger embeds every available summary verbatim and records SHA-256 hashes
+and sizes for `summary.json`, `summary.txt`, and `run.log`. Use homogeneous
+per-pass manifests for acceptance scoring and the ledger for diagnostic-run
+provenance.
