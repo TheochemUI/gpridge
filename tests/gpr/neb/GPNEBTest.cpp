@@ -10877,6 +10877,63 @@ TEST(OCINEBControllerTest,
 }
 
 TEST(OCINEBControllerTest,
+     ExhaustedRecoveryAcquiresOwnerEvidenceUntilSaddleChanges)
+{
+    using gpr::neb::detail::
+        isOieExhaustedRecoveryModelGrowthCertified;
+    using gpr::neb::detail::makeOieExhaustedRecoveryEvidenceLease;
+
+    const auto owner_lease = makeOieExhaustedRecoveryEvidenceLease(
+        /*ci_image_idx=*/9,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9,
+        /*candidate_image=*/9);
+    EXPECT_EQ(owner_lease.image_index, 9);
+    EXPECT_TRUE(owner_lease.retain_climbing_marker);
+    EXPECT_TRUE(owner_lease.model_growth_required);
+    EXPECT_FALSE(owner_lease.allow_replaceable_acquisition);
+
+    const auto alternate_lease = makeOieExhaustedRecoveryEvidenceLease(
+        /*ci_image_idx=*/9,
+        /*exhausted_recovery_reject_active=*/true,
+        /*reject_climbing_image=*/9,
+        /*candidate_image=*/8);
+    EXPECT_EQ(alternate_lease.image_index, 9);
+    EXPECT_TRUE(alternate_lease.retain_climbing_marker);
+    EXPECT_FALSE(alternate_lease.model_growth_required);
+    EXPECT_TRUE(alternate_lease.allow_replaceable_acquisition);
+
+    EXPECT_TRUE(isOieExhaustedRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/9, /*retry_image=*/9,
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true,
+        /*rejected_seed_replay=*/false));
+    EXPECT_FALSE(isOieExhaustedRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/9, /*retry_image=*/9,
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true,
+        /*rejected_seed_replay=*/true));
+    EXPECT_FALSE(isOieExhaustedRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/9, /*retry_image=*/8,
+        /*recovery_model_growth_ready=*/true,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true,
+        /*rejected_seed_replay=*/false));
+    EXPECT_FALSE(isOieExhaustedRecoveryModelGrowthCertified(
+        /*recovery_owner_image=*/9, /*retry_image=*/9,
+        /*recovery_model_growth_ready=*/false,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*recovery_owner_is_energy_maximum=*/true,
+        /*rejected_seed_replay=*/false));
+}
+
+TEST(OCINEBControllerTest,
      CurrentChainCertificateLeasesAfterRejectBeforeQuietStall)
 {
     gpr::neb::OCINEBConfig cfg;
