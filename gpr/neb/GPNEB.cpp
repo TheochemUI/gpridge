@@ -3234,6 +3234,19 @@ int selectAcceptedDriftCurrentChainPriority(bool step_certified,
     return drift_image;
 }
 
+bool isAcceptedDriftCurrentChainPriorityPending(
+    int drift_image, int n_images,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current) noexcept
+{
+    if (drift_image <= 0 || drift_image >= n_images - 1) return false;
+    const auto contains = [drift_image](const std::vector<char>& mask) {
+        return drift_image < static_cast<int>(mask.size()) &&
+               mask[static_cast<std::size_t>(drift_image)] != 0;
+    };
+    return !contains(image_evaluated) && !contains(image_observed_current);
+}
+
 bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
     const std::vector<double>& proposed_step_travel, double trust_threshold)
@@ -8627,7 +8640,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_candidate_handover_needs_oracle,
                     ci_convergence_needs_oracle,
                     current_chain_certificate.image_index,
-                    accepted_drift_priority_idx > 0);
+                    detail::isAcceptedDriftCurrentChainPriorityPending(
+                        accepted_drift_priority_idx, path.numImages(),
+                        image_evaluated, image_observed_current));
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
