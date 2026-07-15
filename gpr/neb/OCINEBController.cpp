@@ -2091,8 +2091,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // residual alone is not enough to re-lease the same seed: Baker 02 burned
     // ~30 Helped path-cert rejects at F_CI~0.135 on one geometry. Progress
     // below pure_reject_force, or a trap, is the only reopen without a move.
+    const bool rejected_seed_geometry_replay =
+        rejected_seed_replay || rejected_seed_position_matches;
     if (detail::shouldBlockRejectedSeedReplay(
-            rejected_seed_replay, trap_detected,
+            rejected_seed_geometry_replay, trap_detected,
             improved_since_pure_reject, exhausted_quiet_stall_lease)) {
         return false;
     }
