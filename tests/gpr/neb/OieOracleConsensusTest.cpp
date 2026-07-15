@@ -86,9 +86,9 @@ TEST(OieOracleConsensusTest, ReducesRankLocalNoiseFloorToOneValue)
     initializeMpiIfAvailable();
     const int rank = mpiRank();
     const double local_floor =
-        rank == 0 ? 0.0004
-                  : (rank == 1 ? 0.0025
-                               : std::numeric_limits<double>::quiet_NaN());
+        rank == 0
+            ? 0.0004
+            : (rank == 1 ? 0.0025 : std::numeric_limits<double>::quiet_NaN());
 
     const double consensus =
         gpr::neb::detail::allreduceFinitePositiveMaximum(local_floor);
@@ -354,8 +354,7 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleTracksEnergyAndForceNoise)
             return pot::PotentialWrapper::from_force_with_uncertainty(
                 [energy_value, force_value](
                     long N, const double* R, const int*, double* F, double* U,
-                    double* energy_noise, double* force_noise,
-                    const double*) {
+                    double* energy_noise, double* force_noise, const double*) {
                     for (long i = 0; i < 3 * N; ++i)
                         F[i] = -R[i];
                     if (U) *U = 0.0;

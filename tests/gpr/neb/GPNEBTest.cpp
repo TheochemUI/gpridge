@@ -231,12 +231,12 @@ TEST(GPNEBConfigTest, OieFixedImageProviderIsValidatedAgainstBandInterior)
     gpr::neb::GPNEBConfig config;
     int requested_ci = -1;
     int requested_outer = -1;
-    config.oie_fixed_image =
-        [&](const gpr::neb::NEBPath&, int ci_image_idx, int outer_iter) {
-            requested_ci = ci_image_idx;
-            requested_outer = outer_iter;
-            return ci_image_idx;
-        };
+    config.oie_fixed_image = [&](const gpr::neb::NEBPath&, int ci_image_idx,
+                                 int outer_iter) {
+        requested_ci = ci_image_idx;
+        requested_outer = outer_iter;
+        return ci_image_idx;
+    };
 
     EXPECT_EQ(gpr::neb::detail::resolveOieFixedImage(
                   config, path, /*ci_image_idx=*/2, /*outer_iter=*/7),
@@ -254,13 +254,12 @@ TEST(GPNEBConfigTest, OieFixedImageLeaseCarriesRecoveryPolicy)
     const Eigen::VectorXd final_state = Eigen::VectorXd::Ones(2);
     gpr::neb::NEBPath path(initial, final_state, /*n_images=*/3);
     gpr::neb::GPNEBConfig config;
-    config.oie_fixed_image_lease =
-        [](const gpr::neb::NEBPath&, int ci_image_idx, int) {
-            return gpr::neb::OieFixedImageLease{
-                ci_image_idx,
-                /*retain_climbing_marker=*/true,
-                /*model_growth_required=*/true};
-        };
+    config.oie_fixed_image_lease = [](const gpr::neb::NEBPath&,
+                                      int ci_image_idx, int) {
+        return gpr::neb::OieFixedImageLease{ci_image_idx,
+                                            /*retain_climbing_marker=*/true,
+                                            /*model_growth_required=*/true};
+    };
 
     const auto lease = gpr::neb::detail::resolveOieFixedImageLease(
         config, path, /*ci_image_idx=*/2, /*outer_iter=*/7);
@@ -281,10 +280,8 @@ TEST(GPNEBConfigTest, OieFixedImageLeasePreservesLegacyProvider)
     const Eigen::VectorXd final_state = Eigen::VectorXd::Ones(2);
     gpr::neb::NEBPath path(initial, final_state, /*n_images=*/3);
     gpr::neb::GPNEBConfig config;
-    config.oie_fixed_image =
-        [](const gpr::neb::NEBPath&, int ci_image_idx, int) {
-            return ci_image_idx;
-        };
+    config.oie_fixed_image = [](const gpr::neb::NEBPath&, int ci_image_idx,
+                                int) { return ci_image_idx; };
 
     const auto lease = gpr::neb::detail::resolveOieFixedImageLease(
         config, path, /*ci_image_idx=*/2, /*outer_iter=*/7);
@@ -530,113 +527,104 @@ TEST(GPNEBTest, TpeCurrentPathCorrectionUsesFixedThetaPosteriorRefresh)
 {
     gpr::neb::GPNEBConfig cfg;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/true,
-            /*oracle_updates_current_path=*/true));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/true,
+        /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshAfterAcquisition(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/false));
 }
 
 TEST(GPNEBTest, TpeBatchedPathCertificatesUseFixedThetaPosteriorRefresh)
 {
     gpr::neb::GPNEBConfig cfg;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*oracle_batch_size=*/3,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true,
-            /*model_boundary_evidence=*/false));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*oracle_batch_size=*/3,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true,
-            /*model_boundary_evidence=*/false));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
-            cfg, gpr::neb::AcquisitionType::IMSPE,
-            /*oracle_batch_size=*/3, /*selected_imspe_score=*/0.2,
-            /*imspe_chain_trace=*/10.0, /*reinit_hyperparams=*/false,
-            /*frozen_sweep=*/false, /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true,
-            /*model_boundary_evidence=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*oracle_batch_size=*/3,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true,
+        /*model_boundary_evidence=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*oracle_batch_size=*/3,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true,
+        /*model_boundary_evidence=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+        cfg, gpr::neb::AcquisitionType::IMSPE,
+        /*oracle_batch_size=*/3, /*selected_imspe_score=*/0.2,
+        /*imspe_chain_trace=*/10.0, /*reinit_hyperparams=*/false,
+        /*frozen_sweep=*/false, /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true,
+        /*model_boundary_evidence=*/false));
 }
 
 TEST(GPNEBTest, TpeDriftBoundaryEvidenceRefitsHyperparameters)
 {
     gpr::neb::GPNEBConfig cfg;
 
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*oracle_batch_size=*/1,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/true,
-            /*model_boundary_evidence=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*oracle_batch_size=*/1,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/true,
+        /*model_boundary_evidence=*/true));
 }
 
 TEST(GPNEBTest, RecoveryModelGrowthUsesFixedThetaPosteriorRefresh)
 {
     gpr::neb::GPNEBConfig cfg;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
-            cfg, gpr::neb::AcquisitionType::TPE,
-            /*oracle_batch_size=*/1,
-            /*selected_imspe_score=*/
-            std::numeric_limits<double>::quiet_NaN(),
-            /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
-            /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
-            /*rejected_proposal=*/false,
-            /*oracle_updates_current_path=*/false,
-            /*model_boundary_evidence=*/false,
-            /*recovery_model_growth=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseFixedThetaRefreshForOracleBatch(
+        cfg, gpr::neb::AcquisitionType::TPE,
+        /*oracle_batch_size=*/1,
+        /*selected_imspe_score=*/
+        std::numeric_limits<double>::quiet_NaN(),
+        /*imspe_chain_trace=*/std::numeric_limits<double>::quiet_NaN(),
+        /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false,
+        /*oracle_updates_current_path=*/false,
+        /*model_boundary_evidence=*/false,
+        /*recovery_model_growth=*/true));
 }
 
 TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
@@ -866,8 +854,7 @@ TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
                                   0.1 * position);
     }
     session.refitGP(/*reinit_seeds=*/true);
-    (void)session.gp.setLikelihoodNoiseVariance(1.0e6,
-                                                session.training_obs);
+    (void)session.gp.setLikelihoodNoiseVariance(1.0e6, session.training_obs);
 
     Eigen::VectorXd acquired_position = base;
     acquired_position(2) += 0.19;
@@ -890,12 +877,10 @@ TEST(GPNEBTest, ActiveLearningSessionRetainsAcquiredJointObservation)
                               acquired_gradient);
 
     ASSERT_EQ(session.training_obs.R.rows(), rows_before + 1);
-    EXPECT_TRUE(session.training_obs.R.bottomRows(1)
-                    .transpose()
-                    .isApprox(acquired_position));
-    EXPECT_TRUE(session.training_obs.G.bottomRows(1)
-                    .transpose()
-                    .isApprox(acquired_gradient));
+    EXPECT_TRUE(session.training_obs.R.bottomRows(1).transpose().isApprox(
+        acquired_position));
+    EXPECT_TRUE(session.training_obs.G.bottomRows(1).transpose().isApprox(
+        acquired_gradient));
 }
 
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
@@ -2187,8 +2172,8 @@ TEST(GPNEBTest, OieCiOnlyChainCertificateIgnoresAdjacentSpringResidual)
     path.computeNEBForces();
 
     ASSERT_GT(path.nebForce(3).norm(), 0.1);
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::ciPerpendicularForceResidual(path, 3), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::ciPerpendicularForceResidual(path, 3),
+                     0.0);
 
     const std::vector<double> variances(path.numImages(), 0.0);
     const auto target =
@@ -2484,7 +2469,8 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitKeepsForceOutOfVarianceDeficit)
               candidate_idx);
 }
 
-TEST(GPNEBTest, OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandidate)
+TEST(GPNEBTest,
+     OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandidate)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
@@ -2502,17 +2488,17 @@ TEST(GPNEBTest, OieSaddleCertificateForceConfirmationDeficitBindsHighForceCandid
     path.computeNEBForces();
 
     const double force_deficit =
-        gpr::neb::detail::oieSaddleForceConfirmationDeficit(
-            candidate_idx, path, /*conv_tol=*/0.05);
+        gpr::neb::detail::oieSaddleForceConfirmationDeficit(candidate_idx, path,
+                                                            /*conv_tol=*/0.05);
 
     EXPECT_NEAR(force_deficit, 200.0, 1e-12);
-    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
-                  /*ci_active=*/true, /*ci_idx=*/candidate_idx,
-                  /*ci_activation_needs_oracle=*/false, candidate_idx,
-                  force_deficit,
-                  /*chain_deficit=*/0.0,
-                  /*saddle_handoff_needs_ci_oracle=*/false),
-              candidate_idx);
+    EXPECT_EQ(
+        gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+            /*ci_active=*/true, /*ci_idx=*/candidate_idx,
+            /*ci_activation_needs_oracle=*/false, candidate_idx, force_deficit,
+            /*chain_deficit=*/0.0,
+            /*saddle_handoff_needs_ci_oracle=*/false),
+        candidate_idx);
 }
 
 TEST(GPNEBTest, OieSaddleForceConfirmationWaitsForConvergenceScale)
@@ -2609,8 +2595,8 @@ TEST(GPNEBTest, OciHandoffCertificateTargetsRequireSessionOwnership)
               (std::vector<int>{1, 3}));
 
     for (const int image_idx: {1, 3}) {
-        session.recordCurrentChainCertificate(
-            image_idx, path.image(image_idx).positions);
+        session.recordCurrentChainCertificate(image_idx,
+                                              path.image(image_idx).positions);
     }
     EXPECT_TRUE(gpr::neb::detail::selectOciHandoffCertificateOracleTargets(
                     /*ci_idx=*/2, path, session)
@@ -2794,8 +2780,8 @@ TEST(GPNEBTest, OieAdjacentMepRecoverySelectsLargestExactResidual)
     path.image(1).gradient << 0.0, 0.12;
     path.image(3).gradient << 0.0, 0.21;
 
-    EXPECT_NEAR(gpr::neb::detail::ciPerpendicularForceResidual(path, 1),
-                0.12, 1e-15);
+    EXPECT_NEAR(gpr::neb::detail::ciPerpendicularForceResidual(path, 1), 0.12,
+                1e-15);
     EXPECT_EQ(
         gpr::neb::detail::selectLargestFailingCiAdjacentPerpendicularForce(
             path, /*ci_idx=*/2, /*force_tol=*/0.05),
@@ -2824,7 +2810,7 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
     EXPECT_EQ(
         gpr::neb::detail::selectLargestFailingCiAdjacentPerpendicularForce(
             path, /*ci_idx=*/2, /*force_tol=*/0.051),
-              -1);
+        -1);
 }
 
 TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
@@ -2923,18 +2909,16 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryPreemptsLocalFixedImageLease)
     local_lease.retain_climbing_marker = true;
     local_lease.model_growth_required = true;
 
-    const auto preempted =
-        gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
-            local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/2,
-            /*adjacent_recovery_target_idx=*/1);
+    const auto preempted = gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
+        local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/2,
+        /*adjacent_recovery_target_idx=*/1);
     EXPECT_EQ(preempted.image_index, -1);
     EXPECT_FALSE(preempted.retain_climbing_marker);
     EXPECT_FALSE(preempted.model_growth_required);
 
-    const auto retained =
-        gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
-            local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/3,
-            /*adjacent_recovery_target_idx=*/2);
+    const auto retained = gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
+        local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/3,
+        /*adjacent_recovery_target_idx=*/2);
     EXPECT_EQ(retained.image_index, 2);
     EXPECT_TRUE(retained.retain_climbing_marker);
     EXPECT_TRUE(retained.model_growth_required);
@@ -2950,8 +2934,8 @@ TEST(GPNEBTest, MeasuredResidualStepAcceptsCertifiedStrictDescent)
     trial_force << -1.0;
 
     const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
-        source_position, source_force, /*source_residual=*/1.0,
-        trial_position, trial_force, /*trial_residual=*/0.5,
+        source_position, source_force, /*source_residual=*/1.0, trial_position,
+        trial_force, /*trial_residual=*/0.5,
         /*trial_certificate=*/true);
 
     EXPECT_EQ(assessment.action,
@@ -2969,8 +2953,8 @@ TEST(GPNEBTest, MeasuredResidualStepBacktracksOvershootByForceSecant)
     trial_force << -1.0;
 
     const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
-        source_position, source_force, /*source_residual=*/1.0,
-        trial_position, trial_force, /*trial_residual=*/1.5,
+        source_position, source_force, /*source_residual=*/1.0, trial_position,
+        trial_force, /*trial_residual=*/1.5,
         /*trial_certificate=*/true);
 
     EXPECT_EQ(assessment.action,
@@ -2989,8 +2973,8 @@ TEST(GPNEBTest, MeasuredResidualStepRequiresCertificateForAcceptance)
     trial_force << -1.0;
 
     const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
-        source_position, source_force, /*source_residual=*/1.0,
-        trial_position, trial_force, /*trial_residual=*/0.5,
+        source_position, source_force, /*source_residual=*/1.0, trial_position,
+        trial_force, /*trial_residual=*/0.5,
         /*trial_certificate=*/false);
 
     EXPECT_EQ(assessment.action,
@@ -3009,8 +2993,8 @@ TEST(GPNEBTest, MeasuredResidualStepRejectsNonsecantNonDescent)
     trial_force << -0.5;
 
     const auto assessment = gpr::neb::detail::assessMeasuredResidualStep(
-        source_position, source_force, /*source_residual=*/1.0,
-        trial_position, trial_force, /*trial_residual=*/1.1,
+        source_position, source_force, /*source_residual=*/1.0, trial_position,
+        trial_force, /*trial_residual=*/1.1,
         /*trial_certificate=*/true);
 
     EXPECT_EQ(assessment.action,
@@ -3049,17 +3033,16 @@ TEST(GPNEBTest, AdjacentMepRecoveryCommitsOnlyCertifiedMeasuredTrial)
 
     Eigen::VectorXd trial_gradient(2);
     trial_gradient << 0.0, -0.1;
-    const auto assessment = recovery.assessPendingTrial(
-        path, /*trial_energy=*/0.5, trial_gradient,
-        /*energy_force_tol=*/0.05);
+    const auto assessment =
+        recovery.assessPendingTrial(path, /*trial_energy=*/0.5, trial_gradient,
+                                    /*energy_force_tol=*/0.05);
     EXPECT_EQ(assessment.step.action,
               gpr::neb::detail::MeasuredResidualStepAction::Accept);
     EXPECT_TRUE(assessment.saddle_energy_certificate);
     EXPECT_LT(assessment.residual, recovery.sourceResidual());
 
-    ASSERT_TRUE(
-        recovery.commitPendingTrial(path, /*trial_energy=*/0.5,
-                                    trial_gradient));
+    ASSERT_TRUE(recovery.commitPendingTrial(path, /*trial_energy=*/0.5,
+                                            trial_gradient));
     EXPECT_TRUE(path.image(1).positions.isApprox(trial_position, 0.0));
     EXPECT_DOUBLE_EQ(path.image(1).energy, 0.5);
     EXPECT_TRUE(path.image(1).gradient.isApprox(trial_gradient, 0.0));
@@ -3089,9 +3072,9 @@ TEST(GPNEBTest, AdjacentMepRecoveryRetainsAcceptedCurvatureForSameTarget)
 
     Eigen::VectorXd trial_gradient(2);
     trial_gradient << 0.0, -0.1;
-    const auto assessment = recovery.assessPendingTrial(
-        path, /*trial_energy=*/0.5, trial_gradient,
-        /*energy_force_tol=*/0.05);
+    const auto assessment =
+        recovery.assessPendingTrial(path, /*trial_energy=*/0.5, trial_gradient,
+                                    /*energy_force_tol=*/0.05);
     ASSERT_EQ(assessment.step.action,
               gpr::neb::detail::MeasuredResidualStepAction::Accept);
     ASSERT_TRUE(recovery.commitPendingTrial(path, /*trial_energy=*/0.5,
@@ -3129,9 +3112,9 @@ TEST(GPNEBTest, AdjacentMepRecoveryRetainsRejectedTrialCurvature)
 
     Eigen::VectorXd trial_gradient(3);
     trial_gradient << 0.0, -0.5, -1.2;
-    const auto assessment = recovery.observePendingTrial(
-        path, /*trial_energy=*/0.5, trial_gradient,
-        /*energy_force_tol=*/0.05);
+    const auto assessment =
+        recovery.observePendingTrial(path, /*trial_energy=*/0.5, trial_gradient,
+                                     /*energy_force_tol=*/0.05);
     ASSERT_EQ(assessment.step.action,
               gpr::neb::detail::MeasuredResidualStepAction::Reject);
     recovery.clearPendingTrial();
@@ -3582,20 +3565,18 @@ TEST(GPNEBTest, MmfHandoffTrapUsesAdaptiveThreshold)
 
 TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
 {
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
-            /*handoff_outer_iter=*/2, /*hook_outer_iter=*/2,
-            /*gp_force=*/0.355753, /*oracle_force=*/1.30934,
-            /*handoff_threshold=*/0.398152));
+    EXPECT_FALSE(gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
+        /*handoff_outer_iter=*/2, /*hook_outer_iter=*/2,
+        /*gp_force=*/0.355753, /*oracle_force=*/1.30934,
+        /*handoff_threshold=*/0.398152));
     EXPECT_TRUE(gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
         /*handoff_outer_iter=*/2, /*hook_outer_iter=*/3,
         /*gp_force=*/0.355753, /*oracle_force=*/1.30934,
         /*handoff_threshold=*/0.398152));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
-            /*handoff_outer_iter=*/2, /*hook_outer_iter=*/3,
-            /*gp_force=*/0.5, /*oracle_force=*/1.30934,
-            /*handoff_threshold=*/0.398152));
+    EXPECT_FALSE(gpr::neb::detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
+        /*handoff_outer_iter=*/2, /*hook_outer_iter=*/3,
+        /*gp_force=*/0.5, /*oracle_force=*/1.30934,
+        /*handoff_threshold=*/0.398152));
 }
 
 TEST(GPNEBTest, CurrentCiHandoffPredictionSurvivesUntilComparableHook)
@@ -3783,9 +3764,8 @@ TEST(GPNEBTest, MeasuredSecantBacktrackFindsInteriorForceRoot)
     source_force << 1.0;
     trial_force << -3.0;
 
-    const auto fraction =
-        gpr::neb::detail::measuredSecantBacktrackFraction(
-            source_position, source_force, trial_position, trial_force);
+    const auto fraction = gpr::neb::detail::measuredSecantBacktrackFraction(
+        source_position, source_force, trial_position, trial_force);
 
     ASSERT_TRUE(fraction.has_value());
     EXPECT_DOUBLE_EQ(*fraction, 0.25);
@@ -3801,8 +3781,7 @@ TEST(GPNEBTest, MeasuredSecantBacktrackRequiresInteriorForceRoot)
     trial_force << 0.5;
 
     EXPECT_FALSE(gpr::neb::detail::measuredSecantBacktrackFraction(
-                     source_position, source_force, trial_position,
-                     trial_force)
+                     source_position, source_force, trial_position, trial_force)
                      .has_value());
 }
 
@@ -3817,8 +3796,8 @@ TEST(GPNEBTest, MeasuredRecoveryStateLearnsPerImageCurvature)
     current_force << -1.0;
 
     EXPECT_TRUE(state.observeAcceptedStep(
-        /*image_index=*/2, previous_position, previous_force,
-        current_position, current_force));
+        /*image_index=*/2, previous_position, previous_force, current_position,
+        current_force));
     EXPECT_DOUBLE_EQ(state.inverseCurvature(/*image_index=*/2,
                                             /*fallback=*/0.01),
                      0.5);
@@ -3838,8 +3817,8 @@ TEST(GPNEBTest, MeasuredBandCommitPreservesOracleState)
     candidate.image(1).gradient(0) = -0.5;
     candidate.image(1).evaluated = true;
 
-    ASSERT_TRUE(gpr::neb::detail::commitMeasuredBandCandidate(accepted,
-                                                               candidate));
+    ASSERT_TRUE(
+        gpr::neb::detail::commitMeasuredBandCandidate(accepted, candidate));
     EXPECT_DOUBLE_EQ(accepted.image(1).positions(0), 1.25);
     EXPECT_DOUBLE_EQ(accepted.image(1).energy, 3.5);
     EXPECT_DOUBLE_EQ(accepted.image(1).gradient(0), -0.5);
@@ -3955,28 +3934,28 @@ TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)
 
     OieLowerBarrierEvidence evidence;
     EXPECT_EQ(selectOieLowerBarrierAction(
-        /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+                  /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
+                  /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
               OieLowerBarrierAction::RestoreCertifiedBest);
 
     evidence.true_pes_local_max = true;
     EXPECT_EQ(selectOieLowerBarrierAction(
-        /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+                  /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
+                  /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
               OieLowerBarrierAction::CompleteCurrentCertificate);
 
     evidence.adjacent_mep_checked = true;
     evidence.adjacent_mep = true;
     EXPECT_EQ(selectOieLowerBarrierAction(
-        /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
-        /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
+                  /*have_best=*/true, /*best_ci=*/5, /*best_barrier=*/2.17,
+                  /*best_force=*/0.9, /*current_barrier=*/0.53, evidence),
               OieLowerBarrierAction::KeepCurrent);
 
     evidence = {};
     evidence.second_order = true;
     EXPECT_EQ(selectOieLowerBarrierAction(
-        /*have_best=*/true, /*best_ci=*/10, /*best_barrier=*/5.28,
-        /*best_force=*/8.0, /*current_barrier=*/0.33, evidence),
+                  /*have_best=*/true, /*best_ci=*/10, /*best_barrier=*/5.28,
+                  /*best_force=*/8.0, /*current_barrier=*/0.33, evidence),
               OieLowerBarrierAction::KeepCurrent);
 }
 
@@ -4003,9 +3982,9 @@ TEST(GPNEBTest, LowerBarrierActionsHaveStableDiagnosticNames)
     EXPECT_STREQ(oieLowerBarrierActionName(
                      OieLowerBarrierAction::CompleteCurrentCertificate),
                  "complete_certificate");
-    EXPECT_STREQ(oieLowerBarrierActionName(
-                     OieLowerBarrierAction::RestoreCertifiedBest),
-                 "restore_best");
+    EXPECT_STREQ(
+        oieLowerBarrierActionName(OieLowerBarrierAction::RestoreCertifiedBest),
+        "restore_best");
 }
 
 TEST(GPNEBTest, ActiveOieRestartPrefersFreshDriftClimbOnce)
@@ -4171,8 +4150,9 @@ TEST(GPNEBTest, EnergyCertifiedHookRejectCanRethreadPath)
 
 TEST(GPNEBTest, RejectedOieHookConvergenceSkipsNextInnerRelaxation)
 {
-    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
-        /*hook_converged=*/true, /*hook_certified=*/false));
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
+            /*hook_converged=*/true, /*hook_certified=*/false));
     EXPECT_FALSE(
         gpr::neb::detail::shouldSkipOieInnerAfterRejectedHookConvergence(
             /*hook_converged=*/true, /*hook_certified=*/true));
@@ -4997,15 +4977,13 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesForceRmsDirectly)
     config.oracle_energy_noise_rms = &energy_noise_rms;
     config.oracle_force_noise_rms = &force_noise_rms;
 
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, force_noise_rms));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     std::hypot(config.conv_tol, force_noise_rms));
     EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     energy_noise_rms = 0.02;
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, force_noise_rms));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     std::hypot(config.conv_tol, force_noise_rms));
 
     force_noise_rms = std::numeric_limits<double>::infinity();
     energy_noise_rms = 0.001;
@@ -5297,12 +5275,11 @@ TEST(GPNEBTest, OieOraclePlannerSelectsInformativePsBaxActionGeometry)
     const gpr::neb::detail::ProposalAcquisitionTarget no_rejected;
     const gpr::neb::detail::OieOracleTargetPlanner planner(
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/false,
-        /*ci_idx=*/-1, evaluated, observed_current,
-        posterior_certified_current, variances);
+        /*ci_idx=*/-1, evaluated, observed_current, posterior_certified_current,
+        variances);
     const auto fallback = planner.selectPriorityTarget(
         no_rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
-    ASSERT_EQ(fallback.arm,
-              gpr::neb::detail::OieOracleSelectionArm::Variance);
+    ASSERT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
 
     gpr::neb::detail::ProposalAcquisitionTarget action_target;
     action_target.image_index = 2;
@@ -5312,8 +5289,7 @@ TEST(GPNEBTest, OieOraclePlannerSelectsInformativePsBaxActionGeometry)
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_EQ(selected.image_index, 2);
-    EXPECT_EQ(selected.arm,
-              gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_TRUE(selected.requires_force_quality);
 
     const auto below_noise = planner.selectPosteriorActionTarget(
@@ -5341,26 +5317,21 @@ TEST(GPNEBTest, OieSelectionClassifiesPosteriorAcquisitionContext)
 {
     using Arm = gpr::neb::detail::OieOracleSelectionArm;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
-            Arm::Variance));
-    EXPECT_TRUE(
-        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
-            Arm::FirstUnobserved));
+    EXPECT_TRUE(gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+        Arm::Variance));
+    EXPECT_TRUE(gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+        Arm::FirstUnobserved));
     EXPECT_TRUE(
         gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(Arm::TPE));
     EXPECT_TRUE(
         gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(Arm::PSBAX));
 
-    EXPECT_FALSE(
-        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
-            Arm::ActivationPriority));
-    EXPECT_FALSE(
-        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
-            Arm::RejectedProposal));
-    EXPECT_FALSE(
-        gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
-            Arm::CurrentChainPriority));
+    EXPECT_FALSE(gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+        Arm::ActivationPriority));
+    EXPECT_FALSE(gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+        Arm::RejectedProposal));
+    EXPECT_FALSE(gpr::neb::detail::oieSelectionArmUsesPosteriorAcquisition(
+        Arm::CurrentChainPriority));
 }
 
 TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
@@ -5371,13 +5342,11 @@ TEST(GPNEBTest, OieInnerBypassRequiresQuietCertifiedHandoff)
     state.planned_current_chain_or_ci = true;
     state.soft_quiet_blocked_after_reject = true;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 
     state.soft_quiet_blocked_after_reject = false;
     state.trusted_recovery_active = true;
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
 TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
@@ -5388,22 +5357,18 @@ TEST(GPNEBTest, OieInnerBypassBlocksPosteriorWorkAndReplays)
     state.planned_current_chain_or_ci = true;
     state.trusted_recovery_active = true;
 
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
 
     state.rejected_seed_replay = true;
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 
     state.rejected_seed_replay = false;
     state.planned_current_chain_or_ci = false;
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 
     state.planned_current_chain_or_ci = true;
     state.handoff_data_ready = false;
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
 TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
@@ -5417,12 +5382,10 @@ TEST(GPNEBTest, OieInnerBypassRequiresForceWithinHandoffThreshold)
     state.ci_force = 2.53433;
     state.handoff_force_threshold = 0.894799;
 
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 
     state.ci_force = 0.812;
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
 }
 
 TEST(GPNEBTest, ExactSaddleStencilWaitsForAdaptiveForceThreshold)
@@ -5434,16 +5397,12 @@ TEST(GPNEBTest, ExactSaddleStencilWaitsForAdaptiveForceThreshold)
     state.planned_current_chain_or_ci = true;
     state.ci_force = 2.53433;
 
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
     state.handoff_force_threshold = 0.894799;
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
     state.ci_force = 0.812;
-    EXPECT_TRUE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
+    EXPECT_TRUE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 0));
+    EXPECT_FALSE(gpr::neb::detail::shouldBypassOieInnerForHandoff(state, 1));
 }
 
 TEST(GPNEBTest, AdaptiveSo3PolicyUsesCurrentChainForceQualityContext)
@@ -5534,14 +5493,14 @@ TEST(GPNEBTest, AdaptiveSo3PolicyCalibratesPosteriorForceNoise)
 
 TEST(GPNEBTest, ForceComponentRmsConvertsToSelectedConvergenceNorm)
 {
-    EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
-                         0.01, /*degrees_of_freedom=*/25,
-                         ConvergenceNormType::L2_NORM),
-                     0.05);
-    EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
-                         0.01, /*degrees_of_freedom=*/48,
-                         ConvergenceNormType::LINF_NORM),
-                     0.01);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::forceComponentRmsForNorm(0.01, /*degrees_of_freedom=*/25,
+                                           ConvergenceNormType::L2_NORM),
+        0.05);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::forceComponentRmsForNorm(0.01, /*degrees_of_freedom=*/48,
+                                           ConvergenceNormType::LINF_NORM),
+        0.01);
     EXPECT_DOUBLE_EQ(gpr::neb::forceComponentRmsForNorm(
                          0.01, /*degrees_of_freedom=*/48,
                          ConvergenceNormType::MAX_FORCE_ON_ATOM),
@@ -5610,8 +5569,8 @@ TEST(GPNEBTest, OracleSurfaceCheckpointPublishesCurrentPathGeometry)
             ++publications;
         };
 
-    EXPECT_TRUE(gpr::neb::detail::publishOracleSessionPathCheckpoint(
-        config, path));
+    EXPECT_TRUE(
+        gpr::neb::detail::publishOracleSessionPathCheckpoint(config, path));
     ASSERT_EQ(publications, 1);
     EXPECT_EQ(checkpoint.focal_image_index, 2);
     ASSERT_EQ(checkpoint.positions.rows(), path.numImages());
@@ -5633,14 +5592,12 @@ TEST(GPNEBTest, OracleSurfaceBootstrapSeedsFocalNebStencil)
 
     std::vector<int> evaluated_images;
     std::vector<gpr::neb::NEBOracleEvaluationContext> contexts;
-    gpr::neb::NEBOracle oracle =
-        [&](const Eigen::VectorXd& positions) {
-            const int image = static_cast<int>(positions(0));
-            evaluated_images.push_back(image);
-            return std::make_pair(
-                100.0 + image,
-                Eigen::VectorXd::Constant(positions.size(), -image));
-        };
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& positions) {
+        const int image = static_cast<int>(positions(0));
+        evaluated_images.push_back(image);
+        return std::make_pair(
+            100.0 + image, Eigen::VectorXd::Constant(positions.size(), -image));
+    };
     gpr::neb::ActiveLearningSession session;
 
     const int calls = gpr::neb::detail::bootstrapOracleSessionFromCheckpoint(
@@ -5678,14 +5635,12 @@ TEST(GPNEBTest, OracleSurfaceBootstrapCanSeedFullMeasuredPath)
 
     std::vector<int> evaluated_images;
     std::vector<gpr::neb::NEBOracleEvaluationContext> contexts;
-    gpr::neb::NEBOracle oracle =
-        [&](const Eigen::VectorXd& positions) {
-            const int image = static_cast<int>(positions(0));
-            evaluated_images.push_back(image);
-            return std::make_pair(
-                100.0 + image,
-                Eigen::VectorXd::Constant(positions.size(), -image));
-        };
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& positions) {
+        const int image = static_cast<int>(positions(0));
+        evaluated_images.push_back(image);
+        return std::make_pair(
+            100.0 + image, Eigen::VectorXd::Constant(positions.size(), -image));
+    };
     gpr::neb::ActiveLearningSession session;
 
     const int calls = gpr::neb::detail::bootstrapOracleSessionFromCheckpoint(
@@ -5693,8 +5648,7 @@ TEST(GPNEBTest, OracleSurfaceBootstrapCanSeedFullMeasuredPath)
         [&](const gpr::neb::NEBOracleEvaluationContext& context) {
             if (context.image_index >= 0) contexts.push_back(context);
         },
-        session,
-        gpr::neb::detail::OracleSessionBootstrapScope::FullPath);
+        session, gpr::neb::detail::OracleSessionBootstrapScope::FullPath);
 
     EXPECT_EQ(calls, 7);
     EXPECT_EQ(evaluated_images, (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
@@ -5733,15 +5687,13 @@ TEST(GPNEBTest, OracleTransitionRefinesCertifiedFocalStencilFirst)
     gpr::neb::GPNEBConfig config;
     config.oracle_transition_focal_image = 2;
 
-    EXPECT_TRUE(gpr::neb::detail::
-                    activateOracleTransitionFocalClimbingImage(
-                        config, path, session, /*outer_iteration=*/0));
+    EXPECT_TRUE(gpr::neb::detail::activateOracleTransitionFocalClimbingImage(
+        config, path, session, /*outer_iteration=*/0));
     for (int image = 0; image < path.numImages(); ++image) {
         EXPECT_EQ(path.image(image).is_climbing, image == 2);
     }
-    EXPECT_FALSE(gpr::neb::detail::
-                     activateOracleTransitionFocalClimbingImage(
-                         config, path, session, /*outer_iteration=*/1));
+    EXPECT_FALSE(gpr::neb::detail::activateOracleTransitionFocalClimbingImage(
+        config, path, session, /*outer_iteration=*/1));
 }
 
 TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
@@ -5787,20 +5739,18 @@ TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
 
     path.image(1).energy = 20.0;
     std::vector<double> posterior_variance(path.numImages(), 0.01);
-    const auto activation =
-        gpr::neb::detail::updateOieClimbingImageActivation(
-            config, path, /*ci_active=*/true, /*outer=*/0,
-            /*current_true_force=*/1.0, /*f0=*/2.0,
-            /*ci_candidate_variance=*/posterior_variance[1],
-            posterior_variance, /*confidence_width=*/1.0,
-            /*variance_ceiling=*/1.0, /*certified_ci_idx=*/2);
+    const auto activation = gpr::neb::detail::updateOieClimbingImageActivation(
+        config, path, /*ci_active=*/true, /*outer=*/0,
+        /*current_true_force=*/1.0, /*f0=*/2.0,
+        /*ci_candidate_variance=*/posterior_variance[1], posterior_variance,
+        /*confidence_width=*/1.0,
+        /*variance_ceiling=*/1.0, /*certified_ci_idx=*/2);
     EXPECT_TRUE(activation.ci_active);
     EXPECT_EQ(activation.ci_idx, 2);
     EXPECT_TRUE(path.image(2).is_climbing);
 }
 
-TEST(GPNEBTest,
-     AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
+TEST(GPNEBTest, AdaptiveSo3SessionKeepsRawSurfaceWhileRecoveryOutrunsScatter)
 {
     using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
     gpr::neb::AdaptiveSo3SessionPolicy session(
@@ -5829,8 +5779,7 @@ TEST(GPNEBTest,
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::Raw);
 }
 
-TEST(GPNEBTest,
-     AdaptiveSo3SessionReprobesWhenRecoveryFallsInsideScatter)
+TEST(GPNEBTest, AdaptiveSo3SessionReprobesWhenRecoveryFallsInsideScatter)
 {
     using EvaluationMode = gpr::neb::AdaptiveSo3EvaluationMode;
     gpr::neb::AdaptiveSo3SessionPolicy session(
@@ -5870,12 +5819,11 @@ TEST(GPNEBTest, OracleForceProgressComparesRepeatedExactImageForces)
 {
     gpr::neb::OracleForceProgressTracker tracker(/*n_images=*/4);
 
-    EXPECT_FALSE(tracker.observe(/*image_index=*/1, /*force_norm=*/2.0)
-                     .has_value());
-    EXPECT_FALSE(tracker.observe(/*image_index=*/2, /*force_norm=*/4.0)
-                     .has_value());
-    const auto outcome =
-        tracker.observe(/*image_index=*/1, /*force_norm=*/0.5);
+    EXPECT_FALSE(
+        tracker.observe(/*image_index=*/1, /*force_norm=*/2.0).has_value());
+    EXPECT_FALSE(
+        tracker.observe(/*image_index=*/2, /*force_norm=*/4.0).has_value());
+    const auto outcome = tracker.observe(/*image_index=*/1, /*force_norm=*/0.5);
 
     ASSERT_TRUE(outcome.has_value());
     EXPECT_EQ(outcome->image_index, 1);
@@ -5901,7 +5849,8 @@ TEST(GPNEBTest, AdaptiveSo3PolicyDetectsNearLinearEndpointGeometry)
     auto positions = [](std::initializer_list<double> values) {
         Eigen::VectorXd out(static_cast<Eigen::Index>(values.size()));
         Eigen::Index i = 0;
-        for (double value : values) out(i++) = value;
+        for (double value: values)
+            out(i++) = value;
         return out;
     };
 
@@ -5924,17 +5873,17 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
     EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
                      gpr::neb::detail::OieOracleSelectionArm::TPE),
                  "tpe");
-    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
-                     gpr::neb::detail::OieOracleSelectionArm::
-                         CurrentChainPriority),
-                 "current_chain");
+    EXPECT_STREQ(
+        gpr::neb::detail::oieOracleSelectionArmName(
+            gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority),
+        "current_chain");
     EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
                      gpr::neb::detail::OieOracleSelectionArm::None),
                  "none");
-    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
-                     gpr::neb::detail::OieOracleSelectionArm::
-                         RecoveryModelGrowth),
-                 "recovery_growth");
+    EXPECT_STREQ(
+        gpr::neb::detail::oieOracleSelectionArmName(
+            gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth),
+        "recovery_growth");
 }
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
@@ -6107,8 +6056,8 @@ TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
 
     const gpr::neb::detail::OieOracleTargetPlanner planner(
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
-        /*ci_idx=*/2, evaluated, observed_current,
-        posterior_certified_current, variances,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances,
         /*acquisition_noise_floor=*/0.0,
         /*local_recovery_image=*/2);
     const auto fallback = planner.selectPriorityTarget(
@@ -6214,8 +6163,7 @@ TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
 
     std::vector<char> active_images;
     anchor.applyActiveImageMask(active_images, path.numImages());
-    ASSERT_EQ(active_images.size(),
-              static_cast<std::size_t>(path.numImages()));
+    ASSERT_EQ(active_images.size(), static_cast<std::size_t>(path.numImages()));
     EXPECT_EQ(active_images[1], 0);
     EXPECT_EQ(active_images[2], 0);
     EXPECT_EQ(active_images[3], 0);
@@ -6355,8 +6303,8 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
 
 TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
 {
-    using gpr::neb::detail::shouldAcquireOieOwnerModelGrowth;
     using gpr::neb::detail::oieLocalRecoverySuppressesReplaceableWork;
+    using gpr::neb::detail::shouldAcquireOieOwnerModelGrowth;
 
     EXPECT_TRUE(shouldAcquireOieOwnerModelGrowth(
         /*model_growth_required=*/true));
@@ -6392,8 +6340,7 @@ TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
 
     EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm,
-              gpr::neb::detail::OieOracleSelectionArm::Variance);
+    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
 }
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
@@ -6458,9 +6405,8 @@ TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
         gpr::neb::detail::OieAcceptedDriftTarget{
             /*image_index=*/2,
             gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary});
-    ASSERT_EQ(
-        fallback.arm,
-        gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
 
     gpr::neb::detail::ProposalAcquisitionTarget action_target;
     action_target.image_index = 3;
@@ -6470,8 +6416,7 @@ TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_EQ(selected.image_index, 3);
-    EXPECT_EQ(selected.arm,
-              gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
 
     const auto tpe = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/3,
@@ -7218,10 +7163,9 @@ TEST(GPNEBTest, BandProposalUsesUnobservedTpePreference)
              }},
         };
 
-    const auto target =
-        gpr::neb::detail::selectUnobservedBandProposalTarget(
-            proposed, /*preferred_image=*/1, support_metrics,
-            [](int, const Eigen::VectorXd&) { return false; });
+    const auto target = gpr::neb::detail::selectUnobservedBandProposalTarget(
+        proposed, /*preferred_image=*/1, support_metrics,
+        [](int, const Eigen::VectorXd&) { return false; });
 
     ASSERT_TRUE(target);
     EXPECT_EQ(target.image_index, 1);
@@ -7242,12 +7186,11 @@ TEST(GPNEBTest, BandProposalFallsBackWhenTpePreferenceIsObserved)
              }},
         };
 
-    const auto target =
-        gpr::neb::detail::selectUnobservedBandProposalTarget(
-            proposed, /*preferred_image=*/1, support_metrics,
-            [](int image_index, const Eigen::VectorXd&) {
-                return image_index == 1;
-            });
+    const auto target = gpr::neb::detail::selectUnobservedBandProposalTarget(
+        proposed, /*preferred_image=*/1, support_metrics,
+        [](int image_index, const Eigen::VectorXd&) {
+            return image_index == 1;
+        });
 
     ASSERT_TRUE(target);
     EXPECT_EQ(target.image_index, 3);
@@ -7426,7 +7369,7 @@ TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)
     EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16,
                                           /*ci_posterior_confident=*/false));
     EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16,
-                                         /*ci_posterior_confident=*/true));
+                                          /*ci_posterior_confident=*/true));
     controller.initBaseline(4.0);
     EXPECT_FALSE(controller.shouldTrigger(1.0, true, 4, 16,
                                           /*ci_posterior_confident=*/false));
@@ -7535,10 +7478,10 @@ TEST(OCINEBControllerTest, DimerSaddleSummaryIgnoresNonstationaryBandSpike)
     result.path = std::make_unique<gpr::neb::NEBPath>(initial, final_state, 4);
 
     const std::vector<double> energies = {
-        -31.4652099609375, -31.43153082804298, -31.43949027989279,
+        -31.4652099609375,   -31.43153082804298,  -31.43949027989279,
         -31.012542724609375, -30.384714126586914, -32.753726959228516};
-    const std::vector<double> gradients = {0.0, 0.2, 0.1, 0.0428132, 2.881,
-                                           0.0};
+    const std::vector<double> gradients = {0.0,       0.2,   0.1,
+                                           0.0428132, 2.881, 0.0};
     for (int i = 0; i < result.path->numImages(); ++i) {
         auto& image = result.path->image(i);
         image.energy = energies[static_cast<std::size_t>(i)];
@@ -7578,21 +7521,19 @@ TEST(OCINEBControllerTest, MmfBurstAcceptanceRequiresSecondOrderEvidence)
         MMFStatus::Skipped, true, false,
         std::numeric_limits<double>::infinity()));
     // Recovery force + strictly negative finite min-mode curvature accepts.
-    EXPECT_TRUE(
-        mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true, false,
-                                         -1e-6));
-    EXPECT_TRUE(
-        mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true, false,
-                                         -0.5));
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true,
+                                                 false, -1e-6));
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, true,
+                                                 false, -0.5));
     // Angle-certified Helped accepts without a separate force gate.
-    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
-        MMFStatus::Helped, false, true, -0.1));
+    EXPECT_TRUE(
+        mmfBurstConvergedAfterAcceptance(MMFStatus::Helped, false, true, -0.1));
     EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
         MMFStatus::Helped, false, true,
         std::numeric_limits<double>::quiet_NaN()));
     // Neither force nor angle: reject.
-    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
-        MMFStatus::Skipped, false, false, -1.0));
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(MMFStatus::Skipped, false,
+                                                  false, -1.0));
 }
 
 TEST(OCINEBControllerTest,
@@ -7702,9 +7643,8 @@ TEST(OCINEBControllerTest, RecoveryReusesOracleCertifiedDimerPhase)
     phase.energy = -1.25;
     phase.oracle_certified = true;
 
-    const auto evidence =
-        gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
-            phase, /*energy_zero=*/-90.0, /*expected_dimension=*/3);
+    const auto evidence = gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
+        phase, /*energy_zero=*/-90.0, /*expected_dimension=*/3);
     EXPECT_TRUE(evidence.oracle_certified);
     EXPECT_DOUBLE_EQ(evidence.energy, -91.25);
     ASSERT_EQ(evidence.gradient.size(), 3);
@@ -7713,15 +7653,15 @@ TEST(OCINEBControllerTest, RecoveryReusesOracleCertifiedDimerPhase)
     EXPECT_DOUBLE_EQ(evidence.gradient(2), 3.0);
 
     phase.oracle_certified = false;
-    EXPECT_FALSE(gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
-                     phase, -90.0, 3)
-                     .oracle_certified);
+    EXPECT_FALSE(
+        gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(phase, -90.0, 3)
+            .oracle_certified);
 
     phase.oracle_certified = true;
     phase.gradient.resize(1, 2);
-    EXPECT_FALSE(gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(
-                     phase, -90.0, 3)
-                     .oracle_certified);
+    EXPECT_FALSE(
+        gpr::neb::detail::recordedMmfRecoveryPhaseEvidence(phase, -90.0, 3)
+            .oracle_certified);
 }
 
 TEST(OCINEBControllerTest,
@@ -7867,8 +7807,7 @@ TEST(OCINEBControllerTest, RecoverySelectionStatsExplainRejectedImprovers)
                   /*acceptance_force_threshold=*/0.2,
                   /*keep_force_improving_burst=*/false,
                   /*reference_saddle_energy=*/0.3,
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
-                  &stats),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1, &stats),
               -1);
     EXPECT_EQ(stats.negative_curvature_candidates, 3);
     EXPECT_EQ(stats.force_improving_candidates, 2);
@@ -7896,8 +7835,7 @@ TEST(OCINEBControllerTest,
                   /*keep_force_improving_burst=*/false,
                   /*reference_saddle_energy=*/
                   std::numeric_limits<double>::quiet_NaN(),
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
-                  &stats,
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1, &stats,
                   /*allow_directional_out_of_trust_recovery=*/true),
               0);
     EXPECT_EQ(stats.negative_curvature_candidates, 2);
@@ -7919,16 +7857,18 @@ TEST(OCINEBControllerTest, RecoveryUsesLocalPathSpacingAsTrustRadius)
                          /*configured_cap=*/0.0,
                          /*left_spacing=*/0.2, /*right_spacing=*/0.3),
                      0.2);
-    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
-                         /*configured_cap=*/0.0,
-                         /*left_spacing=*/std::numeric_limits<double>::infinity(),
-                         /*right_spacing=*/0.3),
-                     0.3);
-    EXPECT_DOUBLE_EQ(effectiveMmfRecoveryDisplacementCap(
-                         /*configured_cap=*/0.0,
-                         /*left_spacing=*/std::numeric_limits<double>::infinity(),
-                         /*right_spacing=*/std::numeric_limits<double>::quiet_NaN()),
-                     0.0);
+    EXPECT_DOUBLE_EQ(
+        effectiveMmfRecoveryDisplacementCap(
+            /*configured_cap=*/0.0,
+            /*left_spacing=*/std::numeric_limits<double>::infinity(),
+            /*right_spacing=*/0.3),
+        0.3);
+    EXPECT_DOUBLE_EQ(
+        effectiveMmfRecoveryDisplacementCap(
+            /*configured_cap=*/0.0,
+            /*left_spacing=*/std::numeric_limits<double>::infinity(),
+            /*right_spacing=*/std::numeric_limits<double>::quiet_NaN()),
+        0.0);
 }
 
 TEST(OCINEBControllerTest, RecoveryPhaseSelectorFiltersBeforeResidualRanking)
@@ -8079,8 +8019,7 @@ TEST(OCINEBControllerTest,
                   /*acceptance_force_threshold=*/1.33508,
                   /*keep_force_improving_burst=*/true,
                   /*reference_saddle_energy=*/0.339,
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
-                  &stats),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1, &stats),
               -1);
     EXPECT_EQ(stats.negative_curvature_candidates, 1);
     EXPECT_EQ(stats.force_improving_candidates, 0);
@@ -8096,8 +8035,7 @@ TEST(OCINEBControllerTest,
                   /*acceptance_force_threshold=*/1.33508,
                   /*keep_force_improving_burst=*/true,
                   /*reference_saddle_energy=*/0.339,
-                  /*reactant_energy=*/0.0, /*product_energy=*/0.1,
-                  &stats),
+                  /*reactant_energy=*/0.0, /*product_energy=*/0.1, &stats),
               0);
     EXPECT_EQ(stats.certified_lower_energy_candidates, 1);
     EXPECT_EQ(stats.accepted_candidates, 1);
@@ -8122,8 +8060,7 @@ TEST(OCINEBControllerTest,
               -1);
 }
 
-TEST(OCINEBControllerTest,
-     PathAlignedTrustedShoulderCanRefreshOuterPath)
+TEST(OCINEBControllerTest, PathAlignedTrustedShoulderCanRefreshOuterPath)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/0, /*curvature=*/-0.8, /*recovery_force=*/0.4,
@@ -8215,8 +8152,7 @@ TEST(OCINEBControllerTest,
               -1);
 }
 
-TEST(OCINEBControllerTest,
-     MeasuredPathContinuationRenewsRecoveryTrustCenter)
+TEST(OCINEBControllerTest, MeasuredPathContinuationRenewsRecoveryTrustCenter)
 {
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/2, /*curvature=*/-2.0, /*recovery_force=*/0.8,
@@ -8494,10 +8430,11 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
                          /*baseline_threshold=*/0.2),
                      0.2);
 
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::rejectedMmfBackoffThreshold(
-                         /*current_force=*/2.19376, /*force_tolerance=*/0.0514221,
-                         /*baseline_threshold=*/3.01103),
-                     0.5 * 2.19376);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::rejectedMmfBackoffThreshold(
+            /*current_force=*/2.19376, /*force_tolerance=*/0.0514221,
+            /*baseline_threshold=*/3.01103),
+        0.5 * 2.19376);
 }
 
 TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
@@ -8575,8 +8512,7 @@ TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
     const double F_wall = 24.7;
 
     EXPECT_FALSE(shouldTriggerMmf(cfg, F_near, true, 1, 16,
-                                  /*confident=*/false, 0.0, false, false,
-                                  false,
+                                  /*confident=*/false, 0.0, false, false, false,
                                   gpr::neb::detail::MmfInformationGate::Open,
                                   /*ci_is_energy_maximum=*/true));
     EXPECT_FALSE(shouldTriggerMmf(cfg, F_wall, true, 1, 16, /*confident=*/false,
@@ -8689,8 +8625,7 @@ TEST(OCINEBControllerTest,
         /*current_saddle_stencil_certificate=*/false));
 }
 
-TEST(OCINEBControllerTest,
-     OciSaddleStencilCertificateTracksEveryLivePosition)
+TEST(OCINEBControllerTest, OciSaddleStencilCertificateTracksEveryLivePosition)
 {
     Eigen::VectorXd reactant(1), product(1);
     reactant << 0.0;
@@ -8704,20 +8639,19 @@ TEST(OCINEBControllerTest,
             /*energy=*/static_cast<double>(image_idx),
             Eigen::VectorXd::Zero(path.image(image_idx).positions.size()));
     }
-    EXPECT_TRUE(
-        gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
-            session, path, /*ci_idx=*/2));
+    EXPECT_TRUE(gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
+        session, path, /*ci_idx=*/2));
 
     path.image(1).positions(0) += 0.01;
-    EXPECT_FALSE(
-        gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
-            session, path, /*ci_idx=*/2));
+    EXPECT_FALSE(gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
+        session, path, /*ci_idx=*/2));
 }
 
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
 // Confident CI with surplus force leases; trap leases regardless of threshold.
 // Residuals above the configured convergence tolerance stay lease-eligible;
-// noise/model uncertainty convergence is handled by the GP-NEB tolerance policy.
+// noise/model uncertainty convergence is handled by the GP-NEB tolerance
+// policy.
 TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
 {
     using gpr::neb::detail::shouldTriggerMmf;
@@ -8743,12 +8677,12 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBoundsTheTrigger)
     // Exhausted band information turns the dimer into the remaining
     // true-PES information source, so neither the adaptive threshold nor
     // posterior confidence blocks the burst.
-    EXPECT_TRUE(shouldTriggerMmf(
-        cfg, /*convForce=*/0.5, true, 1, 8, false,
-        /*current_threshold=*/0.36, false, false, false,
-        gpr::neb::detail::MmfInformationGate::Open,
-        /*ci_is_energy_maximum=*/false,
-        /*band_information_exhausted=*/true));
+    EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.5, true, 1, 8, false,
+                                 /*current_threshold=*/0.36, false, false,
+                                 false,
+                                 gpr::neb::detail::MmfInformationGate::Open,
+                                 /*ci_is_energy_maximum=*/false,
+                                 /*band_information_exhausted=*/true));
 
     // Trap path bypasses the adaptive thr bar (no residual-scale magic).
     EXPECT_TRUE(shouldTriggerMmf(cfg, /*convForce=*/0.170828, true, 1, 8, false,
@@ -8894,8 +8828,8 @@ TEST(OCINEBControllerTest, AdaptiveThresholdSeedRequiresLiveThreshold)
     EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(0.0));
     EXPECT_FALSE(
         isMmfAdaptiveThresholdSeeded(std::numeric_limits<double>::infinity()));
-    EXPECT_FALSE(isMmfAdaptiveThresholdSeeded(
-        std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_FALSE(
+        isMmfAdaptiveThresholdSeeded(std::numeric_limits<double>::quiet_NaN()));
     EXPECT_TRUE(isMmfAdaptiveThresholdSeeded(3200.67));
 }
 
@@ -8994,8 +8928,7 @@ TEST(OCINEBControllerTest, MmfRecoveryContinuationKeepsAcceptedSeedGeometry)
                      0.0);
 }
 
-TEST(OCINEBControllerTest,
-     ImmediateRereleaseSkipsTrustedHighResidualHandback)
+TEST(OCINEBControllerTest, ImmediateRereleaseSkipsTrustedHighResidualHandback)
 {
     using gpr::neb::detail::shouldImmediateRereleaseAfterOciRecovery;
 
@@ -9018,8 +8951,7 @@ TEST(OCINEBControllerTest,
         /*force_tolerance=*/0.0514221));
 }
 
-TEST(OCINEBControllerTest,
-     ImmediateRereleaseContinuesCertifiedTrustedRecovery)
+TEST(OCINEBControllerTest, ImmediateRereleaseContinuesCertifiedTrustedRecovery)
 {
     using gpr::neb::detail::shouldImmediateRereleaseAfterOciRecovery;
 
@@ -9082,7 +9014,7 @@ TEST(OCINEBControllerTest, ImmediateRereleaseUsesCurrentBurstOutcome)
     exhausted_retry.recovery_selection_exhausted = true;
     EXPECT_FALSE(shouldImmediateRereleaseAfterOciRecovery(
         exhausted_retry, /*current_threshold=*/2.98429,
-                     /*force_tolerance=*/0.0514221));
+        /*force_tolerance=*/0.0514221));
 }
 
 TEST(OCINEBControllerTest,
@@ -9104,8 +9036,7 @@ TEST(OCINEBControllerTest,
         /*current_saddle_stencil_certificate=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     OuterPathRefreshRenewsMmfAttemptForAcceptedGeometry)
+TEST(OCINEBControllerTest, OuterPathRefreshRenewsMmfAttemptForAcceptedGeometry)
 {
     using gpr::neb::detail::mmfAttemptConsumedAfterRecovery;
 
@@ -9137,8 +9068,8 @@ TEST(OCINEBControllerTest,
 
     int rereleases = 0;
     const auto final_burst = continueImmediateOciRecovery(
-        burst, /*force_tolerance=*/0.0514221,
-        [] { return 5.34571; }, [] { return false; },
+        burst, /*force_tolerance=*/0.0514221, [] { return 5.34571; },
+        [] { return false; },
         [&](const MMFRunResult&, double) {
             MMFRunResult next;
             next.newForce = rereleases == 0 ? 2.20135 : 2.105;
@@ -9168,8 +9099,8 @@ TEST(OCINEBControllerTest, ImmediateRecoveryDriverStopsWithoutBurstProgress)
 
     int rereleases = 0;
     const auto final_burst = continueImmediateOciRecovery(
-        burst, /*force_tolerance=*/0.0514221,
-        [] { return 5.34571; }, [] { return true; },
+        burst, /*force_tolerance=*/0.0514221, [] { return 5.34571; },
+        [] { return true; },
         [&](const MMFRunResult&, double) {
             MMFRunResult next;
             next.newForce = 2.20135;
@@ -9198,9 +9129,8 @@ TEST(OCINEBControllerTest, ImmediateRecoveryChecksSurfaceRestartBeforeRerelease)
     int rereleases = 0;
     EXPECT_THROW(
         continueImmediateOciRecovery(
-            burst, /*force_tolerance=*/0.176808,
-            [] { return 4.82052; }, [] { return true; },
-            [] { return true; },
+            burst, /*force_tolerance=*/0.176808, [] { return 4.82052; },
+            [] { return true; }, [] { return true; },
             [&](const MMFRunResult&, double) {
                 ++rereleases;
                 return MMFRunResult{};
@@ -9223,8 +9153,8 @@ TEST(OCINEBControllerTest,
 
     int rereleases = 0;
     const auto final_burst = continueImmediateOciRecovery(
-        burst, /*force_tolerance=*/0.0514221,
-        [] { return 5.34571; }, [] { return false; },
+        burst, /*force_tolerance=*/0.0514221, [] { return 5.34571; },
+        [] { return false; },
         [&](const MMFRunResult&, double) {
             MMFRunResult next;
             next.newForce = 2.46737;
@@ -9268,8 +9198,8 @@ TEST(OCINEBControllerTest, FiRetryUnderThresholdKeepsRecoveryGate)
 
 TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
 {
-    using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
     using gpr::neb::MMFRejectKind;
+    using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
 
     EXPECT_TRUE(shouldPreserveTrustedRecoveryGateAfterRetry(
         /*trusted_recovery_active=*/true, gpr::neb::MMFStatus::Skipped,
@@ -9311,8 +9241,7 @@ TEST(OCINEBControllerTest, TrustedRecoveryRetryKeepsChainGate)
         /*rejected_helped_handback=*/true, MMFRejectKind::UncertifiedPath));
 }
 
-TEST(OCINEBControllerTest,
-     TrustedRecoveryRetryBacksOffWhenSelectionExhausted)
+TEST(OCINEBControllerTest, TrustedRecoveryRetryBacksOffWhenSelectionExhausted)
 {
     using gpr::neb::detail::shouldPreserveTrustedRecoveryGateAfterRetry;
 
@@ -9578,8 +9507,7 @@ TEST(OCINEBControllerTest,
         /*oie_quiet_handoff_stalled=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     TrustedRecoveryQuietStallBypassesPendingRetryForce)
+TEST(OCINEBControllerTest, TrustedRecoveryQuietStallBypassesPendingRetryForce)
 {
     using gpr::neb::detail::shouldUseTrustedRecoveryStalledHandoff;
 
@@ -9594,8 +9522,7 @@ TEST(OCINEBControllerTest,
         /*trusted_recovery_stalled_handoff=*/false));
 }
 
-TEST(OCINEBControllerTest,
-     TrustedRecoveryProgressHandoffUsesRetryForce)
+TEST(OCINEBControllerTest, TrustedRecoveryProgressHandoffUsesRetryForce)
 {
     using gpr::neb::detail::isTrustedRecoveryProgressHandoff;
 
@@ -9700,8 +9627,7 @@ TEST(OCINEBControllerTest,
         /*oie_acquisition_quiet=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     CertifiedForceImprovingRecoveryStallVoidsAdaptiveBar)
+TEST(OCINEBControllerTest, CertifiedForceImprovingRecoveryStallVoidsAdaptiveBar)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -9774,8 +9700,7 @@ TEST(OCINEBControllerTest, BandInformationExhaustedRequiresNoiseFloor)
 
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using gpr::neb::detail::advanceMmfInformationGateOnSurrogateChange;
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::shouldSuppressMmfUntilTrainingGrows;
@@ -9818,11 +9743,9 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
                          MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
-TEST(OCINEBControllerTest,
-     PosteriorActionChangeRejectsRevisionOnlyGrowth)
+TEST(OCINEBControllerTest, PosteriorActionChangeRejectsRevisionOnlyGrowth)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
     using gpr::neb::detail::mmfPosteriorActionChanged;
 
@@ -9857,8 +9780,7 @@ TEST(OCINEBControllerTest,
 TEST(OCINEBControllerTest,
      PosteriorActionChangeUsesDimerDecisionsAndRotationTolerance)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
     using gpr::neb::detail::mmfPosteriorActionChanged;
 
@@ -9902,8 +9824,7 @@ TEST(OCINEBControllerTest,
 TEST(OCINEBControllerTest,
      UncertifiablePosteriorActionNeverFallsBackToRevisionGrowth)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
 
     Action rejected;
@@ -9915,11 +9836,9 @@ TEST(OCINEBControllerTest,
         gpr::neb::detail::mmfPosteriorActionChanged(current, rejected));
 }
 
-TEST(OCINEBControllerTest,
-     PosteriorActionGateIgnoresRevisionOnlyGrowth)
+TEST(OCINEBControllerTest, PosteriorActionGateIgnoresRevisionOnlyGrowth)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
     using gpr::neb::detail::MmfInformationGate;
 
@@ -9955,8 +9874,7 @@ TEST(OCINEBControllerTest,
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
 }
 
-TEST(OCINEBControllerTest,
-     PosteriorActionProbeUsesConfiguredSessionModel)
+TEST(OCINEBControllerTest, PosteriorActionProbeUsesConfiguredSessionModel)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -10029,14 +9947,13 @@ TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
     using gpr::neb::detail::activeOieRecoveryOwnerImage;
-    using gpr::neb::detail::isOieRecoveryOwnerModelGrowthReady;
     using gpr::neb::detail::isOieRecoveryModelGrowthCertified;
+    using gpr::neb::detail::isOieRecoveryOwnerModelGrowthReady;
     using gpr::neb::detail::makeOieRecoveryFixedImageLease;
-    using gpr::neb::detail::mmfSurrogateChanged;
     using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::mmfSurrogateChanged;
     using gpr::neb::detail::shouldAdvanceOieRecoveryInformationGate;
     using gpr::neb::detail::shouldReleaseOieRecoveryForCertifiedHandover;
     using gpr::neb::detail::shouldReleaseOieRecoveryForInvalidatedOwner;
@@ -10200,8 +10117,8 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
                                      Fingerprint::image(18, 7)));
     EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::image(18, 8),
                                     Fingerprint::image(18, 7)));
-    EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::global(53),
-                                    Fingerprint::global(52)));
+    EXPECT_TRUE(
+        mmfSurrogateChanged(Fingerprint::global(53), Fingerprint::global(52)));
     EXPECT_TRUE(mmfSurrogateChanged(Fingerprint::global(53),
                                     Fingerprint::image(18, 7)));
 
@@ -10291,8 +10208,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 TEST(OCINEBControllerTest,
      RejectedSeedReplayRequiresUnchangedSurrogateInformation)
 {
-    using Fingerprint =
-        gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -10386,8 +10302,7 @@ TEST(OCINEBControllerTest, TrainingGrowthReopensSavedRejectedCiTrap)
         /*rejected_seed_replay=*/false));
 }
 
-TEST(OCINEBControllerTest,
-     NoiseFloorDoesNotReplayUncertifiedHookBeforeGrowth)
+TEST(OCINEBControllerTest, NoiseFloorDoesNotReplayUncertifiedHookBeforeGrowth)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -10449,8 +10364,7 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
         /*numImages=*/10, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
-TEST(OCINEBControllerTest,
-     UnseededConfidentCiRequestsLocalHandoffCertificate)
+TEST(OCINEBControllerTest, UnseededConfidentCiRequestsLocalHandoffCertificate)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -10500,8 +10414,7 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
 TEST(OCINEBControllerTest,
      SurfaceUpdatedTrapRetryWaitsForTrustedRetryForceLease)
 {
-    using gpr::neb::detail::
-        shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle;
+    using gpr::neb::detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle;
 
     EXPECT_TRUE(shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
         /*trap_surface_updated=*/true,
@@ -10694,8 +10607,7 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineFixedUntilBurst)
                                           /*ci_posterior_confident=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     LocalStencilReadinessDoesNotVoidAdaptiveForceGate)
+TEST(OCINEBControllerTest, LocalStencilReadinessDoesNotVoidAdaptiveForceGate)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -10734,8 +10646,7 @@ TEST(OCINEBControllerTest,
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
-    cfg.handoff_policy =
-        gpr::neb::MmfHandoffPolicy::ClassicalAdaptive;
+    cfg.handoff_policy = gpr::neb::MmfHandoffPolicy::ClassicalAdaptive;
     cfg.force_tolerance = 0.0514221;
     cfg.trigger_factor = 0.31;
     gpr::neb::OCINEBController controller(cfg);
@@ -10847,25 +10758,23 @@ TEST(OCINEBControllerTest, AutoHandoffPolicyUsesGpBandFallbackOnlyWithGp)
     using gpr::neb::NEBMode;
     using gpr::neb::detail::resolveMmfHandoffPolicy;
 
-    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
-                                     NEBMode::GP_OIE),
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::GP_OIE),
               MmfHandoffPolicy::GpBandFallback);
-    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
-                                     NEBMode::GP_AIE),
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::GP_AIE),
               MmfHandoffPolicy::GpBandFallback);
-    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
-                                     NEBMode::Standard),
-              MmfHandoffPolicy::ClassicalAdaptive);
+    EXPECT_EQ(
+        resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::Standard),
+        MmfHandoffPolicy::ClassicalAdaptive);
     EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::OIE),
               MmfHandoffPolicy::ClassicalAdaptive);
     EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::AIE),
               MmfHandoffPolicy::ClassicalAdaptive);
 
     EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::ClassicalAdaptive,
-                                     NEBMode::GP_OIE),
+                                      NEBMode::GP_OIE),
               MmfHandoffPolicy::ClassicalAdaptive);
     EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::GpBandFallback,
-                                     NEBMode::Standard),
+                                      NEBMode::Standard),
               MmfHandoffPolicy::GpBandFallback);
 }
 
@@ -10948,8 +10857,7 @@ TEST(OCINEBControllerTest, SoftQuietNearSaddleSeedsAdaptiveBaseline)
         /*oie_acquisition_quiet=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     PostRejectSoftQuietStallKeepsAdaptiveThreshold)
+TEST(OCINEBControllerTest, PostRejectSoftQuietStallKeepsAdaptiveThreshold)
 {
     // A quiet non-improvement at wall-scale force must not re-lease MMF.
     // Noise-floor exhaustion can waive the adaptive bar only when the current
@@ -10971,12 +10879,10 @@ TEST(OCINEBControllerTest,
     controller.updateStabilityForOuter(ci, /*outerIter=*/0);
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
-                                              globalMmfSurrogate(
-                                                  rejected_ntrain));
+    controller.recordUncertifiedMmfHookReject(
+        rejected_force, ci_position, globalMmfSurrogate(rejected_ntrain));
 
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 1));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 1));
     controller.recordMmfHandoffForce(quiet_stalled_force,
                                      /*oie_acquisition_quiet=*/true);
     EXPECT_FALSE(controller.shouldTrigger(
@@ -10986,8 +10892,7 @@ TEST(OCINEBControllerTest,
         /*band_information_exhausted=*/false,
         /*oie_acquisition_quiet=*/true));
 
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 2));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 2));
     controller.recordMmfHandoffForce(quiet_stalled_force,
                                      /*oie_acquisition_quiet=*/true);
     ASSERT_GT(quiet_stalled_force, controller.threshold());
@@ -11013,8 +10918,7 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     FirstQuietStallKeepsAdaptiveThreshold)
+TEST(OCINEBControllerTest, FirstQuietStallKeepsAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -11059,8 +10963,7 @@ TEST(OCINEBControllerTest,
         /*oie_acquisition_quiet=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     CurrentChainCertificateLeasesConfidentQuietStall)
+TEST(OCINEBControllerTest, CurrentChainCertificateLeasesConfidentQuietStall)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -11092,8 +10995,7 @@ TEST(OCINEBControllerTest,
         /*current_chain_certificate=*/true));
 }
 
-TEST(OCINEBControllerTest,
-     FirstCurrentChainCertificateRetainsAdaptiveForceGate)
+TEST(OCINEBControllerTest, FirstCurrentChainCertificateRetainsAdaptiveForceGate)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -11241,8 +11143,7 @@ TEST(OCINEBControllerTest,
         /*exhausted_recovery_reject_active=*/false));
 }
 
-TEST(OCINEBControllerTest,
-     ExhaustedQuietStallReleasesPureLockAboveAdaptiveBar)
+TEST(OCINEBControllerTest, ExhaustedQuietStallReleasesPureLockAboveAdaptiveBar)
 {
     using gpr::neb::detail::shouldLeaseAfterExhaustedQuietStall;
 
@@ -11334,8 +11235,8 @@ TEST(OCINEBControllerTest, ExhaustedQuietStallOverridesRejectedSeedReplay)
 TEST(OCINEBControllerTest, TruePesCertifiedLowerEnergySelectsRecoveryPhase)
 {
     // Force does not improve, but true-PES certified lower valid saddle energy
-    // is an accepted recovery (classifyMmfRecovery lower_valid path). Uncertified
-    // lower energy alone is not.
+    // is an accepted recovery (classifyMmfRecovery lower_valid path).
+    // Uncertified lower energy alone is not.
     std::vector<gpr::neb::detail::MmfRecoveryCandidate> candidates = {
         {/*phase=*/0, /*curvature=*/-1.2, /*recovery_force=*/2.0,
          /*displacement=*/0.05, /*saddle_energy=*/0.25,
@@ -11378,8 +11279,7 @@ TEST(OCINEBControllerTest, ExhaustedRecoveryRejectIsMarkerScoped)
 TEST(OCINEBControllerTest,
      ExhaustedRecoveryRequestsCertificateForMatchingClimbingImage)
 {
-    using gpr::neb::detail::
-        shouldRequestCurrentCiOracleForExhaustedRecovery;
+    using gpr::neb::detail::shouldRequestCurrentCiOracleForExhaustedRecovery;
 
     EXPECT_TRUE(shouldRequestCurrentCiOracleForExhaustedRecovery(
         /*exhausted_recovery_reject_active=*/true,
@@ -11405,25 +11305,24 @@ TEST(OCINEBControllerTest,
         /*rejected_seed_position_matches=*/false,
         /*ci_posterior_confident=*/true,
         /*ci_is_energy_maximum=*/true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        false, true, true, false, false, true, true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, false, true, false, false, true, true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, false, false, false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(false, true, true, false,
+                                                     false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, false, true, false,
+                                                     false, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, true, false, false,
+                                                     false, true, true));
     // A changed GP action at the same rejected geometry is not a moved saddle.
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, false, true, true, true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, true, true, true, true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, false, false, false, true));
-    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(
-        true, true, true, false, false, true, false));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, true, true, false,
+                                                     true, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, true, true, true,
+                                                     true, true, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, true, true, false,
+                                                     false, false, true));
+    EXPECT_FALSE(isRefreshedExhaustedRecoveryHandoff(true, true, true, false,
+                                                     false, true, false));
 }
 
-TEST(OCINEBControllerTest,
-     ExhaustedRecoveryReleasesForCertifiedAlternateSaddle)
+TEST(OCINEBControllerTest, ExhaustedRecoveryReleasesForCertifiedAlternateSaddle)
 {
     using gpr::neb::detail::
         shouldReleaseOieExhaustedRecoveryForCertifiedHandover;
@@ -11451,8 +11350,8 @@ TEST(OCINEBControllerTest,
 {
     using gpr::neb::detail::activeMmfRecoveryOwnsClimbingImage;
     using gpr::neb::detail::makeOieExhaustedRecoveryFixedImageLease;
-    using gpr::neb::detail::shouldRequestCurrentCiOracleForExhaustedRecovery;
     using gpr::neb::detail::shouldHoldOieFixedImage;
+    using gpr::neb::detail::shouldRequestCurrentCiOracleForExhaustedRecovery;
 
     EXPECT_TRUE(activeMmfRecoveryOwnsClimbingImage(
         /*force_improving_recovery_active=*/true,
@@ -11511,8 +11410,7 @@ TEST(OCINEBControllerTest,
 TEST(OCINEBControllerTest,
      ExhaustedRecoveryAcquiresOwnerEvidenceUntilSaddleChanges)
 {
-    using gpr::neb::detail::
-        isOieExhaustedRecoveryModelGrowthCertified;
+    using gpr::neb::detail::isOieExhaustedRecoveryModelGrowthCertified;
     using gpr::neb::detail::makeOieExhaustedRecoveryEvidenceLease;
 
     const auto owner_lease = makeOieExhaustedRecoveryEvidenceLease(
@@ -11684,14 +11582,11 @@ TEST(OCINEBControllerTest, StaleRejectedSeedCanReenterOnConfidentQuietStall)
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
     controller.recordUncertifiedMmfHookReject(
-        rejected_force, rejected_seed, globalMmfSurrogate(rejected_ntrain),
-        ci);
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 1));
+        rejected_force, rejected_seed, globalMmfSurrogate(rejected_ntrain), ci);
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 1));
     controller.recordMmfHandoffForce(stalled_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 2));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 2));
     controller.recordMmfHandoffForce(stalled_force,
                                      /*oie_acquisition_quiet=*/true);
 
@@ -11789,18 +11684,16 @@ TEST(OCINEBControllerTest, DiagnosticsExposeRejectGateState)
     controller.updateStabilityForOuter(ci, /*outerIter=*/0);
     controller.recordMmfHandoffForce(rejected_force,
                                      /*oie_acquisition_quiet=*/true);
-    controller.recordUncertifiedMmfHookReject(rejected_force, ci_position,
-                                              globalMmfSurrogate(
-                                                  rejected_ntrain),
-                                              ci);
+    controller.recordUncertifiedMmfHookReject(
+        rejected_force, ci_position, globalMmfSurrogate(rejected_ntrain), ci);
 
     const auto diagnostics = controller.diagnostics();
     EXPECT_GT(diagnostics.current_threshold, 0.0);
     EXPECT_TRUE(diagnostics.soft_quiet_blocked_after_reject);
     EXPECT_TRUE(diagnostics.uncertified_hook_reject_active);
-    EXPECT_EQ(diagnostics.info_gate,
-              gpr::neb::detail::MmfInformationGate::
-                  AwaitingFirstTrainingGrowth);
+    EXPECT_EQ(
+        diagnostics.info_gate,
+        gpr::neb::detail::MmfInformationGate::AwaitingFirstTrainingGrowth);
     EXPECT_EQ(diagnostics.mmf_reject_climbing_image, ci);
 }
 
@@ -12004,10 +11897,8 @@ TEST(OCINEBControllerTest,
     controller.recordUncertifiedMmfHookReject(
         rejected_force, rejected_seed, globalMmfSurrogate(rejected_ntrain),
         rejected_ci);
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 1));
-    controller.noteMmfSurrogateChange(
-        globalMmfSurrogate(rejected_ntrain + 2));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 1));
+    controller.noteMmfSurrogateChange(globalMmfSurrogate(rejected_ntrain + 2));
     ASSERT_GT(controller.diagnostics().current_threshold, 0.0);
 
     controller.updateStabilityForOuter(moved_ci, outer_iter + 1);
@@ -12061,8 +11952,7 @@ TEST(OCINEBControllerTest, RejectedSeedPositionUsesBurstDisplacementMetric)
         controller.rejectedMmfSeedPositionMatches(runaway, &atoms_config));
 }
 
-TEST(OCINEBControllerTest,
-     RejectedSeedPositionEmdReplayIsScopedToClimbingImage)
+TEST(OCINEBControllerTest, RejectedSeedPositionEmdReplayIsScopedToClimbingImage)
 {
     const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();
     gpr::neb::OCINEBConfig cfg;
@@ -12080,12 +11970,12 @@ TEST(OCINEBControllerTest,
     controller.recordUncertifiedMmfHookReject(
         /*convForce=*/8.31776, anchor, globalMmfSurrogate(44), rejected_ci);
 
-    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(
-        local, &atoms_config, rejected_ci));
-    EXPECT_FALSE(controller.rejectedMmfSeedPositionMatches(
-        local, &atoms_config, moved_ci));
-    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(
-        anchor, &atoms_config, moved_ci));
+    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(local, &atoms_config,
+                                                          rejected_ci));
+    EXPECT_FALSE(controller.rejectedMmfSeedPositionMatches(local, &atoms_config,
+                                                           moved_ci));
+    EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(anchor, &atoms_config,
+                                                          moved_ci));
 }
 
 TEST(OCINEBControllerTest, DefaultMmfBudgetIsConditionDriven)
@@ -12670,17 +12560,15 @@ TEST(GPNEBTest, TrustCertifiedStepMustResolveFromAcceptedBand)
     stiffness << 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 1);
     objective.setPositions(proposed);
-    auto trusted = [&]() {
-        return objective.positions().squaredNorm() <= 1.0;
-    };
+    auto trusted = [&]() { return objective.positions().squaredNorm() <= 1.0; };
     auto unresolved_certified_step = []() {
         return std::numeric_limits<double>::epsilon();
     };
     Eigen::VectorXd rejected_positions;
 
     EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
-        objective, accepted, trusted, /*max_bisections=*/0,
-        &rejected_positions, {}, unresolved_certified_step));
+        objective, accepted, trusted, /*max_bisections=*/0, &rejected_positions,
+        {}, unresolved_certified_step));
     EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
     ASSERT_EQ(rejected_positions.size(), proposed.size());
     EXPECT_TRUE(rejected_positions.isApprox(proposed, 0.0));
@@ -13002,9 +12890,7 @@ TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
     const int n_interior = path.numImages() - 2;
     const Eigen::Index dof = path.image(0).positions.size();
     Eigen::VectorXd sample(n_interior * (dof + 1));
-    sample << 0.1, 0.9, 0.2,
-              0.2, -0.4, 0.3,
-              0.5, 0.1, -0.6;
+    sample << 0.1, 0.9, 0.2, 0.2, -0.4, 0.3, 0.5, 0.1, -0.6;
 
     auto sampled_path = path;
     for (int image = 1; image < sampled_path.numImages() - 1; ++image) {
@@ -13035,8 +12921,10 @@ TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
     ASSERT_EQ(actual.size(), expected.size());
     for (std::size_t image = 0; image < actual.size(); ++image) {
         EXPECT_TRUE(actual[image].isApprox(expected[image], 1.0e-12));
-        EXPECT_TRUE(path.image(static_cast<int>(image)).positions.isApprox(
-            makeHarmonicBand(3).image(static_cast<int>(image)).positions));
+        EXPECT_TRUE(path.image(static_cast<int>(image))
+                        .positions.isApprox(makeHarmonicBand(3)
+                                                .image(static_cast<int>(image))
+                                                .positions));
     }
 }
 
@@ -13115,12 +13003,12 @@ TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
     config.lbfgs_inverse_curvature = 0.01;
     config.lbfgs_max_move = 1.0;
     config.sidpp_geodesic = false;
-    const auto proposal = gpr::neb::detail::proposeMeasuredNebStep(
-        path, config, selected_image);
+    const auto proposal =
+        gpr::neb::detail::proposeMeasuredNebStep(path, config, selected_image);
 
     ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
-    EXPECT_TRUE(proposal[selected_image].isApprox(source + 0.01 * force,
-                                                  1e-12));
+    EXPECT_TRUE(
+        proposal[selected_image].isApprox(source + 0.01 * force, 1e-12));
 }
 
 TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
@@ -13140,8 +13028,8 @@ TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
     config.lbfgs_inverse_curvature = 0.01;
     config.lbfgs_max_move = 1.0;
     config.sidpp_geodesic = false;
-    const auto proposal = gpr::neb::detail::proposeMeasuredNebStep(
-        path, config, selected_image);
+    const auto proposal =
+        gpr::neb::detail::proposeMeasuredNebStep(path, config, selected_image);
 
     ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
     for (int i = 0; i < path.numImages(); ++i) {
@@ -13176,13 +13064,12 @@ TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
     config.lbfgs_inverse_curvature = 0.01;
     config.lbfgs_max_move = 1.0;
     config.sidpp_geodesic = false;
-    const auto proposal =
-        gpr::neb::detail::proposeCertifiedMeasuredNebStep(
-            path, training, config, selected_image);
+    const auto proposal = gpr::neb::detail::proposeCertifiedMeasuredNebStep(
+        path, training, config, selected_image);
 
     ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
-    EXPECT_TRUE(proposal[selected_image].isApprox(source + 0.01 * force,
-                                                  1e-12));
+    EXPECT_TRUE(
+        proposal[selected_image].isApprox(source + 0.01 * force, 1e-12));
     EXPECT_FALSE(path.image(selected_image).evaluated);
     EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
 }
@@ -13202,9 +13089,9 @@ TEST(GPNEBTest,
     gpr::neb::ActiveLearningSession session;
     const Eigen::Index model_snapshot = session.training_obs.R.rows();
     for (int i = selected_image - 1; i <= selected_image + 1; ++i) {
-        session.appendCurrentChainObservation(
-            i, path.image(i).positions, path.image(i).energy,
-            path.image(i).gradient);
+        session.appendCurrentChainObservation(i, path.image(i).positions,
+                                              path.image(i).energy,
+                                              path.image(i).gradient);
         path.image(i).energy = -10.0;
         path.image(i).gradient.setZero();
         path.image(i).evaluated = false;
@@ -13216,13 +13103,12 @@ TEST(GPNEBTest,
     config.lbfgs_inverse_curvature = 0.01;
     config.lbfgs_max_move = 1.0;
     config.sidpp_geodesic = false;
-    const auto proposal =
-        gpr::neb::detail::proposeCertifiedMeasuredNebStep(
-            path, session, config, selected_image);
+    const auto proposal = gpr::neb::detail::proposeCertifiedMeasuredNebStep(
+        path, session, config, selected_image);
 
     ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
-    EXPECT_TRUE(proposal[selected_image].isApprox(source + 0.01 * force,
-                                                  1e-12));
+    EXPECT_TRUE(
+        proposal[selected_image].isApprox(source + 0.01 * force, 1e-12));
     EXPECT_FALSE(path.image(selected_image).evaluated);
     EXPECT_DOUBLE_EQ(path.image(selected_image).energy, -10.0);
 }
@@ -13234,15 +13120,13 @@ TEST(GPNEBTest, RecoveryMeasuredStepReportsMissingCertifiedStencil)
     gpr::Observation incomplete_training;
     gpr::neb::detail::appendObservationRow(
         incomplete_training, path.image(selected_image).positions,
-        path.image(selected_image).energy,
-        path.image(selected_image).gradient);
+        path.image(selected_image).energy, path.image(selected_image).gradient);
 
     gpr::neb::GPNEBConfig config;
     config.sidpp_geodesic = false;
     auto status = gpr::neb::detail::MeasuredNebStepStatus::Proposed;
-    const auto proposal =
-        gpr::neb::detail::proposeCertifiedMeasuredNebStep(
-            path, incomplete_training, config, selected_image, &status);
+    const auto proposal = gpr::neb::detail::proposeCertifiedMeasuredNebStep(
+        path, incomplete_training, config, selected_image, &status);
 
     EXPECT_TRUE(proposal.empty());
     EXPECT_EQ(status,
@@ -13361,8 +13245,7 @@ TEST(GPNEBTest, FixedPointForceTargetUsesLargestMeasuredResidual)
         }
     }
 
-    EXPECT_EQ(gpr::neb::detail::selectMeasuredBandForceTarget(path),
-              expected);
+    EXPECT_EQ(gpr::neb::detail::selectMeasuredBandForceTarget(path), expected);
     path.image(expected).evaluated = false;
     EXPECT_EQ(gpr::neb::detail::selectMeasuredBandForceTarget(path), -1);
 }
@@ -13411,17 +13294,18 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
     EXPECT_TRUE(force.segment(fixed_offset, image_dof).isZero(0.0));
 
     const Eigen::VectorXd positions = objective.positions();
-    const Eigen::VectorXd step = Eigen::VectorXd::Constant(positions.size(), 0.1);
+    const Eigen::VectorXd step =
+        Eigen::VectorXd::Constant(positions.size(), 0.1);
     const Eigen::VectorXd trial = objective.stepPositions(positions, step);
     EXPECT_TRUE(trial.segment(fixed_offset, image_dof)
                     .isApprox(positions.segment(fixed_offset, image_dof)));
-    EXPECT_FALSE(trial.segment(0, image_dof)
-                     .isApprox(positions.segment(0, image_dof)));
+    EXPECT_FALSE(
+        trial.segment(0, image_dof).isApprox(positions.segment(0, image_dof)));
 
     objective.setPositions(trial);
     EXPECT_TRUE(path.image(fixed_image).positions.isApprox(fixed_positions));
-    EXPECT_FALSE(path.image(1).positions.isApprox(
-        positions.segment(0, image_dof)));
+    EXPECT_FALSE(
+        path.image(1).positions.isApprox(positions.segment(0, image_dof)));
 }
 
 TEST(GPNEBTest, OieInnerForceMeasureExcludesFixedImage)
@@ -13482,17 +13366,16 @@ TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
 {
     gpr::EigenMatrix image_positions(3, 9);
-    image_positions << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.3,
-        0.1, -0.1, 0.0, 1.25, 0.15, 0.1, 0.25, 1.0, 0.35,
-        0.2, 0.0, 0.1, 1.3, 0.2, 0.0, 0.3, 0.9, 0.4;
+    image_positions << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.3, 0.1, -0.1,
+        0.0, 1.25, 0.15, 0.1, 0.25, 1.0, 0.35, 0.2, 0.0, 0.1, 1.3, 0.2, 0.0,
+        0.3, 0.9, 0.4;
     gpr::neb::NEBPath path(image_positions, 0.1);
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).energy = i == 1 ? 0.8 : 0.1 * i;
         path.image(i).gradient = Eigen::VectorXd::Zero(9);
         path.image(i).evaluated = true;
     }
-    path.image(1).gradient << 0.4, -0.3, 0.2, -0.1, 0.5, -0.4, 0.3, -0.2,
-        0.1;
+    path.image(1).gradient << 0.4, -0.3, 0.2, -0.1, 0.5, -0.4, 0.3, -0.2, 0.1;
     path.computeNEBForces();
     const Eigen::VectorXd expected = path.nebForce(1);
     ASSERT_GT(expected.norm(), 1.0e-8);
