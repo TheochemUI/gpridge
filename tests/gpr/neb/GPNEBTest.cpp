@@ -6629,7 +6629,7 @@ TEST(GPNEBTest, OieOracleTargetServesRejectedProposalWhenPreCiPriorityIsCurrent)
                   /*n_images=*/5, /*frozen_sweep=*/false,
                   /*ci_active=*/false, /*ci_idx=*/2, evaluated,
                   observed_current, variances, rejected,
-                  /*variance_exceeded=*/true,
+                  /*variance_exceeded=*/false,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2),
               1);
