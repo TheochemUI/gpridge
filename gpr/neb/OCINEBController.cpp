@@ -679,6 +679,78 @@ bool posteriorMmfOracleRequired(double energy_variance,
            max_force_variance >= force_tolerance * force_tolerance;
 }
 
+MmfPosteriorActionFingerprint probeMmfPosteriorAction(
+    ActiveLearningSession& session, int image_idx, bool dimer_use_global_gp,
+    const Eigen::VectorXd& seed,
+    const MmfPosteriorActionProbeConfig& config)
+{
+    MmfPosteriorActionFingerprint action;
+    const int owner = session.mmfModelOwner(image_idx, dimer_use_global_gp);
+    action.surrogate = session.surrogateFingerprint(owner);
+    action.dimer_separation = config.dimer_separation;
+    if (seed.size() == 0 || !seed.allFinite() ||
+        !(std::isfinite(config.force_tolerance) &&
+          config.force_tolerance > 0.0) ||
+        !(std::isfinite(config.dimer_separation) &&
+          config.dimer_separation > 0.0)) {
+        return action;
+    }
+
+    ActiveLearningSession::ModelLease model =
+        owner >= 0 ? session.acquireImageModel(owner)
+                   : session.acquireGlobalModel();
+    gpr::Observation mean;
+    mean.R.resize(1, seed.size());
+    mean.R.row(0) = seed.transpose();
+    gpr::Observation variance;
+    variance.R = mean.R;
+    model.gp().calculatePotentialDispatched(mean);
+    model.gp().calculateVarianceDispatched(variance);
+    if (mean.G.rows() != 1 || mean.G.cols() != seed.size() ||
+        variance.E.size() == 0 || variance.G.rows() != 1 ||
+        variance.G.cols() != seed.size() || !mean.G.allFinite() ||
+        !variance.E.allFinite() || !variance.G.allFinite()) {
+        return action;
+    }
+
+    action.mean_force = -mean.G.row(0).transpose();
+    action.force_resolution = posteriorMmfForceResolution(
+        variance.G, config.force_tolerance, config.posterior_kappa);
+    double energy_variance_threshold = config.energy_variance_threshold;
+    if (!(std::isfinite(energy_variance_threshold) &&
+          energy_variance_threshold > 0.0) &&
+        std::isfinite(config.energy_variance_threshold_relative) &&
+        config.energy_variance_threshold_relative > 0.0) {
+        const double magnitude_variance =
+            model.gp().getSexpAtCovarianceFunction().getMagnSigma2();
+        if (std::isfinite(magnitude_variance) && magnitude_variance > 0.0) {
+            energy_variance_threshold =
+                config.energy_variance_threshold_relative * magnitude_variance;
+        }
+    }
+    action.oracle_required = posteriorMmfOracleRequired(
+        variance.E(0, 0), variance.G, config.force_tolerance,
+        energy_variance_threshold);
+    action.valid = std::isfinite(action.force_resolution) &&
+                   action.mean_force.allFinite();
+
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    if (model.gp().prepareMeanHessianVectorHssvd(mean.R, prepared)) {
+        const Eigen::MatrixXd directions =
+            Eigen::MatrixXd::Identity(seed.size(), seed.size());
+        Eigen::MatrixXd hessian;
+        if (model.gp().applyMeanHessianBlockHssvd(prepared, directions,
+                                                  hessian) &&
+            hessian.rows() == seed.size() &&
+            hessian.cols() == seed.size() && hessian.allFinite()) {
+            action.mean_hessian = std::move(hessian);
+            action.hessian_valid = true;
+        }
+    }
+    action.surrogate = session.surrogateFingerprint(owner);
+    return action;
+}
+
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
 {
     return gate != MmfInformationGate::Open;
