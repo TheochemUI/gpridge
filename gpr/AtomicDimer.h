@@ -197,6 +197,32 @@ enum class DimerRelaxationTerminationReason {
     PhaseBudget,
 };
 
+/// Categorical outcome of the first GP-surrogate relaxation action. The
+/// certificate records the branch consumed by the dimer rather than a storage
+/// revision or a dense-Hessian proxy.
+enum class DimerSurrogateActionTermination : std::uint8_t {
+    Uncertifiable = 0,
+    Continue,
+    ForceConverged,
+    GeometryCycle,
+    InteratomicTrustBoundary,
+    IterationBudget,
+};
+
+struct DimerSurrogateActionCertificate {
+    DimerSurrogateActionTermination termination =
+        DimerSurrogateActionTermination::Uncertifiable;
+    DimerProposalGlobalizationAction proposal_action =
+        DimerProposalGlobalizationAction::OracleTrustedTrial;
+    DimerResidualGlobalizationAction residual_action =
+        DimerResidualGlobalizationAction::OracleTrustedTrial;
+    gpr::Coord mode;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    double rotation_tolerance = std::numeric_limits<double>::quiet_NaN();
+    ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM;
+    bool valid = false;
+};
+
 /// A path-leashed recovery burst accepts only strict progress measured on the
 /// true PES. Standalone searches and surrogate-filled phases keep exploring.
 [[nodiscard]] DimerOracleProgressAction selectDimerOracleProgressAction(
@@ -468,6 +494,19 @@ public:
     getRelaxationTerminationReason() const noexcept
     {
         return relaxation_termination_reason_;
+    }
+
+    /// Evaluate exactly one GP-surrogate relaxation action without invoking the
+    /// accurate potential. The initialized dimer parameters, model, observation
+    /// set, force norm, and trust/globalization policy are all reused.
+    [[nodiscard]] DimerSurrogateActionCertificate previewFirstSurrogateAction(
+        const gpr::Observation& oracle_middle_point,
+        const gpr::Coord& initial_orientation);
+
+    [[nodiscard]] const DimerSurrogateActionCertificate&
+    getFirstSurrogateActionCertificate() const noexcept
+    {
+        return first_surrogate_action_;
     }
 
     /**
@@ -798,7 +837,9 @@ private:
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-        const size_t& outer_iter_idx, bool& require_midpoint_oracle);
+        const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+        DimerSurrogateActionCertificate* first_action = nullptr,
+        bool stop_after_first_action = false);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
@@ -1328,6 +1369,7 @@ private:
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
+    DimerSurrogateActionCertificate first_surrogate_action_;
     DimerRelaxationTerminationReason relaxation_termination_reason_ =
         DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
@@ -1369,6 +1411,8 @@ private:
         const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
     [[nodiscard]] double forceNormForConvergence(
         const gpr::Observation& obs) const;
+    [[nodiscard]] double surrogateForceTolerance(
+        const gpr::Observation& oracle_middle_point) const;
     [[nodiscard]] double bestObservedForceNorm() const;
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
