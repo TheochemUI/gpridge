@@ -1254,7 +1254,14 @@ public:
         double energy_force_tol) const;
     [[nodiscard]] bool commitPendingTrial(
         NEBPath& path, double trial_energy,
-        const Eigen::VectorXd& trial_gradient) const;
+        const Eigen::VectorXd& trial_gradient);
+    [[nodiscard]] std::optional<double> takeMeasuredInverseCurvature()
+        noexcept
+    {
+        auto curvature = measured_inverse_curvature_;
+        measured_inverse_curvature_.reset();
+        return curvature;
+    }
 
 private:
     int ci_idx_ = -1;
@@ -1266,6 +1273,7 @@ private:
     Image source_image_;
     Eigen::VectorXd source_perpendicular_force_;
     Eigen::VectorXd pending_trial_position_;
+    std::optional<double> measured_inverse_curvature_;
 };
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
@@ -1716,7 +1724,9 @@ public:
     bool update(const GlobalLBFGSObjective& objective,
                 const Eigen::VectorXd& r1, const Eigen::VectorXd& r0,
                 const Eigen::VectorXd& f1, const Eigen::VectorXd& f0);
-    bool step(GlobalLBFGSObjective& objective, double max_move);
+    bool step(
+        GlobalLBFGSObjective& objective, double max_move,
+        std::optional<double> initial_inverse_curvature = std::nullopt);
 
     // Rebuild the Nystrom-sketched H0 from a fresh batch of
     // Hessian-vector products at the current band position. No-op
@@ -1782,7 +1792,9 @@ private:
     [[nodiscard]] Eigen::VectorXd getStep(GlobalLBFGSObjective& objective,
                                           double max_move,
                                           const Eigen::VectorXd& force,
-                                          const Eigen::VectorXd& positions);
+                                          const Eigen::VectorXd& positions,
+                                          std::optional<double>
+                                              initial_inverse_curvature);
 
     GlobalLBFGSOptions options_;
     int iteration_ = 0;
