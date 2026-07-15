@@ -4869,7 +4869,7 @@ TEST(GPNEBTest, CiPosteriorForceCertificateUsesCurrentForce)
         /*variance_threshold=*/0.003));
 }
 
-TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
+TEST(GPNEBTest, ModelNoiseToleranceDoesNotConvertEnergyRmsToForce)
 {
     gpr::neb::GPNEBConfig config;
     config.conv_tol = 0.05;
@@ -4879,20 +4879,17 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
     EXPECT_FALSE(
         gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
-    // Dimensional floor: the oracle noise is an energy RMS (eV); the
-    // resolvable force scale is sigma_E / lbfgs_max_move (eV/A).
     double oracle_noise_rms = 0.12;
     config.oracle_noise_rms = &oracle_noise_rms;
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, 0.12 / config.lbfgs_max_move));
-    EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     config.conv_tol);
+    EXPECT_FALSE(
+        gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     oracle_noise_rms = 0.02 * config.lbfgs_max_move;
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, 0.02));
-    EXPECT_TRUE(
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     config.conv_tol);
+    EXPECT_FALSE(
         gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(config));
 
     oracle_noise_rms = std::numeric_limits<double>::infinity();
@@ -4918,13 +4915,12 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesForceRmsDirectly)
     energy_noise_rms = 0.02;
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, energy_noise_rms / config.lbfgs_max_move));
+        std::hypot(config.conv_tol, force_noise_rms));
 
     force_noise_rms = std::numeric_limits<double>::infinity();
     energy_noise_rms = 0.001;
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::effectiveModelNoiseTolerance(config),
-        std::hypot(config.conv_tol, energy_noise_rms / config.lbfgs_max_move));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     config.conv_tol);
 }
 
 TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
