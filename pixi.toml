@@ -200,6 +200,7 @@ derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_fea
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
+derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readiness.py" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
