@@ -3957,14 +3957,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                              path,
                                                              ci_image_idx);
             const auto observe_oracle_outcome =
-                [&neb_config](const MMFRunResult& current) {
+                [&neb_config, ci_image_idx](const MMFRunResult& current) {
                     if (!neb_config.oracle_optimization_outcome) return;
                     NEBOracleOptimizationOutcome outcome;
+                    outcome.image_index = ci_image_idx;
                     outcome.force_before = current.previousForce;
                     outcome.force_after = current.newForce;
-                    outcome.true_pes_certified =
-                        current.trusted_recovery_advanced &&
-                        current.recovery_saddle_certified;
+                    outcome.comparable_true_pes_forces =
+                        std::isfinite(current.previousForce) &&
+                        std::isfinite(current.newForce);
                     outcome.certified_lower_saddle =
                         current.certified_lower_saddle_advanced;
                     outcome.converged = current.convergedAfterMMF;

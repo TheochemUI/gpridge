@@ -204,6 +204,36 @@ double forceComponentRmsForNorm(double component_rms,
     }
 }
 
+OracleForceProgressTracker::OracleForceProgressTracker(int n_images)
+    : previous_force_norm_(
+          static_cast<std::size_t>(std::max(0, n_images)),
+          std::numeric_limits<double>::quiet_NaN())
+{
+}
+
+std::optional<NEBOracleOptimizationOutcome>
+OracleForceProgressTracker::observe(int image_index, double force_norm)
+{
+    if (image_index < 0 ||
+        image_index >= static_cast<int>(previous_force_norm_.size()) ||
+        !(std::isfinite(force_norm) && force_norm >= 0.0)) {
+        return std::nullopt;
+    }
+    double& previous =
+        previous_force_norm_[static_cast<std::size_t>(image_index)];
+    const double force_before = previous;
+    previous = force_norm;
+    if (!(std::isfinite(force_before) && force_before >= 0.0)) {
+        return std::nullopt;
+    }
+    NEBOracleOptimizationOutcome outcome;
+    outcome.image_index = image_index;
+    outcome.force_before = force_before;
+    outcome.force_after = force_norm;
+    outcome.comparable_true_pes_forces = true;
+    return outcome;
+}
+
 AdaptiveSo3SessionPolicy::AdaptiveSo3SessionPolicy(
     bool path_geometry_so3_sensitive, double component_force_tolerance,
     Eigen::Index degrees_of_freedom, ConvergenceNormType convergence_norm)
@@ -217,12 +247,15 @@ AdaptiveSo3SessionPolicy::AdaptiveSo3SessionPolicy(
 void AdaptiveSo3SessionPolicy::setEvaluationContext(
     const NEBOracleEvaluationContext& context) noexcept
 {
+    current_context_image_.store(context.image_index,
+                                 std::memory_order_release);
     if (averaged_session_.load(std::memory_order_acquire)) {
         evaluation_mode_.store(AdaptiveSo3EvaluationMode::Averaged,
                                std::memory_order_release);
         return;
     }
-    if (raw_progress_lease_.load(std::memory_order_acquire)) {
+    if (progress_state_.load(std::memory_order_acquire) !=
+        ProgressState::Probeable) {
         evaluation_mode_.store(AdaptiveSo3EvaluationMode::Raw,
                                std::memory_order_release);
         return;
@@ -256,7 +289,15 @@ void AdaptiveSo3SessionPolicy::observeForceComponentRms(
         return;
     }
     trigger_force_noise_.store(force_noise, std::memory_order_release);
-    restart_requested_.store(true, std::memory_order_release);
+    const int image_index =
+        current_context_image_.load(std::memory_order_acquire);
+    if (image_index < 0) return;
+    trigger_image_.store(image_index, std::memory_order_release);
+    progress_state_.store(ProgressState::AwaitingOutcome,
+                          std::memory_order_release);
+    restart_requested_.store(false, std::memory_order_release);
+    evaluation_mode_.store(AdaptiveSo3EvaluationMode::Raw,
+                           std::memory_order_release);
 }
 
 void AdaptiveSo3SessionPolicy::observeOptimizationOutcome(
@@ -264,11 +305,20 @@ void AdaptiveSo3SessionPolicy::observeOptimizationOutcome(
 {
     if (averaged_session_.load(std::memory_order_acquire)) return;
 
+    const ProgressState state =
+        progress_state_.load(std::memory_order_acquire);
+    if (state == ProgressState::Probeable) return;
+
+    const bool same_image =
+        outcome.image_index >= 0 &&
+        outcome.image_index ==
+            trigger_image_.load(std::memory_order_acquire);
     const double force_noise =
         trigger_force_noise_.load(std::memory_order_acquire);
     const double force_progress = outcome.force_before - outcome.force_after;
     const bool resolved_force_progress =
-        outcome.true_pes_certified && std::isfinite(force_progress) &&
+        same_image && outcome.comparable_true_pes_forces &&
+        std::isfinite(force_progress) &&
         force_progress > 0.0 &&
         (!(std::isfinite(force_noise) && force_noise > 0.0) ||
          force_progress > force_noise);
@@ -276,20 +326,25 @@ void AdaptiveSo3SessionPolicy::observeOptimizationOutcome(
                             outcome.certified_lower_saddle ||
                             resolved_force_progress;
     if (productive) {
-        raw_progress_lease_.store(true, std::memory_order_release);
+        progress_state_.store(ProgressState::RawLease,
+                              std::memory_order_release);
         restart_requested_.store(false, std::memory_order_release);
         evaluation_mode_.store(AdaptiveSo3EvaluationMode::Raw,
                                std::memory_order_release);
         return;
     }
 
-    if (raw_progress_lease_.exchange(false, std::memory_order_acq_rel)) {
-        // The scatter estimate is geometry-dependent. Re-probe the current
-        // recovery basin before replacing the oracle surface.
+    if (!same_image || !outcome.comparable_true_pes_forces) return;
+    if (state == ProgressState::RawLease) {
+        progress_state_.store(ProgressState::Probeable,
+                              std::memory_order_release);
         restart_requested_.store(false, std::memory_order_release);
         evaluation_mode_.store(AdaptiveSo3EvaluationMode::ScatterProbe,
                                std::memory_order_release);
+        trigger_image_.store(-1, std::memory_order_release);
+        return;
     }
+    restart_requested_.store(true, std::memory_order_release);
 }
 
 bool AdaptiveSo3SessionPolicy::restartRequested() const noexcept
@@ -305,10 +360,13 @@ double AdaptiveSo3SessionPolicy::triggerForceNoise() const noexcept
 void AdaptiveSo3SessionPolicy::beginAveragedSession() noexcept
 {
     averaged_session_.store(true, std::memory_order_release);
-    raw_progress_lease_.store(false, std::memory_order_release);
+    progress_state_.store(ProgressState::Probeable,
+                          std::memory_order_release);
     evaluation_mode_.store(AdaptiveSo3EvaluationMode::Averaged,
                            std::memory_order_release);
     restart_requested_.store(false, std::memory_order_release);
+    current_context_image_.store(-1, std::memory_order_release);
+    trigger_image_.store(-1, std::memory_order_release);
 }
 
 bool AdaptiveSo3SessionPolicy::averagedSession() const noexcept
@@ -5375,6 +5433,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Compute initial NEB forces
     path.computeNEBForces();
+    OracleForceProgressTracker oracle_force_progress(path.numImages());
+    for (int i = 0; i < path.numImages(); ++i) {
+        const Image& image = path.image(i);
+        if (image.evaluated && image.gradient.size() > 0 &&
+            image.gradient.allFinite()) {
+            (void)oracle_force_progress.observe(i, image.gradient.norm());
+        }
+    }
 
     // ------------------------------------------------------------------
     // GP-OIE branch: GP inner relaxation with one oracle acquisition.
@@ -8548,6 +8614,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const double e_oracle = oracle_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
                         oracle_results[k].gradient;
+                    if (config.oracle_optimization_outcome) {
+                        const auto progress = oracle_force_progress.observe(
+                            image_idx, g_oracle.norm());
+                        if (progress) {
+                            config.oracle_optimization_outcome(*progress);
+                        }
+                    }
                     if (adjacent_mep_recovery_active &&
                         adjacent_mep_recovery.hasPendingTrial() &&
                         image_idx == adjacent_mep_recovery.targetImage() &&
@@ -8625,6 +8698,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (oracle_state_changes &&
                          detail::hasPosition(training_obs, oracle_positions));
                 }
+                detail::throwIfOracleSessionRestartRequested(
+                    config.oracle_session_restart_requested);
             }
 
             if (adjacent_mep_trial_measured) {
