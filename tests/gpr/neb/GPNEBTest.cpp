@@ -6376,6 +6376,78 @@ TEST(GPNEBTest, OieAcceptedDriftEvidencePreemptsPosteriorAcquisition)
               gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
 }
 
+TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1,
+        gpr::neb::detail::OieAcceptedDriftTarget{
+            /*image_index=*/2,
+            gpr::neb::detail::OieAcceptedDriftKind::PredictionKernelBoundary});
+    ASSERT_EQ(
+        fallback.arm,
+        gpr::neb::detail::OieOracleSelectionArm::PredictionKernelDrift);
+
+    gpr::neb::detail::ProposalAcquisitionTarget action_target;
+    action_target.image_index = 3;
+    action_target.positions = Eigen::VectorXd::Ones(2);
+    const auto selected = planner.selectPosteriorActionTarget(
+        fallback, action_target, /*posterior_force_variance=*/2.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.image_index, 3);
+    EXPECT_EQ(selected.arm,
+              gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+
+    const auto tpe = planner.selectPosteriorAcquisitionTarget(
+        fallback, /*image_index=*/3,
+        gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_EQ(tpe.image_index, fallback.image_index);
+    EXPECT_EQ(tpe.arm, fallback.arm);
+}
+
+TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1,
+        gpr::neb::detail::OieAcceptedDriftTarget{
+            /*image_index=*/2,
+            gpr::neb::detail::OieAcceptedDriftKind::GeometricTrustBoundary});
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
+
+    gpr::neb::detail::ProposalAcquisitionTarget action_target;
+    action_target.image_index = 3;
+    action_target.positions = Eigen::VectorXd::Ones(2);
+    const auto selected = planner.selectPosteriorActionTarget(
+        fallback, action_target, /*posterior_force_variance=*/2.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.image_index, fallback.image_index);
+    EXPECT_EQ(selected.arm, fallback.arm);
+}
+
 TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
