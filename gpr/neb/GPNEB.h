@@ -1710,9 +1710,9 @@ struct OieClimbingImageActivationState {
     int ci_idx = -1;
 };
 
-[[nodiscard]] bool oieSaddleActivationCertificate(bool posterior_peak_confident,
-                                                  bool local_triplet_evaluated,
-                                                  bool saddle_exists) noexcept;
+[[nodiscard]] bool oieClimbingImageActivationCertificate(
+    bool force_gate_ready, bool posterior_peak_confident,
+    bool local_triplet_evaluated, bool saddle_exists) noexcept;
 
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,

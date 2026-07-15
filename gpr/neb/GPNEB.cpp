@@ -3614,11 +3614,13 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     return state;
 }
 
-bool oieSaddleActivationCertificate(bool posterior_peak_confident,
-                                    bool local_triplet_evaluated,
-                                    bool saddle_exists) noexcept
+bool oieClimbingImageActivationCertificate(bool force_gate_ready,
+                                            bool posterior_peak_confident,
+                                            bool local_triplet_evaluated,
+                                            bool saddle_exists) noexcept
 {
-    return posterior_peak_confident && local_triplet_evaluated && saddle_exists;
+    return force_gate_ready && posterior_peak_confident &&
+           local_triplet_evaluated && saddle_exists;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
@@ -3653,10 +3655,6 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool force_gate_ready = shouldActivateClimbingImage(
         config, ci_active, outer, current_true_force, f0,
         ci_candidate_variance);
-    // Confident saddle-exists: interior max above both endpoints with a
-    // posterior-confident peak and evaluated triplet; skips the band-force
-    // gate so late TS engage CI/MMF earlier (Baker 08/18/20), while
-    // confidence+triplet avoid noisy early activation (passQ regression).
     bool saddle_exists = false;
     if (!ci_active && config.climbing_image && activation_candidate_idx > 0) {
         std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
@@ -3665,10 +3663,10 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             energies[static_cast<std::size_t>(i)] = path.image(i).energy;
         saddle_exists = oie::saddleExists(energies);
     }
-    const bool supported_saddle_exists = oieSaddleActivationCertificate(
-        posterior_peak_confident, local_triplet_evaluated, saddle_exists);
-    if ((force_gate_ready || supported_saddle_exists) &&
-        posterior_peak_confident && local_triplet_evaluated) {
+    const bool activation_certified = oieClimbingImageActivationCertificate(
+        force_gate_ready, posterior_peak_confident, local_triplet_evaluated,
+        saddle_exists);
+    if (activation_certified) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
                                       posterior_energy_variance,

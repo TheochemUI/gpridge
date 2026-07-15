@@ -1691,21 +1691,24 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
-TEST(GPNEBTest, OieSaddleActivationRequiresPosteriorAndOracleSupport)
+TEST(GPNEBTest, OieClimbingActivationRequiresBandPosteriorAndOracleSupport)
 {
-    using gpr::neb::detail::oieSaddleActivationCertificate;
+    using gpr::neb::detail::oieClimbingImageActivationCertificate;
 
-    EXPECT_FALSE(oieSaddleActivationCertificate(
-        /*posterior_peak_confident=*/false,
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/false, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
-    EXPECT_FALSE(oieSaddleActivationCertificate(
-        /*posterior_peak_confident=*/true,
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/true, /*posterior_peak_confident=*/false,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/false, /*saddle_exists=*/true));
-    EXPECT_FALSE(oieSaddleActivationCertificate(
-        /*posterior_peak_confident=*/true,
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/false));
-    EXPECT_TRUE(oieSaddleActivationCertificate(
-        /*posterior_peak_confident=*/true,
+    EXPECT_TRUE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
 }
 
