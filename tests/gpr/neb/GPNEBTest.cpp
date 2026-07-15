@@ -5432,31 +5432,44 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
     EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
         pending, /*candidate_applied=*/false,
         /*current_band_acquisition_image=*/-1));
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
+        pending, /*candidate_applied=*/false,
+        /*current_band_acquisition_image=*/-1,
+        /*force_posterior_unresolved=*/true));
 }
 
-TEST(GPNEBTest, ResolvedPsBaxActionBypassesDeterministicInnerRelaxation)
+TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForUnresolvedForcePosterior(
+        /*force_resolved=*/false, /*current_band_acquisition_image=*/-1));
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldSkipOieInnerForUnresolvedForcePosterior(
+            /*force_resolved=*/true, /*current_band_acquisition_image=*/-1));
+    // Unobserved deficit already skips via acquisition_image>0; this helper
+    // is only the fall-through when no current-chain target exists.
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldSkipOieInnerForUnresolvedForcePosterior(
+            /*force_resolved=*/false, /*current_band_acquisition_image=*/3));
+}
+
+TEST(GPNEBTest, PsBaxActionBypassesDeterministicInnerRelaxation)
 {
     gpr::neb::detail::ProposalAcquisitionTarget action;
     action.image_index = 2;
     action.positions = Eigen::VectorXd::Ones(3);
 
+    // Full band force readiness is not required: the trust-certified action
+    // target itself is the unresolved informative geometry.
     EXPECT_TRUE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
-        /*band_posterior_resolved=*/true, action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true, action));
 
     gpr::neb::detail::ProposalAcquisitionTarget no_action;
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
-        /*band_posterior_resolved=*/true, no_action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true, no_action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::MaxVariance, /*ci_active=*/true,
-        /*band_posterior_resolved=*/true, action));
+        gpr::neb::AcquisitionType::MaxVariance, /*ci_active=*/true, action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
-        /*band_posterior_resolved=*/true, action));
-    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
-        /*band_posterior_resolved=*/false, action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false, action));
 }
 
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
@@ -5536,8 +5549,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
     action_target.image_index = 2;
     action_target.positions = Eigen::VectorXd::Ones(2);
     const auto selected = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/true,
+        fallback, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
@@ -5547,8 +5559,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
               fallback.requires_force_quality);
 
     const auto below_noise = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/true,
+        fallback, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/1.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
@@ -5556,8 +5567,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
     EXPECT_EQ(below_noise.arm, fallback.arm);
 
     const auto outside_trust = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/false,
+        fallback, action_target, /*target_within_training_trust=*/false,
         /*posterior_force_variance=*/2.0, /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
     EXPECT_EQ(outside_trust.image_index, fallback.image_index);
@@ -5570,8 +5580,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
     ASSERT_EQ(mandatory.arm,
               gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
     const auto preserved = planner.selectPosteriorActionTarget(
-        mandatory, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/true,
+        mandatory, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
@@ -6659,6 +6668,38 @@ TEST(GPNEBTest, OieBandResolutionPrecedesAcceptedDriftEvidence)
               gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
 }
 
+TEST(GPNEBTest, OiePsBaxActionReplacesIdlePlannerWhenForceUnresolved)
+{
+    // The variance arm has no unobserved current target. PS-BAX must still
+    // admit a trust-certified off-path action.
+    std::vector<char> evaluated = {1, 1, 1, 1, 1};
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
+    std::vector<char> posterior_certified_current = {0, 1, 1, 1, 0};
+    std::vector<double> variances = {0.0, 0.01, 0.01, 0.01, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/-1,
+        /*current_chain_priority_idx=*/-1);
+    EXPECT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::None);
+    EXPECT_TRUE(fallback.replaceableByPosteriorActionAcquisition());
+
+    gpr::neb::detail::ProposalAcquisitionTarget action_target;
+    action_target.image_index = 2;
+    action_target.positions = Eigen::VectorXd::Ones(2);
+    const auto selected = planner.selectPosteriorActionTarget(
+        fallback, action_target, /*target_within_training_trust=*/true,
+        /*posterior_force_variance=*/5.0,
+        /*force_noise_floor=*/1.0,
+        gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_EQ(selected.image_index, 2);
+    EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+}
+
 TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -6683,18 +6724,17 @@ TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
     gpr::neb::detail::ProposalAcquisitionTarget action_target;
     action_target.image_index = 3;
     action_target.positions = Eigen::VectorXd::Ones(2);
+    // Force-unresolved band still admits a trust-certified action target.
     const auto unresolved = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/false,
-        /*target_within_training_trust=*/true,
+        fallback, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
-    EXPECT_EQ(unresolved.image_index, fallback.image_index);
-    EXPECT_EQ(unresolved.arm, fallback.arm);
+    EXPECT_EQ(unresolved.image_index, 3);
+    EXPECT_EQ(unresolved.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
 
     const auto selected = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/true,
+        fallback, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);
@@ -6733,8 +6773,7 @@ TEST(GPNEBTest, OiePsBaxActionPreservesGeometricDriftEvidence)
     action_target.image_index = 3;
     action_target.positions = Eigen::VectorXd::Ones(2);
     const auto selected = planner.selectPosteriorActionTarget(
-        fallback, action_target, /*band_posterior_resolved=*/true,
-        /*target_within_training_trust=*/true,
+        fallback, action_target, /*target_within_training_trust=*/true,
         /*posterior_force_variance=*/2.0,
         /*force_noise_floor=*/1.0,
         gpr::neb::detail::OieOracleSelectionArm::PSBAX);

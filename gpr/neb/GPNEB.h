@@ -1509,12 +1509,21 @@ struct ProposalAcquisitionTarget {
 
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
-    bool candidate_applied = false, int current_band_acquisition_image = -1);
+    bool candidate_applied = false, int current_band_acquisition_image = -1,
+    bool force_posterior_unresolved = false);
 
+/// Preempt deterministic inner relaxation when PS-BAX has identified a
+/// trust-admitted action target. The action output supplies the informative
+/// geometry, so full-band force readiness is not an admission prerequisite.
 [[nodiscard]] bool shouldPreemptOieInnerForPosteriorAction(
     AcquisitionType acquisition, bool ci_active,
-    bool band_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept;
+
+/// True when the force posterior is unresolved and no unobserved current-chain
+/// acquisition image is available. This closes the fall-through from an
+/// unresolved observed band into deterministic surrogate relaxation.
+[[nodiscard]] bool shouldSkipOieInnerForUnresolvedForcePosterior(
+    bool force_resolved, int current_band_acquisition_image) noexcept;
 
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
@@ -1660,9 +1669,8 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectPosteriorActionTarget(
         const OieOracleTargetDecision& fallback,
         const ProposalAcquisitionTarget& target,
-        bool band_posterior_resolved, bool target_within_training_trust,
-        double posterior_force_variance, double force_noise_floor,
-        OieOracleSelectionArm arm) const;
+        bool target_within_training_trust, double posterior_force_variance,
+        double force_noise_floor, OieOracleSelectionArm arm) const;
 
     /// Select exact current-chain data required by a recovery certificate.
     /// Coarse per-image evaluation flags do not satisfy this request.
