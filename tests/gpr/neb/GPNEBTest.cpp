@@ -1743,7 +1743,10 @@ TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
                 /*confidence_width=*/1.0,
                 /*variance_ceiling=*/1.0);
         EXPECT_FALSE(state.ci_active);
-        EXPECT_EQ(state.ci_idx, -1);
+        EXPECT_EQ(state.ci_idx, 2);
+        for (int i = 0; i < path.numImages(); ++i) {
+            EXPECT_FALSE(path.image(i).is_climbing);
+        }
     }
 }
 
