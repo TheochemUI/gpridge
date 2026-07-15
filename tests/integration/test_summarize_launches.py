@@ -30,27 +30,61 @@ def _load_summarize_launches(path: Path):
     return module
 
 
-def test_lower_converged_barrier_is_not_wrong_saddle():
+def test_petmad_barriers_are_loaded_from_baker_baseline():
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+
+        references = summarize.load_petmad_barrier_references()
+
+        assert len(references) == 24
+        assert references["01_hcn"] == {
+            "cineb": 2.918234,
+            "mmf": 2.918243,
+        }
+        assert references["05_cyclopropyl"] == {
+            "cineb": 0.319912,
+            "mmf": 0.320004,
+        }
+        assert references["09_parentdielsalder"] == {
+            "cineb": 0.471939,
+            "mmf": 0.471092,
+        }
+
+
+def test_lower_converged_barrier_fails_reference_interval():
     for script in SUMMARIZE_LAUNCHES_SCRIPTS:
         summarize = _load_summarize_launches(script)
 
         assert summarize.class_ok("20_hconh3_cation", 0.12, "yes") == "LOWER"
+        assert summarize.class_ok("01_hcn", 2.16665, "yes") == "LOWER"
+        assert summarize.class_ok("05_cyclopropyl", 0.0288992, "yes") == "LOWER"
 
 
 def test_higher_converged_barrier_is_wrong_saddle():
     for script in SUMMARIZE_LAUNCHES_SCRIPTS:
         summarize = _load_summarize_launches(script)
 
-        assert summarize.class_ok("20_hconh3_cation", 0.60, "yes") == "WRONG"
+        assert summarize.class_ok("20_hconh3_cation", 0.60, "yes") == "HIGHER"
 
 
 def test_baker_rotation_labels_have_known_barrier_classes():
     cases = [
         ("19_hnccs", 0.4525),
-        ("21_acrolein_rot", 0.333),
-        ("25_hcnh2", 2.657),
+        ("21_acrolein_rot", 0.2477),
+        ("25_hcnh2", 2.3475),
     ]
     for script in SUMMARIZE_LAUNCHES_SCRIPTS:
         summarize = _load_summarize_launches(script)
         for label, barrier in cases:
             assert summarize.class_ok(label, barrier, "yes") == "OK"
+
+
+def test_nonreference_rotation_barriers_are_not_accepted():
+    cases = [
+        ("21_acrolein_rot", 0.333, "HIGHER"),
+        ("25_hcnh2", 2.657, "HIGHER"),
+    ]
+    for script in SUMMARIZE_LAUNCHES_SCRIPTS:
+        summarize = _load_summarize_launches(script)
+        for label, barrier, expected in cases:
+            assert summarize.class_ok(label, barrier, "yes") == expected
