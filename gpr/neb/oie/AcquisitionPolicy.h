@@ -98,20 +98,16 @@ private:
 };
 
 /**
- * @brief Result of a PS-BAX acquisition pick over the interior band.
+ * @brief Draw one joint posterior realization for action-level PS-BAX.
+ *
+ * The mean and covariance use the same channel ordering. A self-adjoint
+ * square root supports positive-semidefinite singular covariances. Invalid
+ * shapes, non-finite inputs, or a materially indefinite covariance return an
+ * empty vector. The draw is deterministic for a fixed seed.
  */
-struct PsBaxPickResult {
-    // Interior image index (0 .. m-1) selected for the oracle, or -1 when
-    // there is no eligible interior image. Map to a full-band index by +1.
-    int image_index = -1;
-    // The modal saddle location (argmax saddle_prob); the consensus saddle.
-    int modal_index = -1;
-    // Empirical saddle-location distribution p_i over interior images (size m):
-    // fraction of posterior samples whose highest-energy interior image is i.
-    std::vector<double> saddle_prob;
-    // Per-interior-image PS-BAX disagreement score p_i * sigma_i (size m).
-    std::vector<double> score;
-};
+Eigen::VectorXd drawPosteriorObservationSample(
+    const Eigen::VectorXd& posterior_mean,
+    const Eigen::MatrixXd& posterior_covariance, std::uint64_t seed = 0);
 
 /**
  * @brief GP-UCB exploration schedule sqrt(beta_t), Srinivas et al. 2010.
@@ -220,22 +216,6 @@ TpePickResult selectTpeOracleTarget(
     const std::vector<double>& posterior_energy_variance,
     const std::vector<double>& force_norm,
     const std::vector<double>& force_variance, int outer_iter);
-
-/**
- * @brief PS-BAX acquisition over the DISCRETE interior-image axis.
- *
- * Cheng et al. NeurIPS 2024 (arXiv:2410.20596); InfoBAX, Neiswanger et al.
- * ICML 2021 (arXiv:2104.09460). Draws num_samples band-energy vectors
- * e ~ N(interior_energy_mean, K_post) from the chain posterior covariance
- * (eigen square root, robust to the PSD-but-singular flat-variance case), runs
- * the saddle algorithm (argmax interior image) on each, and scores image i by
- * p_i * sigma_i where p_i is the empirical saddle-location probability and
- * sigma_i = sqrt(K_post(i,i)). Returns argmax_i score_i. Deterministic in seed.
- */
-PsBaxPickResult selectPsBaxOracleTarget(
-    const std::vector<double>& interior_energy_mean,
-    const Eigen::MatrixXd& K_post, int num_samples = 256,
-    std::uint64_t seed = 0);
 
 }  // namespace oie
 }  // namespace neb
