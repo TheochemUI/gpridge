@@ -9888,6 +9888,16 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(exclusive_lease.model_growth_required);
     EXPECT_FALSE(exclusive_lease.allow_replaceable_acquisition);
 
+    const auto blocked_retry_lease = makeOieRecoveryFixedImageLease(
+        /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*rejected_recovery_seed=*/false, MmfInformationGate::Open,
+        /*recovery_retry_blocked=*/true);
+    EXPECT_EQ(blocked_retry_lease.image_index, 2);
+    EXPECT_FALSE(blocked_retry_lease.retain_climbing_marker);
+    EXPECT_FALSE(blocked_retry_lease.model_growth_required);
+    EXPECT_TRUE(blocked_retry_lease.allow_replaceable_acquisition);
+
     const auto action_wait_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
         /*trusted_recovery_active=*/false,
