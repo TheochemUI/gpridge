@@ -323,10 +323,10 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     }
 
     if (used_global_hssvd) {
-        const double total_sigma2 =
-            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+        const double likelihood_sigma2 =
+            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
         applyHssvdTrainingRowLatentCovariance(positions, K_post,
-                                              total_sigma2);
+                                              likelihood_sigma2);
     }
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
