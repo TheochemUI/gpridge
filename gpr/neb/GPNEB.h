@@ -1872,15 +1872,31 @@ private:
 /// Propose one geometry step from a fully measured NEB band. The source path
 /// remains unchanged; finite-difference curvature is disabled because forces
 /// away from the source geometry have not been observed.
+enum class MeasuredNebStepStatus {
+    NotRequested,
+    Proposed,
+    InvalidPath,
+    InvalidSelection,
+    InvalidImageState,
+    MissingMeasurement,
+    NonFiniteForce,
+    Stationary,
+    OptimizerRejected,
+};
+
+[[nodiscard]] const char* measuredNebStepStatusName(
+    MeasuredNebStepStatus status) noexcept;
+
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     const NEBPath& path, const GPNEBConfig& config,
-    int selected_image = -1);
+    int selected_image = -1, MeasuredNebStepStatus* status = nullptr);
 
 /// Materialize a selected saddle stencil from exact observations before
 /// proposing its measured NEB step. The source path remains unchanged.
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
     const NEBPath& path, const gpr::Observation& observations,
-    const GPNEBConfig& config, int selected_image);
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status = nullptr);
 
 /// Derive distinct owner-local growth candidates from a measured NEB step and
 /// the observed local trajectory. Trust and posterior ranking remain caller
