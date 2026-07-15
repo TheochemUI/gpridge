@@ -3176,7 +3176,7 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsHighEnergyNeighbor)
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
 }
 
-TEST(GPNEBTest, OieHookCertificateAllowsHighForceParallelNeighbor)
+TEST(GPNEBTest, OieHookCertificateRejectsHigherEnergyBandImage)
 {
     Eigen::VectorXd init(2), final_state(2);
     init << 0.0, 0.0;
@@ -3197,7 +3197,7 @@ TEST(GPNEBTest, OieHookCertificateAllowsHighForceParallelNeighbor)
 
     EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
         path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05));
-    EXPECT_TRUE(gpr::neb::detail::hasOieHookConvergenceCertificate(
+    EXPECT_FALSE(gpr::neb::detail::hasOieHookConvergenceCertificate(
         path, /*saddle_index=*/2, /*energy_force_tol=*/0.05,
         /*mep_force_tol=*/0.05));
 }
