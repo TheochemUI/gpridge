@@ -6,10 +6,9 @@
 //
 // The A1-A8 identities proved in
 //   python/tests/test_sympy_laplace_tcov_analytical.py
-// give closed forms for dK/dtheta and d^2K/dtheta_i dtheta_j on the
-// SexpAt energy-only training block, and the partial scope (magn, magn) +
-// (magn, ls_d) is gated by A8 to capture >= 50% of the full shift when
-// H_ls / H_magn >= 10, with sign agreement in the tight-posterior regime.
+// give closed forms for dK/dtheta and d^2K/dtheta_i dtheta_j on the complete
+// joint energy-gradient training kernel. The directional covariance API
+// assembles every EE, EG, GE, and GG block in the training and query layouts.
 //
 // Under A2, in the partial scope:
 //     K_{0, 0} = dK / d log_magn    (so K_{ij} = K_i when j = 0)
