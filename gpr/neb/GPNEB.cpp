@@ -4862,6 +4862,8 @@ const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
             return "invalid_selection";
         case MeasuredNebStepStatus::InvalidImageState:
             return "invalid_image_state";
+        case MeasuredNebStepStatus::InvalidPosteriorSample:
+            return "invalid_posterior_sample";
         case MeasuredNebStepStatus::MissingMeasurement:
             return "missing_measurement";
         case MeasuredNebStepStatus::NonFiniteForce:
@@ -4871,6 +4873,37 @@ const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
             return "optimizer_rejected";
     }
     return "unknown";
+}
+
+std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
+    const NEBPath& path, const Eigen::VectorXd& interior_observation_sample,
+    const GPNEBConfig& config, MeasuredNebStepStatus* status)
+{
+    const int n_interior = path.numImages() - 2;
+    const Eigen::Index image_dof =
+        path.numImages() > 0 ? path.image(0).positions.size() : 0;
+    const Eigen::Index expected_channels =
+        static_cast<Eigen::Index>(n_interior) * (image_dof + 1);
+    if (n_interior <= 0 || image_dof <= 0 ||
+        interior_observation_sample.size() != expected_channels ||
+        !interior_observation_sample.allFinite()) {
+        if (status) *status = MeasuredNebStepStatus::InvalidPosteriorSample;
+        return {};
+    }
+
+    NEBPath sampled_path = path;
+    for (int image = 1; image < sampled_path.numImages() - 1; ++image) {
+        const Eigen::Index interior = image - 1;
+        auto& sampled_image = sampled_path.image(image);
+        sampled_image.energy = interior_observation_sample(interior);
+        sampled_image.gradient.resize(image_dof);
+        for (Eigen::Index dimension = 0; dimension < image_dof; ++dimension) {
+            sampled_image.gradient(dimension) = interior_observation_sample(
+                n_interior + dimension * n_interior + interior);
+        }
+        sampled_image.evaluated = true;
+    }
+    return proposeMeasuredNebStep(sampled_path, config, -1, status);
 }
 
 std::vector<Eigen::VectorXd> proposeMeasuredNebStep(

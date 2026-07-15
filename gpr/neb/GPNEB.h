@@ -1949,6 +1949,7 @@ enum class MeasuredNebStepStatus {
     InvalidPath,
     InvalidSelection,
     InvalidImageState,
+    InvalidPosteriorSample,
     MissingMeasurement,
     NonFiniteForce,
     Stationary,
@@ -1961,6 +1962,12 @@ enum class MeasuredNebStepStatus {
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     const NEBPath& path, const GPNEBConfig& config,
     int selected_image = -1, MeasuredNebStepStatus* status = nullptr);
+
+/// Materialize a joint posterior E/G sample on every interior image and run
+/// the production measured-band NEB action. The source path remains unchanged.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
+    const NEBPath& path, const Eigen::VectorXd& interior_observation_sample,
+    const GPNEBConfig& config, MeasuredNebStepStatus* status = nullptr);
 
 /// Materialize a selected saddle stencil from exact observations before
 /// proposing its measured NEB step. The source path remains unchanged.

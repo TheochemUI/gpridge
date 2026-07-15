@@ -316,6 +316,7 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
             K_post(i, i) = 0.0;
         }
     }
+    K_post *= outputVarianceScaleSquared();
 }
 
 void GaussianProcessRegression::calculateChainPosteriorCovariance(
