@@ -100,16 +100,23 @@ TEST(AcquisitionPolicyTest, AmbiguousSaddleIdentityOverridesForceOutlier)
     EXPECT_EQ(saddle_pick.image_index, 2);
 }
 
-TEST(AcquisitionPolicyTest, SaddleStateSelectsOneAcquisitionObjective)
+TEST(AcquisitionPolicyTest, SaddleIdentityRequiresResolvedChainCertificate)
 {
     EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/true,
-                                         /*candidate_confident=*/false),
+                                         /*candidate_confident=*/false,
+                                         /*chain_certificate_met=*/true),
               TpeObjective::SaddleIdentity);
     EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/true,
-                                         /*candidate_confident=*/true),
+                                         /*candidate_confident=*/false,
+                                         /*chain_certificate_met=*/false),
+              TpeObjective::ForceAccuracy);
+    EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/true,
+                                         /*candidate_confident=*/true,
+                                         /*chain_certificate_met=*/true),
               TpeObjective::ForceAccuracy);
     EXPECT_EQ(tpeObjectiveForSaddleState(/*ci_active=*/false,
-                                         /*candidate_confident=*/false),
+                                         /*candidate_confident=*/false,
+                                         /*chain_certificate_met=*/true),
               TpeObjective::ForceAccuracy);
 }
 
