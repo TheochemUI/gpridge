@@ -404,6 +404,8 @@ void OieRecoveryStencilAnchor::clear()
 {
     owner_image_ = -1;
     positions_.clear();
+    committed_handoff_pending_ = false;
+    release_after_restore_ = false;
 }
 
 bool OieRecoveryStencilAnchor::update(const NEBPath& path,
@@ -413,6 +415,13 @@ bool OieRecoveryStencilAnchor::update(const NEBPath& path,
         lease.model_growth_required && lease.image_index > 0 &&
         lease.image_index < path.numImages() - 1;
     if (!valid_lease) {
+        if (active() &&
+            (committed_handoff_pending_ || release_after_restore_)) {
+            const bool changed = !release_after_restore_;
+            committed_handoff_pending_ = false;
+            release_after_restore_ = true;
+            return changed;
+        }
         const bool changed = active();
         clear();
         return changed;
@@ -435,6 +444,8 @@ bool OieRecoveryStencilAnchor::update(const NEBPath& path,
     }
     owner_image_ = lease.image_index;
     positions_ = std::move(positions);
+    committed_handoff_pending_ = false;
+    release_after_restore_ = false;
     return true;
 }
 
@@ -442,19 +453,23 @@ bool OieRecoveryStencilAnchor::reanchor(const NEBPath& path,
                                         const OieFixedImageLease& lease)
 {
     clear();
-    return update(path, lease);
+    const bool changed = update(path, lease);
+    committed_handoff_pending_ = active();
+    return changed;
 }
 
-bool OieRecoveryStencilAnchor::restore(NEBPath& path) const
+bool OieRecoveryStencilAnchor::restore(NEBPath& path)
 {
     if (!active() || positions_.size() != 3 || owner_image_ <= 0 ||
         owner_image_ >= path.numImages() - 1) {
+        if (release_after_restore_) clear();
         return false;
     }
     for (int image = owner_image_ - 1; image <= owner_image_ + 1; ++image) {
         const Eigen::VectorXd& anchored =
             positions_[static_cast<std::size_t>(image - owner_image_ + 1)];
         if (anchored.size() != path.image(image).positions.size()) {
+            if (release_after_restore_) clear();
             return false;
         }
     }
@@ -465,6 +480,7 @@ bool OieRecoveryStencilAnchor::restore(NEBPath& path) const
             path.image(image).evaluated = false;
         }
     }
+    if (release_after_restore_) clear();
     return true;
 }
 
