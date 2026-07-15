@@ -400,6 +400,18 @@ OieFixedImageLease resolveOieFixedImageLease(const GPNEBConfig& config,
     return lease;
 }
 
+OieFixedImageLease arbitrateOieRecoveryBandOwnership(
+    OieFixedImageLease local_recovery_lease, int ci_idx,
+    int adjacent_recovery_ci_idx, int adjacent_recovery_target_idx)
+{
+    const bool adjacent_recovery_owns_band =
+        ci_idx > 0 && adjacent_recovery_ci_idx == ci_idx &&
+        (adjacent_recovery_target_idx == ci_idx - 1 ||
+         adjacent_recovery_target_idx == ci_idx + 1);
+    return adjacent_recovery_owns_band ? OieFixedImageLease{}
+                                       : local_recovery_lease;
+}
+
 void OieRecoveryStencilAnchor::clear()
 {
     owner_image_ = -1;
@@ -1927,9 +1939,8 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
                                        double energy_force_tol,
                                        double mep_force_tol)
 {
-    if (!ci_active || local_recovery_owner ||
-        !hasTruePesSaddleEnergyCertificate(path, ci_idx,
-                                           energy_force_tol)) {
+    if (!ci_active || !hasTruePesSaddleEnergyCertificate(
+                          path, ci_idx, energy_force_tol)) {
         return -1;
     }
     const int target = selectLargestFailingCiAdjacentPerpendicularForce(
@@ -1947,6 +1958,7 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
         ci_force.size() > 0 && ci_force.allFinite()
             ? ci_force.lpNorm<Eigen::Infinity>()
             : std::numeric_limits<double>::infinity();
+    if (local_recovery_owner && ci_residual >= mep_force_tol) return -1;
     const double adjacent_residual =
         ciPerpendicularForceResidual(path, target);
     return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
@@ -6927,9 +6939,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config, smallest_oracle_force, /*ci_active=*/false);
             const int oie_ci_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
-            const OieFixedImageLease fixed_image_lease =
+            const OieFixedImageLease requested_fixed_image_lease =
                 detail::resolveOieFixedImageLease(config, path, oie_ci_idx,
                                                   outer);
+            const OieFixedImageLease fixed_image_lease =
+                detail::arbitrateOieRecoveryBandOwnership(
+                    requested_fixed_image_lease, oie_ci_idx,
+                    adjacent_mep_recovery.ciIndex(),
+                    adjacent_mep_recovery.targetImage());
             const int fixed_image = fixed_image_lease.image_index;
             const int protected_oie_ci_idx =
                 fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
