@@ -1422,8 +1422,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 curvature, current_residual, stop_citeria_dimer.force,
                 proposed_force_variance, posterior_action_force_scale);
         DimerRelaxationBacktrackResult backtrack;
-        if (proposal_action == DimerProposalGlobalizationAction::
-                                   SearchLocalResidualDescent &&
+        if (proposal_action !=
+                DimerProposalGlobalizationAction::OracleTrustedTrial &&
             shouldBacktrackDimerRelaxationForResidualDecrease(
                 curvature, current_residual)) {
             const auto evaluate_residual = [&](const gpr::Coord& positions) {
@@ -1440,18 +1440,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             backtrack = backtrackDimerRelaxationForResidualDecrease(
                 middle_point.R, R_new, current_residual, evaluate_residual);
         }
-        const DimerResidualGlobalizationAction residual_action = [&] {
-            if (proposal_action ==
-                DimerProposalGlobalizationAction::AcceptTrustedTrial) {
-                return DimerResidualGlobalizationAction::AcceptTrial;
-            }
-            if (proposal_action ==
-                DimerProposalGlobalizationAction::OracleTrustedTrial) {
-                return DimerResidualGlobalizationAction::OracleTrustedTrial;
-            }
-            return selectDimerResidualGlobalizationAction(
-                curvature, current_residual, backtrack.accepted);
-        }();
+        const DimerResidualGlobalizationAction residual_action =
+            selectDimerPosteriorResidualGlobalizationAction(
+                proposal_action, curvature, current_residual,
+                backtrack.accepted);
         record_first_action(DimerSurrogateActionTermination::Continue, curvature,
                             proposal_action, residual_action);
         if (residual_action ==
