@@ -9416,6 +9416,46 @@ TEST(OCINEBControllerTest,
         /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.0));
 }
 
+TEST(OCINEBControllerTest,
+     PosteriorActionProbeUsesConfiguredSessionModel)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        session.appendObservation(1, pos, 0.5 * pos.squaredNorm(), 0.1 * pos);
+    }
+    session.refitGP(true);
+
+    gpr::neb::detail::MmfPosteriorActionProbeConfig config;
+    config.force_tolerance = 0.1;
+    config.posterior_kappa = 2.0;
+    config.energy_variance_threshold = 1.0;
+    config.dimer_separation = 0.01;
+    const auto action = gpr::neb::detail::probeMmfPosteriorAction(
+        session, /*image_idx=*/1, /*dimer_use_global_gp=*/true, base, config);
+
+    gpr::Observation direct;
+    direct.R = base.transpose();
+    session.predictAtImage(/*image_idx=*/-1, direct);
+
+    EXPECT_TRUE(action.valid);
+    EXPECT_EQ(action.surrogate.owner, -1);
+    EXPECT_EQ(action.mean_force.size(), base.size());
+    EXPECT_NEAR((action.mean_force + direct.G.row(0).transpose()).norm(), 0.0,
+                1e-12);
+    EXPECT_DOUBLE_EQ(action.dimer_separation, config.dimer_separation);
+}
+
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {
     using Session = gpr::neb::ActiveLearningSession;
