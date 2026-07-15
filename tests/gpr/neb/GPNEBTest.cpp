@@ -2007,6 +2007,34 @@ TEST(GPNEBTest, OieChainCertificateTargetTracksBindingForceImage)
     EXPECT_NEAR(target.deficit, 8.0, 1e-12);
 }
 
+TEST(GPNEBTest, OieChainCertificateTargetKeepsWholeBandDuringSaddleHandoff)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 5.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 4, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(3).gradient << 0.0, -0.2;
+    path.image(4).gradient << 0.0, -0.8;
+    path.computeNEBForces();
+
+    const std::vector<double> variances(path.numImages(), 0.0);
+    const auto target =
+        gpr::neb::detail::selectCurrentOieChainCertificateTarget(
+            /*saddle_handoff_needs_ci_oracle=*/true,
+            /*ci_idx=*/2,
+            /*climbing_image_converged_only=*/false, path, variances,
+            /*force_tolerance=*/0.1,
+            /*variance_threshold=*/0.1);
+
+    EXPECT_EQ(target.image_index, 4);
+    EXPECT_NEAR(target.deficit, 8.0, 1e-12);
+}
+
 TEST(GPNEBTest, OieChainCertificateTargetTracksBindingVarianceImage)
 {
     Eigen::VectorXd init(2), final_state(2);
