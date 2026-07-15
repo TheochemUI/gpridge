@@ -36,6 +36,11 @@ bool useGpuEigensolverForProcessCount(int process_count) noexcept
     return process_count == 1;
 }
 
+bool useRankBlockKernelAppend(bool gpu_full_eigensolver_available) noexcept
+{
+    return !gpu_full_eigensolver_available;
+}
+
 }  // namespace detail
 
 namespace {
@@ -313,6 +318,11 @@ linalg::CusolverEighLib* availableGpuEigensolver()
     return cusolver.available() ? &cusolver : nullptr;
 }
 }  // namespace
+
+bool detail::gpuFullKernelEigensolverAvailable() noexcept
+{
+    return availableGpuEigensolver() != nullptr;
+}
 
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)

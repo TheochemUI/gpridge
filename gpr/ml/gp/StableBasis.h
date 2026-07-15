@@ -38,6 +38,9 @@ namespace gpr {
 namespace detail {
 
 [[nodiscard]] bool useGpuEigensolverForProcessCount(int process_count) noexcept;
+[[nodiscard]] bool useRankBlockKernelAppend(
+    bool gpu_full_eigensolver_available) noexcept;
+[[nodiscard]] bool gpuFullKernelEigensolverAvailable() noexcept;
 
 }  // namespace detail
 
