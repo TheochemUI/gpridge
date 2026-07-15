@@ -5913,6 +5913,74 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
+TEST(GPNEBTest, OieRecoveryStencilAnchorSurvivesBandRestart)
+{
+    auto path = makeHarmonicBand(4);
+    gpr::neb::OieFixedImageLease lease;
+    lease.image_index = 2;
+    lease.model_growth_required = true;
+
+    gpr::neb::detail::OieRecoveryStencilAnchor anchor;
+    ASSERT_TRUE(anchor.update(path, lease));
+    ASSERT_TRUE(anchor.active());
+    EXPECT_EQ(anchor.ownerImage(), 2);
+
+    std::vector<Eigen::VectorXd> anchored_positions(path.numImages());
+    for (int image = 0; image < path.numImages(); ++image) {
+        anchored_positions[static_cast<std::size_t>(image)] =
+            path.image(image).positions;
+    }
+    for (int image = 1; image < path.numImages() - 1; ++image) {
+        path.image(image).positions.array() += 0.1 * image;
+        path.image(image).evaluated = true;
+    }
+    const Eigen::VectorXd unprotected_positions = path.image(4).positions;
+
+    ASSERT_TRUE(anchor.restore(path));
+    for (const int image: {1, 2, 3}) {
+        EXPECT_TRUE(path.image(image).positions.isApprox(
+            anchored_positions[static_cast<std::size_t>(image)]));
+        EXPECT_FALSE(path.image(image).evaluated);
+    }
+    EXPECT_TRUE(path.image(4).positions.isApprox(unprotected_positions));
+    EXPECT_TRUE(path.image(4).evaluated);
+
+    std::vector<char> active_images;
+    anchor.applyActiveImageMask(active_images, path.numImages());
+    ASSERT_EQ(active_images.size(),
+              static_cast<std::size_t>(path.numImages()));
+    EXPECT_EQ(active_images[1], 0);
+    EXPECT_EQ(active_images[2], 0);
+    EXPECT_EQ(active_images[3], 0);
+    EXPECT_EQ(active_images[4], 1);
+}
+
+TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
+{
+    auto path = makeHarmonicBand(4);
+    gpr::neb::OieFixedImageLease lease;
+    lease.image_index = 2;
+    lease.model_growth_required = true;
+
+    gpr::neb::detail::OieRecoveryStencilAnchor anchor;
+    ASSERT_TRUE(anchor.update(path, lease));
+
+    lease.model_growth_required = false;
+    ASSERT_TRUE(anchor.update(path, lease));
+    EXPECT_FALSE(anchor.active());
+    EXPECT_EQ(anchor.ownerImage(), -1);
+
+    path.image(2).positions.array() += 0.25;
+    const Eigen::VectorXd released_positions = path.image(2).positions;
+    EXPECT_FALSE(anchor.restore(path));
+    EXPECT_TRUE(path.image(2).positions.isApprox(released_positions));
+
+    std::vector<char> active_images(path.numImages(), 1);
+    anchor.applyActiveImageMask(active_images, path.numImages());
+    EXPECT_TRUE(std::all_of(active_images.begin(), active_images.end(),
+                            [](char active) { return active != 0; }));
+}
+
 TEST(GPNEBTest, OieLocalRecoveryLeaseRequiresConfidentCandidateIdentity)
 {
     using gpr::neb::detail::resolveOieLocalRecoveryImage;
