@@ -67,19 +67,14 @@ using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
     const Eigen::VectorXd& positions)>;
 
 /**
- * @brief Posterior variance estimator: positions -> scalar predictive
- *        variance of the energy (or any monotonic proxy for "how uncertain
- *        is my current surrogate at these positions"). Consumed by
- *        OIE acquisition strategies (MaxVariance, UCB, ThompsonSampling).
+ * @brief Posterior variance estimator for one joint oracle observation.
  *
- * Default binding: returns 1.0 (constant) which degrades MaxVariance/UCB/
- * ThompsonSampling to MaxForce + random noise -- the legacy behaviour.
- *
- * Production bindings wrap scalar energy variance so the posterior variance
- * drives OIE image selection without requiring force-variance channels.
+ * The returned record contains the energy variance and every gradient
+ * variance. OIE acquisition projects that complete record onto the quantity
+ * resolved by each strategy.
  */
-using VarianceEstimator =
-    std::function<double(const Eigen::VectorXd& positions)>;
+using ObservationVarianceEstimator =
+    std::function<ObservationVariance(const Eigen::VectorXd& positions)>;
 
 struct NEBOracleEvaluationContext {
     int image_index = -1;
@@ -628,12 +623,10 @@ struct GPNEBConfig {
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 
-    /// Optional variance estimator for OIE. If unset, variances default to
-    /// 1.0 (legacy placeholder). When wired to a GP with uncertainty_mode
-    /// set to LAPLACE, the OIE loop picks images by proper predictive
-    /// variance instead of a constant -- which is what makes MaxVariance,
-    /// UCB, and ThompsonSampling actually do their jobs.
-    VarianceEstimator variance_estimator;
+    /// Optional joint energy-and-gradient variance estimator for OIE. An
+    /// empty callback supplies zero uncertainty; force-based strategies then
+    /// reduce to their deterministic force score.
+    ObservationVarianceEstimator observation_variance_estimator;
 
     /// Per-outer-iter hook fired AFTER the climbing-image marker is
     /// (re)assigned. The hook can mutate ~path.image(ci_idx)~ (move

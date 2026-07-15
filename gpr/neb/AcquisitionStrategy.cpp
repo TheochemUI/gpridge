@@ -11,6 +11,24 @@
 namespace gpr {
 namespace neb {
 
+namespace {
+
+double nonNegativeFinite(double value)
+{
+    return std::isfinite(value) && value > 0.0 ? value : 0.0;
+}
+
+double jointVarianceTrace(const ObservationVariance& variance)
+{
+    double trace = nonNegativeFinite(variance.energy);
+    for (Eigen::Index d = 0; d < variance.gradient.size(); ++d) {
+        trace += nonNegativeFinite(variance.gradient(d));
+    }
+    return trace;
+}
+
+}  // namespace
+
 double perpendicularSigma(const Eigen::VectorXd& gradient_variance,
                           const Eigen::VectorXd& tangent)
 {
@@ -18,14 +36,16 @@ double perpendicularSigma(const Eigen::VectorXd& gradient_variance,
     double sum = 0.0;
     for (Eigen::Index d = 0; d < gradient_variance.size(); ++d) {
         double tau_d = (d < tangent.size()) ? tangent(d) : 0.0;
-        sum += std::max(0.0, gradient_variance(d)) * (1.0 - tau_d * tau_d);
+        const double perpendicular_weight =
+            std::max(0.0, 1.0 - tau_d * tau_d);
+        sum += nonNegativeFinite(gradient_variance(d)) * perpendicular_weight;
     }
     return std::sqrt(std::max(0.0, sum));
 }
 
 int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
-                    const std::vector<double>& variances,
-                    const std::vector<Eigen::VectorXd>& /*tangents*/,
+                    const std::vector<ObservationVariance>& variances,
+                    const std::vector<Eigen::VectorXd>& tangents,
                     const std::vector<bool>& evaluated,
                     AcquisitionType strategy, double kappa, std::mt19937* rng)
 {
@@ -38,28 +58,33 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
 
         double score = 0.0;
         double f_norm = neb_forces[i].norm();
+        const double joint_variance = jointVarianceTrace(variances[i]);
+        const double force_sigma =
+            perpendicularSigma(variances[i].gradient, tangents[i]);
 
         switch (strategy) {
             case AcquisitionType::MaxVariance:
-                score = variances[i];
+                score = joint_variance;
                 break;
 
             case AcquisitionType::PriorityCascade:
             case AcquisitionType::TPE:
             case AcquisitionType::PSBAX:
             case AcquisitionType::IMSPE:
-            case AcquisitionType::ExpectedImprovement:
                 // PriorityCascade and TPE are chain-level selectors whose
                 // full logic lives in GPNEB.cpp; reached through this
                 // per-image helper they fall back to variance-greedy
-                // scoring, identical to the marginal IMSPE/EI ranking.
-                // This helper only receives marginal variances. Under the
-                // diagonal posterior model, IMSPE gain is v^2/(v+s_n^2)
-                // and neutral-mean EI is sigma/sqrt(2*pi), so both rank
-                // candidates by variance. Full chain IMSPE/EI uses the
-                // posterior covariance and energy means in GPNEB.cpp.
+                // scoring over every channel in the acquired observation.
+                // Full chain IMSPE, TPE, and PS-BAX use posterior covariance
+                // in GPNEB.cpp.
                 // DOI: 10.1214/ss/1177012413; 10.1023/A:1008306431147.
-                score = std::max(0.0, variances[i]);
+                score = joint_variance;
+                break;
+
+            case AcquisitionType::ExpectedImprovement:
+                // EI resolves saddle energy, but its variance is a projection
+                // of the same joint posterior used by every acquisition.
+                score = nonNegativeFinite(variances[i].energy);
                 break;
 
             case AcquisitionType::MaxForce:
@@ -67,17 +92,14 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
                 break;
 
             case AcquisitionType::UCB: {
-                // sigma_perp from gradient variance (approximate as scalar)
-                double sigma = std::sqrt(std::max(0.0, variances[i]));
-                score = f_norm + kappa * sigma;
+                score = f_norm + kappa * force_sigma;
                 break;
             }
 
             case AcquisitionType::ThompsonSampling: {
                 // Sample force from GP posterior
-                double sigma = std::sqrt(std::max(0.0, variances[i]));
-                if (rng && sigma > 0.0) {
-                    std::normal_distribution<double> dist(f_norm, sigma);
+                if (rng && force_sigma > 0.0) {
+                    std::normal_distribution<double> dist(f_norm, force_sigma);
                     score = dist(*rng);
                 } else {
                     score = f_norm;
