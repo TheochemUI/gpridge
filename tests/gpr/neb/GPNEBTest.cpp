@@ -1084,6 +1084,24 @@ TEST(GPNEBTest, CurrentChainObservationRecordsGeometryCertificate)
     EXPECT_FALSE(session.hasCurrentChainCertificate(2, moved));
 }
 
+TEST(GPNEBTest, CurrentChainGeometryMarkerRequiresExactMeasurement)
+{
+    gpr::neb::ActiveLearningSession session;
+    Eigen::VectorXd position(2);
+    Eigen::VectorXd gradient(2);
+    position << 0.25, -0.5;
+    gradient << 1.5, -2.0;
+
+    session.recordCurrentChainCertificate(/*image_idx=*/2, position);
+
+    EXPECT_FALSE(session.hasCurrentChainCertificate(2, position));
+
+    session.appendObservation(/*image_idx=*/2, position, /*energy=*/3.0,
+                              gradient, /*certificate_row=*/true);
+
+    EXPECT_TRUE(session.hasCurrentChainCertificate(2, position));
+}
+
 TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
 {
     gpr::neb::ActiveLearningSession session;
@@ -8191,8 +8209,10 @@ TEST(OCINEBControllerTest,
     gpr::neb::ActiveLearningSession session;
 
     for (int image_idx = 1; image_idx <= 3; ++image_idx) {
-        session.recordCurrentChainCertificate(
-            image_idx, path.image(image_idx).positions);
+        session.appendCurrentChainObservation(
+            image_idx, path.image(image_idx).positions,
+            /*energy=*/static_cast<double>(image_idx),
+            Eigen::VectorXd::Zero(path.image(image_idx).positions.size()));
     }
     EXPECT_TRUE(
         gpr::neb::detail::hasCurrentOciSaddleStencilCertificate(
