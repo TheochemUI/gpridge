@@ -554,6 +554,7 @@ MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
 {
     if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
+    if (gate == MmfInformationGate::AwaitingActionChange) return gate;
     if (!mmfSurrogateChanged(surrogate_now, surrogate_at_last_reject)) {
         return gate;
     }
@@ -1249,10 +1250,13 @@ bool shouldRequestOieRecoveryModelGrowth(
     bool force_improving_recovery_active, bool trusted_recovery_active,
     bool rejected_recovery_seed, MmfInformationGate info_gate)
 {
+    const bool action_uncertifiable =
+        info_gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
+        info_gate == MmfInformationGate::AwaitingSecondTrainingGrowth;
     return shouldHoldOieFixedImage(force_improving_recovery_active,
                                    trusted_recovery_active,
                                    rejected_recovery_seed) &&
-           shouldSuppressMmfUntilTrainingGrows(info_gate);
+           action_uncertifiable;
 }
 
 bool shouldSuppressMmfRecoveryRetry(
@@ -1716,6 +1720,8 @@ const char* mmfInformationGateName(detail::MmfInformationGate gate)
             return "awaiting_first_growth";
         case detail::MmfInformationGate::AwaitingSecondTrainingGrowth:
             return "awaiting_second_growth";
+        case detail::MmfInformationGate::AwaitingActionChange:
+            return "awaiting_action_change";
     }
     return "unknown";
 }
@@ -2174,7 +2180,9 @@ void OCINEBController::noteMmfRejectSurrogateSnapshot(
 void OCINEBController::noteMmfRejectActionSnapshot(
     detail::MmfPosteriorActionFingerprint action)
 {
-    mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
+    using Gate = detail::MmfInformationGate;
+    mmf_info_gate_ = action.action.valid ? Gate::AwaitingActionChange
+                                         : Gate::AwaitingFirstTrainingGrowth;
     mmf_surrogate_at_last_reject_ = action.surrogate;
     mmf_action_at_last_reject_ = std::move(action);
 }
