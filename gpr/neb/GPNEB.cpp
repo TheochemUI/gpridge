@@ -4039,6 +4039,10 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(-1, OieOracleSelectionArm::None);
     }
 
+    if (variance_exceeded && isInterior(variance_target)) {
+        return decision(variance_target, OieOracleSelectionArm::Variance);
+    }
+
     if (isInterior(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index)) {
         const OieOracleSelectionArm arm =
@@ -4060,9 +4064,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
 
     const bool ci_needs_current_data =
         ci_active_ && isInterior(ci_idx_) && !hasTrueCurrentOracleData(ci_idx_);
-    if (variance_exceeded && isInterior(variance_target)) {
-        return decision(variance_target, OieOracleSelectionArm::Variance);
-    }
     if (ci_needs_current_data) {
         return decision(ci_idx_, OieOracleSelectionArm::CurrentClimbingImage);
     }
