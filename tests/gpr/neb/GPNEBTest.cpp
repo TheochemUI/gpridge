@@ -9407,7 +9407,7 @@ TEST(OCINEBControllerTest,
         /*energy_variance=*/0.02, force_variance,
         /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
 
-    force_variance(0, 0) = 0.01;
+    force_variance(0, 0) = 0.1 * 0.1;
     EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
         /*energy_variance=*/0.01, force_variance,
         /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
