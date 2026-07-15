@@ -1759,7 +1759,7 @@ struct OieClimbingImageActivationState {
     double current_true_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
-    int certified_ci_idx = -1, bool force_posterior_resolved = true);
+    int certified_ci_idx = -1);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
