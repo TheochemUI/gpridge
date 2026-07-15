@@ -995,6 +995,10 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 
+[[nodiscard]] int selectOieAdjacentMepRecoveryTarget(
+    bool ci_active, const NEBPath& path, int ci_idx,
+    double energy_force_tol, double mep_force_tol);
+
 [[nodiscard]] bool ciAdjacentPerpendicularForceConverged(const NEBPath& path,
                                                          int ci_idx,
                                                          double conv_tol);
