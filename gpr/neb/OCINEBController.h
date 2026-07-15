@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -919,9 +920,16 @@ public:
     /// changes.
     void noteMmfSurrogateChange(detail::MmfSurrogateFingerprint surrogate);
 
-    /// Advance only when the live GP posterior changes an MMF action at the
-    /// rejected seed beyond its own force resolution.
+    /// Advance only when the live GP posterior changes the first categorical
+    /// MMF action at the rejected seed.
     void noteMmfActionChange(detail::MmfPosteriorActionFingerprint action);
+
+    /// Preview the first action selected by the same seed, model lease, and
+    /// dimer configuration used by ~run~. The preview never invokes the
+    /// accurate potential.
+    [[nodiscard]] detail::MmfPosteriorActionFingerprint previewMmfAction(
+        ActiveLearningSession& session, const NEBPath& path,
+        int ci_image_idx, const GPNEBConfig& neb_config) const;
 
     /// Retire a stale recovery owner after another saddle candidate carries
     /// posterior confidence and an exact true-PES handover stencil.
@@ -994,6 +1002,11 @@ public:
                                         detail::MmfSurrogateFingerprint
                                             surrogate,
                                         long climbingImage = -1);
+
+    void recordUncertifiedMmfHookReject(
+        double convForce, const Eigen::VectorXd& ci_position,
+        detail::MmfPosteriorActionFingerprint action,
+        long climbingImage = -1);
 
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
@@ -1075,6 +1088,8 @@ private:
 
     OCINEBConfig cfg_;
     [[nodiscard]] double forceTolerance() const;
+    [[nodiscard]] std::optional<Eigen::VectorXd> initialModeForPath(
+        const NEBPath& path, int ci_image_idx) const;
 
     // Adaptive trigger state (matches eOn members).
     double current_threshold_ = -1.0;
