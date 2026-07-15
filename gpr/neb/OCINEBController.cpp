@@ -1324,7 +1324,7 @@ bool shouldAdvanceOieRecoveryInformationGate(bool active_recovery,
 OieFixedImageLease makeOieRecoveryFixedImageLease(
     int ci_image_idx, bool force_improving_recovery_active,
     bool trusted_recovery_active, bool rejected_recovery_seed,
-    MmfInformationGate info_gate)
+    MmfInformationGate info_gate, bool recovery_retry_blocked)
 {
     if (ci_image_idx <= 0 ||
         !shouldHoldOieFixedImage(force_improving_recovery_active,
@@ -1336,7 +1336,9 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
         force_improving_recovery_active, trusted_recovery_active,
         rejected_recovery_seed, info_gate);
     const bool allow_replaceable_acquisition =
-        info_gate == MmfInformationGate::AwaitingActionChange;
+        !model_growth_required &&
+        (info_gate == MmfInformationGate::AwaitingActionChange ||
+         recovery_retry_blocked);
     return {ci_image_idx, model_growth_required, model_growth_required,
             allow_replaceable_acquisition};
 }
@@ -3861,7 +3863,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     recovery_owner,
                     diagnostics.force_improving_recovery_active,
                     diagnostics.trusted_recovery_active,
-                    rejected_recovery_seed, diagnostics.info_gate);
+                    rejected_recovery_seed, diagnostics.info_gate,
+                    diagnostics.pure_reject_lock ||
+                        diagnostics.soft_quiet_blocked_after_reject);
             if (recovery_lease.image_index > 0) {
                 return recovery_lease;
             }
