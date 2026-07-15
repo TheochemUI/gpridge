@@ -637,8 +637,8 @@ MMFRunResult continueImmediateOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
 /// OIE keeps an accepted MMF saddle candidate fixed while recovery continues.
-/// A rejected handback releases the restored geometry without discarding the
-/// controller's retry policy.
+/// A rejected handback releases the active recovery lease without discarding
+/// the controller's retry policy.
 [[nodiscard]] bool shouldHoldOieFixedImage(
     bool force_improving_recovery_active, bool trusted_recovery_active);
 
@@ -675,6 +675,12 @@ MMFRunResult continueImmediateOciRecovery(
     int ci_image_idx, bool force_improving_recovery_active,
     bool trusted_recovery_active, bool rejected_recovery_seed,
     MmfInformationGate info_gate);
+
+/// An exhausted MMF selection anchors its matching rejected saddle while OIE
+/// gathers posterior information from the rest of the band.
+[[nodiscard]] OieFixedImageLease makeOieExhaustedRecoveryFixedImageLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image);
 
 [[nodiscard]] bool isOieRecoveryOwnerModelGrowthReady(
     bool model_growth_requested,
