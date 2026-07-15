@@ -8321,10 +8321,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
-            const double ci_candidate_variance =
-                (ci_candidate_idx > 0 && ci_candidate_idx < n_im - 1)
-                    ? per_image_var[ci_candidate_idx]
-                    : std::numeric_limits<double>::infinity();
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
