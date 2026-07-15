@@ -640,7 +640,8 @@ MMFRunResult continueImmediateOciRecovery(
 
 [[nodiscard]] bool shouldReleaseOieRecoveryForInvalidatedOwner(
     bool active_recovery, int recovery_owner_image, int retry_image,
-    bool recovery_model_growth_ready, bool owner_chain_certificate,
+    bool recovery_model_growth_ready, bool band_force_converged,
+    bool owner_chain_certificate,
     bool owner_saddle_stencil_certificate,
     bool owner_posterior_confident, bool owner_is_energy_maximum);
 
