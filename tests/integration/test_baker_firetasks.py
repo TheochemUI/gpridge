@@ -304,6 +304,31 @@ def test_baker_fixture_override_remains_explicit(monkeypatch, tmp_path):
         assert fixtures == tmp_path / "worker"
 
 
+def test_default_petmad_model_matches_baker_barrier_baseline(
+    monkeypatch, tmp_path
+):
+    monkeypatch.delenv("PETMAD_MODEL", raising=False)
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+        root = tmp_path / script.parent.name
+
+        model = baker.resolve_petmad_model(root, {})
+
+        assert model == root / "bench_data/petmad/pet-mad-v1.1.0.pt"
+
+
+def test_petmad_model_override_remains_explicit(monkeypatch, tmp_path):
+    monkeypatch.setenv("PETMAD_MODEL", str(tmp_path / "environment.pt"))
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        model = baker.resolve_petmad_model(
+            tmp_path / "root", {"PETMAD_MODEL": str(tmp_path / "worker.pt")}
+        )
+
+        assert model == tmp_path / "worker.pt"
+
+
 def test_collect_input_provenance_hashes_all_pes_inputs(monkeypatch, tmp_path):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
@@ -344,6 +369,14 @@ def test_versioned_baker_fixture_manifest_covers_campaign():
 
     assert set(manifest["systems"]) == set(manifest["labels"])
     assert len(manifest["labels"]) == 24
+    assert manifest["model"] == {
+        "checkpoint_url": "https://huggingface.co/lab-cosmo/pet-mad/resolve/v1.1.0/models/pet-mad-v1.1.0.ckpt",
+        "checkpoint_sha256": "8d5e1588c70f7a4998940e7b535ab84aeb42c0f2253c889d4af23a1a8c6fd553",
+        "exporter": "metatrain 2025.12",
+        "path": "../petmad/pet-mad-v1.1.0.pt",
+        "sha256": "92b372202885206724046df7586bc5e51ce349aa4e3b7b754be0fa5e8abf19a0",
+        "size": 13395998,
+    }
     for label in manifest["labels"]:
         for endpoint in ("reactant", "product"):
             record = manifest["systems"][label][endpoint]
