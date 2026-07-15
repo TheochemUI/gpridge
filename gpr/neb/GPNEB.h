@@ -1626,8 +1626,8 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectPosteriorActionTarget(
         const OieOracleTargetDecision& fallback,
         const ProposalAcquisitionTarget& target,
-        double posterior_force_variance, double force_noise_floor,
-        OieOracleSelectionArm arm) const;
+        bool target_within_training_trust, double posterior_force_variance,
+        double force_noise_floor, OieOracleSelectionArm arm) const;
 
     /// Select exact current-chain data required by a recovery certificate.
     /// Coarse per-image evaluation flags do not satisfy this request.
