@@ -574,6 +574,73 @@ bool mmfSurrogateChanged(
     return surrogate_now != surrogate_at_last_reject;
 }
 
+bool mmfPosteriorActionChanged(
+    const MmfPosteriorActionFingerprint& action_now,
+    const MmfPosteriorActionFingerprint& action_at_last_reject)
+{
+    if (action_now.surrogate.owner !=
+        action_at_last_reject.surrogate.owner) {
+        return true;
+    }
+    if (!action_now.valid || !action_at_last_reject.valid) {
+        return mmfSurrogateChanged(action_now.surrogate,
+                                   action_at_last_reject.surrogate);
+    }
+    if (!(std::isfinite(action_now.force_resolution) &&
+          action_now.force_resolution > 0.0) ||
+        action_now.mean_force.size() == 0 ||
+        action_now.mean_force.size() !=
+            action_at_last_reject.mean_force.size() ||
+        !action_now.mean_force.allFinite() ||
+        !action_at_last_reject.mean_force.allFinite()) {
+        return true;
+    }
+
+    const double mean_force_delta =
+        (action_now.mean_force - action_at_last_reject.mean_force)
+            .cwiseAbs()
+            .maxCoeff();
+    if (mean_force_delta > action_now.force_resolution) return true;
+    if (action_now.oracle_required != action_at_last_reject.oracle_required) {
+        return true;
+    }
+    if (action_now.hessian_valid != action_at_last_reject.hessian_valid) {
+        return true;
+    }
+    if (!action_now.hessian_valid) return false;
+    if (!(std::isfinite(action_now.dimer_separation) &&
+          action_now.dimer_separation > 0.0) ||
+        action_now.dimer_separation !=
+            action_at_last_reject.dimer_separation ||
+        action_now.mean_hessian.rows() == 0 ||
+        action_now.mean_hessian.rows() != action_now.mean_hessian.cols() ||
+        action_now.mean_hessian.rows() !=
+            action_at_last_reject.mean_hessian.rows() ||
+        action_now.mean_hessian.cols() !=
+            action_at_last_reject.mean_hessian.cols() ||
+        !action_now.mean_hessian.allFinite() ||
+        !action_at_last_reject.mean_hessian.allFinite()) {
+        return true;
+    }
+
+    const Eigen::MatrixXd hessian_delta =
+        0.5 * ((action_now.mean_hessian -
+                action_at_last_reject.mean_hessian) +
+               (action_now.mean_hessian -
+                action_at_last_reject.mean_hessian)
+                   .transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
+        hessian_delta, Eigen::EigenvaluesOnly);
+    if (eigensolver.info() != Eigen::Success ||
+        !eigensolver.eigenvalues().allFinite()) {
+        return true;
+    }
+    const double endpoint_force_delta =
+        action_now.dimer_separation *
+        eigensolver.eigenvalues().cwiseAbs().maxCoeff();
+    return endpoint_force_delta > action_now.force_resolution;
+}
+
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
 {
     return gate != MmfInformationGate::Open;
