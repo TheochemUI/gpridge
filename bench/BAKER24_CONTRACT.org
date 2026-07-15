@@ -103,6 +103,12 @@ One =gprn= oracle call is one PES energy-and-gradient evaluation at one
 geometry.  GP predictions and post-convergence validation calls are reported
 separately; the comparison uses =Oracle calls (to convergence)=.
 
+The energy and gradient are an indivisible observation throughout the
+campaign.  No acquisition policy may purchase, append, reject, or count an
+energy channel separately from its full Cartesian gradient.  Energy-based
+saddle scores and force-based trust or convergence scores are projections of
+the same joint GP posterior and do not define separate oracle modes.
+
 * Campaign execution
 
 Campaigns run directly on =rg.terra= with one deterministic GPU provider and

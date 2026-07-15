@@ -75,6 +75,22 @@ fused-distributed assembly in
 walks block-cyclic tiles of \(K\) across MPI ranks and reduces only
 to root before the ScaLAPACK Cholesky.
 
+* Joint observation invariant
+
+An oracle purchase is one indivisible energy-and-gradient observation.
+There is no oracle mode, GP training path, or acquisition callback that buys
+or retains only one channel. Every distinct purchased geometry is appended to
+the training set with its energy and complete Cartesian gradient; geometric
+deduplication may coalesce the same geometry but uncertainty or residual
+scores do not discard an acquired row.
+
+=calculatePotentialDispatched= and =calculateVarianceDispatched= fill both
+channels of an =Observation=. Joint posterior covariance follows the same
+ordering: all queried energies followed by every queried gradient component.
+EI may project that posterior onto saddle energy, while force convergence and
+UCB project gradient variance perpendicular to the band. These are scoring
+projections of one joint posterior, not separate observation modalities.
+
 * The Schur complement makes adding observations cheap
 
 When the surrogate gets a new oracle observation, naively we would
