@@ -551,6 +551,12 @@ MMFRunResult continueImmediateOciRecovery(
     int handoff_outer_iter, int hook_outer_iter, double gp_force,
     double oracle_force, double handoff_threshold);
 
+/// Preserve a pending GP handoff prediction for the same climbing image until
+/// a hook can compare it with true-PES evidence.
+[[nodiscard]] bool shouldRefreshCurrentCiHandoffPrediction(
+    bool pending_request, int pending_ci, bool current_request,
+    int current_ci) noexcept;
+
 /// True when OIE has no useful band acquisition left for the MMF handoff:
 /// the max chain variance is at the likelihood noise floor. Noise-floor
 /// exhaustion voids the adaptive force threshold (nothing left to sample at
