@@ -1390,7 +1390,8 @@ public:
     /// matches Observation: energies for every query, followed by each
     /// gradient column.
     void calculateObservationPosteriorCovariance(
-        const EigenMatrix& positions, EigenMatrix& K_post);
+        const EigenMatrix& positions, EigenMatrix& K_post,
+        bool allow_hssvd_local = true);
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
@@ -2455,6 +2456,10 @@ private:
         const std::vector<int>& selected, HssvdDualLocalModel& model) const;
     [[nodiscard]] bool buildHssvdDualLocalModel(
         const Coord& R, HssvdDualLocalModel& model) const;
+    [[nodiscard]] bool calculateObservationPosteriorCovarianceHssvdLocal(
+        const EigenMatrix& positions, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        EigenMatrix& K_post);
     [[nodiscard]] bool calculateChainPosteriorCovarianceHssvdLocal(
         const EigenMatrix& positions, EigenMatrix& K_post);
     [[nodiscard]] bool prepareMeanHessianVectorHssvdDualFromWeights(
