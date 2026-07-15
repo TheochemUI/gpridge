@@ -445,7 +445,7 @@ def main() -> int:
             )
             continue
         s = json.loads(sj.read_text(encoding="utf-8"))
-        s["_summary_path"] = str(sj.resolve())
+        s["_summary_path"] = str(sj.relative_to(args.launches))
         s["_summary_sha256"] = hashlib.sha256(sj.read_bytes()).hexdigest()
         summaries.append(s)
         bar = s.get("bar")
