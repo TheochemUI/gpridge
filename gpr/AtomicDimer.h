@@ -302,6 +302,23 @@ selectDimerResidualGlobalizationAction(double curvature,
                : DimerResidualGlobalizationAction::OracleTrustedTrial;
 }
 
+/// Posterior resolution permits a surrogate proposal to be tested; it does
+/// not replace strict residual descent in negative curvature. An unresolved
+/// proposal goes directly to the oracle, while a resolved proposal still
+/// passes through residual globalization.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+selectDimerPosteriorResidualGlobalizationAction(
+    DimerProposalGlobalizationAction proposal_action, double curvature,
+    double current_residual, bool backtrack_accepted) noexcept
+{
+    if (proposal_action ==
+        DimerProposalGlobalizationAction::OracleTrustedTrial) {
+        return DimerResidualGlobalizationAction::OracleTrustedTrial;
+    }
+    return selectDimerResidualGlobalizationAction(
+        curvature, current_residual, backtrack_accepted);
+}
+
 /// Search the trusted proposal segment for strict residual descent. Midpoint
 /// contraction ends when a decreasing point is found or the candidate
 /// coincides with the source geometry at coordinate resolution.
