@@ -319,11 +319,6 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 }
 }  // namespace
 
-bool detail::gpuFullKernelEigensolverAvailable() noexcept
-{
-    return availableGpuEigensolver() != nullptr;
-}
-
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
@@ -366,6 +361,11 @@ bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
 }
 
 }  // namespace
+
+bool detail::gpuFullKernelEigensolverAvailable() noexcept
+{
+    return availableGpuEigensolver() != nullptr;
+}
 
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
 {
