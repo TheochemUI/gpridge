@@ -1709,7 +1709,7 @@ TEST(GPNEBTest, OieSaddleActivationRequiresPosteriorAndOracleSupport)
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
 }
 
-TEST(GPNEBTest, OieTpeCanStartClimbingBeforeOracleSupport)
+TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -1729,32 +1729,22 @@ TEST(GPNEBTest, OieTpeCanStartClimbingBeforeOracleSupport)
         path.image(i).evaluated = false;
     }
 
-    using gpr::neb::detail::selectOieProvisionalClimbingImageIndex;
-    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
-                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/false,
-                  /*climbing_image=*/true, path),
-              2);
-    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
-                  gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
-                  /*climbing_image=*/true, path),
-              2);
-    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
-                  gpr::neb::AcquisitionType::PriorityCascade,
-                  /*ci_active=*/false, /*climbing_image=*/true, path),
-              -1);
-    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
-                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/true,
-                  /*climbing_image=*/true, path),
-              -1);
-
-    // Ambiguous peak under large variance: no provisional climb.
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).posterior_variance = 10.0;
+    gpr::neb::GPNEBConfig config;
+    config.climbing_image = true;
+    const std::vector<double> variance(path.numImages(), 0.0);
+    for (const auto acquisition : {gpr::neb::AcquisitionType::TPE,
+                                   gpr::neb::AcquisitionType::PSBAX}) {
+        config.acquisition = acquisition;
+        const auto state =
+            gpr::neb::detail::updateOieClimbingImageActivation(
+                config, path, /*ci_active=*/false, /*outer=*/0,
+                /*current_true_force=*/0.4, /*f0=*/5.0,
+                /*ci_candidate_variance=*/0.0, variance,
+                /*confidence_width=*/1.0,
+                /*variance_ceiling=*/1.0);
+        EXPECT_FALSE(state.ci_active);
+        EXPECT_EQ(state.ci_idx, -1);
     }
-    EXPECT_EQ(selectOieProvisionalClimbingImageIndex(
-                  gpr::neb::AcquisitionType::TPE, /*ci_active=*/false,
-                  /*climbing_image=*/true, path),
-              -1);
 }
 
 TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
