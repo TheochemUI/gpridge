@@ -3702,8 +3702,7 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
     double current_true_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
-    double confidence_width, double variance_ceiling, int certified_ci_idx,
-    bool force_posterior_resolved)
+    double confidence_width, double variance_ceiling, int certified_ci_idx)
 {
     OieClimbingImageActivationState state;
     state.ci_active = ci_active;
@@ -3752,10 +3751,8 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             std::max(max_band_posterior_variance,
                      posterior_energy_variance[i]);
     }
-    const bool band_posterior_resolved =
-        force_posterior_resolved &&
-        posteriorVarianceConverged(max_band_posterior_variance,
-                                   variance_ceiling);
+    const bool band_posterior_resolved = posteriorVarianceConverged(
+        max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
         force_gate_ready, posterior_peak_confident, local_triplet_evaluated,
         saddle_exists, band_posterior_resolved);
@@ -8334,8 +8331,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
-                        : -1,
-                    joint_readiness.force_resolved);
+                        : -1);
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
@@ -9733,8 +9729,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
-                        : -1,
-                    joint_readiness.force_resolved);
+                        : -1);
             ci_active = post_oracle_activation_state.ci_active;
             ci_idx = post_oracle_activation_state.ci_idx;
             if (!ci_was_active && ci_active) {
