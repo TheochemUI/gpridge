@@ -47,9 +47,8 @@ inline int ownerRankForImage(int image_index, int nprocs)
 
 inline double allreduceFinitePositiveMaximum(double local_value) noexcept
 {
-    double consensus = std::isfinite(local_value) && local_value > 0.0
-                           ? local_value
-                           : 0.0;
+    double consensus =
+        std::isfinite(local_value) && local_value > 0.0 ? local_value : 0.0;
 #ifdef GPR_HAVE_MPI
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
