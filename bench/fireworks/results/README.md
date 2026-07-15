@@ -29,14 +29,15 @@ The exact records are
 ## Complete run ledger
 
 [`baker_campaign_runs.json`](baker_campaign_runs.json) inventories every
-`b24*` launch directory in the Terra campaign store. It contains 354 attempts:
-343 complete summary records and 11 incomplete attempts. Complete records embed
-the exact cell summary, including argv, settings, revisions, runtime and input
-hashes, timestamps, and outcomes. Every available summary and log artifact is
-identified by its relative path, byte size, and SHA-256 hash.
+launch directory associated with a canonical Baker label in the Terra campaign
+store, independent of pass naming. It contains 1,710 attempts: 1,630 complete
+summary records and 80 incomplete attempts. Complete records embed the exact
+cell summary, including all provenance fields available when that run was
+created. Every available summary and log artifact is identified by its relative
+path, byte size, and SHA-256 hash.
 
 The ledger SHA-256 is
-`3027479024a9ab0ec89d5d9be5619836eb86e5f96af711c464bb00ae6f2fabcd`.
+`77432d6c3feb05cee3bf9ae72b110069c067effafbd92a41fcc11fd8e4797393`.
 Regenerate it with `../scripts/index_campaign_runs.py`; the command and the
 separate roles of run ledgers and acceptance manifests are documented in
 [`../README.md`](../README.md).

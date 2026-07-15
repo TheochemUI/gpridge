@@ -67,11 +67,11 @@ ended before `summary.json` was written:
 ```bash
 pixi run -e python python bench/fireworks/scripts/index_campaign_runs.py \
   --launches "$FW_LAUNCH_DIR" \
-  --prefix b24 \
   --output bench/fireworks/results/baker_campaign_runs.json
 ```
 
-The ledger embeds every available summary verbatim and records SHA-256 hashes
-and sizes for `summary.json`, `summary.txt`, and `run.log`. Use homogeneous
-per-pass manifests for acceptance scoring and the ledger for diagnostic-run
-provenance.
+The ledger selects attempts using the canonical labels in
+`bench_data/baker/manifest.json`, independent of campaign naming. It embeds
+every available summary verbatim and records SHA-256 hashes and sizes for
+`summary.json`, `summary.txt`, and `run.log`. Use homogeneous per-pass manifests
+for acceptance scoring and the ledger for diagnostic-run provenance.
