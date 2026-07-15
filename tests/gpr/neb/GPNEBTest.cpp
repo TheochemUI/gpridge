@@ -10498,6 +10498,34 @@ TEST(OCINEBControllerTest,
     EXPECT_TRUE(should_trigger(/*acquisition_quiet=*/true));
 }
 
+TEST(OCINEBControllerTest, AutoHandoffPolicyUsesGpBandFallbackOnlyWithGp)
+{
+    using gpr::neb::MmfHandoffPolicy;
+    using gpr::neb::NEBMode;
+    using gpr::neb::detail::resolveMmfHandoffPolicy;
+
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
+                                     NEBMode::GP_OIE),
+              MmfHandoffPolicy::GpBandFallback);
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
+                                     NEBMode::GP_AIE),
+              MmfHandoffPolicy::GpBandFallback);
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto,
+                                     NEBMode::Standard),
+              MmfHandoffPolicy::ClassicalAdaptive);
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::OIE),
+              MmfHandoffPolicy::ClassicalAdaptive);
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::Auto, NEBMode::AIE),
+              MmfHandoffPolicy::ClassicalAdaptive);
+
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::ClassicalAdaptive,
+                                     NEBMode::GP_OIE),
+              MmfHandoffPolicy::ClassicalAdaptive);
+    EXPECT_EQ(resolveMmfHandoffPolicy(MmfHandoffPolicy::GpBandFallback,
+                                     NEBMode::Standard),
+              MmfHandoffPolicy::GpBandFallback);
+}
+
 TEST(OCINEBControllerTest, HandoffBaselineRequiresUsefulAdaptiveThreshold)
 {
     gpr::neb::OCINEBConfig cfg;
