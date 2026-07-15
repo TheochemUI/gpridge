@@ -3514,6 +3514,7 @@ TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
         image_variance.gradient = Eigen::VectorXd::Zero(2);
     }
     variance[1].gradient.setConstant(0.005);
+    // Observed interior residual stays prior-scale; it is diagnostic only.
     variance[2].gradient.setConstant(0.02);
     std::vector<char> observed_current = {1, 0, 1, 0, 1};
 
@@ -3523,14 +3524,19 @@ TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
         /*likelihood_noise_variance=*/1.0e-5, observed_current);
     EXPECT_FALSE(readiness.force_resolved);
     EXPECT_EQ(readiness.acquisition_image, 1);
+    EXPECT_GT(readiness.max_force_ratio, 1.0);
 
     observed_current[1] = 1;
     readiness = gpr::neb::detail::assessOieBandPosteriorReadiness(
         variance, /*energy_variance_threshold=*/0.05,
         /*force_tolerance=*/0.05,
         /*likelihood_noise_variance=*/1.0e-5, observed_current);
-    EXPECT_FALSE(readiness.force_resolved);
+    // All interiors that still need information are resolved (image 3 is
+    // noise-floor). Residual on observed image 2 must not re-target or block.
+    EXPECT_TRUE(readiness.force_resolved);
+    EXPECT_TRUE(readiness.resolved());
     EXPECT_EQ(readiness.acquisition_image, -1);
+    EXPECT_GT(readiness.max_force_ratio, 1.0);
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
@@ -3611,10 +3617,12 @@ TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
     EXPECT_LE(readiness.max_force_ratio, 1.0);
 }
 
-TEST(GPNEBTest, JointForceReadinessDeadlocksWithoutLatentForceFloor)
+TEST(GPNEBTest, JointForceReadinessTreatsObservedResidualAsDiagnosticOnly)
 {
-    // Documents the pre-fix failure mode: all images "observed" so
-    // acquisition_image stays -1 while force residual remains prior-scale.
+    // Every current geometry already has a joint training row. Prior-scale
+    // residual on those rows must not keep the band unresolved or select a
+    // duplicate acquire: local information is exhausted; motion continues
+    // under geometric trust until a new unobserved geometry appears.
     std::vector<gpr::neb::ObservationVariance> variance(5);
     for (auto& image_variance: variance) {
         image_variance.energy = 1.0e-6;
@@ -3629,9 +3637,12 @@ TEST(GPNEBTest, JointForceReadinessDeadlocksWithoutLatentForceFloor)
             /*likelihood_noise_variance=*/1.0e-5, observed_current);
 
     EXPECT_TRUE(readiness.energy_resolved);
-    EXPECT_FALSE(readiness.force_resolved);
+    EXPECT_TRUE(readiness.force_resolved);
+    EXPECT_TRUE(readiness.resolved());
     EXPECT_EQ(readiness.acquisition_image, -1);
     EXPECT_GT(readiness.max_force_ratio, 1.0);
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipOieInnerForUnresolvedForcePosterior(
+        readiness.force_resolved, readiness.acquisition_image));
 }
 
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)

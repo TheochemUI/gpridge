@@ -1157,6 +1157,13 @@ struct OieBandPosteriorReadiness {
 /// Assess the complete energy-and-gradient posterior over an indexed band.
 /// Endpoint entries are ignored. The force ceiling is the larger of the
 /// requested L2 force tolerance squared and the D-channel likelihood floor.
+///
+/// Images already carrying a joint (E,G) training row at the current geometry
+/// do not gate energy_resolved / force_resolved and are never chosen as
+/// acquisition_image: that row has exhausted local information, so residual
+/// LOO/prior-scale variance is a model diagnostic (max_*_ratio), not a
+/// re-acquisition target. Only unobserved interiors can leave the band
+/// unresolved and select the next joint acquire.
 [[nodiscard]] OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
     const std::vector<ObservationVariance>& per_image_variance,
     double energy_variance_threshold, double force_tolerance,
@@ -1520,8 +1527,9 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& posterior_action) noexcept;
 
 /// True when the force posterior is unresolved and no unobserved current-chain
-/// acquisition image is available. This closes the fall-through from an
-/// unresolved observed band into deterministic surrogate relaxation.
+/// acquisition image is available. Assess only marks force unresolved for
+/// unobserved interiors, so this is the fall-through when a deficit exists but
+/// the target index was not materialised (not residual-on-observed freeze).
 [[nodiscard]] bool shouldSkipOieInnerForUnresolvedForcePosterior(
     bool force_resolved, int current_band_acquisition_image) noexcept;
 
