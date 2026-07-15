@@ -41,3 +41,22 @@ The ledger SHA-256 is
 Regenerate it with `../scripts/index_campaign_runs.py`; the command and the
 separate roles of run ledgers and acceptance manifests are documented in
 [`../README.md`](../README.md).
+
+## Legacy convergence counts
+
+Legacy `pass*` summaries report declared convergence but do not satisfy the
+archived PET-MAD v1.1.0 acceptance contract:
+
+| Passes | Declared | Reference barriers | Accepted | Recorded configuration |
+|---|---:|---:|---:|---|
+| `passC`, `passD` | 23/24 | 0/24 | 0/24 | PET-MAD-S v1.5.0, external fixtures, 18 images, force tolerance `0.0514221` |
+| `passH` | 23/24 | 0/24 | 0/24 | 18 images; argv and input provenance absent |
+| `passJ`, `passWM`, `passUY` | 20/24 | 0/24 | 0/24 | 18 images; argv and input provenance absent |
+| `b24n_exact_all` | 8/24 | 1/24 | 0/24 | Archived PET-MAD v1.1.0 inputs and full provenance |
+
+The legacy counts are not matched regressions: the recorded `passC` and
+`passD` argv select `pet-mad-s-v1.5.0.pt` and endpoints under
+`baker_neb_fixtures`, whereas the acceptance campaign pins the archived
+`pet-mad-v1.1.0.pt` artifact and its endpoint hashes. The ledger retains all
+records, but only a homogeneous exact-input manifest supports cross-revision
+algorithm comparisons.
