@@ -3384,6 +3384,15 @@ bool shouldSkipOieInnerForPendingAcquisition(
            current_band_acquisition_image > 0;
 }
 
+bool shouldPreemptOieInnerForPosteriorAction(
+    AcquisitionType acquisition, bool ci_active,
+    bool band_posterior_resolved,
+    const ProposalAcquisitionTarget& posterior_action) noexcept
+{
+    return acquisition == AcquisitionType::PSBAX && ci_active &&
+           band_posterior_resolved && static_cast<bool>(posterior_action);
+}
+
 namespace {
 
 double reparametrizationSupportScore(
@@ -4943,6 +4952,125 @@ std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
         sampled_image.evaluated = true;
     }
     return proposeMeasuredNebStep(sampled_path, config, -1, status);
+}
+
+PsBaxActionProposal proposePsBaxActionAcquisition(
+    const NEBPath& path, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& training_obs, const GPNEBConfig& config,
+    std::uint64_t posterior_seed,
+    const PsBaxTrustProjector& project_to_trust,
+    const PsBaxTrustCertificate& is_trust_certified)
+{
+    PsBaxActionProposal result;
+    const int n_images = path.numImages();
+    if (n_images <= 2) {
+        result.status = MeasuredNebStepStatus::InvalidPath;
+        return result;
+    }
+
+    const int n_interior = n_images - 2;
+    const Eigen::Index image_dof = path.image(0).positions.size();
+    if (image_dof <= 0) {
+        result.status = MeasuredNebStepStatus::InvalidImageState;
+        return result;
+    }
+
+    EigenMatrix chain_positions(n_interior, image_dof);
+    Eigen::VectorXd posterior_mean(n_interior * (image_dof + 1));
+    for (int image = 1; image < n_images - 1; ++image) {
+        const Eigen::Index interior = image - 1;
+        const auto& state = path.image(image);
+        if (state.gradient.size() != image_dof ||
+            !std::isfinite(state.energy) || !state.positions.allFinite() ||
+            !state.gradient.allFinite()) {
+            result.status = MeasuredNebStepStatus::InvalidImageState;
+            return result;
+        }
+        chain_positions.row(interior) = state.positions.transpose();
+        posterior_mean(interior) = state.energy;
+        for (Eigen::Index dimension = 0; dimension < image_dof; ++dimension) {
+            posterior_mean(n_interior + dimension * n_interior + interior) =
+                state.gradient(dimension);
+        }
+    }
+
+    EigenMatrix posterior_covariance;
+    gp.calculateObservationPosteriorCovariance(chain_positions,
+                                               posterior_covariance);
+    const Eigen::VectorXd posterior_sample =
+        oie::drawPosteriorObservationSample(
+            posterior_mean, posterior_covariance, posterior_seed);
+    std::vector<Eigen::VectorXd> action_positions =
+        proposePsBaxSampledNebStep(path, posterior_sample, config,
+                                   &result.status);
+    if (action_positions.size() != static_cast<std::size_t>(n_images)) {
+        return result;
+    }
+
+    Eigen::VectorXd flattened_action(n_interior * image_dof);
+    for (int image = 1; image < n_images - 1; ++image) {
+        const Eigen::VectorXd& positions =
+            action_positions[static_cast<std::size_t>(image)];
+        if (positions.size() != image_dof || !positions.allFinite()) {
+            result.status = MeasuredNebStepStatus::InvalidImageState;
+            return result;
+        }
+        flattened_action.segment(
+            static_cast<Eigen::Index>(image - 1) * image_dof, image_dof) =
+            positions;
+    }
+
+    if (project_to_trust) {
+        result.trust_projected = project_to_trust(flattened_action);
+    }
+    result.trust_certified =
+        is_trust_certified && is_trust_certified(flattened_action);
+    if (!result.trust_certified) return result;
+
+    EigenMatrix action_query(n_interior, image_dof);
+    for (int image = 1; image < n_images - 1; ++image) {
+        const Eigen::Index offset =
+            static_cast<Eigen::Index>(image - 1) * image_dof;
+        action_positions[static_cast<std::size_t>(image)] =
+            flattened_action.segment(offset, image_dof);
+        action_query.row(image - 1) =
+            flattened_action.segment(offset, image_dof).transpose();
+    }
+
+    EigenMatrix action_covariance;
+    gp.calculateObservationPosteriorCovariance(action_query,
+                                               action_covariance);
+    const Eigen::Index action_channels = n_interior * (image_dof + 1);
+    if (action_covariance.rows() != action_channels ||
+        action_covariance.cols() != action_channels ||
+        !action_covariance.allFinite()) {
+        return result;
+    }
+
+    const double force_noise_floor =
+        static_cast<double>(image_dof) * std::max(0.0, gp.getSigma2());
+    double best_force_variance = force_noise_floor;
+    for (int image = 1; image < n_images - 1; ++image) {
+        const Eigen::Index interior = image - 1;
+        double force_variance = 0.0;
+        for (Eigen::Index dimension = 0; dimension < image_dof; ++dimension) {
+            const Eigen::Index channel =
+                n_interior + dimension * n_interior + interior;
+            force_variance +=
+                std::max(0.0, action_covariance(channel, channel));
+        }
+        const Eigen::VectorXd& positions =
+            action_positions[static_cast<std::size_t>(image)];
+        if (std::isfinite(force_variance) &&
+            force_variance > best_force_variance &&
+            !hasPosition(training_obs, positions)) {
+            best_force_variance = force_variance;
+            result.target.image_index = image;
+            result.target.positions = positions;
+            result.force_variance = force_variance;
+        }
+    }
+    return result;
 }
 
 std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
@@ -7279,6 +7407,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
+            std::optional<detail::OieBandPosteriorReadiness>
+                pre_inner_readiness;
             Eigen::VectorXd pre_inner_variance_positions;
             int current_band_acquisition_image = -1;
             if (!pending_fixed_point_acquisition &&
@@ -7289,24 +7419,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pre_inner_variance_probe =
                     probeChainObservationVariance();
                 pre_inner_variance_positions = band_objective.positions();
-                const auto pre_inner_readiness =
+                pre_inner_readiness =
                     detail::assessOieBandPosteriorReadiness(
                         pre_inner_variance_probe
                             ->force_certification_per_image,
                         uncertainty_threshold,
                         detail::effectiveModelNoiseTolerance(config),
                         gp.getSigma2(), currentBandObservationMask());
-                if (!pre_inner_readiness.force_resolved) {
+                if (!pre_inner_readiness->force_resolved) {
                     current_band_acquisition_image =
-                        pre_inner_readiness.acquisition_image;
+                        pre_inner_readiness->acquisition_image;
                 }
             }
-            const bool skip_inner_for_pending_acquisition =
-                detail::shouldSkipOieInnerForPendingAcquisition(
-                    pending_fixed_point_acquisition,
-                    fixed_point_applied_kind != FixedPointProposalKind::None,
-                    current_band_acquisition_image) ||
-                adjacent_mep_trial_pending;
             const bool measured_candidate_ready_for_recovery =
                 fixed_point_applied_kind != FixedPointProposalKind::None;
             const double inner_variance_tolerance =
@@ -7384,6 +7508,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return clipped;
             };
+            std::optional<detail::PsBaxActionProposal>
+                pre_inner_psbax_action;
+            if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
+                pre_inner_readiness.has_value() &&
+                pre_inner_readiness->resolved()) {
+                if (session) session->ensureSingletonForGlobal();
+                const std::uint64_t posterior_seed =
+                    (static_cast<std::uint64_t>(
+                         outer + 1 + config.acquisition_seed_offset)
+                     << 32) ^
+                    static_cast<std::uint64_t>(path.numImages());
+                detail::PsBaxActionProposal proposal =
+                    detail::proposePsBaxActionAcquisition(
+                        path, gp, training_obs, config, posterior_seed,
+                        projectProposalToOuterTrust,
+                        flattenedPositionsTrustCertified);
+                if (proposal.target) {
+                    pre_inner_psbax_action = std::move(proposal);
+                }
+            }
+            const bool preempt_inner_for_psbax =
+                pre_inner_psbax_action.has_value() &&
+                detail::shouldPreemptOieInnerForPosteriorAction(
+                    config.acquisition, ci_active,
+                    pre_inner_readiness.has_value() &&
+                        pre_inner_readiness->resolved(),
+                    pre_inner_psbax_action->target);
+            const bool skip_inner_for_pending_acquisition =
+                detail::shouldSkipOieInnerForPendingAcquisition(
+                    pending_fixed_point_acquisition,
+                    fixed_point_applied_kind != FixedPointProposalKind::None,
+                    current_band_acquisition_image) ||
+                adjacent_mep_trial_pending || preempt_inner_for_psbax;
             // Closed-form maximal certified step for the per-step trust
             // gate below: min over interior images of TrustRadius::
             // certifiedLineStep(from_image, to_image, trust_threshold),
@@ -7524,7 +7681,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 inner_exit = "hook_reject";
             }
             if (skip_inner_for_pending_acquisition) {
-                inner_exit = current_band_acquisition_image > 0
+                inner_exit = preempt_inner_for_psbax
+                                 ? "psbax_action"
+                    : current_band_acquisition_image > 0
                                  ? "joint_acquisition"
                     : adjacent_mep_trial_pending ? "mep_trial"
                     : fixed_point_applied_kind ==
@@ -8782,13 +8941,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective = oie::TpeObjective::ForceAccuracy;
             bool tpe_objective_evaluated = false;
-            detail::ProposalAcquisitionTarget psbax_action_target;
-            detail::MeasuredNebStepStatus psbax_action_status =
-                detail::MeasuredNebStepStatus::NotRequested;
-            double psbax_action_force_variance =
-                std::numeric_limits<double>::quiet_NaN();
-            bool psbax_action_trust_projected = false;
-            bool psbax_action_trust_certified = false;
+            detail::PsBaxActionProposal psbax_action;
+            if (pre_inner_psbax_action.has_value()) {
+                psbax_action = std::move(*pre_inner_psbax_action);
+            }
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // only discretionary variance acquisition. Accepted path motion,
             // rejected trust steps, CI certificates, and frozen sweeps carry
@@ -8864,137 +9020,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 !local_recovery_acquisition_hold &&
                 local_oracle_decision
                     .replaceableByPosteriorActionAcquisition()) {
-                const int n_im_ps = path.numImages();
-                if (n_im_ps > 2) {
-                    const int n_interior = n_im_ps - 2;
-                    const Eigen::Index image_dof =
-                        path.image(0).positions.size();
-                    EigenMatrix chain_pos(n_interior, image_dof);
-                    Eigen::VectorXd posterior_mean(n_interior *
-                                                   (image_dof + 1));
-                    for (int i = 1; i < n_im_ps - 1; ++i) {
-                        const Eigen::Index interior = i - 1;
-                        const auto& image = path.image(i);
-                        chain_pos.row(interior) = image.positions.transpose();
-                        posterior_mean(interior) = image.energy;
-                        for (Eigen::Index dimension = 0; dimension < image_dof;
-                             ++dimension) {
-                            posterior_mean(n_interior + dimension * n_interior +
-                                           interior) =
-                                image.gradient(dimension);
-                        }
-                    }
-                    if (session) {
-                        session->ensureSingletonForGlobal();
-                    }
-                    EigenMatrix posterior_covariance;
-                    gp.calculateObservationPosteriorCovariance(
-                        chain_pos, posterior_covariance);
-                    const std::uint64_t ps_seed =
+                if (!psbax_action.target) {
+                    if (session) session->ensureSingletonForGlobal();
+                    const std::uint64_t posterior_seed =
                         (static_cast<std::uint64_t>(
                              outer + 1 + config.acquisition_seed_offset)
                          << 32) ^
-                        static_cast<std::uint64_t>(n_im_ps);
-                    const Eigen::VectorXd posterior_sample =
-                        oie::drawPosteriorObservationSample(
-                            posterior_mean, posterior_covariance, ps_seed);
-                    std::vector<Eigen::VectorXd> action_positions =
-                        detail::proposePsBaxSampledNebStep(
-                            path, posterior_sample, config,
-                            &psbax_action_status);
-                    if (action_positions.size() ==
-                            static_cast<std::size_t>(n_im_ps) &&
-                        image_dof > 0) {
-                        Eigen::VectorXd flattened_action(n_interior *
-                                                         image_dof);
-                        bool action_valid = true;
-                        for (int i = 1; i < n_im_ps - 1; ++i) {
-                            const auto& positions =
-                                action_positions[static_cast<std::size_t>(i)];
-                            action_valid = action_valid &&
-                                           positions.size() == image_dof &&
-                                           positions.allFinite();
-                            if (action_valid) {
-                                flattened_action.segment(
-                                    static_cast<Eigen::Index>(i - 1) *
-                                        image_dof,
-                                    image_dof) = positions;
-                            }
-                        }
-                        if (action_valid) {
-                            psbax_action_trust_projected =
-                                projectProposalToOuterTrust(flattened_action);
-                            psbax_action_trust_certified =
-                                flattenedPositionsTrustCertified(
-                                    flattened_action);
-                        }
-                        EigenMatrix action_query(n_interior, image_dof);
-                        if (psbax_action_trust_certified) {
-                            for (int i = 1; i < n_im_ps - 1; ++i) {
-                                const Eigen::Index offset =
-                                    static_cast<Eigen::Index>(i - 1) *
-                                    image_dof;
-                                action_positions[static_cast<std::size_t>(i)] =
-                                    flattened_action.segment(offset, image_dof);
-                                action_query.row(i - 1) =
-                                    flattened_action.segment(offset, image_dof)
-                                        .transpose();
-                            }
-                        }
-                        EigenMatrix action_covariance;
-                        if (psbax_action_trust_certified) {
-                            gp.calculateObservationPosteriorCovariance(
-                                action_query, action_covariance);
-                        }
-                        const Eigen::Index action_channels =
-                            n_interior * (image_dof + 1);
-                        const double force_noise_floor =
-                            static_cast<double>(image_dof) *
-                            std::max(0.0, gp.getSigma2());
-                        double best_force_variance = force_noise_floor;
-                        if (action_covariance.rows() == action_channels &&
-                            action_covariance.cols() == action_channels &&
-                            action_covariance.allFinite()) {
-                            for (int i = 1; i < n_im_ps - 1; ++i) {
-                                const Eigen::Index interior = i - 1;
-                                double force_variance = 0.0;
-                                for (Eigen::Index dimension = 0;
-                                     dimension < image_dof; ++dimension) {
-                                    const Eigen::Index channel =
-                                        n_interior + dimension * n_interior +
-                                        interior;
-                                    force_variance += std::max(
-                                        0.0,
-                                        action_covariance(channel, channel));
-                                }
-                                const auto& positions =
-                                    action_positions[static_cast<std::size_t>(
-                                        i)];
-                                if (std::isfinite(force_variance) &&
-                                    force_variance > best_force_variance &&
-                                    !detail::hasPosition(training_obs,
-                                                         positions)) {
-                                    best_force_variance = force_variance;
-                                    psbax_action_target.image_index = i;
-                                    psbax_action_target.positions = positions;
-                                    psbax_action_force_variance =
-                                        force_variance;
-                                }
-                            }
-                        }
-                    }
-                    if (psbax_action_target) {
-                        const double force_noise_floor =
-                            static_cast<double>(image_dof) *
-                            std::max(0.0, gp.getSigma2());
-                        local_oracle_decision =
-                            oracle_target_planner.selectPosteriorActionTarget(
-                                local_oracle_decision, psbax_action_target,
-                                /*band_posterior_resolved=*/!variance_exceeded,
-                                psbax_action_trust_certified,
-                                psbax_action_force_variance, force_noise_floor,
-                                detail::OieOracleSelectionArm::PSBAX);
-                    }
+                        static_cast<std::uint64_t>(path.numImages());
+                    psbax_action = detail::proposePsBaxActionAcquisition(
+                        path, gp, training_obs, config, posterior_seed,
+                        projectProposalToOuterTrust,
+                        flattenedPositionsTrustCertified);
+                }
+                if (psbax_action.target) {
+                    const Eigen::Index image_dof =
+                        path.image(0).positions.size();
+                    const double force_noise_floor =
+                        static_cast<double>(image_dof) *
+                        std::max(0.0, gp.getSigma2());
+                    local_oracle_decision =
+                        oracle_target_planner.selectPosteriorActionTarget(
+                            local_oracle_decision, psbax_action.target,
+                            /*band_posterior_resolved=*/!variance_exceeded,
+                            psbax_action.trust_certified,
+                            psbax_action.force_variance, force_noise_floor,
+                            detail::OieOracleSelectionArm::PSBAX);
                 }
             }
             const int local_worst_idx = local_oracle_decision.image_index;
@@ -9018,8 +9068,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 local_oracle_performed &&
                 local_oracle_decision.arm ==
                     detail::OieOracleSelectionArm::PSBAX &&
-                psbax_action_target &&
-                local_worst_idx == psbax_action_target.image_index;
+                psbax_action.target &&
+                local_worst_idx == psbax_action.target.image_index;
             Eigen::VectorXd local_oracle_positions;
             if (local_oracle_performed) {
                 local_oracle_positions =
@@ -9028,7 +9078,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : local_oracle_uses_recovery_growth_proposal
                         ? recovery_model_growth_target.positions
                     : local_oracle_uses_psbax_action
-                        ? psbax_action_target.positions
+                        ? psbax_action.target.positions
                         : path.image(local_worst_idx).positions;
             }
             const bool local_oracle_uses_off_path_proposal =
@@ -9122,14 +9172,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                     tpe_objective)
                         << " psbax_status="
                         << detail::measuredNebStepStatusName(
-                               psbax_action_status)
-                        << " psbax_image=" << psbax_action_target.image_index
+                               psbax_action.status)
+                        << " psbax_image=" << psbax_action.target.image_index
                         << " psbax_force_variance="
-                        << psbax_action_force_variance
+                        << psbax_action.force_variance
                         << " psbax_trust_projected="
-                        << psbax_action_trust_projected
+                        << psbax_action.trust_projected
                         << " psbax_trust_certified="
-                        << psbax_action_trust_certified
+                        << psbax_action.trust_certified
                         << " model_boundary=" << model_boundary_evidence
                         << " maxVar=" << max_chain_var
                         << " uncTol=" << uncertainty_threshold
