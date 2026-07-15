@@ -699,6 +699,30 @@ namespace detail {
     const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
     int outer_iter);
 
+/// Holds the measured local geometry required by a recovery model-growth
+/// lease across whole-band restarts and inner surrogate relaxation.
+class OieRecoveryStencilAnchor {
+public:
+    /// Returns true when the active owner or lease state changes.
+    bool update(const NEBPath& path, const OieFixedImageLease& lease);
+
+    [[nodiscard]] bool active() const noexcept { return owner_image_ >= 0; }
+    [[nodiscard]] int ownerImage() const noexcept { return owner_image_; }
+
+    /// Restores the owner triplet and invalidates geometry-dependent values.
+    bool restore(NEBPath& path) const;
+
+    /// Freezes the owner triplet while preserving any stricter existing mask.
+    void applyActiveImageMask(std::vector<char>& active_images,
+                              int n_images) const;
+
+private:
+    void clear();
+
+    int owner_image_ = -1;
+    std::vector<Eigen::VectorXd> positions_;
+};
+
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path,
                                        int ci_image_idx, int outer_iter);
