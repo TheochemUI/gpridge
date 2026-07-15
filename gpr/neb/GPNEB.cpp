@@ -1068,7 +1068,7 @@ ObservationVariance jointObservationVariance(const gpr::Observation& variance)
 double observationGradientVarianceTrace(const ObservationVariance& variance)
 {
     const double trace = variance.gradient.sum();
-    return (trace > 0.0 && std::isfinite(trace)) ? trace : 0.0;
+    return sanitizePosteriorVariance(trace);
 }
 
 bool allInteriorImagesObserved(const NEBPath& path, const gpr::Observation& obs)
