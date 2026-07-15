@@ -1256,6 +1256,12 @@ enum class OracleSessionBootstrapScope {
 [[nodiscard]] ObservationVariance jointObservationVariance(
     const gpr::Observation& variance);
 
+/// Preserve reported energy uncertainty while recovering the latent gradient
+/// covariance used to certify force-driven band motion.
+[[nodiscard]] ObservationVariance jointForceCertificationVariance(
+    const ObservationVariance& reported_variance,
+    double reported_variance_calibration);
+
 [[nodiscard]] double observationGradientVarianceTrace(
     const ObservationVariance& variance);
 

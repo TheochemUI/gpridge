@@ -1179,6 +1179,10 @@ public:
     [[nodiscard]] double hssvdVarianceCalibrationFactorForTesting()
         const noexcept
     {
+        return reportedVarianceCalibrationFactor();
+    }
+    [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
+    {
         return hssvd_variance_calibration_factor_;
     }
     [[nodiscard]] bool hssvdObjectiveBasisValidForTesting() const noexcept
