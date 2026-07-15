@@ -1713,11 +1713,11 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
-TEST(GPNEBTest, OieClimbingActivationRequiresBandPosteriorAndOracleSupport)
+TEST(GPNEBTest, OieClimbingActivationUsesResolvedOracleSaddleCertificate)
 {
     using gpr::neb::detail::oieClimbingImageActivationCertificate;
 
-    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+    EXPECT_TRUE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/false, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
@@ -1741,6 +1741,37 @@ TEST(GPNEBTest, OieClimbingActivationRequiresBandPosteriorAndOracleSupport)
         /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
+}
+
+TEST(GPNEBTest, OieResolvedSaddleActivatesWithHardResidualBandForce)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).posterior_variance = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(1).energy = 0.5;
+    path.image(2).energy = 2.0;
+    path.image(3).energy = 0.5;
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.0;
+
+    const std::vector<double> variance(path.numImages(), 0.0);
+    const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
+        cfg, path, /*ci_active=*/false, /*outer=*/3,
+        /*current_true_force=*/1.1, /*f0=*/5.0,
+        /*ci_candidate_variance=*/0.0, variance,
+        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+
+    EXPECT_TRUE(state.ci_active);
+    EXPECT_EQ(state.ci_idx, 2);
 }
 
 TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
