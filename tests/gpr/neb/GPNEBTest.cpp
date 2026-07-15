@@ -5521,7 +5521,7 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseSuppressesPosteriorAcquisition)
     EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::None);
 }
 
-TEST(GPNEBTest, OieRecoveryGrowthLeaseAllowsPosteriorAcquisition)
+TEST(GPNEBTest, OieRecoveryGrowthLeaseKeepsPosteriorWorkOwnerScoped)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
     std::vector<char> observed_current = {1, 0, 1, 0, 1};
@@ -5537,14 +5537,14 @@ TEST(GPNEBTest, OieRecoveryGrowthLeaseAllowsPosteriorAcquisition)
         /*local_recovery_model_growth_required=*/true);
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
-    ASSERT_EQ(fallback.image_index, 3);
-    ASSERT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::Variance);
+    ASSERT_EQ(fallback.image_index, -1);
+    ASSERT_EQ(fallback.arm, gpr::neb::detail::OieOracleSelectionArm::None);
 
     const auto decision = planner.selectPosteriorAcquisitionTarget(
         fallback, /*image_index=*/1,
         gpr::neb::detail::OieOracleSelectionArm::TPE);
-    EXPECT_EQ(decision.image_index, 1);
-    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_EQ(decision.image_index, -1);
+    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::None);
 }
 
 TEST(GPNEBTest, OieRecoveryGrowthSelectsDistinctCandidateCertificate)
@@ -5584,9 +5584,13 @@ TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
     const gpr::neb::detail::OieOracleTargetPlanner planner(
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
         /*ci_idx=*/2, evaluated, observed_current,
-        posterior_certified_current, variances);
+        posterior_certified_current, variances,
+        /*acquisition_noise_floor=*/0.0,
+        /*local_recovery_image=*/2,
+        /*local_recovery_model_growth_required=*/true);
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+    ASSERT_EQ(fallback.image_index, -1);
     const auto recovery =
         planner.selectRecoveryModelGrowthTarget(fallback, /*image_index=*/2);
 
@@ -5674,30 +5678,20 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseOwnsOnlyCurrentTrueData)
         observed_current));
 }
 
-TEST(GPNEBTest, OieLocalRecoverySuppressesOnlyWithoutGrowthRequest)
+TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
 {
     using gpr::neb::detail::shouldAcquireOieOwnerModelGrowth;
     using gpr::neb::detail::oieLocalRecoverySuppressesReplaceableWork;
 
-    EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/true,
-        /*dimer_use_global_gp=*/true));
     EXPECT_TRUE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/true,
-        /*dimer_use_global_gp=*/false));
+        /*model_growth_required=*/true));
     EXPECT_FALSE(shouldAcquireOieOwnerModelGrowth(
-        /*model_growth_required=*/false,
-        /*dimer_use_global_gp=*/false));
+        /*model_growth_required=*/false));
 
     EXPECT_TRUE(oieLocalRecoverySuppressesReplaceableWork(
-        /*local_recovery_owns_replaceable_work=*/true,
-        /*model_growth_required=*/false));
+        /*local_recovery_owns_replaceable_work=*/true));
     EXPECT_FALSE(oieLocalRecoverySuppressesReplaceableWork(
-        /*local_recovery_owns_replaceable_work=*/true,
-        /*model_growth_required=*/true));
-    EXPECT_FALSE(oieLocalRecoverySuppressesReplaceableWork(
-        /*local_recovery_owns_replaceable_work=*/false,
-        /*model_growth_required=*/false));
+        /*local_recovery_owns_replaceable_work=*/false));
 }
 
 TEST(GPNEBTest, OieLocalRecoveryLeaseDefersOnlyReplaceableFixedPointWork)
