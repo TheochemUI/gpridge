@@ -241,6 +241,15 @@ TEST_CASE("StableBasisND: GPU eigensolver is single-process only",
     CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(4));
 }
 
+TEST_CASE("StableBasisND: GPU full solve supersedes CPU kernel append",
+          "[hssvd][append][cusolver]")
+{
+    CHECK(gpr::detail::useRankBlockKernelAppend(
+        /*gpu_full_eigensolver_available=*/false));
+    CHECK_FALSE(gpr::detail::useRankBlockKernelAppend(
+        /*gpu_full_eigensolver_available=*/true));
+}
+
 TEST_CASE("StableBasisND: cond collapse + off-node interpolation + noisy GP",
           "[hssvd][nd]")
 {
