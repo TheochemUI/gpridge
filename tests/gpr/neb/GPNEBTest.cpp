@@ -9249,6 +9249,8 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
         MmfInformationGate::AwaitingFirstTrainingGrowth));
     EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
         MmfInformationGate::AwaitingSecondTrainingGrowth));
+    EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::AwaitingActionChange));
     EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(MmfInformationGate::Open));
 
     bool refresh = false;
@@ -9402,11 +9404,13 @@ TEST(OCINEBControllerTest,
     rejected.action.rotation_tolerance = 0.1;
 
     controller.noteMmfRejectActionSnapshot(rejected);
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingActionChange);
     Action current = rejected;
     current.surrogate = Fingerprint::global(41);
     controller.noteMmfActionChange(current);
     EXPECT_EQ(controller.diagnostics().info_gate,
-              MmfInformationGate::AwaitingFirstTrainingGrowth);
+              MmfInformationGate::AwaitingActionChange);
 
     current.action.proposal_action =
         atmd::DimerProposalGlobalizationAction::OracleTrustedTrial;
@@ -9526,6 +9530,15 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
         /*trusted_recovery_active=*/false,
         /*rejected_recovery_seed=*/false,
         MmfInformationGate::AwaitingFirstTrainingGrowth));
+    EXPECT_FALSE(shouldRequestOieRecoveryModelGrowth(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*rejected_recovery_seed=*/false,
+        MmfInformationGate::AwaitingActionChange));
+    EXPECT_TRUE(shouldSuppressMmfRecoveryRetry(
+        /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        MmfInformationGate::AwaitingActionChange));
 
     EXPECT_FALSE(isOieRecoveryOwnerModelGrowthReady(
         /*model_growth_requested=*/true, Fingerprint::image(18, 7),
@@ -9600,6 +9613,15 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_EQ(exclusive_lease.image_index, 2);
     EXPECT_FALSE(exclusive_lease.retain_climbing_marker);
     EXPECT_FALSE(exclusive_lease.model_growth_required);
+
+    const auto action_wait_lease = makeOieRecoveryFixedImageLease(
+        /*ci_image_idx=*/2, /*force_improving_recovery_active=*/true,
+        /*trusted_recovery_active=*/false,
+        /*rejected_recovery_seed=*/false,
+        MmfInformationGate::AwaitingActionChange);
+    EXPECT_EQ(action_wait_lease.image_index, 2);
+    EXPECT_FALSE(action_wait_lease.retain_climbing_marker);
+    EXPECT_FALSE(action_wait_lease.model_growth_required);
 
     const auto released_lease = makeOieRecoveryFixedImageLease(
         /*ci_image_idx=*/2, /*force_improving_recovery_active=*/false,
