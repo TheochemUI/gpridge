@@ -1140,6 +1140,29 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 [[nodiscard]] bool posteriorVarianceConverged(double max_variance,
                                               double threshold);
 
+struct OieBandPosteriorReadiness {
+    bool energy_resolved = true;
+    bool force_resolved = true;
+    int acquisition_image = -1;
+    double max_energy_ratio = 0.0;
+    double max_force_ratio = 0.0;
+    std::vector<double> per_image_deficit;
+
+    [[nodiscard]] bool resolved() const noexcept
+    {
+        return energy_resolved && force_resolved;
+    }
+};
+
+/// Assess the complete energy-and-gradient posterior over an indexed band.
+/// Endpoint entries are ignored. The force ceiling is the larger of the
+/// requested L2 force tolerance squared and the D-channel likelihood floor.
+[[nodiscard]] OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
+    const std::vector<ObservationVariance>& per_image_variance,
+    double energy_variance_threshold, double force_tolerance,
+    double likelihood_noise_variance,
+    const std::vector<char>& image_observed_current = {});
+
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
 [[nodiscard]] double oieTerminalSweepReferenceForce(

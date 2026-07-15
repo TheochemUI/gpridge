@@ -674,6 +674,67 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
            max_variance <= threshold;
 }
 
+OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
+    const std::vector<ObservationVariance>& per_image_variance,
+    double energy_variance_threshold, double force_tolerance,
+    double likelihood_noise_variance,
+    const std::vector<char>& image_observed_current)
+{
+    OieBandPosteriorReadiness readiness;
+    readiness.per_image_deficit.assign(per_image_variance.size(), 0.0);
+    if (per_image_variance.size() <= 2) return readiness;
+
+    const bool assess_energy = energy_variance_threshold > 0.0 &&
+                               std::isfinite(energy_variance_threshold);
+    const double force_tolerance_variance =
+        force_tolerance > 0.0 && std::isfinite(force_tolerance)
+            ? force_tolerance * force_tolerance
+            : 0.0;
+    const double noise_variance =
+        likelihood_noise_variance > 0.0 &&
+                std::isfinite(likelihood_noise_variance)
+            ? likelihood_noise_variance
+            : 0.0;
+
+    double best_unobserved_deficit = 1.0;
+    for (std::size_t i = 1; i + 1 < per_image_variance.size(); ++i) {
+        const ObservationVariance& variance = per_image_variance[i];
+        const double energy_variance =
+            sanitizePosteriorVariance(variance.energy);
+        const double energy_ratio =
+            assess_energy ? energy_variance / energy_variance_threshold : 0.0;
+        readiness.max_energy_ratio =
+            std::max(readiness.max_energy_ratio, energy_ratio);
+        readiness.energy_resolved =
+            readiness.energy_resolved && energy_ratio <= 1.0;
+
+        const double force_variance =
+            observationGradientVarianceTrace(variance);
+        const double force_variance_ceiling =
+            std::max(force_tolerance_variance,
+                     static_cast<double>(variance.gradient.size()) *
+                         noise_variance);
+        const double force_ratio = force_variance_ceiling > 0.0
+                                       ? force_variance / force_variance_ceiling
+                                       : 0.0;
+        readiness.max_force_ratio =
+            std::max(readiness.max_force_ratio, force_ratio);
+        readiness.force_resolved =
+            readiness.force_resolved && force_ratio <= 1.0;
+
+        const double deficit = std::max(energy_ratio, force_ratio);
+        readiness.per_image_deficit[i] = deficit;
+        const bool observed = i < image_observed_current.size() &&
+                              image_observed_current[i] != 0;
+        if (!observed && std::isfinite(deficit) &&
+            deficit > best_unobserved_deficit) {
+            best_unobserved_deficit = deficit;
+            readiness.acquisition_image = static_cast<int>(i);
+        }
+    }
+    return readiness;
+}
+
 double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance)
 {
