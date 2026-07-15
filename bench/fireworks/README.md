@@ -2,6 +2,9 @@
 
 Uses [FireWorks](https://materialsproject.github.io/fireworks/) instead of ad-hoc SSH loops.
 
+The benchmark identity and pass criteria are defined in
+[`bench/BAKER24_CONTRACT.org`](../BAKER24_CONTRACT.org).
+
 ## Layout
 
 | file | role |
