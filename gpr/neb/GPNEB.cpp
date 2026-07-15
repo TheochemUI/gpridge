@@ -1007,29 +1007,73 @@ double oieSaddleNeighborhoodCertificateDeficit(
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold)
 {
-    if (saddle_center_idx <= 0 || saddle_center_idx >= path.numImages() - 1) {
-        return 0.0;
+    return selectCurrentOieChainCertificateTarget(
+               /*saddle_handoff_needs_ci_oracle=*/true, saddle_center_idx,
+               /*climbing_image_converged_only=*/false, path,
+               posterior_energy_variance, conv_tol, variance_threshold)
+        .deficit;
+}
+
+OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
+    bool saddle_handoff_needs_ci_oracle, int ci_idx,
+    bool climbing_image_converged_only, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double force_tolerance, double variance_threshold,
+    int adjacent_recovery_target_idx, double adjacent_recovery_deficit)
+{
+    OieChainCertificateTarget target;
+    auto consider = [&](double deficit, int image_index) {
+        if (image_index <= 0 || image_index >= path.numImages() - 1 ||
+            !(deficit >= 0.0) || !std::isfinite(deficit)) {
+            return;
+        }
+        if (deficit > target.deficit) {
+            target.deficit = deficit;
+            target.image_index = image_index;
+        }
+    };
+    auto considerForce = [&](int image_index) {
+        if (!(force_tolerance > 0.0) ||
+            !std::isfinite(force_tolerance)) {
+            return;
+        }
+        const double force = path.nebForce(image_index).norm();
+        if (force >= 0.0 && std::isfinite(force)) {
+            consider(force / force_tolerance, image_index);
+        }
+    };
+    auto considerVariance = [&](int image_index) {
+        if (!(variance_threshold > 0.0) ||
+            !std::isfinite(variance_threshold) || image_index < 0 ||
+            image_index >=
+                static_cast<int>(posterior_energy_variance.size())) {
+            return;
+        }
+        const double variance = posterior_energy_variance[image_index];
+        if (variance >= 0.0 && std::isfinite(variance)) {
+            consider(variance / variance_threshold, image_index);
+        }
+    };
+
+    if (saddle_handoff_needs_ci_oracle) {
+        if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return target;
+        const int lo = std::max(1, ci_idx - 1);
+        const int hi = std::min(path.numImages() - 2, ci_idx + 1);
+        for (int i = lo; i <= hi; ++i) {
+            considerForce(i);
+            considerVariance(i);
+        }
+        return target;
     }
 
-    double deficit = 0.0;
-    const int lo = std::max(1, saddle_center_idx - 1);
-    const int hi = std::min(path.numImages() - 2, saddle_center_idx + 1);
-    for (int i = lo; i <= hi; ++i) {
-        if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
-            const double force = path.nebForce(i).norm();
-            if (force >= 0.0 && std::isfinite(force)) {
-                deficit = std::max(deficit, force / conv_tol);
-            }
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!climbing_image_converged_only && i != ci_idx) {
+            considerForce(i);
         }
-        if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
-            i < static_cast<int>(posterior_energy_variance.size())) {
-            const double variance = posterior_energy_variance[i];
-            if (variance >= 0.0 && std::isfinite(variance)) {
-                deficit = std::max(deficit, variance / variance_threshold);
-            }
-        }
+        considerVariance(i);
     }
-    return deficit;
+    consider(adjacent_recovery_deficit, adjacent_recovery_target_idx);
+    return target;
 }
 
 bool shouldExpandOciHandoffStencil(bool ci_active,
@@ -8050,42 +8094,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             ci_candidate_idx, path, force_confirmation_tol));
                 }
             }
-            const double current_chain_certificate_deficit = [&]() -> double {
-                if (saddle_handoff_needs_ci_oracle) {
-                    return detail::oieSaddleNeighborhoodCertificateDeficit(
-                        ci_idx, path, per_image_var, config.conv_tol,
-                        uncertainty_threshold);
-                }
-                double deficit = 0.0;
-                if (!(config.conv_tol > 0.0) ||
-                    !std::isfinite(config.conv_tol)) {
-                    if (uncertainty_threshold > 0.0) {
-                        deficit = std::max(
-                            deficit, max_chain_var / uncertainty_threshold);
-                    }
-                    return deficit;
-                }
-                if (!config.climbing_image_converged_only) {
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (ci_active && i == ci_idx) continue;
-                        const double force = path.nebForce(i).norm();
-                        if (std::isfinite(force) && force >= 0.0) {
-                            deficit =
-                                std::max(deficit, force / config.conv_tol);
-                        }
-                    }
-                }
-                if (uncertainty_threshold > 0.0) {
-                    deficit = std::max(deficit,
-                                       max_chain_var / uncertainty_threshold);
-                }
-                if (adjacent_mep_recovery_active &&
-                    std::isfinite(adjacent_mep_recovery.deficit())) {
-                    deficit = std::max(deficit,
-                                       adjacent_mep_recovery.deficit());
-                }
-                return deficit;
-            }();
+            const detail::OieChainCertificateTarget
+                current_chain_certificate =
+                    detail::selectCurrentOieChainCertificateTarget(
+                        saddle_handoff_needs_ci_oracle,
+                        ci_active ? ci_idx : -1,
+                        config.climbing_image_converged_only, path,
+                        per_image_var, config.conv_tol, uncertainty_threshold,
+                        adjacent_mep_recovery_active
+                            ? adjacent_mep_recovery.targetImage()
+                            : -1,
+                        adjacent_mep_recovery_active
+                            ? adjacent_mep_recovery.deficit()
+                            : 0.0);
+            const double current_chain_certificate_deficit =
+                current_chain_certificate.deficit;
             const int certificate_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
@@ -8097,9 +8120,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     saddle_handoff_needs_ci_oracle,
                     ci_candidate_handover_needs_oracle,
                     ci_convergence_needs_oracle,
-                    adjacent_mep_recovery_active
-                        ? adjacent_mep_recovery.targetImage()
-                        : -1);
+                    current_chain_certificate.image_index);
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
