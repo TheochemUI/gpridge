@@ -3451,13 +3451,13 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_DOUBLE_EQ(far_from_convergence_scale, 1.0);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  far_from_convergence_scale,
-                  /*proposed_force_variance=*/0.25),
+                  force_tolerance, /*proposed_force_variance=*/0.25,
+                  far_from_convergence_scale),
               Action::AcceptTrustedTrial);
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, /*current_residual=*/1.0,
-                  far_from_convergence_scale,
-                  /*proposed_force_variance=*/1.0),
+                  force_tolerance, /*proposed_force_variance=*/1.0,
+                  far_from_convergence_scale),
               Action::OracleTrustedTrial);
 
     EXPECT_DOUBLE_EQ(atmd::dimerPosteriorActionForceScale(
