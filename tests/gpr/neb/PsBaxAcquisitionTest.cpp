@@ -11,12 +11,37 @@
 #include <Eigen/Dense>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
+#include "../../../gpr/ml/ObservationAcquisition.h"
 #include "../../../gpr/neb/oie/AcquisitionPolicy.h"
 
 namespace {
 
 using gpr::neb::oie::drawPosteriorObservationSample;
+
+TEST(PsBaxAcquisitionTest, JointVarianceReductionUsesEnergyAndForceChannels)
+{
+    // Derivative-major ordering for two one-dimensional queries:
+    // [E0, E1, G0, G1]. Query 1 is acquired and query 0 is the target.
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(4, 4);
+    covariance.diagonal() << 4.0, 9.0, 16.0, 25.0;
+    covariance(0, 1) = covariance(1, 0) = 2.0;
+    covariance(0, 3) = covariance(3, 0) = 1.0;
+    covariance(2, 1) = covariance(1, 2) = 0.5;
+    covariance(2, 3) = covariance(3, 2) = 3.0;
+
+    const auto reduction = gpr::jointObservationVarianceReduction(
+        covariance, /*query_count=*/2, /*dimensions=*/1,
+        /*candidate_query=*/1, std::vector<Eigen::Index>{0},
+        /*noise_variance=*/1.0);
+
+    ASSERT_TRUE(reduction.has_value());
+    EXPECT_DOUBLE_EQ(reduction->target_variance, 20.0);
+    EXPECT_NEAR(reduction->variance_reduction,
+                (4.0 + 0.25) / 10.0 + (1.0 + 9.0) / 26.0, 1.0e-14);
+    EXPECT_GT(reduction->variance_reduction, 4.0 / 10.0);
+}
 
 TEST(PsBaxAcquisitionTest, DrawsOneJointPosteriorRealization)
 {
