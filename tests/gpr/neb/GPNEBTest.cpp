@@ -1680,6 +1680,17 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     path.image(1).evaluated = true;
     path.image(2).evaluated = true;
     path.image(3).evaluated = true;
+    std::vector<gpr::neb::ObservationVariance> joint_variance(
+        path.numImages());
+    for (auto& variance: joint_variance) {
+        variance.energy = 0.04;
+        variance.gradient = Eigen::VectorXd::Constant(1, 4.0);
+    }
+    const auto force_readiness =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            joint_variance, /*energy_variance_threshold=*/1.0,
+            /*force_tolerance=*/0.5, /*likelihood_noise_variance=*/0.0);
+    EXPECT_FALSE(force_readiness.force_resolved);
     const auto force_uncertain =
         gpr::neb::detail::updateOieClimbingImageActivation(
             cfg, path, /*ci_active=*/false, /*outer=*/0,
@@ -1687,8 +1698,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
             /*ci_candidate_variance=*/confident_variance[2], confident_variance,
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0,
-            /*certified_ci_idx=*/-1,
-            /*force_posterior_resolved=*/false);
+            /*certified_ci_idx=*/-1);
     EXPECT_TRUE(force_uncertain.ci_active);
     EXPECT_EQ(force_uncertain.ci_idx, 2);
 
