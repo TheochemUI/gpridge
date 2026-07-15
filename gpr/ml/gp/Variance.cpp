@@ -192,6 +192,108 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculateObservationPosteriorCovariance(
+    const EigenMatrix& positions, EigenMatrix& K_post)
+{
+    const Eigen::Index n_query = positions.rows();
+    const Eigen::Index dimensions = positions.cols();
+    if (n_query <= 0 || dimensions <= 0) {
+        K_post.resize(0, 0);
+        return;
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+
+    EigenMatrix prior;
+    const bool has_training_factor =
+        R_matrix.rows() > 0 && R_indices.size() > 0;
+    if (!has_training_factor) {
+        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                 query_indices, K_post,
+                                 /*serial_per_rank=*/true);
+        return;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    const Eigen::Index n_channels = query_rows.rows();
+    std::vector<Index_t> query_permutation(
+        static_cast<std::size_t>(n_channels));
+    for (Eigen::Index image = 0; image < n_query; ++image) {
+        for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
+            const Eigen::Index observation_major =
+                image * (dimensions + 1) + channel;
+            query_permutation[static_cast<std::size_t>(observation_major)] =
+                channel * n_query + image;
+        }
+    }
+
+    EigenMatrix query_rows_permuted(query_rows.rows(), query_rows.cols());
+    Eigen::VectorXd query_indices_permuted(query_indices.size());
+    for (Eigen::Index row = 0; row < n_channels; ++row) {
+        const Index_t source =
+            query_permutation[static_cast<std::size_t>(row)];
+        query_rows_permuted.row(row) = query_rows.row(source);
+        query_indices_permuted(row) = query_indices(source);
+    }
+
+    EigenMatrix training_rows =
+        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
+    Eigen::VectorXd training_indices =
+        hasTrainingPermutation() ? permuteTrainingVector(R_indices) : R_indices;
+    int descriptor[9];
+    std::vector<double> cross_covariance;
+    assembleCrossCovarianceDistributed(
+        training_rows, query_rows_permuted, training_indices,
+        query_indices_permuted, cross_covariance, descriptor);
+    const EigenMatrix projected =
+        linalg::forward_solve_mat_bilinear_distributed(
+            L, std::move(cross_covariance), descriptor,
+            static_cast<int>(training_rows.rows()),
+            static_cast<int>(n_channels));
+    evaluateCovarianceMatrix(query_rows_permuted, query_rows_permuted,
+                             query_indices_permuted,
+                             query_indices_permuted, prior,
+                             /*serial_per_rank=*/true);
+    const EigenMatrix posterior_permuted = prior - projected;
+    K_post.resize(n_channels, n_channels);
+    for (Eigen::Index row = 0; row < n_channels; ++row) {
+        const Index_t destination_row =
+            query_permutation[static_cast<std::size_t>(row)];
+        for (Eigen::Index column = 0; column < n_channels; ++column) {
+            const Index_t destination_column =
+                query_permutation[static_cast<std::size_t>(column)];
+            K_post(destination_row, destination_column) =
+                posterior_permuted(row, column);
+        }
+    }
+#else
+    EigenMatrix cross_covariance;
+    evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
+                             cross_covariance);
+    cross_covariance = permuteTrainingRows(cross_covariance);
+    const EigenMatrix solved =
+        linalg::forward_solve_mat(L, cross_covariance);
+    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                             query_indices, prior,
+                             /*serial_per_rank=*/true);
+    K_post = prior - solved.transpose() * solved;
+#endif
+
+    K_post = 0.5 * (K_post + K_post.transpose()).eval();
+    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+        const double scale = std::max(1.0, std::abs(prior(i, i)));
+        const double roundoff =
+            std::numeric_limits<double>::epsilon() * scale;
+        if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff) {
+            K_post(i, i) = 0.0;
+        }
+    }
+}
+
 void GaussianProcessRegression::calculateChainPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
