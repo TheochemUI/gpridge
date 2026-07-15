@@ -11655,13 +11655,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // Select image(s) to evaluate via acquisition strategy.
                 int n_int = path.numIntermediate();
                 std::vector<Eigen::VectorXd> forces(n_int);
-                // Pull posterior variance from the caller's estimator when
-                // supplied. Fall back to 1.0 to preserve MaxForce-equivalent
-                // behaviour for acquisition strategies that don't otherwise
-                // know about the GP.
-                std::vector<double> variances(n_int, 1.0);
-                const bool have_variance_estimator =
-                    static_cast<bool>(config.variance_estimator);
+                std::vector<ObservationVariance> variances(n_int);
+                const bool have_variance_estimator = static_cast<bool>(
+                    config.observation_variance_estimator);
                 std::vector<Eigen::VectorXd> tangents(n_int);
                 std::vector<bool> evaluated(n_int, false);
 
@@ -11675,9 +11671,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     tangents[i] = tau;
 
                     if (have_variance_estimator) {
-                        const double v = config.variance_estimator(
+                        variances[i] = config.observation_variance_estimator(
                             path.image(i + 1).positions);
-                        variances[i] = std::isfinite(v) && v >= 0.0 ? v : 0.0;
+                    } else {
+                        variances[i].gradient = Eigen::VectorXd::Zero(
+                            path.image(i + 1).positions.size());
                     }
                 }
 

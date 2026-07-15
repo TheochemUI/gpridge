@@ -64,10 +64,23 @@ enum class AcquisitionType {
 };
 
 /**
+ * @brief Predictive variance of one joint energy-and-gradient observation.
+ *
+ * Every oracle acquisition supplies both channels. Acquisition strategies may
+ * project this joint record onto energy or perpendicular force according to
+ * the quantity their objective resolves.
+ */
+struct ObservationVariance {
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
+/**
  * @brief Select the next image to evaluate via acquisition strategy.
  *
  * @param neb_forces NEB forces at each intermediate image
- * @param variances GP variance at each intermediate image
+ * @param variances Joint energy-and-gradient variance at each intermediate
+ *                  image
  * @param tangents Unit tangent vectors at each intermediate image
  * @param evaluated Which images have been evaluated this iteration
  * @param strategy Acquisition strategy to use
@@ -76,7 +89,7 @@ enum class AcquisitionType {
  * @return Index of the selected image (1-based, intermediate only)
  */
 int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
-                    const std::vector<double>& variances,
+                    const std::vector<ObservationVariance>& variances,
                     const std::vector<Eigen::VectorXd>& tangents,
                     const std::vector<bool>& evaluated,
                     AcquisitionType strategy, double kappa = 1.0,
