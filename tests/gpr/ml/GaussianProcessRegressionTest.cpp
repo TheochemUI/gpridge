@@ -1111,6 +1111,38 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(chain_covariance.allFinite());
     EXPECT_NEAR((chain_covariance - chain_covariance.transpose()).norm(), 0.0,
                 1.0e-12);
+
+    gpr::Observation full_variance;
+    full_variance.R = R2;
+    this->calculateVarianceDispatched(full_variance);
+
+    gpr::EigenMatrix observation_covariance;
+    this->calculateObservationPosteriorCovariance(R2,
+                                                  observation_covariance);
+    const Eigen::Index n_query = R2.rows();
+    const Eigen::Index n_dimensions = R2.cols();
+    const Eigen::Index n_channels = n_query * (n_dimensions + 1);
+    ASSERT_EQ(observation_covariance.rows(), n_channels);
+    ASSERT_EQ(observation_covariance.cols(), n_channels);
+    EXPECT_TRUE(observation_covariance.allFinite());
+    EXPECT_TRUE(observation_covariance.topLeftCorner(n_query, n_query)
+                    .isApprox(chain_covariance, 1.0e-10));
+
+    const double likelihood_noise = this->getLikGaussian().getSigma2();
+    for (Eigen::Index image = 0; image < n_query; ++image) {
+        EXPECT_NEAR(observation_covariance(image, image),
+                    full_variance.E(0, image) - likelihood_noise, 1.0e-10);
+        for (Eigen::Index dimension = 0; dimension < n_dimensions;
+             ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + image;
+            EXPECT_NEAR(observation_covariance(channel, channel),
+                        full_variance.G(image, dimension) - likelihood_noise,
+                        1.0e-10);
+        }
+    }
+    EXPECT_TRUE(observation_covariance.isApprox(
+        observation_covariance.transpose(), 1.0e-12));
 }
 
 TEST_F(GaussianProcessRegressionTest,
