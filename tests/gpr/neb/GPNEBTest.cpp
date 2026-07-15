@@ -1987,6 +1987,42 @@ TEST(GPNEBTest, OieConvergenceCertificatePreemptsPosteriorAcquisition)
 TEST(GPNEBTest, OieAcceptedDriftPreemptsRedundantSaddleConfirmation)
 {
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/false, /*ci_idx=*/6,
+                  /*ci_activation_needs_oracle=*/true,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/false,
+                  /*chain_certificate_idx=*/4,
+                  /*accepted_drift_pending=*/true),
+              4);
+
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/6,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/true,
+                  /*ci_convergence_needs_oracle=*/false,
+                  /*chain_certificate_idx=*/4,
+                  /*accepted_drift_pending=*/true),
+              4);
+
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/6,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/6, /*ci_deficit=*/0.5,
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*ci_candidate_handover_needs_oracle=*/false,
+                  /*ci_convergence_needs_oracle=*/true,
+                  /*chain_certificate_idx=*/4,
+                  /*accepted_drift_pending=*/true),
+              6);
+
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/6,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/6, /*ci_deficit=*/0.5,
@@ -12485,6 +12521,20 @@ TEST(GPNEBTest, CertifiedDriftAdvanceRequestsCurrentChainOracle)
                   /*step_certified=*/true, /*drift_break=*/true,
                   /*drift_image=*/4, /*n_images=*/5),
               -1);
+
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    EXPECT_TRUE(gpr::neb::detail::isAcceptedDriftCurrentChainPriorityPending(
+        /*drift_image=*/3, /*n_images=*/5, evaluated, observed_current));
+    evaluated[3] = 1;
+    EXPECT_FALSE(gpr::neb::detail::isAcceptedDriftCurrentChainPriorityPending(
+        /*drift_image=*/3, /*n_images=*/5, evaluated, observed_current));
+    evaluated[3] = 0;
+    observed_current[3] = 1;
+    EXPECT_FALSE(gpr::neb::detail::isAcceptedDriftCurrentChainPriorityPending(
+        /*drift_image=*/3, /*n_images=*/5, evaluated, observed_current));
+    EXPECT_FALSE(gpr::neb::detail::isAcceptedDriftCurrentChainPriorityPending(
+        /*drift_image=*/4, /*n_images=*/5, evaluated, observed_current));
 }
 
 TEST(GPNEBTest, KernelSupportUsesEligibleImageModel)
