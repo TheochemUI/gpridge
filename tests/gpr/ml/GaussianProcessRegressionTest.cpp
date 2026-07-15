@@ -1185,14 +1185,33 @@ TEST_F(GaussianProcessRegressionTest,
     constexpr double training_jitter_sigma2 = 1.0e-4;
     const gpr::Observation observation =
         makeLikelihoodNoiseFloorObservation(x1);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = observation.R.topRows(1);
 
-    configureLikelihoodNoiseFloorModel(
-        *this, observation, conf_info,
-        /*disable_output_normalization=*/false, physical_likelihood_sigma2,
-        training_likelihood_sigma2);
+    gpr::InputParameters params;
+    params.gp_sigma2.value = physical_likelihood_sigma2;
+    params.sigma2.value = training_likelihood_sigma2;
+    params.jitter_sigma2.value = training_jitter_sigma2;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 1.0;
+    this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
     this->setHssvdDualLapackRrr(true);
-    this->setJitterSigma2(training_jitter_sigma2);
+    this->setHyperparameters(observation, hssvd_conf, false, false, false);
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.sigma2 = physical_likelihood_sigma2;
+    gpr_parameters.jitter_sigma2 = training_jitter_sigma2;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(training_likelihood_sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        0.0318205633854612;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
     this->updateModelWithFullData(observation);
 
     ASSERT_TRUE(this->is_decomposed_succesfully);
