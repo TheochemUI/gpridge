@@ -9,6 +9,14 @@
     "path": "../../bench/elja/baselines/baker_bench.csv",
     "sha256": "186acaaf284ca3115cfe778cff6efd683556b32c6a47fb55d5055feb0ee4d462"
   },
+  "model": {
+    "checkpoint_url": "https://huggingface.co/lab-cosmo/pet-mad/resolve/v1.1.0/models/pet-mad-v1.1.0.ckpt",
+    "checkpoint_sha256": "8d5e1588c70f7a4998940e7b535ab84aeb42c0f2253c889d4af23a1a8c6fd553",
+    "exporter": "metatrain 2025.12",
+    "path": "../petmad/pet-mad-v1.1.0.pt",
+    "sha256": "92b372202885206724046df7586bc5e51ce349aa4e3b7b754be0fa5e8abf19a0",
+    "size": 13395998
+  },
   "labels": [
     "01_hcn",
     "02_hcch",

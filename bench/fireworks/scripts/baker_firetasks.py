@@ -161,6 +161,15 @@ def resolve_baker_fixtures(root: Path, fw_env: dict[str, Any]) -> Path:
     )
 
 
+def resolve_petmad_model(root: Path, fw_env: dict[str, Any]) -> Path:
+    """Resolve the PET-MAD model associated with the Baker barrier table."""
+    return Path(
+        fw_env.get("PETMAD_MODEL")
+        or os.environ.get("PETMAD_MODEL")
+        or (root / "bench_data/petmad/pet-mad-v1.1.0.pt")
+    )
+
+
 def collect_input_provenance(
     reactant: Path, product: Path, model: Path
 ) -> dict[str, dict[str, int | str]]:
@@ -414,11 +423,7 @@ class GprnBakerNebTask(FiretaskBase):
             or (home / "Git/Github/TheochemUI/gpr_optim")
         )
         fixtures = resolve_baker_fixtures(root, fw_env)
-        model = Path(
-            fw_env.get("PETMAD_MODEL")
-            or os.environ.get("PETMAD_MODEL")
-            or (root / "bench_data/petmad/pet-mad-s-v1.5.0.pt")
-        )
+        model = resolve_petmad_model(root, fw_env)
         gprn = Path(
             fw_env.get("GPRN_BIN")
             or os.environ.get("GPRN_BIN")
