@@ -4135,6 +4135,23 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
     return decision(image_index, arm);
 }
 
+OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
+    const OieOracleTargetDecision& fallback,
+    const ProposalAcquisitionTarget& target,
+    double posterior_force_variance, double force_noise_floor,
+    OieOracleSelectionArm arm) const
+{
+    if (!isPosteriorAcquisitionArm(arm)) return fallback;
+    if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
+        !isPosteriorAcquisitionReplaceableArm(fallback.arm) || !target ||
+        !isInterior(target.image_index) || !target.positions.allFinite() ||
+        !std::isfinite(posterior_force_variance) ||
+        posterior_force_variance <= std::max(0.0, force_noise_floor)) {
+        return fallback;
+    }
+    return decision(target.image_index, arm);
+}
+
 OieOracleTargetDecision
 OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
@@ -8721,6 +8738,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             oie::TpeObjective tpe_objective =
                 oie::TpeObjective::ForceAccuracy;
             bool tpe_objective_evaluated = false;
+            detail::ProposalAcquisitionTarget psbax_action_target;
+            detail::MeasuredNebStepStatus psbax_action_status =
+                detail::MeasuredNebStepStatus::NotRequested;
+            double psbax_action_force_variance =
+                std::numeric_limits<double>::quiet_NaN();
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // only discretionary variance acquisition. Accepted path motion,
             // rejected trust steps, CI certificates, and frozen sweeps carry
@@ -8786,53 +8808,120 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             detail::OieOracleSelectionArm::TPE);
                 }
             }
-            // PS-BAX acquisition (opt-in). Same priority gating as the TPE arm.
-            // Draw band-energy samples from the existing chain posterior
-            // covariance, run the highest-interior-image saddle algorithm on
-            // each, and query the image of maximal saddle-position disagreement
-            // (Cheng et al. NeurIPS 2024 arXiv:2410.20596; InfoBAX Neiswanger
-            // et al. ICML 2021 arXiv:2104.09460). Non-degenerate even when MAP
-            // per-image variance is flat. Reuses
-            // calculateChainPosteriorCovariance
-            // -- no new GP infrastructure.
+            // Action-level PS-BAX draws one joint posterior E/G realization,
+            // executes the production NEB action on that sampled surface, and
+            // queries the action-output geometry with the largest latent force
+            // variance. Geometry-specific certificate and rejected-proposal
+            // arms retain priority over this discretionary acquisition.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
                 local_oracle_decision.replaceableByPosteriorAcquisition()) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
-                    EigenMatrix chain_pos(n_im_ps - 2,
-                                          path.image(0).positions.size());
-                    std::vector<double> interior_mean(n_im_ps - 2, 0.0);
+                    const int n_interior = n_im_ps - 2;
+                    const Eigen::Index image_dof =
+                        path.image(0).positions.size();
+                    EigenMatrix chain_pos(n_interior, image_dof);
+                    Eigen::VectorXd posterior_mean(
+                        n_interior * (image_dof + 1));
                     for (int i = 1; i < n_im_ps - 1; ++i) {
-                        chain_pos.row(i - 1) =
-                            path.image(i).positions.transpose();
-                        interior_mean[i - 1] = path.image(i).energy;
+                        const Eigen::Index interior = i - 1;
+                        const auto& image = path.image(i);
+                        chain_pos.row(interior) = image.positions.transpose();
+                        posterior_mean(interior) = image.energy;
+                        for (Eigen::Index dimension = 0;
+                             dimension < image_dof; ++dimension) {
+                            posterior_mean(n_interior +
+                                           dimension * n_interior +
+                                           interior) =
+                                image.gradient(dimension);
+                        }
                     }
                     if (session) {
                         session->ensureSingletonForGlobal();
                     }
-                    EigenMatrix K_post_ps;
-                    gp.calculateChainPosteriorCovariance(chain_pos, K_post_ps);
+                    EigenMatrix posterior_covariance;
+                    gp.calculateObservationPosteriorCovariance(
+                        chain_pos, posterior_covariance);
                     const std::uint64_t ps_seed =
                         (static_cast<std::uint64_t>(
                              outer + 1 + config.acquisition_seed_offset)
                          << 32) ^
                         static_cast<std::uint64_t>(n_im_ps);
-                    const oie::PsBaxPickResult ps =
-                        oie::selectPsBaxOracleTarget(interior_mean, K_post_ps,
-                                                     /*num_samples=*/256,
-                                                     ps_seed);
-                    if (ps.image_index >= 0 && ps.image_index + 1 > 0 &&
-                        ps.image_index + 1 < n_im_ps - 1 &&
-                        !image_observed_current[static_cast<std::size_t>(
-                            ps.image_index + 1)] &&
-                        detail::sanitizePosteriorVariance(
-                            per_image_var[ps.image_index + 1]) >
-                            std::max(0.0, gp.getSigma2())) {
+                    const Eigen::VectorXd posterior_sample =
+                        oie::drawPosteriorObservationSample(
+                            posterior_mean, posterior_covariance, ps_seed);
+                    const std::vector<Eigen::VectorXd> action_positions =
+                        detail::proposePsBaxSampledNebStep(
+                            path, posterior_sample, config,
+                            &psbax_action_status);
+                    if (action_positions.size() ==
+                            static_cast<std::size_t>(n_im_ps) &&
+                        image_dof > 0) {
+                        EigenMatrix action_query(n_interior, image_dof);
+                        bool action_valid = true;
+                        for (int i = 1; i < n_im_ps - 1; ++i) {
+                            const auto& positions = action_positions[
+                                static_cast<std::size_t>(i)];
+                            action_valid =
+                                action_valid && positions.size() == image_dof &&
+                                positions.allFinite();
+                            if (action_valid) {
+                                action_query.row(i - 1) = positions.transpose();
+                            }
+                        }
+                        EigenMatrix action_covariance;
+                        if (action_valid) {
+                            gp.calculateObservationPosteriorCovariance(
+                                action_query, action_covariance);
+                        }
+                        const Eigen::Index action_channels =
+                            n_interior * (image_dof + 1);
+                        const double force_noise_floor =
+                            static_cast<double>(image_dof) *
+                            std::max(0.0, gp.getSigma2());
+                        double best_force_variance = force_noise_floor;
+                        if (action_covariance.rows() == action_channels &&
+                            action_covariance.cols() == action_channels &&
+                            action_covariance.allFinite()) {
+                            for (int i = 1; i < n_im_ps - 1; ++i) {
+                                const Eigen::Index interior = i - 1;
+                                double force_variance = 0.0;
+                                for (Eigen::Index dimension = 0;
+                                     dimension < image_dof; ++dimension) {
+                                    const Eigen::Index channel =
+                                        n_interior +
+                                        dimension * n_interior + interior;
+                                    force_variance += std::max(
+                                        0.0,
+                                        action_covariance(channel, channel));
+                                }
+                                const auto& positions = action_positions[
+                                    static_cast<std::size_t>(i)];
+                                if (std::isfinite(force_variance) &&
+                                    force_variance > best_force_variance &&
+                                    !detail::hasPosition(training_obs,
+                                                         positions)) {
+                                    best_force_variance = force_variance;
+                                    psbax_action_target.image_index = i;
+                                    psbax_action_target.positions = positions;
+                                    psbax_action_force_variance =
+                                        force_variance;
+                                }
+                            }
+                        }
+                    }
+                    if (psbax_action_target) {
+                        const double force_noise_floor =
+                            static_cast<double>(image_dof) *
+                            std::max(0.0, gp.getSigma2());
                         local_oracle_decision =
                             oracle_target_planner
-                                .selectPosteriorAcquisitionTarget(
-                                    local_oracle_decision, ps.image_index + 1,
+                                .selectPosteriorActionTarget(
+                                    local_oracle_decision,
+                                    psbax_action_target,
+                                    psbax_action_force_variance,
+                                    force_noise_floor,
                                     detail::OieOracleSelectionArm::PSBAX);
                     }
                 }
@@ -8854,6 +8943,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 local_oracle_target_from_recovery_growth &&
                 recovery_model_growth_target &&
                 local_worst_idx == recovery_model_growth_target.image_index;
+            const bool local_oracle_uses_psbax_action =
+                local_oracle_performed &&
+                local_oracle_decision.arm ==
+                    detail::OieOracleSelectionArm::PSBAX &&
+                psbax_action_target &&
+                local_worst_idx == psbax_action_target.image_index;
             Eigen::VectorXd local_oracle_positions;
             if (local_oracle_performed) {
                 local_oracle_positions =
@@ -8861,11 +8956,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ? rejected_proposal_acquisition.positions
                         : local_oracle_uses_recovery_growth_proposal
                               ? recovery_model_growth_target.positions
-                              : path.image(local_worst_idx).positions;
+                              : local_oracle_uses_psbax_action
+                                    ? psbax_action_target.positions
+                                    : path.image(local_worst_idx).positions;
             }
             const bool local_oracle_uses_off_path_proposal =
                 local_oracle_uses_rejected_proposal ||
-                local_oracle_uses_recovery_growth_proposal;
+                local_oracle_uses_recovery_growth_proposal ||
+                local_oracle_uses_psbax_action;
             const auto oracle_consensus = detail::broadcastOieOracleConsensus(
                 local_worst_idx, local_oracle_uses_off_path_proposal,
                 local_oracle_positions);
@@ -8958,6 +9056,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " tpe_obj="
                               << oie::tpeObjectiveLogName(
                                      tpe_objective_evaluated, tpe_objective)
+                              << " psbax_status="
+                              << detail::measuredNebStepStatusName(
+                                     psbax_action_status)
+                              << " psbax_image="
+                              << psbax_action_target.image_index
+                              << " psbax_force_variance="
+                              << psbax_action_force_variance
                               << " model_boundary="
                               << model_boundary_evidence
                               << " maxVar=" << max_chain_var
@@ -8969,12 +9074,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // handoff additionally fills the missing current true rows in the
             // CI force stencil because the dimer consumes that local NEB
             // force certificate directly.
-            // Off-path positions are sampled only by the rejected-proposal
-            // and recovery-growth arms. A certificate arm that lands on the
-            // same image index needs the chain position: the saddle handoff,
-            // MMF hook, and convergence gates trade in chain-position
-            // certificates, and an off-path row cannot mark the image
-            // evaluated.
+            // Off-path positions are sampled by rejected-proposal,
+            // recovery-growth, and posterior-action arms. A certificate arm
+            // that lands on the same image index needs the chain position: the
+            // saddle handoff, MMF hook, and convergence gates trade in
+            // chain-position certificates, and an off-path row cannot mark the
+            // image evaluated.
             bool oracle_updates_current_path = false;
             bool any_oracle_path_update = false;
             bool current_ci_oracle_updates_path = false;
