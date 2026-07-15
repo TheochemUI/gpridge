@@ -1697,19 +1697,28 @@ TEST(GPNEBTest, OieClimbingActivationRequiresBandPosteriorAndOracleSupport)
 
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/false, /*posterior_peak_confident=*/true,
-        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/true, /*posterior_peak_confident=*/false,
-        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
-        /*local_triplet_evaluated=*/false, /*saddle_exists=*/true));
+        /*local_triplet_evaluated=*/false, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
-        /*local_triplet_evaluated=*/true, /*saddle_exists=*/false));
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/false,
+        /*band_posterior_resolved=*/true));
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/false));
     EXPECT_TRUE(oieClimbingImageActivationCertificate(
         /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
-        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true));
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/true));
 }
 
 TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
