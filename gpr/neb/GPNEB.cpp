@@ -7368,6 +7368,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return observed;
             };
+            auto globalGpOwnsCurrentGeometry = [&](int image_idx) {
+                if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+                    return false;
+                }
+                const EigenMatrix& assembled = gp.getRMatrix();
+                const Eigen::Index dof = path.image(image_idx).positions.size();
+                if (dof <= 0 || assembled.cols() != dof + 1 ||
+                    assembled.rows() <= 0 || assembled.rows() % (dof + 1) != 0) {
+                    return false;
+                }
+                const Eigen::Index ntrain = assembled.rows() / (dof + 1);
+                constexpr double kPositionToleranceSquared = 1e-12;
+                for (Eigen::Index row = 0; row < ntrain; ++row) {
+                    if ((assembled.row(row).head(dof) -
+                         path.image(image_idx).positions.transpose())
+                            .squaredNorm() <= kPositionToleranceSquared) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            auto globalGpTrainingConfigurationCount = [&]() {
+                const EigenMatrix& assembled = gp.getRMatrix();
+                const Eigen::Index dof = path.image(0).positions.size();
+                return dof > 0 && assembled.cols() == dof + 1 &&
+                               assembled.rows() % (dof + 1) == 0
+                           ? assembled.rows() / (dof + 1)
+                           : Eigen::Index{-1};
+            };
             const double uncertainty_threshold =
                 detail::effectivePosteriorVarianceThreshold(
                     config,
@@ -8229,17 +8258,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             max_chain_var = variance_probe.max_energy.first;
             max_var_idx = variance_probe.max_energy.second;
+            const std::vector<char> current_band_observed =
+                currentBandObservationMask();
             const auto joint_readiness =
                 detail::assessOieBandPosteriorReadiness(
                     variance_probe.force_certification_per_image,
                     uncertainty_threshold,
                     detail::effectiveModelNoiseTolerance(config),
-                    gp.getSigma2(), currentBandObservationMask());
+                    gp.getSigma2(), current_band_observed);
             const auto reported_joint_readiness =
                 detail::assessOieBandPosteriorReadiness(
                     variance_probe.per_image, uncertainty_threshold,
                     detail::effectiveModelNoiseTolerance(config),
-                    gp.getSigma2(), currentBandObservationMask());
+                    gp.getSigma2(), current_band_observed);
             auto imageLocalTrustDistance =
                 [&](int image_idx, const Eigen::VectorXd& positions) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -9209,6 +9240,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << reported_joint_readiness.max_force_ratio
                         << " variance_calibration="
                         << variance_probe.max_reported_variance_calibration
+                        << " force_cert_image="
+                        << variance_probe.max_gradient_trace.second
+                        << " force_cert_observed="
+                        << (variance_probe.max_gradient_trace.second >= 0 &&
+                                    variance_probe.max_gradient_trace.second <
+                                        static_cast<int>(
+                                            current_band_observed.size())
+                                ? static_cast<int>(current_band_observed[
+                                      variance_probe.max_gradient_trace.second])
+                                : 0)
+                        << " force_cert_gp_row="
+                        << globalGpOwnsCurrentGeometry(
+                               variance_probe.max_gradient_trace.second)
+                        << " global_gp_ntrain="
+                        << globalGpTrainingConfigurationCount()
                         << " joint_ready=" << joint_readiness.resolved()
                         << " joint_acquisition_target="
                         << current_band_acquisition_image
@@ -10994,6 +11040,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     << reported_joint_readiness.max_force_ratio
                     << " variance_calibration="
                     << variance_probe.max_reported_variance_calibration
+                    << " force_cert_image="
+                    << variance_probe.max_gradient_trace.second
+                    << " force_cert_observed="
+                    << (variance_probe.max_gradient_trace.second >= 0 &&
+                                variance_probe.max_gradient_trace.second <
+                                    static_cast<int>(current_band_observed.size())
+                            ? static_cast<int>(current_band_observed[
+                                  variance_probe.max_gradient_trace.second])
+                            : 0)
+                    << " force_cert_gp_row="
+                    << globalGpOwnsCurrentGeometry(
+                           variance_probe.max_gradient_trace.second)
+                    << " global_gp_ntrain="
+                    << globalGpTrainingConfigurationCount()
                     << " joint_ready=" << joint_readiness.resolved()
                     << " joint_acquisition_target="
                     << current_band_acquisition_image
