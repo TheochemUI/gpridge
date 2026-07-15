@@ -1128,17 +1128,21 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(observation_covariance.topLeftCorner(n_query, n_query)
                     .isApprox(chain_covariance, 1.0e-10));
 
-    const double likelihood_noise = this->getLikGaussian().getSigma2();
+    const double variance_calibration =
+        this->hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_TRUE(std::isfinite(variance_calibration));
+    ASSERT_GT(variance_calibration, 0.0);
     for (Eigen::Index image = 0; image < n_query; ++image) {
-        EXPECT_NEAR(observation_covariance(image, image),
-                    full_variance.E(0, image) - likelihood_noise, 1.0e-10);
+        EXPECT_NEAR(variance_calibration *
+                        observation_covariance(image, image),
+                    full_variance.E(0, image), 1.0e-10);
         for (Eigen::Index dimension = 0; dimension < n_dimensions;
              ++dimension) {
             const Eigen::Index channel =
                 n_query + dimension * n_query + image;
-            EXPECT_NEAR(observation_covariance(channel, channel),
-                        full_variance.G(image, dimension) - likelihood_noise,
-                        1.0e-10);
+            EXPECT_NEAR(variance_calibration *
+                            observation_covariance(channel, channel),
+                        full_variance.G(image, dimension), 1.0e-10);
         }
     }
     EXPECT_TRUE(observation_covariance.isApprox(
