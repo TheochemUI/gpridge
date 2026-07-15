@@ -25,6 +25,7 @@
 #endif
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
+#include "../JointObservation.h"
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
 
@@ -234,6 +235,8 @@ bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    detail::requireJointTrainingObservation(
+        observation, "GaussianProcessRegression::optimize");
     has_been_optimized_ = true;
 
     if (hyperparameter_optimization_mode_ ==
@@ -1447,6 +1450,9 @@ void GaussianProcessRegression::cacheObjectiveStationarityBbSecant(
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
+    detail::requireJointTrainingObservation(
+        full_observation,
+        "GaussianProcessRegression::updateModelWithFullData");
     ++full_data_rebuilds_for_testing_;
     aux::AuxiliaryFunctionality aux_func;
 
