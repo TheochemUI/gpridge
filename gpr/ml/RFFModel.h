@@ -58,8 +58,10 @@ public:
      * @param conf_info Atom configuration (for descriptor computation).
      * @param training_data All training observations (R, E, G).
      * @param D_rff Number of random features.
-     * @param noise_var Energy observation noise variance.
-     * @param grad_noise_var Gradient observation noise variance.
+     * @param noise_var Energy-channel noise variance for each joint
+     *   observation.
+     * @param grad_noise_var Gradient-channel noise variance for each joint
+     *   observation.
      */
     void build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                const Observation& training_data, int D_rff,
