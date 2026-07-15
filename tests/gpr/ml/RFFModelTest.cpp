@@ -278,7 +278,7 @@ TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable)
               RFFModel::NormalEquationBackend::Eigen);
 }
 
-TEST(RFFModel, PredictEnergy)
+TEST(RFFModel, PredictsJointPotentialAtTrainingGeometry)
 {
     auto conf = makeSimpleConfig3();
 
@@ -314,12 +314,17 @@ TEST(RFFModel, PredictEnergy)
     query.R.row(0) = train.R.row(0);
     rff.calculatePotential(query);
 
-    // Energy at training point should be close to training value
-    // (not exact because RFF is an approximation)
+    // Both channels are populated by every prediction. The value channel at a
+    // training point is approximate because the RFF basis is finite.
     EXPECT_NEAR(query.E(0, 0), -1.0, 0.5);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), 9);
+    for (Eigen::Index d = 0; d < query.G.cols(); ++d) {
+        EXPECT_TRUE(std::isfinite(query.G(0, d)));
+    }
 }
 
-TEST(RFFModel, PredictGradient)
+TEST(RFFModel, PredictsJointPotentialWithNonzeroGradientData)
 {
     auto conf = makeSimpleConfig3();
 
@@ -354,7 +359,9 @@ TEST(RFFModel, PredictGradient)
     query.R.row(0) = train.R.row(0);
     rff.calculatePotential(query);
 
-    // Check gradient is finite and not all zeros
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), 1);
+    EXPECT_TRUE(std::isfinite(query.E(0, 0)));
     EXPECT_EQ(query.G.rows(), 1);
     EXPECT_EQ(query.G.cols(), 9);
 
@@ -366,7 +373,7 @@ TEST(RFFModel, PredictGradient)
     EXPECT_GT(grad_norm, 0.0);
 }
 
-TEST(RFFModel, Variance)
+TEST(RFFModel, PredictsJointVariance)
 {
     auto conf = makeSimpleConfig3();
 
@@ -398,6 +405,8 @@ TEST(RFFModel, Variance)
     near.R.row(0) = train.R.row(0);
     rff.calculateVariance(near);
     double var_near = near.E(0, 0);
+    ASSERT_EQ(near.G.rows(), 1);
+    ASSERT_EQ(near.G.cols(), 9);
 
     // Variance far from training data
     Observation far;
@@ -405,6 +414,15 @@ TEST(RFFModel, Variance)
     far.R.row(0) << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 3.0, 0.0;
     rff.calculateVariance(far);
     double var_far = far.E(0, 0);
+    ASSERT_EQ(far.G.rows(), 1);
+    ASSERT_EQ(far.G.cols(), 9);
+
+    for (Eigen::Index d = 0; d < near.G.cols(); ++d) {
+        EXPECT_TRUE(std::isfinite(near.G(0, d)));
+        EXPECT_TRUE(std::isfinite(far.G(0, d)));
+        EXPECT_GE(near.G(0, d), 0.0);
+        EXPECT_GE(far.G(0, d), 0.0);
+    }
 
     // Both should be positive
     EXPECT_GT(var_near, 0.0);

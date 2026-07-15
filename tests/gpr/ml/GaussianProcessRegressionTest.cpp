@@ -2277,8 +2277,8 @@ TEST_F(GaussianProcessRegressionTest,
     // Measure the separable rank of the Hadamard multiplier first ./ K on the
     // gradient-enhanced kernel.  Only entries with |K| above a relative floor
     // are reliable (K = 0 entries carry no multiplier information).  The
-    // energy- only model has rank <= d_feat + 2; we report what the production
-    // kernel actually shows.
+    // value-channel marginal has rank <= d_feat + 2; we report what the
+    // production joint kernel actually shows.
     const double kmax = K.cwiseAbs().maxCoeff();
     gpr::EigenMatrix M1 = gpr::EigenMatrix::Zero(N, N);
     for (Eigen::Index i = 0; i < N; ++i) {
