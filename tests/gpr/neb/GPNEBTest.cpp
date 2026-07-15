@@ -10432,6 +10432,8 @@ TEST(OCINEBControllerTest,
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
+    cfg.handoff_policy =
+        gpr::neb::MmfHandoffPolicy::ClassicalAdaptive;
     cfg.force_tolerance = 0.0514221;
     cfg.trigger_factor = 0.31;
     gpr::neb::OCINEBController controller(cfg);
@@ -10453,6 +10455,47 @@ TEST(OCINEBControllerTest,
         /*rejected_seed_replay=*/false,
         /*current_chain_certificate=*/true,
         /*current_saddle_stencil_certificate=*/true));
+}
+
+TEST(OCINEBControllerTest,
+     GpBandFallbackWaitsForQuietStallBeforeFirstExactStencilLease)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.handoff_policy = gpr::neb::MmfHandoffPolicy::GpBandFallback;
+    cfg.force_tolerance = 0.05;
+    cfg.trigger_factor = 0.31;
+    gpr::neb::OCINEBController controller(cfg);
+
+    constexpr long ci = 4;
+    constexpr long n_images = 8;
+    const double ci_force = 4.87334;
+    controller.recordMmfHandoffForce(/*handoff_force=*/31.931,
+                                     /*handoff_data_ready=*/true);
+    ASSERT_GT(controller.threshold(), ci_force);
+
+    const auto should_trigger = [&](bool acquisition_quiet) {
+        return controller.shouldTrigger(
+            ci_force, /*ci_active=*/true, ci, n_images,
+            /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+            /*ntrain_now=*/8, /*ci_is_energy_maximum=*/true,
+            /*band_information_exhausted=*/false, acquisition_quiet,
+            /*rejected_seed_replay=*/false,
+            /*current_chain_certificate=*/true,
+            /*current_saddle_stencil_certificate=*/true);
+    };
+
+    EXPECT_FALSE(should_trigger(/*acquisition_quiet=*/false));
+
+    controller.recordMmfHandoffForce(ci_force,
+                                     /*handoff_data_ready=*/true);
+    EXPECT_FALSE(controller.diagnostics().oie_quiet_handoff_stalled);
+    EXPECT_FALSE(should_trigger(/*acquisition_quiet=*/true));
+
+    controller.recordMmfHandoffForce(ci_force,
+                                     /*handoff_data_ready=*/true);
+    EXPECT_TRUE(controller.diagnostics().oie_quiet_handoff_stalled);
+    EXPECT_TRUE(should_trigger(/*acquisition_quiet=*/true));
 }
 
 TEST(OCINEBControllerTest, HandoffBaselineRequiresUsefulAdaptiveThreshold)
