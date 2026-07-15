@@ -1419,8 +1419,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                            stop_citeria_dimer.force);
         const DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
-                curvature, current_residual, posterior_action_force_scale,
-                proposed_force_variance);
+                curvature, current_residual, stop_citeria_dimer.force,
+                proposed_force_variance, posterior_action_force_scale);
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
                                    SearchLocalResidualDescent &&
