@@ -32,6 +32,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
 #include "gpr/ml/TrustRadius.h"
 #include "gpr/optimization/LBFGS.h"
@@ -5541,72 +5542,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRFFFeaturesRequested(config.rff_features);
 }
 
-// Pick the oracle-eval target. The GP variance dispatcher provides a
-// posterior variance for MAP, EB, LAPLACE, LAPLACE_SLICE, BMA, and
-// SVGD, so every uncertainty mode can probe each intermediate image's
-// GP-relaxed position. Phase-aware
-// (Acq. 2 strategy):
-//   * Phase 1 (max chain variance > unc_convergence): pick the
-//     image with highest GP posterior variance. Each oracle call
-//     reduces variance across the chain.
-//   * Phase 2 (max chain variance <= unc_convergence): pick the
-//     current max-energy image. The oracle's job in this phase
-//     is to drive the force at that single image (which is
-//     climbing) below conv_tol. Each oracle on the climbed
-//     image refines the saddle estimate; max NEB force at that
-//     image is the saddle-force convergence signal.
-// Returns the chosen image index in [1, n-2] and writes the max
-// chain variance back through `max_var_out`.
-[[maybe_unused]] int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
-                                    gpr::GaussianProcessRegression& gp,
-                                    double& max_var_out)
-{
-    const int n_im = path.numImages();
-
-    double max_var = 0.0;
-    int max_var_idx = 1;
-    for (int i = 1; i < n_im - 1; ++i) {
-        gpr::Observation probe;
-        probe.R.resize(1, path.image(i).positions.size());
-        for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
-            probe.R(0, j) = path.image(i).positions(j);
-        }
-        gp.calculateEnergyVarianceDispatched(probe);
-        const double v = detail::sanitizePosteriorVariance(
-            (probe.E.size() > 0) ? probe.E(0, 0) : 0.0);
-        if (v > max_var) {
-            max_var = v;
-            max_var_idx = i;
-        }
-    }
-    max_var_out = max_var;
-
-    const double uncertainty_threshold =
-        detail::effectivePosteriorVarianceThreshold(
-            config, std::optional<double>{
-                        gp.getSexpAtCovarianceFunction().getMagnSigma2()});
-    const bool unc_phase = detail::posteriorVarianceExceedsTolerance(
-        max_var, uncertainty_threshold);
-    if (unc_phase) {
-        // Explore: oracle the image with highest posterior
-        // variance. MAP mode still has a predictive variance through
-        // the scalar energy-variance dispatcher, so exploration does not need
-        // a separate force proxy.
-        return max_var_idx;
-    }
-    // Exploit: oracle the highest-energy image (climbing target).
-    int best = 1;
-    double best_E = -std::numeric_limits<double>::infinity();
-    for (int i = 1; i < n_im - 1; ++i) {
-        const double E = path.image(i).energy;
-        if (E > best_E) {
-            best_E = E;
-            best = i;
-        }
-    }
-    return best;
-}
-
 bool isGpOieMode(NEBMode mode)
 {
     return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
@@ -6206,10 +6141,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 continue;
                             }
                             gpr::Observation probe = makeProbe(i);
-                            // Chain probes always take energy AND forces:
-                            // the energy-only fast path zeros the G block,
-                            // which killed the gradient-variance channel
-                            // silently under the HS-SVD backend.
+                            // Chain probes always return the complete joint
+                            // energy-and-gradient variance observation.
                             model.calculateVarianceDispatched(probe);
                             const double score = scoreVariance(probe);
                             local_state.valid[static_cast<std::size_t>(i)] = 1;
@@ -8039,9 +7972,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     probe.R.resize(1, positions.size());
                     probe.R.row(0) = positions.transpose();
                     if (session) {
-                        session->varianceAtImage(image_idx, probe);
+                        session->observationVarianceAtImage(image_idx, probe);
                     } else {
-                        gp.calculateEnergyVarianceDispatched(probe);
+                        gp.calculateVarianceDispatched(probe);
                     }
                     if (probe.E.rows() == 0 || probe.E.cols() == 0) {
                         return std::numeric_limits<double>::infinity();
@@ -8128,18 +8061,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double sigma_n_sq =
                     std::max(0.0, gp.getLikGaussian().getSigma2());
                 if (config.acquisition == AcquisitionType::IMSPE) {
-                    // Exact IMSPE acquisition (Sacks 1989 / R&W \S 5.4.2).
-                    // Pick the chain image i that maximally reduces summed
-                    // chain posterior variance when oracled:
-                    //   Score(i) = Sum_j K_post(i, j)^2
-                    //              / (K_post(i, i) + sigma_n^2)
-                    // where K_post(i, j) = k(x_i, x_j) - k(x_i, X)^T K^{-1}
-                    // k(X, x_j) is the full posterior cross-covariance,
-                    // computed analytically (no MC, no kernel-cross-cov
-                    // proxy) via calculateChainPosteriorCovariance. The
-                    // method shares the cached distributed Cholesky factor
-                    // with the variance path so no extra factorisation
-                    // happens.
+                    // Exact joint-observation IMSPE acquisition. One oracle
+                    // call conditions every energy and Cartesian-gradient
+                    // channel at its geometry, so the score is the trace
+                    // reduction from that complete D+1 channel block over
+                    // the complete interior-band posterior.
                     EigenMatrix chain_pos(n_im - 2,
                                           path.image(0).positions.size());
                     for (int i = 1; i < n_im - 1; ++i) {
@@ -8157,22 +8083,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         session->ensureSingletonForGlobal();
                     }
                     EigenMatrix K_post;
-                    gp.calculateChainPosteriorCovariance(chain_pos, K_post);
-                    imspe_chain_trace = 0.0;
-                    for (Eigen::Index ki = 0; ki < K_post.rows(); ++ki) {
-                        imspe_chain_trace +=
-                            detail::sanitizePosteriorVariance(K_post(ki, ki));
-                    }
+                    gp.calculateObservationPosteriorCovariance(chain_pos,
+                                                               K_post);
+                    std::vector<Eigen::Index> target_queries(
+                        static_cast<std::size_t>(chain_pos.rows()));
+                    std::iota(target_queries.begin(), target_queries.end(),
+                              Eigen::Index{0});
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
-                        const double denom = K_post(ki, ki) + sigma_n_sq;
-                        double s = 0.0;
-                        for (int j = 1; j < n_im - 1; ++j) {
-                            const Eigen::Index kj = j - 1;
-                            const double k_post_ij = K_post(ki, kj);
-                            s += k_post_ij * k_post_ij;
+                        const auto reduction =
+                            gpr::jointObservationVarianceReduction(
+                                K_post, chain_pos.rows(), chain_pos.cols(), ki,
+                                target_queries, sigma_n_sq);
+                        if (!reduction) {
+                            continue;
                         }
-                        const double score = (denom > 0.0) ? s / denom : 0.0;
+                        imspe_chain_trace = reduction->target_variance;
+                        const double score = reduction->variance_reduction;
                         acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
@@ -8362,7 +8289,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Three-phase acquisition dispatch. Phase 1 (exploration):
             // pick argmax IMSPE score (the image whose oracle evaluation
             // maximally reduces summed chain posterior variance, R&W
-            // sec. 5.4.2 via calculateChainPosteriorCovariance). Phase 2
+            // sec. 5.4.2 via joint observation covariance). Phase 2
             // (climbing image): oracle the highest-energy image to drive
             // saddle convergence. Phase 3 (dimer): handed off via
             // outer_iter_hook once the dimer reports converged.
