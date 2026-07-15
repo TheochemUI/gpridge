@@ -657,7 +657,6 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] bool shouldReleaseOieRecoveryForCertifiedHandover(
     bool active_recovery, int recovery_owner_image, int candidate_image,
     bool candidate_posterior_confident,
-    bool band_force_converged,
     bool candidate_chain_certificate,
     bool candidate_saddle_stencil_certificate);
 
