@@ -591,8 +591,8 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 /// (m x ncols, block-cyclic with descriptor desc_kk), returns the small
 /// ncols x ncols matrix M = (L^{-1} KK)^T (L^{-1} KK).
 ///
-/// Used by GaussianProcessRegression::calculateChainPosteriorCovariance
-/// to compute the posterior covariance between query points:
+/// Used by GaussianProcessRegression::calculateObservationPosteriorCovariance
+/// to compute the posterior covariance between joint query channels:
 ///     K_post(i, j) = K_qq(i, j) - M(i, j),
 /// since K^{-1} = L^{-T} L^{-1} so KK^T K^{-1} KK = (L^{-1} KK)^T
 /// (L^{-1} KK).

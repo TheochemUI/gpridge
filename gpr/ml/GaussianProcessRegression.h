@@ -1256,11 +1256,6 @@ public:
     {
         return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
-    [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
-        const EigenMatrix& positions, EigenMatrix& Kstar) const
-    {
-        return assembleHssvdDualEnergyCrossCovariance(positions, Kstar);
-    }
     [[nodiscard]] bool assembleHssvdDualFullCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
@@ -1350,11 +1345,6 @@ public:
     /// consumers call this when both energy and force variance are required.
     void calculateVarianceDispatched(Observation& image1);
 
-    /// Dispatched scalar energy variance. HS-SVD callers use the energy-channel
-    /// Schur complement only, avoiding gradient variance assembly for NEB
-    /// acquisition and convergence scoring.
-    void calculateEnergyVarianceDispatched(Observation& image1);
-
     /// Stable-basis posterior energy variance, consistent with the HS-SVD
     /// mean. var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k* via the eigen-form;
     /// inflates to magnSigma2 where x* leaves the training data, fixing the
@@ -1363,27 +1353,6 @@ public:
     /// variance into image1.E (calculateVariance convention). Requires the
     /// serial factorize (A_train retained); callers fall back otherwise.
     void calculateVarianceHssvd(Observation& image1);
-
-    /// Compute the energy-channel posterior covariance matrix between a
-    /// set of query positions (typically NEB chain images):
-    ///     K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j),
-    /// returned as a small N_q x N_q EigenMatrix on every rank. Uses the
-    /// active posterior representation: HS-SVD stable-basis inverse when
-    /// that backend owns the posterior, otherwise the cached Cholesky factor
-    /// from the variance path. The query side is energy-channel only (one
-    /// row per image, channel index 0); gradient channels of the query are
-    /// NOT included. Used by the IMSPE acquisition picker
-    /// (Sacks 1989 / R&W Sec 5.4.2), which scores image i by
-    ///     Score(i) = Sum_j K_post(i, j)^2 / (K_post(i, i) + sigma_n^2)
-    /// and picks the image whose oracle observation maximally reduces
-    /// summed chain posterior variance.
-    ///
-    /// Sympy-verified that K_post matches the actual posterior variance
-    /// reduction after rank-1 K augmentation (zero residual to numeric
-    /// precision); see /tmp/imspe_check.py.
-    void calculateChainPosteriorCovariance(const EigenMatrix& positions,
-                                           EigenMatrix& K_post,
-                                           bool allow_hssvd_local = true);
 
     /// Compute the latent joint posterior covariance of energy and gradient
     /// channels at query positions in physical output units. Channel order
@@ -2394,8 +2363,8 @@ private:
     // Leave-one-out variance calibration factor (>= 1.0), recomputed in
     // refreshPosteriorWeights alongside hssvd_p_ so it never goes stale
     // relative to the current basis/training targets. Multiplies the
-    // REPORTED HS-SVD posterior variance (calculateEnergyVarianceHssvd,
-    // calculateVarianceHssvd) to correct for a fitted amplitude that
+    // REPORTED HS-SVD posterior variance (calculateVarianceHssvd) to correct
+    // for a fitted amplitude that
     // understates the model's own leave-one-out prediction error; variance
     // TOLERANCES compared against that reported variance are never scaled by
     // it. See StableBasisND::computeVarianceCalibrationFactor.
@@ -2421,18 +2390,12 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
-    [[nodiscard]] bool assembleHssvdDualEnergyCrossCovariance(
-        const EigenMatrix& positions, EigenMatrix& Kstar) const;
     [[nodiscard]] bool assembleHssvdDualFullCrossCovariance(
         const EigenMatrix& positions, EigenMatrix& Kstar,
         Eigen::VectorXd* prior_diag) const;
-    void calculateEnergyVarianceHssvd(Observation& image1);
-    void calculateEnergyVarianceHssvdDual(Observation& image1);
     void calculateVarianceHssvdDual(Observation& image1);
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
     bool refreshFullDataPosteriorHssvd();
-    bool calculateChainPosteriorCovarianceHssvd(const EigenMatrix& positions,
-                                                EigenMatrix& K_post);
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
@@ -2460,8 +2423,6 @@ private:
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
         EigenMatrix& K_post);
-    [[nodiscard]] bool calculateChainPosteriorCovarianceHssvdLocal(
-        const EigenMatrix& positions, EigenMatrix& K_post);
     [[nodiscard]] bool prepareMeanHessianVectorHssvdDualFromWeights(
         const Coord& R, const Eigen::MatrixXd& train_qtil,
         const std::vector<Eigen::MatrixXd>& train_jtil,
