@@ -14,10 +14,13 @@ Uses [FireWorks](https://materialsproject.github.io/fireworks/) instead of ad-ho
 | `scripts/terra_setup.sh` | Mongo + pixi + reset LaunchPad on Terra |
 | `scripts/terra_worker.sh` | `rlaunch rapidfire` on Terra GPU |
 
-## Production RunGuide flags (per cell)
+## Baker reference controls (per cell)
 
-`--nimages 18`, `--device cuda`, force-first Helped path (adaptive threshold lease **off**),
-MAP+SCG+LOO, HS-SVD, ls-prior, metatomic PET-MAD-S, deterministic_reductions=true in build.
+`--nimages 8`, `--converged-force 0.05`, `--device cuda`, raw PET-MAD
+v1.1.0 forces, S-IDPP, and the energy-weighted spring bounds from the
+versioned Baker baseline. GP-OIE uses MAP+SCG+LOO, HS-SVD, TPE acquisition,
+and deterministic provider execution. Fixed-point and hook reparameterization
+default off because they are not part of the reference OCINEB calculation.
 
 ## Operator flow (on rg.terra)
 
