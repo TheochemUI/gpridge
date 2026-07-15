@@ -1056,6 +1056,13 @@ bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                     handoff_threshold);
 }
 
+bool shouldRefreshCurrentCiHandoffPrediction(
+    bool pending_request, int pending_ci, bool current_request,
+    int current_ci) noexcept
+{
+    return !current_request || !pending_request || pending_ci != current_ci;
+}
+
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
                                       double posterior_variance_threshold,
@@ -3746,11 +3753,16 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2), outer_iter,
                 detail::ciPosteriorConfident(path, ci_image_idx, kappa),
                 /*trap_detected=*/false, /*ntrain_now=*/0, ci_is_energy_max);
-            handoff_trap_state->outer_iter = outer_iter;
-            handoff_trap_state->ci_image_idx = ci_image_idx;
-            handoff_trap_state->gp_force = ci_force;
-            handoff_trap_state->threshold = controller->threshold();
-            handoff_trap_state->requested_current_ci = wants_current_ci;
+            if (detail::shouldRefreshCurrentCiHandoffPrediction(
+                    handoff_trap_state->requested_current_ci,
+                    handoff_trap_state->ci_image_idx, wants_current_ci,
+                    ci_image_idx)) {
+                handoff_trap_state->outer_iter = outer_iter;
+                handoff_trap_state->ci_image_idx = ci_image_idx;
+                handoff_trap_state->gp_force = ci_force;
+                handoff_trap_state->threshold = controller->threshold();
+                handoff_trap_state->requested_current_ci = wants_current_ci;
+            }
             return wants_current_ci;
         };
     neb_cfg_with_hook.oie_inner_handoff_priority =
@@ -4196,6 +4208,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // outer bookkeeping, so CI identity is the stable match key.
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
+                handoff_trap_state->requested_current_ci &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
                 detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
                     handoff_trap_state->outer_iter, outer_iter,
@@ -4410,6 +4423,9 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << std::endl;
             }
 
+            if (handoff_trap_state) {
+                handoff_trap_state->requested_current_ci = false;
+            }
             detail::OracleNoiseUpdatePause noise_pause(
                 neb_config.oracle_noise_updates_enabled);
             auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
