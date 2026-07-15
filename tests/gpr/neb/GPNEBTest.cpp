@@ -5961,7 +5961,8 @@ TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotOverrideCurrentChainPriority)
               gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
 }
 
-TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceOrdinaryCertificateDeficit)
+TEST(GPNEBTest,
+     OiePosteriorAcquisitionCanReplaceResolvedBandCertificateDeficit)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -5974,7 +5975,7 @@ TEST(GPNEBTest, OiePosteriorAcquisitionCanReplaceOrdinaryCertificateDeficit)
         /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
         variances);
     const auto fallback = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
         /*current_chain_priority_idx=*/2, /*accepted_drift_idx=*/-1,
         /*current_chain_required=*/false);
     ASSERT_EQ(fallback.image_index, 2);
