@@ -2232,6 +2232,14 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
         source_path_images_.push_back(path.image(i));
     }
     source_image_ = source;
+    source_tangent_ = path.tangentAt(target_idx);
+    if (source_tangent_.size() == source.positions.size() &&
+        source_tangent_.allFinite()) {
+        const double tangent_norm = source_tangent_.norm();
+        if (tangent_norm > 0.0) source_tangent_ /= tangent_norm;
+    } else {
+        source_tangent_.resize(0);
+    }
     source_perpendicular_force_ = std::move(source_force);
     measured_inverse_curvature_ = measured_inverse_curvature;
     return true;
@@ -2246,6 +2254,7 @@ void AdjacentMepRecoveryState::clear() noexcept
     ci_position_.resize(0);
     source_path_images_.clear();
     source_image_ = Image{};
+    source_tangent_.resize(0);
     source_perpendicular_force_.resize(0);
     pending_trial_position_.resize(0);
     measured_inverse_curvature_.reset();
@@ -2387,11 +2396,16 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
     target.gradient = trial_gradient;
     target.evaluated = true;
     path.computeNEBForces();
-    const Eigen::VectorXd trial_perpendicular_force =
-        ciPerpendicularForceVector(path, target_idx_);
-    measured_inverse_curvature_ = oieBbForceStepLength(
-        source_image_.positions, source_perpendicular_force_,
-        pending_trial_position_, trial_perpendicular_force);
+    if (source_tangent_.size() == trial_gradient.size()) {
+        Eigen::VectorXd trial_perpendicular_force = -trial_gradient;
+        trial_perpendicular_force -=
+            trial_perpendicular_force.dot(source_tangent_) * source_tangent_;
+        measured_inverse_curvature_ = oieBbForceStepLength(
+            source_image_.positions, source_perpendicular_force_,
+            pending_trial_position_, trial_perpendicular_force);
+    } else {
+        measured_inverse_curvature_.reset();
+    }
     return true;
 }
 
