@@ -1456,6 +1456,11 @@ class GlobalLBFGSObjective;
     bool step_certified, bool drift_break, int drift_image,
     int n_images) noexcept;
 
+[[nodiscard]] bool isAcceptedDriftCurrentChainPriorityPending(
+    int drift_image, int n_images,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current) noexcept;
+
 [[nodiscard]] bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
     const std::vector<double>& proposed_step_travel, double trust_threshold);
