@@ -4778,6 +4778,34 @@ std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
                                   status);
 }
 
+std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const ActiveLearningSession& session,
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status)
+{
+    if (selected_image <= 0 || selected_image >= path.numImages() - 1) {
+        if (status) *status = MeasuredNebStepStatus::InvalidSelection;
+        return {};
+    }
+    NEBPath measured_path = path;
+    for (int image = selected_image - 1; image <= selected_image + 1;
+         ++image) {
+        if (image <= 0 || image >= measured_path.numImages() - 1) continue;
+        const auto observation = session.currentChainObservation(
+            image, measured_path.image(image).positions);
+        if (!observation) {
+            if (status) *status = MeasuredNebStepStatus::MissingMeasurement;
+            return {};
+        }
+        measured_path.image(image).energy = observation->energy;
+        measured_path.image(image).gradient = observation->gradient;
+        measured_path.image(image).evaluated = true;
+    }
+    measured_path.computeNEBForces();
+    return proposeMeasuredNebStep(measured_path, config, selected_image,
+                                  status);
+}
+
 std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
     const Eigen::VectorXd& source,
     const Eigen::VectorXd& measured_proposal,
@@ -8134,10 +8162,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     fixed_image_lease.model_growth_required) &&
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
-                const std::vector<Eigen::VectorXd> measured_proposal =
-                    detail::proposeCertifiedMeasuredNebStep(
-                        path, training_obs, config, fixed_image,
-                        &recovery_proposal_status);
+                const std::vector<Eigen::VectorXd> measured_proposal = session
+                    ? detail::proposeCertifiedMeasuredNebStep(
+                          path, *session, config, fixed_image,
+                          &recovery_proposal_status)
+                    : detail::proposeCertifiedMeasuredNebStep(
+                          path, training_obs, config, fixed_image,
+                          &recovery_proposal_status);
                 const std::vector<Eigen::VectorXd> isolated_proposal =
                     detail::isolateBandProposalImage(
                         path, measured_proposal, fixed_image);
