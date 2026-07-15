@@ -5434,6 +5434,31 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
         /*current_band_acquisition_image=*/-1));
 }
 
+TEST(GPNEBTest, ResolvedPsBaxActionBypassesDeterministicInnerRelaxation)
+{
+    gpr::neb::detail::ProposalAcquisitionTarget action;
+    action.image_index = 2;
+    action.positions = Eigen::VectorXd::Ones(3);
+
+    EXPECT_TRUE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*band_posterior_resolved=*/true, action));
+
+    gpr::neb::detail::ProposalAcquisitionTarget no_action;
+    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*band_posterior_resolved=*/true, no_action));
+    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::MAXVAR, /*ci_active=*/true,
+        /*band_posterior_resolved=*/true, action));
+    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
+        /*band_posterior_resolved=*/true, action));
+    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*band_posterior_resolved=*/false, action));
+}
+
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
