@@ -3818,6 +3818,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "rejected";
         case OieOracleSelectionArm::CurrentChainPriority:
             return "current_chain";
+        case OieOracleSelectionArm::CertificateDeficit:
+            return "certificate_deficit";
         case OieOracleSelectionArm::AcceptedDrift:
             return "accepted_drift";
         case OieOracleSelectionArm::FrozenSweep:
@@ -3851,6 +3853,7 @@ bool oieSelectionArmUsesPosteriorAcquisition(
         case OieOracleSelectionArm::ActivationPriority:
         case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -3868,6 +3871,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::ActivationPriority:
         case OieOracleSelectionArm::RejectedProposal:
         case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -3892,7 +3896,8 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
-           arm == OieOracleSelectionArm::FirstUnobserved;
+           arm == OieOracleSelectionArm::FirstUnobserved ||
+           arm == OieOracleSelectionArm::CertificateDeficit;
 }
 
 }  // namespace
@@ -4019,7 +4024,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, int accepted_drift_idx) const
+    int current_chain_priority_idx, int accepted_drift_idx,
+    bool current_chain_required) const
 {
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
@@ -4029,7 +4035,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                         OieOracleSelectionArm::ActivationPriority);
     }
 
-    if (isInterior(current_chain_priority_idx) &&
+    if (current_chain_required && isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CurrentChainPriority);
@@ -4087,6 +4093,15 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         !hasTrueCurrentOracleData(accepted_drift_idx)) {
         return decision(accepted_drift_idx,
                         OieOracleSelectionArm::AcceptedDrift);
+    }
+
+    // Ordinary force/variance deficits are useful fallback evidence, but they
+    // do not certify an action that consumes the row immediately. Posterior
+    // policies may replace this target with a higher-value information query.
+    if (isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        return decision(current_chain_priority_idx,
+                        OieOracleSelectionArm::CertificateDeficit);
     }
 
     const bool ci_needs_current_data =
@@ -8652,7 +8667,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
-                    accepted_drift_priority_idx);
+                    accepted_drift_priority_idx,
+                    ci_activation_needs_oracle ||
+                        saddle_handoff_needs_ci_oracle ||
+                        ci_candidate_handover_needs_oracle ||
+                        ci_convergence_needs_oracle);
             if (recovery_stencil_measurement_image >= 0) {
                 local_oracle_decision = oracle_target_planner
                     .selectRequiredCurrentChainMeasurementTarget(
