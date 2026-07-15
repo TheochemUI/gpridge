@@ -1331,6 +1331,22 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
             allow_replaceable_acquisition};
 }
 
+OieFixedImageLease makeOieExhaustedRecoveryFixedImageLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image)
+{
+    if (ci_image_idx <= 0 ||
+        !exhaustedRecoveryRejectAppliesToCi(
+            exhausted_recovery_reject_active, reject_climbing_image,
+            ci_image_idx)) {
+        return {};
+    }
+    return {ci_image_idx,
+            /*retain_climbing_marker=*/true,
+            /*model_growth_required=*/false,
+            /*allow_replaceable_acquisition=*/true};
+}
+
 bool isOieRecoveryOwnerModelGrowthReady(
     bool model_growth_requested,
     const MmfSurrogateFingerprint& surrogate_now,
@@ -3741,6 +3757,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_recovery_seed, diagnostics.info_gate);
             if (recovery_lease.image_index > 0) {
                 return recovery_lease;
+            }
+            const OieFixedImageLease exhausted_recovery_lease =
+                detail::makeOieExhaustedRecoveryFixedImageLease(
+                    ci_image_idx,
+                    diagnostics.exhausted_recovery_reject_active,
+                    diagnostics.mmf_reject_climbing_image);
+            if (exhausted_recovery_lease.image_index > 0) {
+                return exhausted_recovery_lease;
             }
             if (caller_oie_fixed_image_lease) {
                 return caller_oie_fixed_image_lease(path, ci_image_idx,
