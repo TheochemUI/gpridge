@@ -3466,6 +3466,26 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorTrustedNegativeCurvatureStillRequiresResidualDescent)
+{
+    using Proposal = atmd::DimerProposalGlobalizationAction;
+    using Residual = atmd::DimerResidualGlobalizationAction;
+
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/false),
+              Residual::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/true),
+              Residual::AcceptBacktrackedTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::OracleTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/true),
+              Residual::OracleTrustedTrial);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
      TrustedLocalForceBasinRequiresResidualDescentSearch)
 {
     using Action = atmd::DimerProposalGlobalizationAction;
