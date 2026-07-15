@@ -3617,10 +3617,12 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
 bool oieClimbingImageActivationCertificate(bool force_gate_ready,
                                             bool posterior_peak_confident,
                                             bool local_triplet_evaluated,
-                                            bool saddle_exists) noexcept
+                                            bool saddle_exists,
+                                            bool band_posterior_resolved) noexcept
 {
     return force_gate_ready && posterior_peak_confident &&
-           local_triplet_evaluated && saddle_exists;
+           local_triplet_evaluated && saddle_exists &&
+           band_posterior_resolved;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
@@ -3663,9 +3665,24 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             energies[static_cast<std::size_t>(i)] = path.image(i).energy;
         saddle_exists = oie::saddleExists(energies);
     }
+    double max_band_posterior_variance = 0.0;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i >= static_cast<int>(posterior_energy_variance.size()) ||
+            !std::isfinite(posterior_energy_variance[i]) ||
+            posterior_energy_variance[i] < 0.0) {
+            max_band_posterior_variance =
+                std::numeric_limits<double>::infinity();
+            break;
+        }
+        max_band_posterior_variance =
+            std::max(max_band_posterior_variance,
+                     posterior_energy_variance[i]);
+    }
+    const bool band_posterior_resolved = posteriorVarianceConverged(
+        max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
         force_gate_ready, posterior_peak_confident, local_triplet_evaluated,
-        saddle_exists);
+        saddle_exists, band_posterior_resolved);
     if (activation_certified) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
