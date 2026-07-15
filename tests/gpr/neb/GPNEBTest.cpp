@@ -5092,6 +5092,7 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
         /*component_force_tolerance=*/0.0514221,
         /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
     gpr::neb::NEBOracleEvaluationContext context;
+    context.image_index = 7;
     context.force_quality = true;
     context.posterior_acquisition = true;
 
@@ -5108,8 +5109,17 @@ TEST(GPNEBTest, AdaptiveSo3SessionReprobesFluidForceNoiseBeforeLatching)
     // Baker09 has 16 atoms: its observed per-component scatter maps above
     // the L2 force resolution used by the MMF saddle search.
     session.observeForceComponentRms(0.0152058);
-    EXPECT_TRUE(session.restartRequested());
+    EXPECT_FALSE(session.restartRequested());
     EXPECT_GT(session.triggerForceNoise(), 0.0514221);
+    EXPECT_EQ(session.evaluationMode(), EvaluationMode::Raw);
+
+    gpr::neb::NEBOracleOptimizationOutcome outcome;
+    outcome.image_index = 7;
+    outcome.force_before = 0.724227;
+    outcome.force_after = 0.718;
+    outcome.comparable_true_pes_forces = true;
+    session.observeOptimizationOutcome(outcome);
+    EXPECT_TRUE(session.restartRequested());
 
     session.beginAveragedSession();
     EXPECT_FALSE(session.restartRequested());
@@ -5334,18 +5344,20 @@ TEST(GPNEBTest,
         /*component_force_tolerance=*/0.0514221,
         /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
     gpr::neb::NEBOracleEvaluationContext context;
+    context.image_index = 9;
     context.force_quality = true;
     context.minimum_mode_search = true;
 
     session.setEvaluationContext(context);
     ASSERT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
     session.observeForceComponentRms(0.0281);
-    ASSERT_TRUE(session.restartRequested());
+    ASSERT_FALSE(session.restartRequested());
 
     gpr::neb::NEBOracleOptimizationOutcome outcome;
+    outcome.image_index = 9;
     outcome.force_before = 11.2751;
     outcome.force_after = 5.2375;
-    outcome.true_pes_certified = true;
+    outcome.comparable_true_pes_forces = true;
     session.observeOptimizationOutcome(outcome);
 
     EXPECT_FALSE(session.restartRequested());
@@ -5362,15 +5374,17 @@ TEST(GPNEBTest,
         /*component_force_tolerance=*/0.0514221,
         /*degrees_of_freedom=*/48, ConvergenceNormType::L2_NORM);
     gpr::neb::NEBOracleEvaluationContext context;
+    context.image_index = 9;
     context.force_quality = true;
     context.minimum_mode_search = true;
 
     session.setEvaluationContext(context);
     session.observeForceComponentRms(0.0281);
     gpr::neb::NEBOracleOptimizationOutcome outcome;
+    outcome.image_index = 9;
     outcome.force_before = 11.2751;
     outcome.force_after = 5.2375;
-    outcome.true_pes_certified = true;
+    outcome.comparable_true_pes_forces = true;
     session.observeOptimizationOutcome(outcome);
     ASSERT_EQ(session.evaluationMode(), EvaluationMode::Raw);
 
@@ -5381,11 +5395,29 @@ TEST(GPNEBTest,
     EXPECT_EQ(session.evaluationMode(), EvaluationMode::ScatterProbe);
 
     session.observeForceComponentRms(0.0279);
-    ASSERT_TRUE(session.restartRequested());
+    ASSERT_FALSE(session.restartRequested());
     outcome.force_before = 0.724227;
     outcome.force_after = 0.718;
     session.observeOptimizationOutcome(outcome);
     EXPECT_TRUE(session.restartRequested());
+}
+
+TEST(GPNEBTest, OracleForceProgressComparesRepeatedExactImageForces)
+{
+    gpr::neb::OracleForceProgressTracker tracker(/*n_images=*/4);
+
+    EXPECT_FALSE(tracker.observe(/*image_index=*/1, /*force_norm=*/2.0)
+                     .has_value());
+    EXPECT_FALSE(tracker.observe(/*image_index=*/2, /*force_norm=*/4.0)
+                     .has_value());
+    const auto outcome =
+        tracker.observe(/*image_index=*/1, /*force_norm=*/0.5);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->image_index, 1);
+    EXPECT_DOUBLE_EQ(outcome->force_before, 2.0);
+    EXPECT_DOUBLE_EQ(outcome->force_after, 0.5);
+    EXPECT_TRUE(outcome->comparable_true_pes_forces);
 }
 
 TEST(GPNEBTest, OracleSessionRestartGuardRaisesTypedTransition)
