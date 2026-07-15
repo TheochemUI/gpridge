@@ -1284,6 +1284,18 @@ bool shouldReleaseOieRecoveryForCertifiedHandover(
            candidate_saddle_stencil_certificate;
 }
 
+bool shouldReleaseOieExhaustedRecoveryForCertifiedHandover(
+    bool exhausted_recovery_reject_active, int rejected_image,
+    int candidate_image, bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate)
+{
+    return exhausted_recovery_reject_active && rejected_image > 0 &&
+           candidate_image > 0 && candidate_image != rejected_image &&
+           candidate_posterior_confident && candidate_chain_certificate &&
+           candidate_saddle_stencil_certificate;
+}
+
 bool shouldReleaseOieRecoveryForInvalidatedOwner(
     bool active_recovery, int recovery_owner_image, int retry_image,
     bool recovery_model_growth_ready, bool band_force_converged,
@@ -2330,6 +2342,26 @@ void OCINEBController::releaseRecoveryOwnerForCertifiedHandover(
     mmf_action_at_last_reject_ = {};
     exhausted_recovery_reject_active_ = true;
     noteMmfRejectCiPosition(owner_position, owner_image);
+}
+
+void OCINEBController::releaseExhaustedRecoveryForCertifiedHandover()
+{
+    if (!exhausted_recovery_reject_active_) return;
+    exhausted_recovery_reject_active_ = false;
+    soft_quiet_blocked_after_reject_ = false;
+    pure_reject_lock_ = false;
+    pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+    trap_backoff_active_ = false;
+    trap_surface_updated_ = false;
+    uncertified_hook_reject_active_ = false;
+    oie_quiet_handoff_stalled_ = false;
+    best_oie_quiet_handoff_force_ =
+        std::numeric_limits<double>::quiet_NaN();
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
+    mmf_reject_ci_position_.resize(0);
+    mmf_reject_climbing_image_ = -1;
 }
 
 void OCINEBController::recordUncertifiedMmfHookReject(
@@ -3917,6 +3949,33 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::isfinite(band_conv_force) &&
                 band_conv_force <
                     detail::effectiveModelNoiseTolerance(neb_config);
+            const bool release_exhausted_recovery =
+                detail::
+                    shouldReleaseOieExhaustedRecoveryForCertifiedHandover(
+                        diagnostics_before_growth
+                            .exhausted_recovery_reject_active,
+                        diagnostics_before_growth.mmf_reject_climbing_image,
+                        candidate_image, candidate_posterior_confident,
+                        candidate_chain_certificate,
+                        candidate_saddle_stencil_certificate);
+            if (release_exhausted_recovery) {
+                controller->releaseExhaustedRecoveryForCertifiedHandover();
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] exhausted-recovery-handover outer="
+                        << outer_iter
+                        << " owner="
+                        << diagnostics_before_growth.mmf_reject_climbing_image
+                        << " candidate=" << candidate_image
+                        << " candidate_confident="
+                        << candidate_posterior_confident
+                        << " candidate_chain_cert="
+                        << candidate_chain_certificate
+                        << " candidate_stencil_cert="
+                        << candidate_saddle_stencil_certificate << std::endl;
+                }
+                return;
+            }
             const bool release_recovery_owner =
                 detail::shouldReleaseOieRecoveryForCertifiedHandover(
                     active_recovery, recovery_owner, candidate_image,
