@@ -1747,9 +1747,9 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Kstar.cols() == N_im * (D + 1) &&
             prior_diag.size() == Kstar.cols()) {
             const double likelihood_sigma2 = lik_gaussian->getSigma2();
-            const double total_sigma2 = likelihood_sigma2 + jitter_sigma2;
             Eigen::VectorXd projected =
-                hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
+                hssvd_basis_.noisyRangeSelfQuadratic(Kstar,
+                                                      likelihood_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
                 clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
@@ -1806,9 +1806,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     }
 
     const double likelihood_sigma2 = lik_gaussian->getSigma2();
-    const double total_sigma2 = likelihood_sigma2 + jitter_sigma2;
     Eigen::VectorXd projected =
-        hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
+        hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
     if (projected.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;

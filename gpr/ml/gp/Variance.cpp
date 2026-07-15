@@ -30,7 +30,7 @@ namespace {
 bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
                                             const EigenMatrix& Kstar,
                                             const EigenMatrix& K_qq,
-                                            const double total_sigma2,
+                                            const double likelihood_sigma2,
                                             EigenMatrix& K_post)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
@@ -39,11 +39,13 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
         K_qq.rows() != Kstar.cols() || K_qq.cols() != Kstar.cols())
         return false;
 
-    // Invert the SAME regularized operator as every scalar mean and
-    // variance path: the condition floor on sigma2 must apply here too,
-    // or the chain covariance is a moment of a different, systematically
-    // overconfident posterior whenever the floor is active.
-    const double sigma2_eff = basis.conditionFlooredNoise(total_sigma2);
+    // Statistical covariance conditions on likelihood noise. Diagonal jitter
+    // stabilizes posterior-mean solves but does not represent uncertainty in
+    // the observed potential. The spectrum-derived condition floor remains
+    // part of the covariance solve because it is determined by machine
+    // precision rather than a configured observation-noise surrogate.
+    const double sigma2_eff =
+        basis.conditionFlooredNoise(likelihood_sigma2);
     const Eigen::ArrayXd inv_projected =
         (singular_values.array().square() + sigma2_eff).inverse();
     K_post = K_qq;
@@ -232,13 +234,13 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                                          query_indices, cross_covariance,
                                          /*serial_per_rank=*/true);
             }
-            const double total_sigma2 =
-                (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
-                jitter_sigma2;
+            const double likelihood_sigma2 =
+                lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
             if (cross_covariance.rows() != hssvd_basis_.numObs() ||
                 cross_covariance.cols() != query_rows.rows() ||
                 !subtractStableBasisProjectedCovariance(
-                    hssvd_basis_, cross_covariance, prior, total_sigma2,
+                    hssvd_basis_, cross_covariance, prior,
+                    likelihood_sigma2,
                     K_post)) {
                 K_post = prior;
             } else {
@@ -371,12 +373,13 @@ bool GaussianProcessRegression::
                              local_model.train_indices, query_indices,
                              cross_covariance,
                              /*serial_per_rank=*/true);
-    const double total_sigma2 =
-        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const double likelihood_sigma2 =
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     if (cross_covariance.rows() != local_model.basis.numObs() ||
         cross_covariance.cols() != query_rows.rows() ||
         !subtractStableBasisProjectedCovariance(
-            local_model.basis, cross_covariance, prior, total_sigma2, K_post)) {
+            local_model.basis, cross_covariance, prior, likelihood_sigma2,
+            K_post)) {
         return false;
     }
 
