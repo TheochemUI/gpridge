@@ -1559,6 +1559,7 @@ enum class OieOracleSelectionArm {
     CurrentChainPriority,
     CertificateDeficit,
     AcceptedDrift,
+    PredictionKernelDrift,
     FrozenSweep,
     CurrentClimbingImage,
     Variance,
@@ -1566,6 +1567,24 @@ enum class OieOracleSelectionArm {
     RecoveryModelGrowth,
     TPE,
     PSBAX,
+};
+
+enum class OieAcceptedDriftKind {
+    GeometricTrustBoundary = 0,
+    PredictionKernelBoundary,
+};
+
+struct OieAcceptedDriftTarget {
+    int image_index = -1;
+    OieAcceptedDriftKind kind = OieAcceptedDriftKind::GeometricTrustBoundary;
+
+    OieAcceptedDriftTarget(
+        int image_index_ = -1,
+        OieAcceptedDriftKind kind_ =
+            OieAcceptedDriftKind::GeometricTrustBoundary)
+        : image_index(image_index_), kind(kind_)
+    {
+    }
 };
 
 [[nodiscard]] const char* oieOracleSelectionArmName(
@@ -1582,6 +1601,7 @@ struct OieOracleTargetDecision {
     [[nodiscard]] bool selectedByRejectedProposal() const;
     [[nodiscard]] bool selectedByPosteriorAcquisition() const;
     [[nodiscard]] bool replaceableByPosteriorAcquisition() const;
+    [[nodiscard]] bool replaceableByPosteriorActionAcquisition() const;
 };
 
 class OieOracleTargetPlanner {
@@ -1610,7 +1630,7 @@ public:
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
         bool variance_exceeded, int max_var_idx,
         int current_chain_priority_idx = -1,
-        int accepted_drift_idx = -1,
+        OieAcceptedDriftTarget accepted_drift = {},
         bool current_chain_required = true) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
