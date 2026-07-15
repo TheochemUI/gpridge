@@ -2669,6 +2669,26 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
     return chain_force;
 }
 
+OieRelaxableForceMeasure measureOieRelaxableForces(
+    const NEBPath& path, int ci_image_idx, int fixed_image_idx)
+{
+    OieRelaxableForceMeasure measure;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == fixed_image_idx) continue;
+        const double force = path.nebForce(i).norm();
+        if (!std::isfinite(force)) {
+            measure.max_force = std::numeric_limits<double>::infinity();
+        } else {
+            measure.max_force = std::max(measure.max_force, force);
+        }
+        if (i == ci_image_idx) measure.climbing_force = force;
+    }
+    if (ci_image_idx == fixed_image_idx) {
+        measure.climbing_force = measure.max_force;
+    }
+    return measure;
+}
+
 bool isImageWithinTrainingTrust(const Eigen::VectorXd& positions,
                                 const gpr::Observation& training_obs,
                                 const gpr::TrustRadius& trust,
@@ -6664,20 +6684,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         band_optimizer.setCurvatureExclusion(-1, 0);
                     }
                 }
-                max_inner = 0.0;
-                double ci_inner = std::numeric_limits<double>::infinity();
                 const int ci_inner_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
                 const bool ci_saddle_energy_certified =
                     detail::hasTruePesSaddleEnergyCertificate(
                         path, ci_inner_idx, config.conv_tol);
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double force_i = path.nebForce(i).norm();
-                    max_inner = std::max(max_inner, force_i);
-                    if (i == ci_inner_idx) ci_inner = force_i;
-                }
+                const detail::OieRelaxableForceMeasure force_measure =
+                    detail::measureOieRelaxableForces(
+                        path, ci_inner_idx, fixed_image);
+                max_inner = force_measure.max_force;
                 relaxation_inner = detail::oieGpRelaxationForce(
-                    config, ci_active, max_inner, ci_inner,
+                    config, ci_active, max_inner,
+                    force_measure.climbing_force,
                     ci_saddle_energy_certified);
                 return true;
             };
