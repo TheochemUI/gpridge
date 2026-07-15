@@ -4083,11 +4083,13 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
     const OieOracleTargetDecision& fallback,
     const ProposalAcquisitionTarget& target,
+    const bool band_posterior_resolved,
     const bool target_within_training_trust, double posterior_force_variance,
     double force_noise_floor, OieOracleSelectionArm arm) const
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
-    if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
+    if (frozen_sweep_ || !ci_active_ || !band_posterior_resolved ||
+        fallback.selectedByRejectedProposal() ||
         !isPosteriorActionReplaceableArm(fallback.arm) || !target ||
         !target_within_training_trust || !isInterior(target.image_index) ||
         !target.positions.allFinite() ||
@@ -8649,7 +8651,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // largest latent force variance. It can redirect prediction-kernel
             // boundary sampling; geometric trust boundaries, certificates,
             // and rejected proposals retain their geometry-specific priority.
-            if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
+            // An active CI and a resolved current-band posterior certify that
+            // the sampled action represents the current saddle-search stage.
+            if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
+                !variance_exceeded && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
                 local_oracle_decision
                     .replaceableByPosteriorActionAcquisition()) {
@@ -8779,6 +8784,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         local_oracle_decision =
                             oracle_target_planner.selectPosteriorActionTarget(
                                 local_oracle_decision, psbax_action_target,
+                                /*band_posterior_resolved=*/!variance_exceeded,
                                 psbax_action_trust_certified,
                                 psbax_action_force_variance, force_noise_floor,
                                 detail::OieOracleSelectionArm::PSBAX);
