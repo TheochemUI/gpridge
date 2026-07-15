@@ -1760,12 +1760,23 @@ bool OCINEBController::rejectedMmfSeedReplay(
     detail::MmfSurrogateFingerprint surrogate,
     long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
 {
+    detail::MmfPosteriorActionFingerprint action;
+    action.surrogate = surrogate;
+    return rejectedMmfSeedReplay(ci_position, action, climbingImage,
+                                 atoms_config);
+}
+
+bool OCINEBController::rejectedMmfSeedReplay(
+    const Eigen::VectorXd& ci_position,
+    const detail::MmfPosteriorActionFingerprint& action,
+    long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
+{
     if (!rejectedMmfSeedPositionMatches(ci_position, atoms_config,
                                         climbingImage)) {
         return false;
     }
-    return !detail::mmfSurrogateChanged(
-        surrogate, mmf_surrogate_at_last_reject_);
+    return !detail::mmfPosteriorActionChanged(
+        action, mmf_action_at_last_reject_);
 }
 
 void OCINEBController::saveAdaptiveState(long climbingImage)
@@ -2087,22 +2098,36 @@ void OCINEBController::recordMmfPosteriorUpdate()
 void OCINEBController::noteMmfRejectSurrogateSnapshot(
     detail::MmfSurrogateFingerprint surrogate)
 {
+    detail::MmfPosteriorActionFingerprint action;
+    action.surrogate = surrogate;
+    noteMmfRejectActionSnapshot(std::move(action));
+}
+
+void OCINEBController::noteMmfRejectActionSnapshot(
+    detail::MmfPosteriorActionFingerprint action)
+{
     mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
-    mmf_surrogate_at_last_reject_ = surrogate;
+    mmf_surrogate_at_last_reject_ = action.surrogate;
+    mmf_action_at_last_reject_ = std::move(action);
 }
 
 void OCINEBController::noteMmfSurrogateChange(
     detail::MmfSurrogateFingerprint surrogate)
 {
-    const bool changed_since_reject = detail::mmfSurrogateChanged(
-        surrogate, mmf_surrogate_at_last_reject_);
+    detail::MmfPosteriorActionFingerprint action;
+    action.surrogate = surrogate;
+    noteMmfActionChange(std::move(action));
+}
+
+void OCINEBController::noteMmfActionChange(
+    detail::MmfPosteriorActionFingerprint action)
+{
+    const bool changed_since_reject = detail::mmfPosteriorActionChanged(
+        action, mmf_action_at_last_reject_);
     const bool was_waiting =
         mmf_info_gate_ != detail::MmfInformationGate::Open;
-    bool refresh = false;
-    mmf_info_gate_ = detail::advanceMmfInformationGateOnSurrogateChange(
-        mmf_info_gate_, surrogate, mmf_surrogate_at_last_reject_, &refresh);
-    if (refresh) {
-        mmf_surrogate_at_last_reject_ = surrogate;
+    if (was_waiting && changed_since_reject) {
+        mmf_info_gate_ = detail::MmfInformationGate::Open;
     }
     if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
         uncertified_hook_reject_active_ = false;
@@ -2137,6 +2162,7 @@ void OCINEBController::releaseRecoveryOwnerForCertifiedHandover(
     trap_surface_updated_ = false;
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
     exhausted_recovery_reject_active_ = true;
     noteMmfRejectCiPosition(owner_position, owner_image);
 }
@@ -2267,6 +2293,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         std::numeric_limits<double>::quiet_NaN();
     mmf_info_gate_ = detail::MmfInformationGate::Open;
     mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)

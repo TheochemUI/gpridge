@@ -914,9 +914,17 @@ public:
     void noteMmfRejectSurrogateSnapshot(
         detail::MmfSurrogateFingerprint surrogate);
 
+    /// Enter the information wait with the posterior action MMF would consume.
+    void noteMmfRejectActionSnapshot(
+        detail::MmfPosteriorActionFingerprint action);
+
     /// Advance the information gate when the model lease MMF would consume
     /// changes.
     void noteMmfSurrogateChange(detail::MmfSurrogateFingerprint surrogate);
+
+    /// Advance only when the live GP posterior changes an MMF action at the
+    /// rejected seed beyond its own force resolution.
+    void noteMmfActionChange(detail::MmfPosteriorActionFingerprint action);
 
     /// Retire a stale recovery owner after another saddle candidate carries
     /// posterior confidence and an exact true-PES handover stencil.
@@ -947,6 +955,7 @@ public:
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
         mmf_surrogate_at_last_reject_ = {};
+        mmf_action_at_last_reject_ = {};
         // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
         // Helped certificate. Only Helped (updateThresholdSuccess) or a
         // climbing-image marker change should re-arm MMF after a pure
@@ -963,6 +972,12 @@ public:
     [[nodiscard]] bool rejectedMmfSeedReplay(
         const Eigen::VectorXd& ci_position,
         detail::MmfSurrogateFingerprint surrogate,
+        long climbingImage = -1,
+        const gpr::AtomsConfiguration* atoms_config = nullptr) const;
+
+    [[nodiscard]] bool rejectedMmfSeedReplay(
+        const Eigen::VectorXd& ci_position,
+        const detail::MmfPosteriorActionFingerprint& action,
         long climbingImage = -1,
         const gpr::AtomsConfiguration* atoms_config = nullptr) const;
 
@@ -1106,6 +1121,7 @@ private:
     detail::MmfInformationGate mmf_info_gate_ =
         detail::MmfInformationGate::Open;
     detail::MmfSurrogateFingerprint mmf_surrogate_at_last_reject_;
+    detail::MmfPosteriorActionFingerprint mmf_action_at_last_reject_;
     Eigen::VectorXd mmf_reject_ci_position_;
     long mmf_reject_climbing_image_ = -1;
 
