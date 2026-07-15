@@ -706,6 +706,9 @@ public:
     /// Returns true when the active owner or lease state changes.
     bool update(const NEBPath& path, const OieFixedImageLease& lease);
 
+    /// Replaces the anchored triplet after an exact recovery step commits.
+    bool reanchor(const NEBPath& path, const OieFixedImageLease& lease);
+
     [[nodiscard]] bool active() const noexcept { return owner_image_ >= 0; }
     [[nodiscard]] int ownerImage() const noexcept { return owner_image_; }
 
@@ -722,6 +725,26 @@ private:
     int owner_image_ = -1;
     std::vector<Eigen::VectorXd> positions_;
 };
+
+struct OieRecoveryGrowthTrial {
+    int image_index = -1;
+    std::vector<Eigen::VectorXd> source_stencil_positions;
+    Eigen::VectorXd positions;
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;
+    double source_force = std::numeric_limits<double>::infinity();
+    double trial_force = std::numeric_limits<double>::infinity();
+
+    [[nodiscard]] bool improvesForce() const noexcept;
+};
+
+[[nodiscard]] std::optional<OieRecoveryGrowthTrial>
+makeOieRecoveryGrowthTrial(const NEBPath& path, int image_index,
+                           const Eigen::VectorXd& positions, double energy,
+                           const Eigen::VectorXd& gradient);
+
+bool commitOieRecoveryGrowthTrial(NEBPath& path,
+                                  const OieRecoveryGrowthTrial& trial);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path,
