@@ -62,6 +62,16 @@ enum class MMFRejectKind {
     RecoveryPortfolioExhausted,
 };
 
+/// Scheduler that owns the first MMF lease. Classical OCINEB follows the
+/// adaptive force handoff directly. A GP-assisted band retains ownership until
+/// its information/optimization state certifies that local MMF is the next
+/// useful action.
+enum class MmfHandoffPolicy : std::uint8_t {
+    Auto = 0,
+    ClassicalAdaptive,
+    GpBandFallback,
+};
+
 /// Result of one ~OCINEBController::run~ invocation.
 struct MMFRunResult {
     /// Oracle force at CI image before this MMF burst.
@@ -736,7 +746,10 @@ MMFRunResult continueImmediateOciRecovery(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
 
 [[nodiscard]] bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
-                                           const OCINEBConfig& oci_config);
+                                            const OCINEBConfig& oci_config);
+
+[[nodiscard]] MmfHandoffPolicy resolveMmfHandoffPolicy(
+    MmfHandoffPolicy configured, NEBMode mode);
 
 [[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
     const GPNEBConfig& neb_config);
@@ -760,6 +773,12 @@ MMFRunResult continueImmediateOciRecovery(
 struct OCINEBConfig {
     /// Master switch. False -> ~runOCINEB~ degenerates to bare NEB.
     bool use_mmf = false;
+
+    /// First-lease scheduler. Auto preserves classical adaptive OCINEB for
+    /// true-PES Standard/OIE/AIE runs and uses MMF as a measured fallback for
+    /// GP-assisted modes. Explicit values are authoritative for composed
+    /// workflows and bindings.
+    MmfHandoffPolicy handoff_policy = MmfHandoffPolicy::Auto;
 
     /// Absolute trigger override. When > 0, MMF fires as soon as
     /// conv_force drops below it, bypassing the adaptive

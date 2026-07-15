@@ -1520,6 +1520,16 @@ bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
     return true;
 }
 
+MmfHandoffPolicy resolveMmfHandoffPolicy(MmfHandoffPolicy configured,
+                                         NEBMode mode)
+{
+    if (configured != MmfHandoffPolicy::Auto) return configured;
+    if (mode == NEBMode::GP_OIE || mode == NEBMode::GP_AIE) {
+        return MmfHandoffPolicy::GpBandFallback;
+    }
+    return MmfHandoffPolicy::ClassicalAdaptive;
+}
+
 bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
 {
     return neb_config.use_hssvd_solver ||
@@ -2181,6 +2191,18 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool trap_retry_ready = trap_detected &&
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
+    const bool first_gp_fallback_lease_ready =
+        trap_retry_ready || certified_band_information_exhausted ||
+        (soft_quiet && oie_quiet_handoff_stalled_);
+    // An exact local stencil proves that MMF has current data, but it does not
+    // prove that the GP band has settled onto the connecting path. GP-assisted
+    // modes retain the first lease while TPE can still improve the band. A
+    // measured trap, likelihood-floor exhaustion, or a quiet residual fixed
+    // point transfers ownership without a system-specific force threshold.
+    if (cfg_.handoff_policy == MmfHandoffPolicy::GpBandFallback &&
+        !mmf_attempted_ && !first_gp_fallback_lease_ready) {
+        return false;
+    }
     // Pure restore-reject lock is global until residual progress,
     // recovery-stall handoff, quiet-stall after exhausted recovery, or
     // certified noise-floor exhaustion. Soft-quiet and rejected-seed state
@@ -3668,6 +3690,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // it. Mirrors eOn: force_tolerance is the NEB's convergence
     // criterion, NOT a separate MMF setting.
     OCINEBConfig oci_config = oci_config_in;
+    oci_config.handoff_policy = detail::resolveMmfHandoffPolicy(
+        oci_config.handoff_policy, neb_config.mode);
     // Unified convergence: the dimer-refined climbing image is accepted under
     // the SAME force criterion as the NEB band, so the OCI dimer always
     // inherits the NEB conv_tol rather than carrying a separate MMF tolerance.
