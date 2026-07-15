@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -39,46 +40,77 @@ except ImportError:  # pragma: no cover - optional FW dep
         "25_hcnh2",
     ]
 
-# Classical true-PES CI-NEB on PET-MAD-S (elja baselines + RunGuide cells).
-# Gate: known cells fail when they converge above ref + 0.15 eV; lower saddle
-# barriers are retained as a distinct non-failing class.
-PETMAD_BAR_REF: dict[str, float] = {
-    "01_hcn": 2.16,
-    "02_hcch": 0.277,
-    "03_h2co": 3.11,
-    "04_ch3o": 2.060,
-    "05_cyclopropyl": 0.1726,
-    "09_parentdielsalder": 0.908,
-    "12_ethane_h2_abstraction": 3.16629,
-    "15_hocl": 1.506,
-    "16_h2po4_anion": 0.279,
-    "17_claisen": 1.30,
-    "19_hnccs": 0.4525,
-    "20_hconh3_cation": 0.339,
-    "21_acrolein_rot": 0.333,
-    "25_hcnh2": 2.673,
-}
+def default_baker_baseline() -> Path:
+    """Locate the versioned PET-MAD Baker reference table."""
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "bench/elja/baselines/baker_bench.csv"
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError("bench/elja/baselines/baker_bench.csv")
 
 
-def class_ok(label: str, bar: float | None, conv: str) -> str:
+def load_petmad_barrier_references(
+    baseline: Path | None = None,
+) -> dict[str, dict[str, float]]:
+    """Load the independent CI-NEB and MMF barriers from the PET-MAD CSV."""
+    path = default_baker_baseline() if baseline is None else baseline
+    references: dict[str, dict[str, float]] = {}
+    with path.open(newline="", encoding="utf-8") as stream:
+        for row in csv.DictReader(stream):
+            label = row["System"]
+            if label in references:
+                raise ValueError(f"duplicate Baker reference: {label}")
+            references[label] = {
+                "cineb": float(row["Barrier_CINEB"]),
+                "mmf": float(row["Barrier_MMF"]),
+            }
+    return references
+
+
+def class_ok(
+    label: str,
+    bar: float | None,
+    conv: str,
+    references: dict[str, dict[str, float]] | None = None,
+) -> str:
     if conv != "yes" or bar is None:
         return "FAIL" if conv != "yes" else "NOBAR"
-    ref = PETMAD_BAR_REF.get(label)
+    refs = load_petmad_barrier_references() if references is None else references
+    ref = refs.get(label)
     if ref is None:
         return "UNK"
-    diff = float(bar) - ref
-    if diff < -0.15:
+    low = min(ref.values())
+    high = max(ref.values())
+    if float(bar) < low:
         return "LOWER"
-    return "OK" if diff < 0.15 else "WRONG"
+    return "HIGHER" if float(bar) > high else "OK"
+
+
+def barrier_interval_error(
+    label: str,
+    bar: float | None,
+    references: dict[str, dict[str, float]],
+) -> float | None:
+    if bar is None or label not in references:
+        return None
+    low = min(references[label].values())
+    high = max(references[label].values())
+    if bar < low:
+        return bar - low
+    if bar > high:
+        return bar - high
+    return 0.0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--launches", type=Path, required=True)
     ap.add_argument("--pass", dest="pass_id", default="pass1")
+    ap.add_argument("--baseline", type=Path, default=None)
     ap.add_argument("-o", "--output", type=Path, required=True)
     args = ap.parse_args()
 
+    references = load_petmad_barrier_references(args.baseline)
     lines: list[str] = []
     class_fail = 0
     for label in BAKER_LABELS:
@@ -94,22 +126,35 @@ def main() -> int:
         bar = s.get("bar")
         orc = s.get("oracle")
         conv = str(s.get("conv", "?"))
-        ck = class_ok(label, float(bar) if bar is not None else None, conv)
-        if ck in ("FAIL", "WRONG", "MISS", "NOBAR"):
+        bar_value = float(bar) if bar is not None else None
+        ck = class_ok(label, bar_value, conv, references)
+        if ck != "OK":
             class_fail += 1
+        ref = references.get(label)
+        ref_text = (
+            f"{min(ref.values()):.6f}..{max(ref.values()):.6f}"
+            if ref is not None
+            else "?"
+        )
+        interval_error = barrier_interval_error(label, bar_value, references)
+        error_text = "?" if interval_error is None else f"{interval_error:+.6f}"
         lines.append(
             f"{label:28s} conv={conv:4s} "
             f"bar={bar if bar is not None else '?':12} "
+            f"ref={ref_text:19s} error={error_text:10s} "
             f"oracle={orc if orc is not None else '?':4} "
             f"wall={s.get('wall', '?')}s np={s.get('np', '?')} "
             f"device={s.get('device', '?')} class={ck}"
         )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    yes = sum(1 for ln in lines if "conv=yes" in ln)
-    print(f"wrote {args.output} yes={yes}/{len(BAKER_LABELS)} class_fail={class_fail}")
-    # Full success: all converged AND no known wrong-saddle class fails.
-    return 0 if yes == len(BAKER_LABELS) and class_fail == 0 else 1
+    converged = sum(1 for ln in lines if "conv=yes" in ln)
+    accepted = len(BAKER_LABELS) - class_fail
+    print(
+        f"wrote {args.output} converged={converged}/{len(BAKER_LABELS)} "
+        f"accepted={accepted}/{len(BAKER_LABELS)}"
+    )
+    return 0 if accepted == len(BAKER_LABELS) else 1
 
 
 if __name__ == "__main__":
