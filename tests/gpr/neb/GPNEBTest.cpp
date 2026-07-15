@@ -11419,6 +11419,16 @@ TEST(OCINEBControllerTest, RejectedSeedPositionBlocksSoftQuietReplay)
     EXPECT_TRUE(controller.rejectedMmfSeedPositionMatches(ci_position));
     EXPECT_FALSE(controller.shouldTrigger(
         rejected_force, /*ci_active=*/true, ci, n_images,
+        /*ci_posterior_confident=*/true, /*trap_detected=*/false,
+        /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
+        /*band_information_exhausted=*/false,
+        /*oie_acquisition_quiet=*/true,
+        /*rejected_seed_replay=*/false,
+        /*current_chain_certificate=*/true,
+        /*current_saddle_stencil_certificate=*/true,
+        /*rejected_seed_position_matches=*/true));
+    EXPECT_FALSE(controller.shouldTrigger(
+        rejected_force, /*ci_active=*/true, ci, n_images,
         /*ci_posterior_confident=*/false, /*trap_detected=*/false,
         /*ntrain_now=*/46, /*ci_is_energy_maximum=*/true,
         /*band_information_exhausted=*/false,
