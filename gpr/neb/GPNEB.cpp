@@ -400,6 +400,82 @@ OieFixedImageLease resolveOieFixedImageLease(const GPNEBConfig& config,
     return lease;
 }
 
+void OieRecoveryStencilAnchor::clear()
+{
+    owner_image_ = -1;
+    positions_.clear();
+}
+
+bool OieRecoveryStencilAnchor::update(const NEBPath& path,
+                                      const OieFixedImageLease& lease)
+{
+    const bool valid_lease =
+        lease.model_growth_required && lease.image_index > 0 &&
+        lease.image_index < path.numImages() - 1;
+    if (!valid_lease) {
+        const bool changed = active();
+        clear();
+        return changed;
+    }
+    if (owner_image_ == lease.image_index && positions_.size() == 3) {
+        return false;
+    }
+
+    std::vector<Eigen::VectorXd> positions;
+    positions.reserve(3);
+    for (int image = lease.image_index - 1;
+         image <= lease.image_index + 1; ++image) {
+        const Eigen::VectorXd& image_positions = path.image(image).positions;
+        if (image_positions.size() == 0 || !image_positions.allFinite()) {
+            const bool changed = active();
+            clear();
+            return changed;
+        }
+        positions.push_back(image_positions);
+    }
+    owner_image_ = lease.image_index;
+    positions_ = std::move(positions);
+    return true;
+}
+
+bool OieRecoveryStencilAnchor::restore(NEBPath& path) const
+{
+    if (!active() || positions_.size() != 3 || owner_image_ <= 0 ||
+        owner_image_ >= path.numImages() - 1) {
+        return false;
+    }
+    for (int image = owner_image_ - 1; image <= owner_image_ + 1; ++image) {
+        const Eigen::VectorXd& anchored =
+            positions_[static_cast<std::size_t>(image - owner_image_ + 1)];
+        if (anchored.size() != path.image(image).positions.size()) {
+            return false;
+        }
+    }
+    for (int image = owner_image_ - 1; image <= owner_image_ + 1; ++image) {
+        path.image(image).positions =
+            positions_[static_cast<std::size_t>(image - owner_image_ + 1)];
+        if (image > 0 && image < path.numImages() - 1) {
+            path.image(image).evaluated = false;
+        }
+    }
+    return true;
+}
+
+void OieRecoveryStencilAnchor::applyActiveImageMask(
+    std::vector<char>& active_images, int n_images) const
+{
+    if (!active() || n_images <= 2 || owner_image_ >= n_images - 1) return;
+    if (active_images.empty()) {
+        active_images.assign(static_cast<std::size_t>(n_images), 1);
+    }
+    if (active_images.size() != static_cast<std::size_t>(n_images)) return;
+    for (int image = owner_image_ - 1; image <= owner_image_ + 1; ++image) {
+        if (image > 0 && image < n_images - 1) {
+            active_images[static_cast<std::size_t>(image)] = 0;
+        }
+    }
+}
+
 int resolveOieFixedImage(const GPNEBConfig& config, const NEBPath& path,
                          int ci_image_idx, int outer_iter)
 {
@@ -6003,6 +6079,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         int active_oie_fixed_image = -1;
+        detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
         // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
         // radius: the NEB force (spring + tangent projection) is
         // non-conservative, so no merit function exists to drive a
@@ -6704,7 +6781,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int fixed_image = fixed_image_lease.image_index;
             const int protected_oie_ci_idx =
                 fixed_image_lease.retain_climbing_marker ? fixed_image : -1;
-            if (fixed_image != active_oie_fixed_image) {
+            const bool recovery_stencil_changed =
+                recovery_stencil_anchor.update(path, fixed_image_lease);
+            (void)recovery_stencil_anchor.restore(path);
+            if (fixed_image != active_oie_fixed_image ||
+                recovery_stencil_changed) {
                 band_optimizer.reset();
                 active_oie_fixed_image = fixed_image;
                 if (config.verbose && log_rank == 0) {
@@ -6714,6 +6795,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << fixed_image_lease.retain_climbing_marker
                               << " model_growth="
                               << fixed_image_lease.model_growth_required
+                              << " stencil_anchor="
+                              << recovery_stencil_anchor.active()
                               << std::endl;
                 }
             }
@@ -6927,6 +7010,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 active_band_images[static_cast<std::size_t>(
                     adjacent_mep_recovery.targetImage())] = 1;
             }
+            recovery_stencil_anchor.applyActiveImageMask(
+                active_band_images, path.numImages());
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options),
                 fixed_image, std::move(active_band_images));
