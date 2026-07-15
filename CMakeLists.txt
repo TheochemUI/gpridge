@@ -121,6 +121,7 @@ add_library(gpr_optim
     gpr/ml/ARDGridSearch.cpp
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
+    gpr/ml/ObservationAcquisition.cpp
     gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
     gpr/ml/BayesianModelAveraging.cpp
