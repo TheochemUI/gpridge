@@ -1178,7 +1178,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       HssvdTrainingRowVarianceExcludesNumericalJitter)
+       HssvdStatisticalVarianceExcludesNumericalJitter)
 {
     constexpr double physical_likelihood_sigma2 = 1.0e-5;
     constexpr double training_likelihood_sigma2 = 5.0e-6;
@@ -1254,6 +1254,28 @@ TEST_F(GaussianProcessRegressionTest,
                       reported_ceiling);
         }
     }
+
+    gpr::EigenMatrix nearby_query(1, dimensions);
+    nearby_query.row(0) =
+        0.5 * (observation.R.row(0) + observation.R.row(1));
+    nearby_query(0, 0) += 1.0e-3;
+    nearby_query(0, dimensions - 1) -= 1.0e-3;
+
+    gpr::EigenMatrix covariance_with_jitter;
+    this->calculateObservationPosteriorCovariance(
+        nearby_query, covariance_with_jitter, /*allow_hssvd_local=*/false);
+
+    this->setJitterSigma2(0.0);
+    this->updateModelWithFullData(observation);
+    gpr::EigenMatrix covariance_without_jitter;
+    this->calculateObservationPosteriorCovariance(
+        nearby_query, covariance_without_jitter,
+        /*allow_hssvd_local=*/false);
+
+    ASSERT_EQ(covariance_with_jitter.rows(), covariance_without_jitter.rows());
+    ASSERT_EQ(covariance_with_jitter.cols(), covariance_without_jitter.cols());
+    EXPECT_TRUE(covariance_with_jitter.isApprox(covariance_without_jitter,
+                                                1.0e-10));
 }
 
 TEST_F(GaussianProcessRegressionTest,
