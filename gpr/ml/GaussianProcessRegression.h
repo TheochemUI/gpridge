@@ -2405,6 +2405,11 @@ private:
     void applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
         double total_sigma2) const;
+    void applyHssvdTrainingRowLatentCovariance(
+        const EigenMatrix& query_positions, EigenMatrix& covariance,
+        double total_sigma2) const;
+    [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
+        const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
     bool refreshFullDataPosteriorHssvd();
