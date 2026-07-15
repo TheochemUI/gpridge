@@ -1212,12 +1212,14 @@ bool shouldSuppressMmfRecoveryRetry(
 bool shouldReleaseOieRecoveryForCertifiedHandover(
     bool active_recovery, int recovery_owner_image, int candidate_image,
     bool candidate_posterior_confident,
+    bool band_force_converged,
     bool candidate_chain_certificate,
     bool candidate_saddle_stencil_certificate)
 {
     return active_recovery && recovery_owner_image > 0 &&
            candidate_image > 0 && candidate_image != recovery_owner_image &&
-           candidate_posterior_confident && candidate_chain_certificate &&
+           candidate_posterior_confident && band_force_converged &&
+           candidate_chain_certificate &&
            candidate_saddle_stencil_certificate;
 }
 
@@ -3619,10 +3621,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 candidate_image > 0 &&
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, candidate_image);
+            const bool band_force_converged =
+                std::isfinite(band_conv_force) &&
+                band_conv_force <
+                    detail::effectiveModelNoiseTolerance(neb_config);
             const bool release_recovery_owner =
                 detail::shouldReleaseOieRecoveryForCertifiedHandover(
                     active_recovery, recovery_owner, candidate_image,
                     candidate_posterior_confident,
+                    band_force_converged,
                     candidate_chain_certificate,
                     candidate_saddle_stencil_certificate);
             if (release_recovery_owner) {
@@ -3636,6 +3643,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " candidate=" << candidate_image
                         << " candidate_confident="
                         << candidate_posterior_confident
+                        << " band_force_cert=" << band_force_converged
                         << " candidate_chain_cert="
                         << candidate_chain_certificate
                         << " candidate_stencil_cert="
