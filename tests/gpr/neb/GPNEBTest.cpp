@@ -3508,6 +3508,24 @@ TEST(GPNEBTest, CurrentCiHandoffMismatchWaitsForPosteriorUpdate)
             /*handoff_threshold=*/0.398152));
 }
 
+TEST(GPNEBTest, CurrentCiHandoffPredictionSurvivesUntilComparableHook)
+{
+    using gpr::neb::detail::shouldRefreshCurrentCiHandoffPrediction;
+
+    EXPECT_TRUE(shouldRefreshCurrentCiHandoffPrediction(
+        /*pending_request=*/false, /*pending_ci=*/-1,
+        /*current_request=*/true, /*current_ci=*/5));
+    EXPECT_FALSE(shouldRefreshCurrentCiHandoffPrediction(
+        /*pending_request=*/true, /*pending_ci=*/5,
+        /*current_request=*/true, /*current_ci=*/5));
+    EXPECT_TRUE(shouldRefreshCurrentCiHandoffPrediction(
+        /*pending_request=*/true, /*pending_ci=*/5,
+        /*current_request=*/true, /*current_ci=*/6));
+    EXPECT_TRUE(shouldRefreshCurrentCiHandoffPrediction(
+        /*pending_request=*/true, /*pending_ci=*/5,
+        /*current_request=*/false, /*current_ci=*/5));
+}
+
 TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
 {
     // Two atoms 1.0 apart; a step drives them 0.8 toward each other.
