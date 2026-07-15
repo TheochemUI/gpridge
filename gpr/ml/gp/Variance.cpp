@@ -218,6 +218,7 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                              query_indices, prior,
                              /*serial_per_rank=*/true);
 
+    bool used_global_hssvd = false;
     if (canUseHssvdVariance()) {
         const bool used_local =
             allow_hssvd_local &&
@@ -240,6 +241,8 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                     hssvd_basis_, cross_covariance, prior, total_sigma2,
                     K_post)) {
                 K_post = prior;
+            } else {
+                used_global_hssvd = true;
             }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
@@ -319,6 +322,12 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
 #endif
     }
 
+    if (used_global_hssvd) {
+        const double total_sigma2 =
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+        applyHssvdTrainingRowLatentCovariance(positions, K_post,
+                                              total_sigma2);
+    }
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
         const double scale = std::max(1.0, std::abs(prior(i, i)));

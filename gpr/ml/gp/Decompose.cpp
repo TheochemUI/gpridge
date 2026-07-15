@@ -1584,6 +1584,50 @@ bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
            hssvd_basis_.rank() > 0;
 }
 
+Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
+    const EigenMatrix& query_positions) const
+{
+    if (query_positions.rows() <= 0 || query_positions.cols() <= 0 ||
+        !hssvd_basis_valid_ || hssvd_basis_.numObs() <= 0) {
+        return Eigen::VectorXi();
+    }
+
+    const Eigen::Index N_im = query_positions.rows();
+    const Eigen::Index D = query_positions.cols();
+    if (R_matrix.cols() != D + 1 || R_matrix.rows() <= 0 ||
+        R_matrix.rows() % (D + 1) != 0) {
+        return Eigen::VectorXi();
+    }
+    const Eigen::Index ntrain = R_matrix.rows() / (D + 1);
+    if (ntrain <= 0 || hssvd_basis_.numObs() != ntrain * (D + 1)) {
+        return Eigen::VectorXi();
+    }
+
+    Eigen::VectorXi training_channels =
+        Eigen::VectorXi::Constant(N_im * (D + 1), -1);
+    constexpr double kPositionTol2 = 1e-12;
+    for (Eigen::Index m = 0; m < N_im; ++m) {
+        const Eigen::RowVectorXd query = query_positions.row(m);
+        Eigen::Index train_config = -1;
+        for (Eigen::Index t = 0; t < ntrain; ++t) {
+            const double dist2 =
+                (R_matrix.row(t).head(D) - query).squaredNorm();
+            if (dist2 <= kPositionTol2) {
+                train_config = t;
+                break;
+            }
+        }
+        if (train_config < 0) continue;
+
+        training_channels(m) = train_config;
+        for (Eigen::Index d = 0; d < D; ++d) {
+            training_channels(N_im + d * N_im + m) =
+                ntrain + d * ntrain + train_config;
+        }
+    }
+    return training_channels;
+}
+
 void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
     double total_sigma2) const
@@ -1593,77 +1637,83 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     // so every channel is in (0, eta2]. Dual variance uses the full dual
     // prior minus a rank-r projection and therefore leaves residual force
     // variance O(prior) even when the query is an exact training geometry.
-    if (query_positions.rows() <= 0 || query_positions.cols() <= 0 ||
-        !hssvd_basis_valid_ || hssvd_basis_.numObs() <= 0 ||
-        !(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
+    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) return;
+
+    const Eigen::VectorXi training_channels =
+        hssvdTrainingChannelsForQueries(query_positions);
+    if (training_channels.size() == 0 ||
+        VarEG_R.size() != training_channels.size()) {
         return;
     }
-
-    const Eigen::Index N_im = query_positions.rows();
-    const Eigen::Index D = query_positions.cols();
-    const Eigen::Index n_channels = N_im * (D + 1);
-    if (VarEG_R.size() != n_channels) return;
-
-    // Training layout matches dual / assembleMatrixOfRepetitiveCoordinates:
-    // energy block of ntrain configs, then each force component block.
-    // R_matrix energy rows are the first ntrain entries (Cartesian in cols
-    // 0..D-1, channel index in the trailing column).
-    if (R_matrix.cols() != D + 1 || R_matrix.rows() <= 0 ||
-        R_matrix.rows() % (D + 1) != 0) {
-        return;
-    }
-    const Eigen::Index ntrain = R_matrix.rows() / (D + 1);
-    if (ntrain <= 0 || hssvd_basis_.numObs() != ntrain * (D + 1)) return;
-
     const Eigen::VectorXd inv_diag =
         hssvd_basis_.noisyInverseDiagonal(total_sigma2);
     if (inv_diag.size() != hssvd_basis_.numObs()) return;
 
-    constexpr double kPositionTol2 = 1e-12;
-    for (Eigen::Index m = 0; m < N_im; ++m) {
-        const Eigen::RowVectorXd query = query_positions.row(m);
-        int train_config = -1;
-        for (Eigen::Index t = 0; t < ntrain; ++t) {
-            const double dist2 =
-                (R_matrix.row(t).head(D) - query).squaredNorm();
-            if (dist2 <= kPositionTol2) {
-                train_config = static_cast<int>(t);
-                break;
-            }
-        }
-        if (train_config < 0) continue;
+    for (Eigen::Index query_channel = 0;
+         query_channel < training_channels.size(); ++query_channel) {
+        const Eigen::Index train_channel = training_channels(query_channel);
+        if (train_channel < 0 || train_channel >= inv_diag.size()) continue;
+        const double q = inv_diag(train_channel);
+        if (!(q > 0.0) || !std::isfinite(q)) continue;
+        double latent = total_sigma2 - total_sigma2 * total_sigma2 * q;
+        if (!std::isfinite(latent)) continue;
+        latent = std::clamp(latent, 0.0, total_sigma2);
+        VarEG_R(query_channel) = latent;
+    }
+}
 
-        auto latent_at = [&](Eigen::Index train_channel) -> double {
-            if (train_channel < 0 || train_channel >= inv_diag.size()) {
-                return std::numeric_limits<double>::quiet_NaN();
-            }
-            const double q = inv_diag(train_channel);
-            if (!(q > 0.0) || !std::isfinite(q)) {
-                return std::numeric_limits<double>::quiet_NaN();
-            }
-            // eta2 - eta2^2 * q_ii  in (0, eta2]
-            const double latent =
-                total_sigma2 - total_sigma2 * total_sigma2 * q;
-            if (!std::isfinite(latent)) {
-                return std::numeric_limits<double>::quiet_NaN();
-            }
-            if (latent < 0.0) return 0.0;
-            return latent > total_sigma2 ? total_sigma2 : latent;
-        };
+void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
+    const EigenMatrix& query_positions, EigenMatrix& covariance,
+    double total_sigma2) const
+{
+    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) return;
+    const Eigen::VectorXi training_channels =
+        hssvdTrainingChannelsForQueries(query_positions);
+    if (training_channels.size() == 0 ||
+        covariance.rows() != training_channels.size() ||
+        covariance.cols() != training_channels.size()) {
+        return;
+    }
 
-        const Eigen::Index energy_train =
-            static_cast<Eigen::Index>(train_config);
-        const double energy_latent = latent_at(energy_train);
-        if (std::isfinite(energy_latent)) {
-            VarEG_R(m) = energy_latent;
-        }
-        for (Eigen::Index d = 0; d < D; ++d) {
-            const Eigen::Index force_train =
-                ntrain + d * ntrain + static_cast<Eigen::Index>(train_config);
-            const double force_latent = latent_at(force_train);
-            if (!std::isfinite(force_latent)) continue;
-            // Query channel-major: energies then force columns.
-            VarEG_R(N_im + d * N_im + m) = force_latent;
+    const double factored_sigma2 =
+        hssvd_basis_.conditionFlooredNoise(total_sigma2);
+    const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
+    const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
+    if (!(factored_sigma2 > 0.0) || !std::isfinite(factored_sigma2) ||
+        psi.rows() != hssvd_basis_.numObs() ||
+        psi.cols() != singular_values.size()) {
+        return;
+    }
+    const Eigen::ArrayXd noisy_eigenvalues =
+        hssvd_basis_.hasNoisyEigenvalues()
+            ? Eigen::ArrayXd(hssvd_basis_.noisyEigenvalues().array())
+            : Eigen::ArrayXd(singular_values.array().square() +
+                             factored_sigma2);
+    if (noisy_eigenvalues.size() != psi.cols() ||
+        !(noisy_eigenvalues > 0.0).all() ||
+        !noisy_eigenvalues.isFinite().all()) {
+        return;
+    }
+    const Eigen::ArrayXd inverse_correction =
+        noisy_eigenvalues.inverse() - (1.0 / factored_sigma2);
+
+    for (Eigen::Index row = 0; row < training_channels.size(); ++row) {
+        const Eigen::Index train_row = training_channels(row);
+        if (train_row < 0 || train_row >= psi.rows()) continue;
+        for (Eigen::Index col = 0; col < training_channels.size(); ++col) {
+            const Eigen::Index train_col = training_channels(col);
+            if (train_col < 0 || train_col >= psi.rows()) continue;
+            double inverse_entry =
+                train_row == train_col ? 1.0 / factored_sigma2 : 0.0;
+            inverse_entry +=
+                (psi.row(train_row).array() * inverse_correction.transpose() *
+                 psi.row(train_col).array())
+                    .sum();
+            double latent = (train_row == train_col ? total_sigma2 : 0.0) -
+                            total_sigma2 * total_sigma2 * inverse_entry;
+            if (!std::isfinite(latent)) continue;
+            if (row == col) latent = std::clamp(latent, 0.0, total_sigma2);
+            covariance(row, col) = latent;
         }
     }
 }
