@@ -713,7 +713,7 @@ public:
     [[nodiscard]] int ownerImage() const noexcept { return owner_image_; }
 
     /// Restores the owner triplet and invalidates geometry-dependent values.
-    bool restore(NEBPath& path) const;
+    bool restore(NEBPath& path);
 
     /// Freezes the owner triplet while preserving any stricter existing mask.
     void applyActiveImageMask(std::vector<char>& active_images,
@@ -724,6 +724,8 @@ private:
 
     int owner_image_ = -1;
     std::vector<Eigen::VectorXd> positions_;
+    bool committed_handoff_pending_ = false;
+    bool release_after_restore_ = false;
 };
 
 struct OieRecoveryGrowthTrial {
