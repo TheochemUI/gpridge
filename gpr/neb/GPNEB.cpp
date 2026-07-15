@@ -2203,6 +2203,11 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
         force_tol_ = force_tol;
         return true;
     }
+    const bool retains_measured_curvature =
+        ci_idx_ == ci_idx && target_idx_ == target_idx;
+    const auto measured_inverse_curvature =
+        retains_measured_curvature ? measured_inverse_curvature_
+                                   : std::nullopt;
     clear();
     const Image& source = path.image(target_idx);
     Eigen::VectorXd source_force =
@@ -2228,6 +2233,7 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
     }
     source_image_ = source;
     source_perpendicular_force_ = std::move(source_force);
+    measured_inverse_curvature_ = measured_inverse_curvature;
     return true;
 }
 
@@ -2242,6 +2248,7 @@ void AdjacentMepRecoveryState::clear() noexcept
     source_image_ = Image{};
     source_perpendicular_force_.resize(0);
     pending_trial_position_.resize(0);
+    measured_inverse_curvature_.reset();
 }
 
 bool AdjacentMepRecoveryState::activeFor(const NEBPath& path, int ci_idx) const
@@ -2366,7 +2373,7 @@ AdjacentMepTrialAssessment AdjacentMepRecoveryState::assessPendingTrial(
 
 bool AdjacentMepRecoveryState::commitPendingTrial(
     NEBPath& path, double trial_energy,
-    const Eigen::VectorXd& trial_gradient) const
+    const Eigen::VectorXd& trial_gradient)
 {
     if (!hasPendingTrial() || target_idx_ <= 0 ||
         target_idx_ >= path.numImages() - 1 ||
@@ -2380,6 +2387,11 @@ bool AdjacentMepRecoveryState::commitPendingTrial(
     target.gradient = trial_gradient;
     target.evaluated = true;
     path.computeNEBForces();
+    const Eigen::VectorXd trial_perpendicular_force =
+        ciPerpendicularForceVector(path, target_idx_);
+    measured_inverse_curvature_ = oieBbForceStepLength(
+        source_image_.positions, source_perpendicular_force_,
+        pending_trial_position_, trial_perpendicular_force);
     return true;
 }
 
@@ -4228,10 +4240,17 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
 Eigen::VectorXd GlobalLBFGSOptimizer::getStep(GlobalLBFGSObjective& objective,
                                               double max_move,
                                               const Eigen::VectorXd& force,
-                                              const Eigen::VectorXd& positions)
+                                              const Eigen::VectorXd& positions,
+                                              std::optional<double>
+                                                  initial_inverse_curvature)
 {
     double H0 = options_.inverse_curvature;
     if (!(H0 > 0.0) || !std::isfinite(H0)) H0 = 0.01;
+    const bool use_measured_curvature =
+        iteration_ == 0 && initial_inverse_curvature.has_value() &&
+        std::isfinite(*initial_inverse_curvature) &&
+        *initial_inverse_curvature > 0.0;
+    if (use_measured_curvature) H0 = *initial_inverse_curvature;
 
     if (iteration_ > 0 && r_prev_.size() == positions.size() &&
         f_prev_.size() == force.size()) {
@@ -4249,7 +4268,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(GlobalLBFGSObjective& objective,
         }
     }
 
-    if (iteration_ == 0 && options_.auto_scale &&
+    if (iteration_ == 0 && !use_measured_curvature && options_.auto_scale &&
         options_.finite_difference > 0.0) {
         const double force_norm = force.norm();
         if (force_norm > 0.0 && std::isfinite(force_norm)) {
@@ -4365,7 +4384,9 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(GlobalLBFGSObjective& objective,
 }
 
 bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
-                                double max_move)
+                                double max_move,
+                                std::optional<double>
+                                    initial_inverse_curvature)
 {
     warnIfMaxMoveExceedsTrustRegion(max_move);
     if (!objective.refresh(false)) return false;
@@ -4378,7 +4399,8 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
         (void)update(objective, r, r_prev_, f, f_prev_);
     }
 
-    const Eigen::VectorXd dr = getStep(objective, max_move, f, r);
+    const Eigen::VectorXd dr = getStep(objective, max_move, f, r,
+                                       initial_inverse_curvature);
     objective.setPositions(objective.stepPositions(r, dr));
     r_prev_ = r;
     f_prev_ = f;
@@ -6906,7 +6928,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
-                if (!band_optimizer.step(band_objective, band_max_step)) {
+                const auto measured_inverse_curvature =
+                    adjacent_mep_recovery.takeMeasuredInverseCurvature();
+                if (!band_optimizer.step(band_objective, band_max_step,
+                                         measured_inverse_curvature)) {
                     inner_exit = "optimizer_stop";
                     break;
                 }
