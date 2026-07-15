@@ -37,6 +37,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -129,7 +130,7 @@ struct ActiveLearningSession {
     struct IndexedObservation {
         int image_index = -1;
         Eigen::VectorXd positions;
-        double energy = 0.0;
+        double energy = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd gradient;
         bool certificate_row = false;
     };
@@ -191,10 +192,10 @@ struct ActiveLearningSession {
     double last_max_chain_energy_variance =
         std::numeric_limits<double>::quiet_NaN();
 
-    /// Per-image chain geometry confirmed by a true-PES certificate row.
-    /// A certificate is valid only for the same image and coincident
-    /// geometry; a different geometry requires its own oracle row.
-    std::vector<Eigen::VectorXd> current_chain_certificate_positions;
+    /// Per-image true-PES evidence at a live chain geometry. Certificates own
+    /// their exact energy and gradient independently of the GP training
+    /// transaction, so model rollback cannot erase convergence evidence.
+    std::vector<IndexedObservation> current_chain_certificates;
 
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
@@ -732,7 +733,8 @@ struct ActiveLearningSession {
         appendObservation(image_idx, positions, energy, gradient,
                           /*certificate_row=*/true);
         if (detail::hasPosition(training_obs, positions)) {
-            recordCurrentChainCertificate(image_idx, positions);
+            recordCurrentChainCertificate(image_idx, positions, energy,
+                                          gradient);
         }
     }
 
@@ -741,10 +743,34 @@ struct ActiveLearningSession {
     {
         if (image_idx < 0) return;
         const auto slot = static_cast<std::size_t>(image_idx);
-        if (current_chain_certificate_positions.size() <= slot) {
-            current_chain_certificate_positions.resize(slot + 1);
+        if (current_chain_certificates.size() <= slot) {
+            current_chain_certificates.resize(slot + 1);
         }
-        current_chain_certificate_positions[slot] = positions;
+        auto& certificate = current_chain_certificates[slot];
+        if (certificate.image_index == image_idx &&
+            detail::positionsCoincide(certificate.positions, positions)) {
+            return;
+        }
+        certificate = IndexedObservation{};
+        certificate.image_index = image_idx;
+        certificate.positions = positions;
+        certificate.certificate_row = true;
+    }
+
+    void recordCurrentChainCertificate(int image_idx,
+                                       const Eigen::VectorXd& positions,
+                                       double energy,
+                                       const Eigen::VectorXd& gradient)
+    {
+        recordCurrentChainCertificate(image_idx, positions);
+        if (image_idx < 0 || !std::isfinite(energy) ||
+            gradient.size() != positions.size() || !gradient.allFinite()) {
+            return;
+        }
+        auto& certificate = current_chain_certificates[static_cast<std::size_t>(
+            image_idx)];
+        certificate.energy = energy;
+        certificate.gradient = gradient;
     }
 
     [[nodiscard]] bool hasCurrentChainCertificate(
@@ -752,10 +778,36 @@ struct ActiveLearningSession {
     {
         if (image_idx < 0) return false;
         const auto slot = static_cast<std::size_t>(image_idx);
-        if (slot >= current_chain_certificate_positions.size()) return false;
-        const auto& certified = current_chain_certificate_positions[slot];
-        if (certified.size() == 0) return false;
-        return detail::positionsCoincide(certified, positions);
+        if (slot >= current_chain_certificates.size()) return false;
+        const auto& certificate = current_chain_certificates[slot];
+        return certificate.image_index == image_idx &&
+               detail::positionsCoincide(certificate.positions, positions);
+    }
+
+    [[nodiscard]] std::optional<IndexedObservation> currentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (!hasCurrentChainCertificate(image_idx, positions)) {
+            return std::nullopt;
+        }
+        const auto& certificate = current_chain_certificates[
+            static_cast<std::size_t>(image_idx)];
+        if (std::isfinite(certificate.energy) &&
+            certificate.gradient.size() == positions.size() &&
+            certificate.gradient.allFinite()) {
+            return certificate;
+        }
+        const int row = detail::findPositionIndex(training_obs, positions);
+        if (row < 0 || row >= training_obs.E.rows() ||
+            row >= training_obs.G.rows() || training_obs.E.cols() <= 0 ||
+            training_obs.G.cols() != positions.size() ||
+            !std::isfinite(training_obs.E(row, 0)) ||
+            !training_obs.G.row(row).allFinite()) {
+            return std::nullopt;
+        }
+        return IndexedObservation{image_idx, positions,
+                                  training_obs.E(row, 0),
+                                  training_obs.G.row(row).transpose(), true};
     }
 
     /// Rebuild image ~i~'s local training set as the trajectory-aware

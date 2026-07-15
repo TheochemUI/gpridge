@@ -1898,6 +1898,13 @@ enum class MeasuredNebStepStatus {
     const GPNEBConfig& config, int selected_image,
     MeasuredNebStepStatus* status = nullptr);
 
+/// Materialize a selected saddle stencil from the session's durable
+/// current-chain certificates before proposing its measured NEB step.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const ActiveLearningSession& session,
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status = nullptr);
+
 /// Derive distinct owner-local growth candidates from a measured NEB step and
 /// the observed local trajectory. Trust and posterior ranking remain caller
 /// policies because they depend on the active image model.
