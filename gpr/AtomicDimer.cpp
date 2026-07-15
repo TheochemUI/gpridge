@@ -1950,6 +1950,18 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         const Eigen::Index mode_index = selectHssvdModeIndex(
             es.eigenvalues(), es.eigenvectors(), q0,
             hssvd_mode_selection_policy_);
+        const Eigen::Index negative_mode_count =
+            (es.eigenvalues().array() < 0.0).count();
+        const double first_nonnegative_curvature =
+            negative_mode_count < es.eigenvalues().size()
+                ? es.eigenvalues()(negative_mode_count)
+                : std::numeric_limits<double>::quiet_NaN();
+        log_man << "HS-SVD projected Hessian spectrum (dimension="
+                << Hsub.rows() << ", negative_modes=" << negative_mode_count
+                << ", lowest_curvature=" << es.eigenvalues()(0)
+                << ", selected_curvature=" << es.eigenvalues()(mode_index)
+                << ", first_nonnegative_curvature="
+                << first_nonnegative_curvature << ").\n";
         gpr::Coord mode =
             rowModeFromVector(Q * es.eigenvectors().col(mode_index));
         if (mode.size() != dof) return empty_mode();
