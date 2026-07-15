@@ -12417,6 +12417,34 @@ TEST(GPNEBTest, RecoveryMeasuredStepNeedsOnlySelectedSaddleStencil)
                                                   1e-12));
 }
 
+TEST(GPNEBTest, RecoveryMeasuredStepMovesOnlySelectedSaddle)
+{
+    auto path = makeHarmonicBand(5);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).gradient(1) = 0.25 * static_cast<double>(i);
+    }
+    path.computeNEBForces();
+    const int selected_image = 2;
+    std::vector<Eigen::VectorXd> source(path.numImages());
+    for (int i = 0; i < path.numImages(); ++i) {
+        source[static_cast<std::size_t>(i)] = path.image(i).positions;
+    }
+
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    const auto proposal = gpr::neb::detail::proposeMeasuredNebStep(
+        path, config, selected_image);
+
+    ASSERT_EQ(proposal.size(), static_cast<std::size_t>(path.numImages()));
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (i == selected_image) continue;
+        EXPECT_TRUE(proposal[static_cast<std::size_t>(i)].isApprox(
+            source[static_cast<std::size_t>(i)], 1e-12));
+    }
+}
+
 TEST(GPNEBTest, RecoveryMeasuredStepMaterializesCertifiedSaddleStencil)
 {
     auto path = makeHarmonicBand(5);
