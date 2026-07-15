@@ -83,7 +83,7 @@ def test_run_guide_argv_matches_petmad_baker_reference_settings(monkeypatch):
         assert argv[argv.index("--oie-hook-reparam") + 1] == "false"
 
 
-def test_run_guide_argv_enables_adaptive_so3_for_baker_campaign(monkeypatch):
+def test_run_guide_argv_keeps_so3_averaging_opt_in(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
 
@@ -96,8 +96,8 @@ def test_run_guide_argv_enables_adaptive_so3_for_baker_campaign(monkeypatch):
 
         rotations_flag = argv.index("--metatomic-rotations")
         policy_flag = argv.index("--metatomic-so3-policy")
-        assert argv[rotations_flag + 1] == "8"
-        assert argv[policy_flag + 1] == "adaptive"
+        assert argv[rotations_flag + 1] == "1"
+        assert argv[policy_flag + 1] == "raw"
 
 
 def test_run_guide_argv_exposes_so3_and_acquisition_controls(monkeypatch):
