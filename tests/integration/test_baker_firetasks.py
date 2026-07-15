@@ -404,6 +404,13 @@ def test_versioned_baker_fixture_manifest_covers_campaign():
             assert path.is_file()
             assert record["path"] == f"endpoints/{label}/{endpoint}.con"
             assert record["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        saddle = manifest["systems"][label]["saddle"]
+        saddle_path = fixture_root.parent / "reference_saddles" / f"{label}.xyz"
+        assert saddle_path.is_file()
+        assert saddle["path"] == f"reference_saddles/{label}.xyz"
+        assert saddle["sha256"] == hashlib.sha256(
+            saddle_path.read_bytes()
+        ).hexdigest()
 
 
 def test_validate_run_id_accepts_unique_slug_and_rejects_path_escape(monkeypatch):
