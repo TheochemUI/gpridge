@@ -661,6 +661,12 @@ MMFRunResult continueImmediateOciRecovery(
     bool candidate_chain_certificate,
     bool candidate_saddle_stencil_certificate);
 
+[[nodiscard]] bool shouldReleaseOieExhaustedRecoveryForCertifiedHandover(
+    bool exhausted_recovery_reject_active, int rejected_image,
+    int candidate_image, bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate);
+
 [[nodiscard]] bool shouldReleaseOieRecoveryForInvalidatedOwner(
     bool active_recovery, int recovery_owner_image, int retry_image,
     bool recovery_model_growth_ready, bool band_force_converged,
@@ -946,6 +952,10 @@ public:
     /// posterior confidence and an exact true-PES handover stencil.
     void releaseRecoveryOwnerForCertifiedHandover(
         const Eigen::VectorXd& owner_position, long owner_image);
+
+    /// Retire an exhausted rejected-saddle lease after a different candidate
+    /// carries the complete true-PES handover certificate.
+    void releaseExhaustedRecoveryForCertifiedHandover();
 
     /// The chain posterior is everywhere at or below the likelihood
     /// noise floor: the OIE has no admissible information left to
