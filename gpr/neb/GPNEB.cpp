@@ -4709,6 +4709,26 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     return proposed;
 }
 
+std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const gpr::Observation& observations,
+    const GPNEBConfig& config, int selected_image)
+{
+    if (selected_image <= 0 || selected_image >= path.numImages() - 1) {
+        return {};
+    }
+    NEBPath measured_path = path;
+    for (int image = selected_image - 1; image <= selected_image + 1;
+         ++image) {
+        if (image > 0 && image < measured_path.numImages() - 1 &&
+            !restoreObservedImageIfPresent(observations,
+                                           measured_path.image(image))) {
+            return {};
+        }
+    }
+    measured_path.computeNEBForces();
+    return proposeMeasuredNebStep(measured_path, config, selected_image);
+}
+
 std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
     const Eigen::VectorXd& source,
     const Eigen::VectorXd& measured_proposal,
@@ -8064,7 +8084,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
                 const std::vector<Eigen::VectorXd> measured_proposal =
-                    detail::proposeMeasuredNebStep(path, config, fixed_image);
+                    detail::proposeCertifiedMeasuredNebStep(
+                        path, training_obs, config, fixed_image);
                 const std::vector<Eigen::VectorXd> isolated_proposal =
                     detail::isolateBandProposalImage(
                         path, measured_proposal, fixed_image);
