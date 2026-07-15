@@ -438,6 +438,13 @@ bool OieRecoveryStencilAnchor::update(const NEBPath& path,
     return true;
 }
 
+bool OieRecoveryStencilAnchor::reanchor(const NEBPath& path,
+                                        const OieFixedImageLease& lease)
+{
+    clear();
+    return update(path, lease);
+}
+
 bool OieRecoveryStencilAnchor::restore(NEBPath& path) const
 {
     if (!active() || positions_.size() != 3 || owner_image_ <= 0 ||
@@ -474,6 +481,95 @@ void OieRecoveryStencilAnchor::applyActiveImageMask(
             active_images[static_cast<std::size_t>(image)] = 0;
         }
     }
+}
+
+bool OieRecoveryGrowthTrial::improvesForce() const noexcept
+{
+    return std::isfinite(source_force) && std::isfinite(trial_force) &&
+           trial_force < source_force;
+}
+
+std::optional<OieRecoveryGrowthTrial> makeOieRecoveryGrowthTrial(
+    const NEBPath& path, int image_index, const Eigen::VectorXd& positions,
+    double energy, const Eigen::VectorXd& gradient)
+{
+    if (image_index <= 0 || image_index >= path.numImages() - 1 ||
+        positions.size() != path.image(image_index).positions.size() ||
+        gradient.size() != positions.size() || !positions.allFinite() ||
+        !gradient.allFinite() || !std::isfinite(energy) ||
+        positionsCoincide(positions, path.image(image_index).positions)) {
+        return std::nullopt;
+    }
+
+    NEBPath source = path;
+    source.computeNEBForces();
+    NEBPath candidate = path;
+    candidate.image(image_index).positions = positions;
+    candidate.image(image_index).energy = energy;
+    candidate.image(image_index).gradient = gradient;
+    candidate.image(image_index).evaluated = true;
+    candidate.computeNEBForces();
+
+    const double source_force = source.nebForce(image_index).norm();
+    const double trial_force = candidate.nebForce(image_index).norm();
+    if (!std::isfinite(source_force) || !std::isfinite(trial_force)) {
+        return std::nullopt;
+    }
+
+    OieRecoveryGrowthTrial trial;
+    trial.image_index = image_index;
+    trial.source_stencil_positions.reserve(3);
+    for (int image = image_index - 1; image <= image_index + 1; ++image) {
+        trial.source_stencil_positions.push_back(path.image(image).positions);
+    }
+    trial.positions = positions;
+    trial.energy = energy;
+    trial.gradient = gradient;
+    trial.source_force = source_force;
+    trial.trial_force = trial_force;
+    return trial;
+}
+
+bool commitOieRecoveryGrowthTrial(NEBPath& path,
+                                  const OieRecoveryGrowthTrial& trial)
+{
+    if (!trial.improvesForce() || trial.image_index <= 0 ||
+        trial.image_index >= path.numImages() - 1 ||
+        trial.source_stencil_positions.size() != 3 ||
+        trial.positions.size() !=
+            path.image(trial.image_index).positions.size() ||
+        trial.gradient.size() != trial.positions.size()) {
+        return false;
+    }
+    for (int image = trial.image_index - 1;
+         image <= trial.image_index + 1; ++image) {
+        if (!positionsCoincide(
+                path.image(image).positions,
+                trial.source_stencil_positions[static_cast<std::size_t>(
+                    image - trial.image_index + 1)])) {
+            return false;
+        }
+    }
+
+    NEBPath source = path;
+    source.computeNEBForces();
+    NEBPath candidate = path;
+    candidate.image(trial.image_index).positions = trial.positions;
+    candidate.image(trial.image_index).energy = trial.energy;
+    candidate.image(trial.image_index).gradient = trial.gradient;
+    candidate.image(trial.image_index).evaluated = true;
+    candidate.computeNEBForces();
+    if (!(candidate.nebForce(trial.image_index).norm() <
+          source.nebForce(trial.image_index).norm())) {
+        return false;
+    }
+
+    path.image(trial.image_index).positions = trial.positions;
+    path.image(trial.image_index).energy = trial.energy;
+    path.image(trial.image_index).gradient = trial.gradient;
+    path.image(trial.image_index).evaluated = true;
+    path.computeNEBForces();
+    return true;
 }
 
 int resolveOieFixedImage(const GPNEBConfig& config, const NEBPath& path,
@@ -8718,6 +8814,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double adjacent_mep_trial_energy =
                 std::numeric_limits<double>::quiet_NaN();
             Eigen::VectorXd adjacent_mep_trial_gradient;
+            bool recovery_growth_trial_measured = false;
+            double recovery_growth_trial_energy =
+                std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd recovery_growth_trial_gradient;
+            Eigen::VectorXd recovery_growth_trial_positions;
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
             std::vector<char> oracle_off_path_position;
@@ -8955,6 +9056,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         adjacent_mep_trial_energy = e_oracle;
                         adjacent_mep_trial_gradient = g_oracle;
                     }
+                    if (oracle_uses_recovery_growth_proposal &&
+                        recovery_model_growth_target &&
+                        image_idx == recovery_model_growth_target.image_index &&
+                        detail::positionsCoincide(
+                            oracle_positions,
+                            recovery_model_growth_target.positions)) {
+                        recovery_growth_trial_measured = true;
+                        recovery_growth_trial_energy = e_oracle;
+                        recovery_growth_trial_gradient = g_oracle;
+                        recovery_growth_trial_positions = oracle_positions;
+                    }
                     if (updates_current_path) {
                         path.image(image_idx).energy = e_oracle;
                         path.image(image_idx).gradient = g_oracle;
@@ -9024,6 +9136,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 detail::throwIfOracleSessionRestartRequested(
                     config.oracle_session_restart_requested);
+            }
+
+            if (recovery_growth_trial_measured) {
+                const auto trial = detail::makeOieRecoveryGrowthTrial(
+                    path, fixed_image, recovery_growth_trial_positions,
+                    recovery_growth_trial_energy,
+                    recovery_growth_trial_gradient);
+                const bool accepted =
+                    trial && detail::commitOieRecoveryGrowthTrial(path, *trial);
+                if (accepted) {
+                    if (session) {
+                        session->appendCurrentChainObservation(
+                            fixed_image, recovery_growth_trial_positions,
+                            recovery_growth_trial_energy,
+                            recovery_growth_trial_gradient);
+                    }
+                    (void)recovery_stencil_anchor.reanchor(path,
+                                                           fixed_image_lease);
+                    band_optimizer.reset();
+                    oracle_updates_current_path = true;
+                    any_oracle_path_update = true;
+                    current_ci_oracle_updates_path =
+                        current_ci_oracle_updates_path || fixed_image == ci_idx;
+                }
+                if (config.verbose && log_rank == 0) {
+                    std::cout
+                        << "[gp_oie] recovery trial outer=" << outer
+                        << " image=" << fixed_image << " source_F="
+                        << (trial ? trial->source_force
+                                  : std::numeric_limits<double>::quiet_NaN())
+                        << " trial_F="
+                        << (trial ? trial->trial_force
+                                  : std::numeric_limits<double>::quiet_NaN())
+                        << " action=" << (accepted ? "accept" : "reject")
+                        << std::endl;
+                }
             }
 
             if (adjacent_mep_trial_measured) {
