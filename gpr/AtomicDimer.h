@@ -249,23 +249,38 @@ struct DimerSurrogateActionCertificate {
 selectDimerProposalGlobalizationAction(double curvature,
                                        double current_residual,
                                        double force_tolerance,
-                                       double proposed_force_variance) noexcept
+                                       double proposed_force_variance,
+                                       double posterior_action_force_scale)
+    noexcept
 {
     if (!std::isfinite(curvature) || !std::isfinite(current_residual) ||
         !(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
         !(std::isfinite(proposed_force_variance) &&
-          proposed_force_variance >= 0.0)) {
+          proposed_force_variance >= 0.0) ||
+        !(std::isfinite(posterior_action_force_scale) &&
+          posterior_action_force_scale > 0.0)) {
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
     const double proposed_force_std = std::sqrt(proposed_force_variance);
     if (!std::isfinite(proposed_force_std) ||
-        proposed_force_std >= force_tolerance) {
+        proposed_force_std >= posterior_action_force_scale) {
         return DimerProposalGlobalizationAction::OracleTrustedTrial;
     }
     if (curvature < 0.0 && current_residual <= force_tolerance) {
         return DimerProposalGlobalizationAction::SearchLocalResidualDescent;
     }
     return DimerProposalGlobalizationAction::AcceptTrustedTrial;
+}
+
+[[nodiscard]] inline DimerProposalGlobalizationAction
+selectDimerProposalGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       double force_tolerance,
+                                       double proposed_force_variance) noexcept
+{
+    return selectDimerProposalGlobalizationAction(
+        curvature, current_residual, force_tolerance,
+        proposed_force_variance, force_tolerance);
 }
 
 /// Select how a trust-bounded dimer translation proceeds after residual
