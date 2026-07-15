@@ -197,10 +197,12 @@ enum class DimerRelaxationTerminationReason {
     PhaseBudget,
 };
 
-/// A path-leashed recovery burst accepts only strict progress measured on the
-/// true PES. Standalone searches and surrogate-filled phases keep exploring.
+/// A path-leashed recovery burst accepts strict progress measured on the true
+/// PES. A non-descent measurement continues only when it updates the local GP;
+/// otherwise the accepted midpoint is restored for the outer path refresh.
 [[nodiscard]] DimerOracleProgressAction selectDimerOracleProgressAction(
     bool path_leashed_recovery, bool oracle_certified,
+    bool model_updated,
     double best_oracle_force, double trial_oracle_force) noexcept;
 
 /// Use posterior force resolution as the global trust certificate and reserve
