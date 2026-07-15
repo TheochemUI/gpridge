@@ -9293,6 +9293,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
         /*active_recovery=*/true, /*recovery_owner_image=*/15,
         /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*band_force_converged=*/true,
         /*owner_chain_certificate=*/true,
         /*owner_saddle_stencil_certificate=*/true,
         /*owner_posterior_confident=*/true,
@@ -9300,6 +9301,15 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_TRUE(shouldReleaseOieRecoveryForInvalidatedOwner(
         /*active_recovery=*/true, /*recovery_owner_image=*/15,
         /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*band_force_converged=*/true,
+        /*owner_chain_certificate=*/true,
+        /*owner_saddle_stencil_certificate=*/true,
+        /*owner_posterior_confident=*/false,
+        /*owner_is_energy_maximum=*/true));
+    EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
+        /*active_recovery=*/true, /*recovery_owner_image=*/15,
+        /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*band_force_converged=*/false,
         /*owner_chain_certificate=*/true,
         /*owner_saddle_stencil_certificate=*/true,
         /*owner_posterior_confident=*/false,
@@ -9307,6 +9317,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_TRUE(shouldReleaseOieRecoveryForInvalidatedOwner(
         /*active_recovery=*/true, /*recovery_owner_image=*/15,
         /*retry_image=*/15, /*recovery_model_growth_ready=*/true,
+        /*band_force_converged=*/true,
         /*owner_chain_certificate=*/true,
         /*owner_saddle_stencil_certificate=*/true,
         /*owner_posterior_confident=*/true,
@@ -9314,6 +9325,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
         /*active_recovery=*/true, /*recovery_owner_image=*/15,
         /*retry_image=*/14, /*recovery_model_growth_ready=*/true,
+        /*band_force_converged=*/true,
         /*owner_chain_certificate=*/true,
         /*owner_saddle_stencil_certificate=*/true,
         /*owner_posterior_confident=*/false,
@@ -9321,6 +9333,7 @@ TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
     EXPECT_FALSE(shouldReleaseOieRecoveryForInvalidatedOwner(
         /*active_recovery=*/true, /*recovery_owner_image=*/15,
         /*retry_image=*/15, /*recovery_model_growth_ready=*/false,
+        /*band_force_converged=*/true,
         /*owner_chain_certificate=*/true,
         /*owner_saddle_stencil_certificate=*/true,
         /*owner_posterior_confident=*/false,
