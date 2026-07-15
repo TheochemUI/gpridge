@@ -3822,8 +3822,6 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "certificate_deficit";
         case OieOracleSelectionArm::AcceptedDrift:
             return "accepted_drift";
-        case OieOracleSelectionArm::PredictionKernelDrift:
-            return "prediction_kernel_drift";
         case OieOracleSelectionArm::FrozenSweep:
             return "frozen_sweep";
         case OieOracleSelectionArm::CurrentClimbingImage:
@@ -3857,7 +3855,6 @@ bool oieSelectionArmUsesPosteriorAcquisition(
         case OieOracleSelectionArm::CurrentChainPriority:
         case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
-        case OieOracleSelectionArm::PredictionKernelDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
         case OieOracleSelectionArm::RecoveryModelGrowth:
@@ -3876,7 +3873,6 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::CurrentChainPriority:
         case OieOracleSelectionArm::CertificateDeficit:
         case OieOracleSelectionArm::AcceptedDrift:
-        case OieOracleSelectionArm::PredictionKernelDrift:
         case OieOracleSelectionArm::FrozenSweep:
         case OieOracleSelectionArm::CurrentClimbingImage:
         case OieOracleSelectionArm::RecoveryModelGrowth:
@@ -3901,8 +3897,7 @@ bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::Variance ||
            arm == OieOracleSelectionArm::FirstUnobserved ||
-           arm == OieOracleSelectionArm::CertificateDeficit ||
-           arm == OieOracleSelectionArm::PredictionKernelDrift;
+           arm == OieOracleSelectionArm::CertificateDeficit;
 }
 
 }  // namespace
@@ -4029,7 +4024,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, OieAcceptedDriftTarget accepted_drift,
+    int current_chain_priority_idx, int accepted_drift_idx,
     bool current_chain_required) const
 {
     const bool activation_priority =
@@ -4094,14 +4089,10 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(-1, OieOracleSelectionArm::None);
     }
 
-    if (isInterior(accepted_drift.image_index) &&
-        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
-        const OieOracleSelectionArm arm =
-            accepted_drift.kind ==
-                    OieAcceptedDriftKind::PredictionKernelBoundary
-                ? OieOracleSelectionArm::PredictionKernelDrift
-                : OieOracleSelectionArm::AcceptedDrift;
-        return decision(accepted_drift.image_index, arm);
+    if (isInterior(accepted_drift_idx) &&
+        !hasTrueCurrentOracleData(accepted_drift_idx)) {
+        return decision(accepted_drift_idx,
+                        OieOracleSelectionArm::AcceptedDrift);
     }
 
     // Ordinary force/variance deficits are useful fallback evidence, but they
@@ -7404,8 +7395,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.max_inner_iter_gp > 0 ? "itercap" : "condition";
             int accepted_inner_steps = 0;
             int accepted_drift_priority_idx = -1;
-            detail::OieAcceptedDriftKind accepted_drift_kind =
-                detail::OieAcceptedDriftKind::GeometricTrustBoundary;
             int drift_diagnostic_image = -1;
             double drift_diagnostic_distance =
                 std::numeric_limits<double>::quiet_NaN();
@@ -7715,12 +7704,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::selectAcceptedDriftCurrentChainPriority(
                             certified, drift_break, max_drift_image,
                             path.numImages());
-                    if (drift_diagnostic_kernel &&
-                        !drift_diagnostic_radius &&
-                        !drift_diagnostic_cycle) {
-                        accepted_drift_kind = detail::OieAcceptedDriftKind::
-                            PredictionKernelBoundary;
-                    }
                 }
                 if (keep_certified_drift_advance &&
                     !detail::shouldLatchRejectedProposalAcquisition(
@@ -8684,8 +8667,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
-                    detail::OieAcceptedDriftTarget{
-                        accepted_drift_priority_idx, accepted_drift_kind},
+                    accepted_drift_priority_idx,
                     ci_activation_needs_oracle ||
                         saddle_handoff_needs_ci_oracle ||
                         ci_candidate_handover_needs_oracle ||
@@ -8707,12 +8689,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oie::TpeObjective::ForceAccuracy;
             bool tpe_objective_evaluated = false;
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
-            // discretionary variance, ordinary certificate deficits, and
-            // prediction-kernel boundary evidence. Rejected trust steps,
-            // geometric drift, CI certificates, and frozen sweeps carry hard
-            // geometry-specific evidence and retain priority. The TPE pick
-            // supplies the spatial choice and the GP-UCB beta_t schedule
-            // supplies the explore/exploit balance (no kappa or fitted cutoff).
+            // only discretionary variance acquisition. Accepted path motion,
+            // rejected trust steps, CI certificates, and frozen sweeps carry
+            // geometry-specific evidence and retain priority. The TPE pick over
+            // the standardized information-gain utility supplies the spatial
+            // choice and the GP-UCB beta_t schedule supplies the explore/exploit
+            // balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
                 !local_recovery_acquisition_hold &&
                 local_oracle_decision.replaceableByPosteriorAcquisition()) {
