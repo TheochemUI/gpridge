@@ -40,5 +40,23 @@ pixi run -e scalapack python bench/fireworks/scripts/add_baker24_workflow.py --p
 bash bench/fireworks/scripts/terra_worker.sh
 ```
 
-Summaries land under `fw_data/launches/<fw_id>/` and are aggregated with
-`scripts/summarize_launches.py` into `TERRA_BAKER24*.txt` for the goal scratch.
+Each cell writes `run.log`, `summary.txt`, and `summary.json` under
+`$FW_LAUNCH_DIR/<pass_id>_<label>/`. The JSON record contains the exact argv,
+source and algorithm revisions, runtime-library hashes, rgpot revision, input
+hashes, timestamps, and result metrics.
+
+Aggregate a pass into both the human scoreboard and the machine-readable
+campaign manifest:
+
+```bash
+pixi run -e python python bench/fireworks/scripts/summarize_launches.py \
+  --launches "$FW_LAUNCH_DIR" \
+  --pass pass1 \
+  --output bench/fireworks/results/pass1.score.txt \
+  --json-output bench/fireworks/results/pass1.manifest.json
+```
+
+Manifest generation rejects mixed normalized argv, source/runtime provenance,
+or input contracts. The normalized argv retains every algorithm option while
+replacing only the executable, endpoint, and model paths. Versioned campaign
+records and their interpretation live in [`results/`](results/README.md).
