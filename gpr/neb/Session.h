@@ -649,20 +649,12 @@ struct ActiveLearningSession {
     /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
     /// just degenerates to a global-only append, matching the
     /// single-argument overload.
-    /// ~certificate_row~: the row confirms a chain position for the
-    /// convergence certificate (image_observed_current is derived from
-    /// training_obs membership), so it is admitted regardless of its
-    /// information content; at most one such row exists per distinct
-    /// geometry (position dedup above), so the conditioning exposure
-    /// is bounded by the image count.
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
-                           double energy, const Eigen::VectorXd& gradient,
-                           bool certificate_row = false)
+                           double energy, const Eigen::VectorXd& gradient)
     {
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
         if (global_row_index < 0) {
-            if (!certificate_row && !rowInformative(positions, energy)) return;
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
@@ -683,8 +675,7 @@ struct ActiveLearningSession {
                                        double energy,
                                        const Eigen::VectorXd& gradient)
     {
-        appendObservation(image_idx, positions, energy, gradient,
-                          /*certificate_row=*/true);
+        appendObservation(image_idx, positions, energy, gradient);
         if (detail::hasPosition(training_obs, positions)) {
             recordCurrentChainCertificate(image_idx, positions, energy,
                                           gradient);
@@ -1121,8 +1112,7 @@ struct ActiveLearningSession {
         for (const auto& observation: observations) {
             appendObservation(
                 observation.image_index, observation.positions,
-                observation.energy, observation.gradient,
-                observation.certificate_row);
+                observation.energy, observation.gradient);
         }
         if (!observations.empty()) refreshCovarianceCache();
     }

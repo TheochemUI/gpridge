@@ -3354,20 +3354,6 @@ bool shouldSkipOieInnerForPendingAcquisition(
     return static_cast<bool>(pending_acquisition) || candidate_applied;
 }
 
-bool shouldForceAdmitOieOracleRow(
-    bool rejected_position, bool posterior_acquisition,
-    bool current_chain_certificate, bool force_stencil,
-    bool updates_current_path, double gradient_norm, double conv_tol)
-{
-    if (rejected_position || posterior_acquisition ||
-        current_chain_certificate || force_stencil) {
-        return true;
-    }
-    return updates_current_path && std::isfinite(conv_tol) && conv_tol > 0.0 &&
-           std::isfinite(gradient_norm) && gradient_norm >= 0.0 &&
-           gradient_norm <= conv_tol;
-}
-
 namespace {
 
 double reparametrizationSupportScore(
@@ -5768,8 +5754,7 @@ int bootstrapOracleSessionFromCheckpoint(
                 image, positions[i], result.energy, result.gradient);
         } else {
             session.appendObservation(image, positions[i], result.energy,
-                                      result.gradient,
-                                      /*certificate_row=*/true);
+                                      result.gradient);
         }
     }
     return static_cast<int>(image_indices.size());
@@ -9409,32 +9394,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // there is no per-image storage; fall back to a
                     // global-only append.
                     if (session) {
-                        // Certificate rows (chain-position confirmations,
-                        // stencil fills, sweep confirmations) are evidence
-                        // for the convergence certificate, not information
-                        // for the model: image_observed_current is derived
-                        // from training_obs membership, so a certificate
-                        // row dropped by the information gate leaves the
-                        // image permanently unconfirmed and the sweep
-                        // refires the same confirmation until the wall.
-                        const double gradient_norm =
-                            g_oracle.size() > 0
-                                ? g_oracle.norm()
-                                : std::numeric_limits<double>::infinity();
-                        // Off-path proposals and force certificates are
-                        // required evidence. The information gate may drop
-                        // ordinary redundant rows, but dropping these rows
-                        // makes the blocked transition replay indefinitely.
-                        const bool certificate_row =
-                            detail::shouldForceAdmitOieOracleRow(
-                                off_path_position,
-                                oracle_context_batch[k]
-                                    .posterior_acquisition,
-                                oracle_context_batch[k]
-                                    .current_chain_certificate,
-                                oracle_context_batch[k].force_stencil,
-                                updates_current_path, gradient_norm,
-                                config.conv_tol);
                         const bool force_quality_current_chain =
                             updates_current_path &&
                             oracle_context_batch[k].force_quality;
@@ -9445,16 +9404,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         } else {
                             session->appendObservation(
                                 image_idx, oracle_positions, e_oracle,
-                                g_oracle, certificate_row);
+                                g_oracle);
                         }
                     } else {
                         appendObservation(training_obs, oracle_positions,
                                           e_oracle, g_oracle);
                     }
-                    // Oracle progress requires durable evidence: a path
-                    // write whose row the admission gate dropped is wiped
-                    // by the outer-top restore and re-derivation, so it
-                    // must not suppress the fixed-point detector.
+                    // Oracle progress requires durable evidence across the
+                    // outer-top restore and re-derivation.
                     any_oracle_path_update =
                         any_oracle_path_update ||
                         (oracle_state_changes &&
@@ -10133,8 +10090,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     session->appendObservation(
                                         ti, path.image(ti).positions,
                                         rest_res[k].energy,
-                                        rest_res[k].gradient,
-                                        /*certificate_row=*/true);
+                                        rest_res[k].gradient);
                                 }
                             }
                             if (session) session->refreshCovarianceCache();
@@ -10229,8 +10185,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (session) {
                             session->appendObservation(
                                 image_idx, path.image(image_idx).positions,
-                                e_oracle, g_oracle,
-                                /*certificate_row=*/true);
+                                e_oracle, g_oracle);
                             ++stencil_appended;
                         }
                     }
@@ -10342,8 +10297,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         session->appendObservation(
                                             ti, path.image(ti).positions,
                                             rest_res[k].energy,
-                                            rest_res[k].gradient,
-                                            /*certificate_row=*/true);
+                                            rest_res[k].gradient);
                                     }
                                 }
                                 if (session) session->refreshCovarianceCache();
