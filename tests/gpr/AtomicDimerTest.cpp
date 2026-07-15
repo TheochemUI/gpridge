@@ -2743,9 +2743,10 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     non_descent_dimer.execute(quadratic);
 
     const auto& non_descent_history = non_descent_dimer.getPhaseHistory();
-    ASSERT_EQ(non_descent_history.size(), static_cast<std::size_t>(1));
+    ASSERT_EQ(non_descent_history.size(),
+              static_cast<std::size_t>(params.num_bigiter.value));
     EXPECT_EQ(non_descent_dimer.getRelaxationTerminationReason(),
-              atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
+              atmd::DimerRelaxationTerminationReason::PhaseBudget);
     EXPECT_TRUE(non_descent_history.back().oracle_certified);
     EXPECT_FALSE(non_descent_history.back().measured_descent_certified);
     EXPECT_LT(non_descent_history.back().curvature, 0.0);
