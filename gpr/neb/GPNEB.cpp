@@ -8124,7 +8124,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (informative) ++tpe_eligible_count;
                 }
                 tpe_objective = oie::tpeObjectiveForSaddleState(
-                    ci_active, ci_candidate_posterior_confident);
+                    ci_active, ci_candidate_posterior_confident,
+                    std::isfinite(current_chain_certificate_deficit) &&
+                        current_chain_certificate_deficit <= 1.0);
                 tpe_objective_evaluated = true;
                 const oie::AcquisitionPolicy tpe_policy(
                     std::move(tpe_eligible), tpe_objective);

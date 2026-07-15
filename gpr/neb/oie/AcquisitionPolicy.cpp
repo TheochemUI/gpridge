@@ -230,9 +230,10 @@ const char* tpeObjectiveLogName(bool evaluated,
 }
 
 TpeObjective tpeObjectiveForSaddleState(bool ci_active,
-                                        bool candidate_confident) noexcept
+                                        bool candidate_confident,
+                                        bool chain_certificate_met) noexcept
 {
-    return ci_active && !candidate_confident
+    return ci_active && !candidate_confident && chain_certificate_met
                ? TpeObjective::SaddleIdentity
                : TpeObjective::ForceAccuracy;
 }

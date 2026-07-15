@@ -46,7 +46,8 @@ enum class TpeObjective {
     bool evaluated, TpeObjective objective) noexcept;
 
 [[nodiscard]] TpeObjective tpeObjectiveForSaddleState(
-    bool ci_active, bool candidate_confident) noexcept;
+    bool ci_active, bool candidate_confident,
+    bool chain_certificate_met) noexcept;
 
 /**
  * @brief Result of a TPE acquisition pick over the interior band.
