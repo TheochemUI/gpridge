@@ -1271,6 +1271,7 @@ private:
     Eigen::VectorXd ci_position_;
     std::vector<Image> source_path_images_;
     Image source_image_;
+    Eigen::VectorXd source_tangent_;
     Eigen::VectorXd source_perpendicular_force_;
     Eigen::VectorXd pending_trial_position_;
     std::optional<double> measured_inverse_curvature_;
