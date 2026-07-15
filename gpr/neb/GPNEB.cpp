@@ -7100,8 +7100,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // refinement for acquisition scoring.
             struct ChainObservationVarianceProbe {
                 std::vector<ObservationVariance> per_image;
+                std::vector<ObservationVariance> force_certification_per_image;
                 std::pair<double, int> max_energy{0.0, 1};
                 std::pair<double, int> max_gradient_trace{0.0, 1};
+                double max_reported_variance_calibration = 1.0;
             };
             auto probeChainObservationVariance = [&](bool force_global_only =
                                                          false) {
@@ -7110,7 +7112,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<int>(path.image(0).positions.size());
                 ChainObservationVarianceProbe result;
                 result.per_image.assign(n_im, ObservationVariance{});
+                result.force_certification_per_image.assign(
+                    n_im, ObservationVariance{});
                 for (auto& variance: result.per_image) {
+                    variance.gradient = Eigen::VectorXd::Zero(dof);
+                }
+                for (auto& variance: result.force_certification_per_image) {
                     variance.gradient = Eigen::VectorXd::Zero(dof);
                 }
                 std::vector<char> local_required(n_im, 0);
@@ -7124,14 +7131,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<ObservationVariance> global_variances;
                 computeGlobalObservationVariances(global_required,
                                                   global_variances);
+                const double global_variance_calibration =
+                    gp.reportedVarianceCalibrationFactor();
                 for (int i = 1; i < n_im - 1; ++i) {
                     ObservationVariance variance = global_variances[i];
+                    double variance_calibration =
+                        global_variance_calibration;
                     if (local_required[i]) {
                         gpr::Observation local_variance = makeProbe(i);
                         {
                             auto model = session->acquireImageModel(i);
                             model.gp().calculateVarianceDispatched(
                                 local_variance);
+                            variance_calibration =
+                                model.gp()
+                                    .reportedVarianceCalibrationFactor();
                         }
                         variance =
                             detail::jointObservationVariance(local_variance);
@@ -7141,7 +7155,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             "GP variance probe did not return every gradient "
                             "channel");
                     }
-                    result.per_image[i] = std::move(variance);
+                    result.per_image[i] = variance;
+                    result.force_certification_per_image[i] =
+                        detail::jointForceCertificationVariance(
+                            variance, variance_calibration);
+                    result.max_reported_variance_calibration = std::max(
+                        result.max_reported_variance_calibration,
+                        variance_calibration);
                     const double energy_variance = result.per_image[i].energy;
                     if (energy_variance > result.max_energy.first) {
                         result.max_energy = {energy_variance, i};
@@ -7229,7 +7249,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pre_inner_variance_positions = band_objective.positions();
                 const auto pre_inner_readiness =
                     detail::assessOieBandPosteriorReadiness(
-                        pre_inner_variance_probe->per_image,
+                        pre_inner_variance_probe
+                            ->force_certification_per_image,
                         uncertainty_threshold,
                         detail::effectiveModelNoiseTolerance(config),
                         gp.getSigma2(), currentBandObservationMask());
@@ -7987,6 +8008,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             max_chain_var = variance_probe.max_energy.first;
             max_var_idx = variance_probe.max_energy.second;
             const auto joint_readiness =
+                detail::assessOieBandPosteriorReadiness(
+                    variance_probe.force_certification_per_image,
+                    uncertainty_threshold,
+                    detail::effectiveModelNoiseTolerance(config),
+                    gp.getSigma2(), currentBandObservationMask());
+            const auto reported_joint_readiness =
                 detail::assessOieBandPosteriorReadiness(
                     variance_probe.per_image, uncertainty_threshold,
                     detail::effectiveModelNoiseTolerance(config),
@@ -9075,8 +9102,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << joint_readiness.max_energy_ratio
                         << " joint_force_ratio="
                         << joint_readiness.max_force_ratio
+                        << " reported_force_ratio="
+                        << reported_joint_readiness.max_force_ratio
+                        << " variance_calibration="
+                        << variance_probe.max_reported_variance_calibration
                         << " joint_ready=" << joint_readiness.resolved()
-                        << " preinner_joint_target="
+                        << " joint_acquisition_target="
                         << current_band_acquisition_image
                         << " max_var_idx=" << max_var_idx << std::endl;
                 }
@@ -10858,8 +10889,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     << joint_readiness.max_energy_ratio
                     << " joint_force_ratio="
                     << joint_readiness.max_force_ratio
+                    << " reported_force_ratio="
+                    << reported_joint_readiness.max_force_ratio
+                    << " variance_calibration="
+                    << variance_probe.max_reported_variance_calibration
                     << " joint_ready=" << joint_readiness.resolved()
-                    << " preinner_joint_target="
+                    << " joint_acquisition_target="
                     << current_band_acquisition_image
                     << " arm="
                     << detail::oieOracleSelectionArmName(
