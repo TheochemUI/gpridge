@@ -10314,7 +10314,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // The controller owns the relative adaptive trigger; the
             // GP-NEB layer only provides the climbing-image callback.
             const int hook_ci_idx = conv_ci_idx;
-            int hook_restart_ci_idx = hook_ci_idx;
             const bool hook_ci_evaluated = hook_ci_idx > 0 &&
                                            hook_ci_idx < path.numImages() - 1 &&
                                            path.image(hook_ci_idx).evaluated;
@@ -10532,19 +10531,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         hook_effective_force_tol);
                 const bool hook_certified =
                     hook_below_path_ceiling && hook_would_certify;
-                const bool hook_endpoint_energy_ok =
-                    detail::isTruePesSaddleEnergyCandidate(
-                        path.image(hook_ci_idx).energy,
-                        path.image(0).energy,
-                        path.image(path.numImages() - 1).energy);
-                const bool hook_adjacent_mep_ok =
-                    detail::ciAdjacentPerpendicularForceConverged(
-                        path, hook_ci_idx, hook_effective_force_tol);
-                const bool hook_rethreads_lower_saddle =
-                    hook_below_path_ceiling &&
-                    detail::shouldRetainRejectedOieHookSaddleForRethread(
-                        hook_converged, hook_certified,
-                        hook_endpoint_energy_ok, hook_adjacent_mep_ok);
                 // Above-ceiling rejection reroutes rather than refuses:
                 // the certified-but-too-high saddle proves the search left
                 // the channel, and the witness band that DEFINES the
@@ -10599,24 +10585,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     push_composition_trace();
                     break;
                 }
-                if (hook_rethreads_lower_saddle) {
-                    commitHookStencil();
-                    const auto marker =
-                        detail::refreshOieClimbingImageMarkerAndResetHistory(
-                            ci_active, path, band_optimizer);
-                    hook_restart_ci_idx = marker.current_ci_idx;
-                    hook_converged = false;
-                    hook_moved_chain = true;
-                    frozen_sweep = false;
-                    if (config.verbose && log_rank == 0) {
-                        std::cout
-                            << "[gp_oie] outer=" << outer
-                            << " lower_saddle_handoff: saddle="
-                            << hook_ci_idx << " next_ci="
-                            << hook_restart_ci_idx << std::endl;
-                    }
-                }
-                if (!ceiling_rerouted && !hook_rethreads_lower_saddle &&
+                if (!ceiling_rerouted &&
                     detail::shouldRestoreRejectedOieHookConvergence(
                         hook_converged, hook_certified)) {
                     int hook_log_rank = 0;
@@ -10710,17 +10679,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                     last_outer_oracle_force = max_oracle_force;
                 }
-                recordLatestClimbRestartSnapshot(hook_restart_ci_idx,
+                recordLatestClimbRestartSnapshot(hook_ci_idx,
                                                  /*from_drift=*/false);
                 const double hook_ci_force =
-                    (hook_restart_ci_idx > 0 &&
-                     hook_restart_ci_idx < n_imgs - 1)
-                        ? path.nebForce(hook_restart_ci_idx).norm()
+                    (hook_ci_idx > 0 && hook_ci_idx < n_imgs - 1)
+                        ? path.nebForce(hook_ci_idx).norm()
                         : std::numeric_limits<double>::infinity();
                 const double hook_ci_merit_force = detail::oieClimbMeritForce(
                     ci_active, /*oracle_updates_current_path=*/true,
-                    hook_restart_ci_idx, hook_restart_ci_idx, hook_ci_force,
-                    max_oracle_force, max_oracle_force_idx,
+                    hook_ci_idx, hook_ci_idx, hook_ci_force, max_oracle_force,
+                    max_oracle_force_idx,
                     detail::shouldUseCiOnlyClimbMerit(
                         /*mmf_handoff_snapshot=*/true,
                         config.climbing_image_converged_only));
@@ -10729,15 +10697,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         hook_ran, hook_converged, hook_left_chain_moved);
                 if (promote_hook_restart) {
                     best_climb_oracle_force = hook_ci_merit_force;
-                    recordBestClimbRestartSnapshot(hook_restart_ci_idx);
+                    recordBestClimbRestartSnapshot(hook_ci_idx);
                 } else if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force, best_climb_oracle_force,
                         detail::hasTruePesSaddleEnergyCertificate(
-                            path, hook_restart_ci_idx, config.conv_tol),
-                        climbRestartBarrier(hook_restart_ci_idx),
-                        best_climb_barrier)) {
+                            path, hook_ci_idx, config.conv_tol),
+                        climbRestartBarrier(hook_ci_idx), best_climb_barrier)) {
                     best_climb_oracle_force = hook_ci_merit_force;
-                    recordBestClimbRestartSnapshot(hook_restart_ci_idx);
+                    recordBestClimbRestartSnapshot(hook_ci_idx);
                 }
             }
 
