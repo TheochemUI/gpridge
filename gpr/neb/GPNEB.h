@@ -1230,11 +1230,11 @@ enum class OracleSessionBootstrapScope {
     double ci_force, double conv_tol, double max_chain_energy_variance,
     double posterior_variance_threshold);
 
-[[nodiscard]] double observationEnergyVariance(
+[[nodiscard]] ObservationVariance jointObservationVariance(
     const gpr::Observation& variance);
 
 [[nodiscard]] double observationGradientVarianceTrace(
-    const gpr::Observation& variance);
+    const ObservationVariance& variance);
 
 [[nodiscard]] bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                                        double conv_tol, double inner_conv_tol,

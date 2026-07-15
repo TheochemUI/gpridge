@@ -6811,7 +6811,7 @@ TEST(GPNEBTest, MeasuredProposalProtectionRetainsPreRefitImprovement)
         /*improved_after_refit=*/true));
 }
 
-TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
+TEST(GPNEBTest, JointObservationVarianceKeepsEveryChannel)
 {
     gpr::Observation variance;
     variance.E.resize(1, 1);
@@ -6819,44 +6819,33 @@ TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
     variance.E(0, 0) = 0.01;
     variance.G << 0.04, 0.09, 0.16;
 
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::observationEnergyVariance(variance),
-                     0.01);
+    const auto joint = gpr::neb::detail::jointObservationVariance(variance);
+
+    EXPECT_DOUBLE_EQ(joint.energy, 0.01);
+    ASSERT_EQ(joint.gradient.size(), 3);
+    EXPECT_DOUBLE_EQ(joint.gradient(0), 0.04);
+    EXPECT_DOUBLE_EQ(joint.gradient(1), 0.09);
+    EXPECT_DOUBLE_EQ(joint.gradient(2), 0.16);
 }
 
-TEST(GPNEBTest, ObservableVarianceRejectsInvalidEnergyChannel)
+TEST(GPNEBTest, JointObservationVarianceSanitizesEveryChannel)
 {
     gpr::Observation variance;
     variance.E.resize(1, 1);
     variance.G.resize(1, 4);
     variance.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    variance.G << 0.04, 0.09, 0.16, 0.25;
-
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::observationEnergyVariance(variance),
-                     0.0);
-}
-
-TEST(GPNEBTest, ObservableGradientVarianceUsesGradientTrace)
-{
-    gpr::Observation variance;
-    variance.E.resize(1, 1);
-    variance.G.resize(1, 3);
-    variance.E(0, 0) = 0.01;
-    variance.G << 0.04, 0.09, 0.16;
-
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationGradientVarianceTrace(variance), 0.29);
-}
-
-TEST(GPNEBTest, ObservableGradientVarianceRejectsInvalidComponents)
-{
-    gpr::Observation variance;
-    variance.E.resize(1, 1);
-    variance.G.resize(1, 4);
-    variance.E(0, 0) = 100.0;
     variance.G << 0.04, std::numeric_limits<double>::quiet_NaN(), -1.0, 0.09;
 
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationGradientVarianceTrace(variance), 0.13);
+    const auto joint = gpr::neb::detail::jointObservationVariance(variance);
+
+    EXPECT_DOUBLE_EQ(joint.energy, 0.0);
+    ASSERT_EQ(joint.gradient.size(), 4);
+    EXPECT_DOUBLE_EQ(joint.gradient(0), 0.04);
+    EXPECT_DOUBLE_EQ(joint.gradient(1), 0.0);
+    EXPECT_DOUBLE_EQ(joint.gradient(2), 0.0);
+    EXPECT_DOUBLE_EQ(joint.gradient(3), 0.09);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::observationGradientVarianceTrace(joint),
+                     0.13);
 }
 
 TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
