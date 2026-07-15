@@ -1552,6 +1552,12 @@ public:
         const OieOracleTargetDecision& fallback, int image_index,
         OieOracleSelectionArm arm) const;
 
+    /// Select exact current-chain data required by a recovery certificate.
+    /// Coarse per-image evaluation flags do not satisfy this request.
+    [[nodiscard]] OieOracleTargetDecision
+    selectRequiredCurrentChainMeasurementTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
+
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
 

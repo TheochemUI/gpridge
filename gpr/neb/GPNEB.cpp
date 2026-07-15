@@ -3925,6 +3925,14 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
 }
 
 OieOracleTargetDecision
+OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
+    const OieOracleTargetDecision& fallback, int image_index) const
+{
+    if (!isInterior(image_index)) return fallback;
+    return decision(image_index, OieOracleSelectionArm::CurrentChainPriority);
+}
+
+OieOracleTargetDecision
 OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
 {
@@ -8158,17 +8166,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::numeric_limits<double>::quiet_NaN();
             detail::MeasuredNebStepStatus recovery_proposal_status =
                 detail::MeasuredNebStepStatus::NotRequested;
+            int recovery_stencil_measurement_image = -1;
             if (detail::shouldAcquireOieOwnerModelGrowth(
                     fixed_image_lease.model_growth_required) &&
                 recovery_candidate_certificate_image < 0 &&
                 fixed_image > 0 && fixed_image < path.numImages() - 1) {
-                const std::vector<Eigen::VectorXd> measured_proposal = session
-                    ? detail::proposeCertifiedMeasuredNebStep(
-                          path, *session, config, fixed_image,
-                          &recovery_proposal_status)
-                    : detail::proposeCertifiedMeasuredNebStep(
-                          path, training_obs, config, fixed_image,
-                          &recovery_proposal_status);
+                if (session) {
+                    const auto missing_measurements =
+                        detail::selectOciHandoffCertificateOracleTargets(
+                            fixed_image, path, *session);
+                    if (!missing_measurements.empty()) {
+                        recovery_stencil_measurement_image =
+                            missing_measurements.front();
+                        recovery_proposal_status =
+                            detail::MeasuredNebStepStatus::MissingMeasurement;
+                    }
+                }
+                const std::vector<Eigen::VectorXd> measured_proposal =
+                    recovery_stencil_measurement_image < 0
+                        ? session
+                              ? detail::proposeCertifiedMeasuredNebStep(
+                                    path, *session, config, fixed_image,
+                                    &recovery_proposal_status)
+                              : detail::proposeCertifiedMeasuredNebStep(
+                                    path, training_obs, config, fixed_image,
+                                    &recovery_proposal_status)
+                        : std::vector<Eigen::VectorXd>{};
                 const std::vector<Eigen::VectorXd> isolated_proposal =
                     detail::isolateBandProposalImage(
                         path, measured_proposal, fixed_image);
@@ -8328,7 +8351,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     rejected_proposal_acquisition, variance_exceeded,
                     max_var_idx, certificate_chain_priority_idx,
                     accepted_drift_priority_idx);
-            if (recovery_model_growth_target) {
+            if (recovery_stencil_measurement_image >= 0) {
+                local_oracle_decision = oracle_target_planner
+                    .selectRequiredCurrentChainMeasurementTarget(
+                        local_oracle_decision,
+                        recovery_stencil_measurement_image);
+            } else if (recovery_model_growth_target) {
                 local_oracle_decision =
                     oracle_target_planner.selectRecoveryModelGrowthTarget(
                         local_oracle_decision,
@@ -8536,6 +8564,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " recovery_image=" << local_recovery_image
                               << " recovery_candidate_cert="
                               << recovery_candidate_certificate_image
+                              << " recovery_measurement="
+                              << recovery_stencil_measurement_image
                               << " recovery_proposal="
                               << (recovery_model_growth_target ? 1 : 0)
                               << " recovery_proposal_status="
