@@ -2222,10 +2222,9 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
     force_tol_ = force_tol;
     source_residual_ = source_residual;
     ci_position_ = path.image(ci_idx).positions;
-    source_path_positions_.reserve(
-        static_cast<std::size_t>(path.numImages()));
+    source_path_images_.reserve(static_cast<std::size_t>(path.numImages()));
     for (int i = 0; i < path.numImages(); ++i) {
-        source_path_positions_.push_back(path.image(i).positions);
+        source_path_images_.push_back(path.image(i));
     }
     source_image_ = source;
     source_perpendicular_force_ = std::move(source_force);
@@ -2239,7 +2238,7 @@ void AdjacentMepRecoveryState::clear() noexcept
     force_tol_ = 0.0;
     source_residual_ = std::numeric_limits<double>::quiet_NaN();
     ci_position_.resize(0);
-    source_path_positions_.clear();
+    source_path_images_.clear();
     source_image_ = Image{};
     source_perpendicular_force_.resize(0);
     pending_trial_position_.resize(0);
@@ -2306,22 +2305,18 @@ bool AdjacentMepRecoveryState::restoreSource(NEBPath& path) const
 {
     if (target_idx_ <= 0 || target_idx_ >= path.numImages() - 1 ||
         source_image_.positions.size() == 0 ||
-        source_path_positions_.size() !=
+        source_path_images_.size() !=
             static_cast<std::size_t>(path.numImages())) {
         return false;
     }
     for (int i = 0; i < path.numImages(); ++i) {
-        if (source_path_positions_[static_cast<std::size_t>(i)].size() !=
+        if (source_path_images_[static_cast<std::size_t>(i)].positions.size() !=
             path.image(i).positions.size()) {
             return false;
         }
     }
     for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).positions =
-            source_path_positions_[static_cast<std::size_t>(i)];
-        if (i > 0 && i < path.numImages() - 1 && i != target_idx_) {
-            path.image(i).evaluated = false;
-        }
+        path.image(i) = source_path_images_[static_cast<std::size_t>(i)];
     }
     Image& target = path.image(target_idx_);
     target.positions = source_image_.positions;

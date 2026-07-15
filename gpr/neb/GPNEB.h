@@ -1262,7 +1262,7 @@ private:
     double force_tol_ = 0.0;
     double source_residual_ = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd ci_position_;
-    std::vector<Eigen::VectorXd> source_path_positions_;
+    std::vector<Image> source_path_images_;
     Image source_image_;
     Eigen::VectorXd source_perpendicular_force_;
     Eigen::VectorXd pending_trial_position_;
