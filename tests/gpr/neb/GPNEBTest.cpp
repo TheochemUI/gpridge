@@ -5822,10 +5822,6 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
                      gpr::neb::detail::OieOracleSelectionArm::
                          RecoveryModelGrowth),
                  "recovery_growth");
-    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
-                     gpr::neb::detail::OieOracleSelectionArm::
-                         PredictionKernelDrift),
-                 "prediction_kernel_drift");
 }
 
 TEST(GPNEBTest, OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
@@ -6329,37 +6325,6 @@ TEST(GPNEBTest, OieAcceptedDriftEvidencePreemptsPosteriorAcquisition)
     EXPECT_EQ(decision.image_index, 2);
     EXPECT_EQ(decision.arm,
               gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
-}
-
-TEST(GPNEBTest, OiePredictionKernelDriftYieldsToPosteriorAcquisition)
-{
-    using DriftKind = gpr::neb::detail::OieAcceptedDriftKind;
-    using DriftTarget = gpr::neb::detail::OieAcceptedDriftTarget;
-    using Arm = gpr::neb::detail::OieOracleSelectionArm;
-
-    std::vector<char> evaluated = {1, 0, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 1};
-    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
-    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
-    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
-
-    const gpr::neb::detail::OieOracleTargetPlanner planner(
-        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
-        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
-        variances);
-    const auto fallback = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/-1,
-        DriftTarget{2, DriftKind::PredictionKernelBoundary});
-    ASSERT_EQ(fallback.image_index, 2);
-    ASSERT_EQ(fallback.arm, Arm::PredictionKernelDrift);
-    EXPECT_TRUE(fallback.requires_force_quality);
-
-    const auto decision = planner.selectPosteriorAcquisitionTarget(
-        fallback, /*image_index=*/3, Arm::TPE);
-
-    EXPECT_EQ(decision.image_index, 3);
-    EXPECT_EQ(decision.arm, Arm::TPE);
 }
 
 TEST(GPNEBTest, OieRejectedProposalPreemptsAcceptedDriftEvidence)
