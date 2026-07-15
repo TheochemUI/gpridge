@@ -706,27 +706,10 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
         *config.oracle_force_noise_rms > 0.0) {
         noise_floor = *config.oracle_force_noise_rms;
     }
-    const double* energy_noise_rms = oracleEnergyNoiseRmsPtr(config);
-    if (energy_noise_rms && std::isfinite(*energy_noise_rms) &&
-        *energy_noise_rms > 0.0) {
-        // conv_tol is a force (eV/A); the oracle noise is an energy RMS
-        // (eV). The force resolvable from energies known to sigma_E over
-        // displacements of the band's step scale is sigma_E / L, with L
-        // the L-BFGS step cap -- the characteristic displacement of the
-        // dynamics. Flooring a force with a raw energy assumes L = 1 A.
-        const double l_char = (std::isfinite(config.lbfgs_max_move) &&
-                               config.lbfgs_max_move > 0.0)
-                                  ? config.lbfgs_max_move
-                                  : 1.0;
-        const double force_floor = *energy_noise_rms / l_char;
-        if (std::isfinite(force_floor) && force_floor > noise_floor) {
-            noise_floor = force_floor;
-        }
-    }
-    // The requested force criterion and the oracle RMS are independent
-    // resolution scales. Their Gaussian convolution is a quadrature smear,
-    // while force- and energy-derived oracle streams are alternate estimates
-    // of the same PES floor and therefore contribute through their maximum.
+    // The requested force criterion and force RMS are independent resolution
+    // scales, so their Gaussian convolution is a quadrature smear. Energy RMS
+    // remains in the likelihood covariance and is not converted with a
+    // numerical optimizer displacement.
     return noise_floor > 0.0 ? std::hypot(requested_tol, noise_floor)
                              : requested_tol;
 }
