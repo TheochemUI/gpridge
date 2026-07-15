@@ -4937,7 +4937,7 @@ TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
     config.conv_tol = 0.05;
     config.climbing_image_converged_only = true;
     double noise = 1.0;
-    config.oracle_noise_rms = &noise;
+    config.oracle_force_noise_rms = &noise;
 
     EXPECT_FALSE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
         config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
@@ -4954,7 +4954,7 @@ TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
     config.conv_tol = 0.05;
     config.climbing_image_converged_only = true;
     double noise = 1.0;
-    config.oracle_noise_rms = &noise;
+    config.oracle_force_noise_rms = &noise;
 
     EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
         config, path, /*ci_active=*/true, /*convergence_force=*/0.03));
@@ -4975,7 +4975,7 @@ TEST(GPNEBTest, ModelNoiseOuterConvergenceAcceptsTrueSaddleCertificate)
     config.conv_tol = 0.05;
     config.climbing_image_converged_only = true;
     double noise = 1.0;
-    config.oracle_noise_rms = &noise;
+    config.oracle_force_noise_rms = &noise;
 
     EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
         config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
