@@ -312,6 +312,14 @@ struct MmfPosteriorActionFingerprint {
     const MmfPosteriorActionFingerprint& action_now,
     const MmfPosteriorActionFingerprint& action_at_last_reject);
 
+[[nodiscard]] double posteriorMmfForceResolution(
+    const gpr::Coord& force_variance, double force_tolerance,
+    double posterior_kappa);
+
+[[nodiscard]] bool posteriorMmfOracleRequired(
+    double energy_variance, const gpr::Coord& force_variance,
+    double force_tolerance, double energy_variance_threshold);
+
 /// Advance when the model lease MMF would consume differs from the rejected
 /// lease snapshot; refresh_snapshot is reserved for a multi-stage policy.
 [[nodiscard]] MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
