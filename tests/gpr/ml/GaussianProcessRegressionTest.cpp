@@ -898,6 +898,30 @@ TEST_F(GaussianProcessRegressionTest, setHyperparametersAcceptsEmptyObservation)
         std::isfinite(this->getConstantCovarianceFunction().getConstSigma2()));
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       TrainingEntryPointsRejectIncompleteJointObservations)
+{
+    gpr::Observation missing_gradient;
+    missing_gradient.R = gpr::EigenMatrix::Zero(1, 6);
+    missing_gradient.E = gpr::FieldMatrixd::Zero(1, 1);
+
+    EXPECT_THROW(this->setHyperparameters(missing_gradient, conf_info),
+                 std::invalid_argument);
+    EXPECT_THROW(this->optimize(missing_gradient), std::invalid_argument);
+    EXPECT_THROW(this->updateModelWithFullData(missing_gradient),
+                 std::invalid_argument);
+
+    gpr::Observation missing_energy;
+    missing_energy.R = gpr::EigenMatrix::Zero(1, 6);
+    missing_energy.G = gpr::FieldMatrixd::Zero(1, 6);
+
+    EXPECT_THROW(this->setHyperparameters(missing_energy, conf_info),
+                 std::invalid_argument);
+    EXPECT_THROW(this->optimize(missing_energy), std::invalid_argument);
+    EXPECT_THROW(this->updateModelWithFullData(missing_energy),
+                 std::invalid_argument);
+}
+
 TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
 {
     gpr::InputParameters params;
