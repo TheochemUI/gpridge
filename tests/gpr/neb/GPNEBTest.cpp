@@ -12290,10 +12290,10 @@ TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
         atoms_config, /*max_displacement=*/0.5));
 }
 
-// Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
-// instead of the 1.0 placeholder. Stub variance is a spike at the middle
-// image; under MaxVariance the first acquisition call should hit that image.
-TEST(GPNEBTest, OIEUsesVarianceEstimator)
+// Verifies that the OIE loop consumes a caller-supplied joint observation
+// variance. Gradient variance peaks at the middle image while energy variance
+// peaks elsewhere; MaxVariance must use the complete observation.
+TEST(GPNEBTest, OIEUsesJointObservationVarianceEstimator)
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -12314,11 +12314,17 @@ TEST(GPNEBTest, OIEUsesVarianceEstimator)
         return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
     };
 
-    auto stub_variance = [&](const Eigen::VectorXd& x) -> double {
+    auto stub_variance = [&](const Eigen::VectorXd& x) {
         const double t =
             static_cast<double>(target_idx + 1) / (n_intermediate + 1);
         Eigen::VectorXd target = min1 + t * (min2 - min1);
-        return (x - target).norm() < 1e-6 ? 10.0 : 0.0;
+        gpr::neb::ObservationVariance variance;
+        variance.energy = x(0) < target(0) ? 10.0 : 0.0;
+        variance.gradient = Eigen::VectorXd::Zero(x.size());
+        if ((x - target).norm() < 1e-6) {
+            variance.gradient.setConstant(20.0);
+        }
+        return variance;
     };
 
     gpr::neb::GPNEBConfig cfg;
@@ -12330,7 +12336,7 @@ TEST(GPNEBTest, OIEUsesVarianceEstimator)
     cfg.acquisition = gpr::neb::AcquisitionType::MaxVariance;
     cfg.climbing_image = false;
     cfg.verbose = false;
-    cfg.variance_estimator = stub_variance;
+    cfg.observation_variance_estimator = stub_variance;
 
     auto result =
         gpr::neb::gpNEB(recording_oracle, min1, min2, n_intermediate, cfg);
