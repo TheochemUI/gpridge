@@ -1196,6 +1196,10 @@ TEST_F(GaussianProcessRegressionTest,
     this->updateModelWithFullData(observation);
 
     ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_EQ(this->getL().rows(), 0);
+    ASSERT_EQ(this->hssvdBasisObservationCountForTesting(),
+              observation.R.rows() * (observation.R.cols() + 1));
+    ASSERT_TRUE(this->hssvdDualAlphaKPreparedForTesting());
     ASSERT_DOUBLE_EQ(this->getSigma2(), physical_likelihood_sigma2);
     ASSERT_DOUBLE_EQ(this->getLikGaussian().getSigma2(),
                      training_likelihood_sigma2);
