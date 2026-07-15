@@ -232,6 +232,14 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& signature, double sv_abs_tol)
 {
+    // The rank-block update rotates the retained dense basis on the CPU. A
+    // single-process CUDA eigensolver makes an exact full-kernel factorization
+    // cheaper because its eigenvectors are already the final observation
+    // basis. CPU and distributed runs retain the append update.
+    if (!detail::useRankBlockKernelAppend(
+            detail::gpuFullKernelEigensolverAvailable())) {
+        return false;
+    }
     if (!hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
         !hssvd_append_state_valid_ || x.rows() <= hssvd_append_x_.rows() ||
         x.rows() != x_ind.rows() || x.cols() != hssvd_append_x_.cols() ||
