@@ -624,6 +624,7 @@ MMFRunResult continueImmediateOciRecovery(
     bool exhausted_recovery_reject_applies,
     bool current_chain_certificate,
     bool current_saddle_stencil_certificate, bool rejected_seed_replay,
+    bool rejected_seed_position_matches,
     bool ci_posterior_confident, bool ci_is_energy_maximum);
 
 /// Active MMF recovery owns the climbing-image geometry while it has an
@@ -905,7 +906,8 @@ public:
                        bool oie_acquisition_quiet = false,
                        bool rejected_seed_replay = false,
                        bool current_chain_certificate = false,
-                       bool current_saddle_stencil_certificate = false) const;
+                       bool current_saddle_stencil_certificate = false,
+                       bool rejected_seed_position_matches = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
