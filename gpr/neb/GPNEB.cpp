@@ -699,14 +699,14 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
     double best_unobserved_deficit = 1.0;
     for (std::size_t i = 1; i + 1 < per_image_variance.size(); ++i) {
         const ObservationVariance& variance = per_image_variance[i];
+        const bool observed = i < image_observed_current.size() &&
+                              image_observed_current[i] != 0;
         const double energy_variance =
             sanitizePosteriorVariance(variance.energy);
         const double energy_ratio =
             assess_energy ? energy_variance / energy_variance_threshold : 0.0;
         readiness.max_energy_ratio =
             std::max(readiness.max_energy_ratio, energy_ratio);
-        readiness.energy_resolved =
-            readiness.energy_resolved && energy_ratio <= 1.0;
 
         const double force_variance =
             observationGradientVarianceTrace(variance);
@@ -719,14 +719,19 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
                                        : 0.0;
         readiness.max_force_ratio =
             std::max(readiness.max_force_ratio, force_ratio);
-        readiness.force_resolved =
-            readiness.force_resolved && force_ratio <= 1.0;
 
         const double deficit = std::max(energy_ratio, force_ratio);
         readiness.per_image_deficit[i] = deficit;
-        const bool observed = i < image_observed_current.size() &&
-                              image_observed_current[i] != 0;
-        if (!observed && deficit > best_unobserved_deficit) {
+        // Joint training rows exhaust local information. Residual variance on
+        // those rows (LOO calibration, dual prior remainder) is diagnostic
+        // only: it must not block readiness or re-select the same geometry.
+        if (observed) continue;
+
+        readiness.energy_resolved =
+            readiness.energy_resolved && energy_ratio <= 1.0;
+        readiness.force_resolved =
+            readiness.force_resolved && force_ratio <= 1.0;
+        if (deficit > best_unobserved_deficit) {
             best_unobserved_deficit = deficit;
             readiness.acquisition_image = static_cast<int>(i);
         }
@@ -3396,9 +3401,11 @@ bool shouldPreemptOieInnerForPosteriorAction(
 bool shouldSkipOieInnerForUnresolvedForcePosterior(
     bool force_resolved, int current_band_acquisition_image) noexcept
 {
-    // When acquisition_image > 0 the pending-acquisition path already skips.
-    // The remaining case is an unresolved force posterior with every current
-    // image observed; inner relaxation must not use that uncertified field.
+    // When acquisition_image > 0 the pending-acquisition path already skips
+    // for a joint current-chain row. Assess only leaves force_resolved false
+    // when an unobserved interior still exceeds the joint ceiling; if that
+    // target is missing, skip so the planner can still route PS-BAX / recovery
+    // without deterministic GP motion on an uncertified field.
     return !force_resolved && current_band_acquisition_image <= 0;
 }
 
@@ -7577,19 +7584,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldPreemptOieInnerForPosteriorAction(
                     config.acquisition, ci_active,
                     pre_inner_psbax_action->target);
-            const bool force_posterior_unresolved =
-                pre_inner_readiness.has_value() &&
-                !pre_inner_readiness->force_resolved;
+            const bool force_posterior_resolved =
+                !pre_inner_readiness.has_value() ||
+                pre_inner_readiness->force_resolved;
+            const bool force_posterior_unresolved = !force_posterior_resolved;
             const bool skip_inner_for_force_uncertainty =
                 detail::shouldSkipOieInnerForUnresolvedForcePosterior(
-                    !force_posterior_unresolved, current_band_acquisition_image);
+                    force_posterior_resolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
                     current_band_acquisition_image,
                     force_posterior_unresolved) ||
-                adjacent_mep_trial_pending || preempt_inner_for_psbax;
+                adjacent_mep_trial_pending || preempt_inner_for_psbax ||
+                skip_inner_for_force_uncertainty;
             // Closed-form maximal certified step for the per-step trust
             // gate below: min over interior images of TrustRadius::
             // certifiedLineStep(from_image, to_image, trust_threshold),
