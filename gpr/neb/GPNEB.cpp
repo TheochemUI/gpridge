@@ -435,9 +435,11 @@ bool oieLocalRecoveryOwnsReplaceableWork(
 }
 
 bool oieLocalRecoverySuppressesReplaceableWork(
-    bool local_recovery_owns_replaceable_work)
+    bool local_recovery_owns_replaceable_work,
+    bool allow_replaceable_acquisition)
 {
-    return local_recovery_owns_replaceable_work;
+    return local_recovery_owns_replaceable_work &&
+           !allow_replaceable_acquisition;
 }
 
 bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required)
@@ -3700,7 +3702,7 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_observed_current,
     const std::vector<char>& image_posterior_certified_current,
     const std::vector<double>& per_image_var, double acquisition_noise_floor,
-    int local_recovery_image)
+    int local_recovery_image, bool allow_replaceable_acquisition)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -3710,7 +3712,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       image_posterior_certified_current_(image_posterior_certified_current),
       per_image_var_(per_image_var),
       acquisition_noise_floor_(acquisition_noise_floor),
-      local_recovery_image_(local_recovery_image)
+      local_recovery_image_(local_recovery_image),
+      allow_replaceable_acquisition_(allow_replaceable_acquisition)
 {
 }
 
@@ -3859,7 +3862,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     if (oieLocalRecoverySuppressesReplaceableWork(
             oieLocalRecoveryOwnsReplaceableWork(
                 n_images_, local_recovery_image_, image_evaluated_,
-                image_observed_current_))) {
+                image_observed_current_),
+            allow_replaceable_acquisition_)) {
         return decision(-1, OieOracleSelectionArm::None);
     }
 
@@ -8186,7 +8190,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     image_observed_current);
             const bool local_recovery_suppresses_replaceable_work =
                 detail::oieLocalRecoverySuppressesReplaceableWork(
-                    local_recovery_owns_replaceable_work);
+                    local_recovery_owns_replaceable_work,
+                    fixed_image_lease.allow_replaceable_acquisition);
             const bool local_recovery_acquisition_hold =
                 local_recovery_suppresses_replaceable_work;
             const detail::OieOracleTargetPlanner oracle_target_planner(
@@ -8194,7 +8199,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 std::max(0.0, gp.getSigma2()),
-                local_recovery_image);
+                local_recovery_image,
+                fixed_image_lease.allow_replaceable_acquisition);
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     rejected_proposal_acquisition, variance_exceeded,
@@ -8401,6 +8407,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << local_recovery_owns_replaceable_work
                               << " recovery_suppresses="
                               << local_recovery_suppresses_replaceable_work
+                              << " recovery_allows_replaceable="
+                              << fixed_image_lease.allow_replaceable_acquisition
                               << " recovery_growth="
                               << fixed_image_lease.model_growth_required
                               << " recovery_image=" << local_recovery_image

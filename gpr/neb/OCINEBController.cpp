@@ -1323,7 +1323,10 @@ OieFixedImageLease makeOieRecoveryFixedImageLease(
     const bool model_growth_required = shouldRequestOieRecoveryModelGrowth(
         force_improving_recovery_active, trusted_recovery_active,
         rejected_recovery_seed, info_gate);
-    return {ci_image_idx, model_growth_required, model_growth_required};
+    const bool allow_replaceable_acquisition =
+        info_gate == MmfInformationGate::AwaitingActionChange;
+    return {ci_image_idx, model_growth_required, model_growth_required,
+            allow_replaceable_acquisition};
 }
 
 bool isOieRecoveryOwnerModelGrowthReady(

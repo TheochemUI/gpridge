@@ -210,6 +210,9 @@ struct OieFixedImageLease {
     int image_index = -1;
     bool retain_climbing_marker = false;
     bool model_growth_required = false;
+    /// Keep the leased geometry fixed while ordinary posterior acquisition
+    /// gathers information that can change a certified MMF action.
+    bool allow_replaceable_acquisition = false;
 };
 
 /**
@@ -710,7 +713,8 @@ namespace detail {
     const std::vector<char>& image_observed_current);
 
 [[nodiscard]] bool oieLocalRecoverySuppressesReplaceableWork(
-    bool local_recovery_owns_replaceable_work);
+    bool local_recovery_owns_replaceable_work,
+    bool allow_replaceable_acquisition = false);
 
 [[nodiscard]] bool shouldAcquireOieOwnerModelGrowth(
     bool model_growth_required);
@@ -1516,8 +1520,10 @@ public:
     /// skip it; certificate arms are unaffected. Non-positive
     /// disables the floor.
     /// ~local_recovery_image~ identifies an active fixed-image MMF lease.
-    /// Replaceable posterior arms yield to that lease once it has current true
-    /// data; certificate and rejected-proposal arms retain priority.
+    /// Replaceable posterior arms yield to an exclusive lease once it has
+    /// current true data; certificate and rejected-proposal arms retain
+    /// priority. An action-wait lease keeps the geometry fixed but allows
+    /// replaceable acquisition to alter the certified dimer action.
     OieOracleTargetPlanner(
         int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
         const std::vector<char>& image_evaluated,
@@ -1525,7 +1531,8 @@ public:
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0,
-        int local_recovery_image = -1);
+        int local_recovery_image = -1,
+        bool allow_replaceable_acquisition = false);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -1562,6 +1569,7 @@ private:
     const std::vector<double>& per_image_var_;
     double acquisition_noise_floor_ = 0.0;
     int local_recovery_image_ = -1;
+    bool allow_replaceable_acquisition_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 
