@@ -689,7 +689,7 @@ MMFRunResult continueImmediateOciRecovery(
 [[nodiscard]] OieFixedImageLease makeOieRecoveryFixedImageLease(
     int ci_image_idx, bool force_improving_recovery_active,
     bool trusted_recovery_active, bool rejected_recovery_seed,
-    MmfInformationGate info_gate);
+    MmfInformationGate info_gate, bool recovery_retry_blocked = false);
 
 /// An exhausted MMF selection anchors its matching rejected saddle while OIE
 /// gathers posterior information from the rest of the band.
