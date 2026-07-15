@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <numeric>
 
 #include "../managers/io/FileManager.h"
 #include "Enums.h"
@@ -29,6 +30,7 @@
 #include "dimer/Dimer.h"
 #include "linalg/RayleighRitz.h"
 #include "ml/GaussianProcessRegression.h"
+#include "ml/ObservationAcquisition.h"
 #include "ml/TrustRadius.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -52,11 +54,6 @@ double finiteAbsOrInf(const double value)
 {
     if (!std::isfinite(value)) return std::numeric_limits<double>::infinity();
     return std::abs(value);
-}
-
-double positiveFiniteOrZero(const double value)
-{
-    return (value > 0.0 && std::isfinite(value)) ? value : 0.0;
 }
 
 double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
@@ -2211,32 +2208,29 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
 
     gpr::EigenMatrix K_post;
     try {
-        gpr_model->calculateChainPosteriorCovariance(chain_pos, K_post,
-                                                     allow_hssvd_local);
+        gpr_model->calculateObservationPosteriorCovariance(
+            chain_pos, K_post, allow_hssvd_local);
     } catch (...) {
         return false;
     }
-    if (K_post.rows() != chain_pos.rows() ||
-        K_post.cols() != chain_pos.rows()) {
+    const Eigen::Index observation_channels =
+        chain_pos.rows() * (chain_pos.cols() + 1);
+    if (K_post.rows() != observation_channels ||
+        K_post.cols() != observation_channels) {
         return false;
     }
 
     const Eigen::Index query_idx = chain_pos.rows() - 1;
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
-    const double denom = K_post(query_idx, query_idx) + sigma_n2;
-    if (!(denom > 0.0)) return false;
-    double sum_sq = 0.0;
-    for (Eigen::Index h = 0; h < query_idx; ++h) {
-        const double k_post_qh = K_post(query_idx, h);
-        sum_sq += k_post_qh * k_post_qh;
-    }
-    score = sum_sq / denom;
-    double chain_trace = 0.0;
-    for (Eigen::Index i = 0; i < query_idx; ++i) {
-        chain_trace += positiveFiniteOrZero(K_post(i, i));
-    }
-    if (!(chain_trace > 0.0) || !std::isfinite(score)) return false;
-    relative_gain = score / chain_trace;
+    std::vector<Eigen::Index> target_queries(
+        static_cast<std::size_t>(query_idx));
+    std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
+    const auto reduction = gpr::jointObservationVarianceReduction(
+        K_post, chain_pos.rows(), chain_pos.cols(), query_idx, target_queries,
+        sigma_n2);
+    if (!reduction || !(reduction->target_variance > 0.0)) return false;
+    score = reduction->variance_reduction;
+    relative_gain = score / reduction->target_variance;
     return std::isfinite(relative_gain);
 }
 

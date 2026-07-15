@@ -1170,7 +1170,7 @@ TEST_CASE(
 
     // "Reported variance" proxy: the LOO predictive variance 1/q_i at each
     // training row (exactly what the calibration factor multiplies at the
-    // GaussianProcessRegression call sites -- see calculateEnergyVarianceHssvd
+    // GaussianProcessRegression variance call sites use this affine result.
     // in gpr/ml/gp/Decompose.cpp). Independent of y (vanilla GP variance
     // never depends on the targets), so it is the SAME baseline in both
     // SECTIONs below.
