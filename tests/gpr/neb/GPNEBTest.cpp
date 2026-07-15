@@ -5983,6 +5983,34 @@ TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)
                             [](char active) { return active != 0; }));
 }
 
+TEST(GPNEBTest, OieRecoveryStencilCommitSurvivesLeaseHandoff)
+{
+    auto path = makeHarmonicBand(4);
+    gpr::neb::OieFixedImageLease lease;
+    lease.image_index = 2;
+    lease.model_growth_required = true;
+
+    gpr::neb::detail::OieRecoveryStencilAnchor anchor;
+    ASSERT_TRUE(anchor.update(path, lease));
+
+    path.image(2).positions.array() += 0.05;
+    const Eigen::VectorXd committed_positions = path.image(2).positions;
+    ASSERT_TRUE(anchor.reanchor(path, lease));
+
+    path.image(2).positions.array() -= 0.2;
+    lease.model_growth_required = false;
+    ASSERT_TRUE(anchor.update(path, lease));
+    EXPECT_TRUE(anchor.active());
+    ASSERT_TRUE(anchor.restore(path));
+    EXPECT_TRUE(path.image(2).positions.isApprox(committed_positions));
+    EXPECT_FALSE(anchor.active());
+
+    path.image(2).positions.array() += 0.1;
+    const Eigen::VectorXd released_positions = path.image(2).positions;
+    EXPECT_FALSE(anchor.restore(path));
+    EXPECT_TRUE(path.image(2).positions.isApprox(released_positions));
+}
+
 TEST(GPNEBTest, OieRecoveryGrowthTrialCommitsExactForceImprovement)
 {
     auto path = makeHarmonicBand(3);
