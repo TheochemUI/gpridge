@@ -9376,6 +9376,46 @@ TEST(OCINEBControllerTest,
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
 }
 
+TEST(OCINEBControllerTest,
+     PosteriorActionResolutionTracksLiveForceVariance)
+{
+    gpr::Coord force_variance(1, 2);
+    force_variance << 0.04, 0.01;
+
+    EXPECT_NEAR(gpr::neb::detail::posteriorMmfForceResolution(
+                    force_variance, /*force_tolerance=*/0.1,
+                    /*posterior_kappa=*/2.0),
+                0.4, 1e-12);
+
+    force_variance << 0.0004, 0.0001;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::posteriorMmfForceResolution(
+                         force_variance, /*force_tolerance=*/0.1,
+                         /*posterior_kappa=*/2.0),
+                     0.1);
+}
+
+TEST(OCINEBControllerTest,
+     PosteriorActionOracleDecisionMatchesDimerVarianceGate)
+{
+    gpr::Coord force_variance(1, 2);
+    force_variance << 0.0004, 0.0001;
+
+    EXPECT_FALSE(gpr::neb::detail::posteriorMmfOracleRequired(
+        /*energy_variance=*/0.01, force_variance,
+        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
+    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
+        /*energy_variance=*/0.02, force_variance,
+        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
+
+    force_variance(0, 0) = 0.01;
+    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
+        /*energy_variance=*/0.01, force_variance,
+        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.02));
+    EXPECT_TRUE(gpr::neb::detail::posteriorMmfOracleRequired(
+        /*energy_variance=*/0.0, force_variance,
+        /*force_tolerance=*/0.1, /*energy_variance_threshold=*/0.0));
+}
+
 TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
 {
     using Session = gpr::neb::ActiveLearningSession;
