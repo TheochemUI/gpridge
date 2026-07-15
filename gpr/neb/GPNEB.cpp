@@ -6092,7 +6092,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_reparam_source_signature.resize(0);
                 }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
-            if (adjacent_mep_recovery.hasPendingTrial()) {
+            if (adjacent_mep_recovery.targetImage() > 0) {
                 (void)adjacent_mep_recovery.restoreSource(path);
             }
             if (!pending_fixed_point_candidate_positions.empty()) {
