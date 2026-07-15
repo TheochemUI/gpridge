@@ -1357,6 +1357,20 @@ OieFixedImageLease makeOieExhaustedRecoveryFixedImageLease(
             /*allow_replaceable_acquisition=*/true};
 }
 
+OieFixedImageLease makeOieExhaustedRecoveryEvidenceLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image, int candidate_image)
+{
+    OieFixedImageLease lease = makeOieExhaustedRecoveryFixedImageLease(
+        ci_image_idx, exhausted_recovery_reject_active,
+        reject_climbing_image);
+    if (lease.image_index > 0 && candidate_image == lease.image_index) {
+        lease.model_growth_required = true;
+        lease.allow_replaceable_acquisition = false;
+    }
+    return lease;
+}
+
 bool isOieRecoveryOwnerModelGrowthReady(
     bool model_growth_requested,
     const MmfSurrogateFingerprint& surrogate_now,
@@ -1376,6 +1390,20 @@ bool isOieRecoveryModelGrowthCertified(
            recovery_model_growth_ready && current_chain_certificate &&
            current_saddle_stencil_certificate &&
            recovery_owner_is_energy_maximum;
+}
+
+bool isOieExhaustedRecoveryModelGrowthCertified(
+    int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum, bool rejected_seed_replay)
+{
+    return !rejected_seed_replay && isOieRecoveryModelGrowthCertified(
+                                        recovery_owner_image, retry_image,
+                                        recovery_model_growth_ready,
+                                        current_chain_certificate,
+                                        current_saddle_stencil_certificate,
+                                        recovery_owner_is_energy_maximum);
 }
 
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
@@ -3789,10 +3817,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return recovery_lease;
             }
             const OieFixedImageLease exhausted_recovery_lease =
-                detail::makeOieExhaustedRecoveryFixedImageLease(
+                detail::makeOieExhaustedRecoveryEvidenceLease(
                     ci_image_idx,
                     diagnostics.exhausted_recovery_reject_active,
-                    diagnostics.mmf_reject_climbing_image);
+                    diagnostics.mmf_reject_climbing_image,
+                    path.highestEnergyImageIndexPreferring(ci_image_idx));
             if (exhausted_recovery_lease.image_index > 0) {
                 return exhausted_recovery_lease;
             }
@@ -3858,11 +3887,29 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const std::size_t ntrain_now =
                 static_cast<std::size_t>(sess.training_obs.R.rows());
             const auto diagnostics_before_growth = controller->diagnostics();
-            const int recovery_owner = detail::activeOieRecoveryOwnerImage(
+            const bool active_recovery =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active);
+            const bool exhausted_recovery_applies =
+                detail::exhaustedRecoveryRejectAppliesToCi(
+                    diagnostics_before_growth
+                        .exhausted_recovery_reject_active,
+                    diagnostics_before_growth.mmf_reject_climbing_image,
+                    ci_image_idx);
+            const int active_recovery_owner =
+                detail::activeOieRecoveryOwnerImage(
                 diagnostics_before_growth.recovery_owner_image,
                 ci_image_idx,
                 diagnostics_before_growth.force_improving_recovery_active,
                 diagnostics_before_growth.trusted_recovery_active);
+            const int recovery_owner =
+                active_recovery_owner > 0
+                    ? active_recovery_owner
+                    : exhausted_recovery_applies ? ci_image_idx : -1;
+            const int candidate_image =
+                path.highestEnergyImageIndexPreferring(ci_image_idx);
             const int recovery_model_image =
                 recovery_owner > 0 ? recovery_owner : ci_image_idx;
             const detail::MmfSurrogateFingerprint mmf_surrogate_now =
@@ -3880,23 +3927,22 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 mmf_action_now = controller->previewMmfAction(
                     sess, path, ci_image_idx, neb_config);
             }
-            const bool active_recovery =
-                detail::activeMmfRecoveryOwnsClimbingImage(
-                    diagnostics_before_growth
-                        .force_improving_recovery_active,
-                    diagnostics_before_growth.trusted_recovery_active);
             const bool rejected_seed_replay =
                 controller->rejectedMmfSeedReplay(
                     path.image(ci_image_idx).positions,
                     mmf_action_now,
                     static_cast<long>(ci_image_idx), &sess.atoms_config);
+            const bool exhausted_owner_model_growth_requested =
+                exhausted_recovery_applies &&
+                candidate_image == recovery_owner;
             const bool recovery_model_growth_requested =
                 detail::shouldRequestOieRecoveryModelGrowth(
                     diagnostics_before_growth
                         .force_improving_recovery_active,
                     diagnostics_before_growth.trusted_recovery_active,
                     rejected_seed_replay,
-                    diagnostics_before_growth.info_gate);
+                    diagnostics_before_growth.info_gate) ||
+                exhausted_owner_model_growth_requested;
             const bool recovery_model_growth_ready =
                 detail::isOieRecoveryOwnerModelGrowthReady(
                     recovery_model_growth_requested,
@@ -3929,8 +3975,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
-            const int candidate_image =
-                path.highestEnergyImageIndexPreferring(ci_image_idx);
             const bool candidate_posterior_confident =
                 candidate_image > 0 &&
                 detail::ciPosteriorConfident(path, candidate_image,
@@ -4053,12 +4097,23 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return;
             }
             controller->noteMmfActionChange(std::move(mmf_action_now));
-            const bool certified_recovery_model_growth =
-                detail::isOieRecoveryModelGrowthCertified(
+            const bool certified_active_recovery_model_growth =
+                active_recovery && detail::isOieRecoveryModelGrowthCertified(
+                                       recovery_owner, ci_image_idx,
+                                       recovery_model_growth_ready,
+                                       current_chain_certificate,
+                                       current_saddle_stencil_certificate,
+                                       ci_is_energy_max);
+            const bool certified_exhausted_recovery_model_growth =
+                exhausted_owner_model_growth_requested &&
+                detail::isOieExhaustedRecoveryModelGrowthCertified(
                     recovery_owner, ci_image_idx,
                     recovery_model_growth_ready, current_chain_certificate,
-                    current_saddle_stencil_certificate,
-                    ci_is_energy_max);
+                    current_saddle_stencil_certificate, ci_is_energy_max,
+                    rejected_seed_replay);
+            const bool certified_recovery_model_growth =
+                certified_active_recovery_model_growth ||
+                certified_exhausted_recovery_model_growth;
             const bool transition_focal_handoff =
                 detail::isOracleTransitionFocalHandoff(
                     neb_config.oracle_transition_focal_image, ci_image_idx,
