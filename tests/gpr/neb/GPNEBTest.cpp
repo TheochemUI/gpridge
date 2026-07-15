@@ -1680,7 +1680,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     path.image(1).evaluated = true;
     path.image(2).evaluated = true;
     path.image(3).evaluated = true;
-    const auto force_unresolved =
+    const auto force_uncertain =
         gpr::neb::detail::updateOieClimbingImageActivation(
             cfg, path, /*ci_active=*/false, /*outer=*/0,
             /*current_true_force=*/0.4, /*f0=*/5.0,
@@ -1689,7 +1689,8 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
             /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1,
             /*force_posterior_resolved=*/false);
-    EXPECT_FALSE(force_unresolved.ci_active);
+    EXPECT_TRUE(force_uncertain.ci_active);
+    EXPECT_EQ(force_uncertain.ci_idx, 2);
 
     const auto certified_triplet =
         gpr::neb::detail::updateOieClimbingImageActivation(
