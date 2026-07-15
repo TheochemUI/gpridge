@@ -5449,7 +5449,7 @@ TEST(GPNEBTest, ResolvedPsBaxActionBypassesDeterministicInnerRelaxation)
         gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
         /*band_posterior_resolved=*/true, no_action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::MAXVAR, /*ci_active=*/true,
+        gpr::neb::AcquisitionType::MaxVariance, /*ci_active=*/true,
         /*band_posterior_resolved=*/true, action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
         gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
