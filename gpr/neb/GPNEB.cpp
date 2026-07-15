@@ -4695,10 +4695,20 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     }
     geodesic.min_distance_ratio_limit = config.trust_ratio_at_limit;
 
-    NEBBandObjective objective(candidate, [&candidate]() {
-        candidate.computeNEBForces();
-        return true;
-    }, std::move(geodesic));
+    std::vector<char> active_images;
+    if (targeted) {
+        active_images.assign(static_cast<std::size_t>(candidate.numImages()),
+                             0);
+        active_images[static_cast<std::size_t>(selected_image)] = 1;
+    }
+    NEBBandObjective objective(
+        candidate,
+        [&candidate]() {
+            candidate.computeNEBForces();
+            return true;
+        },
+        std::move(geodesic), /*fixed_image_index=*/-1,
+        std::move(active_images));
     GlobalLBFGSOptimizer optimizer(options);
     if (!optimizer.step(objective, config.lbfgs_max_move)) return {};
 
