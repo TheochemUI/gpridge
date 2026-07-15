@@ -12500,6 +12500,31 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsFixedImageCoordinates)
         positions.segment(0, image_dof)));
 }
 
+TEST(GPNEBTest, OieInnerForceMeasureExcludesFixedImage)
+{
+    auto path = makeHarmonicBand(3);
+    const int fixed_image = 2;
+    path.image(fixed_image).gradient(1) = 9.0;
+    path.computeNEBForces();
+
+    double movable_max = 0.0;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == fixed_image) continue;
+        movable_max = std::max(movable_max, path.nebForce(i).norm());
+    }
+    ASSERT_GT(path.nebForce(fixed_image).norm(), movable_max);
+
+    const auto fixed_ci = gpr::neb::detail::measureOieRelaxableForces(
+        path, /*ci_image_idx=*/fixed_image, fixed_image);
+    EXPECT_DOUBLE_EQ(fixed_ci.max_force, movable_max);
+    EXPECT_DOUBLE_EQ(fixed_ci.climbing_force, movable_max);
+
+    const auto movable_ci = gpr::neb::detail::measureOieRelaxableForces(
+        path, /*ci_image_idx=*/1, fixed_image);
+    EXPECT_DOUBLE_EQ(movable_ci.max_force, movable_max);
+    EXPECT_DOUBLE_EQ(movable_ci.climbing_force, path.nebForce(1).norm());
+}
+
 TEST(GPNEBTest, NEBBandObjectiveMovesOnlyActiveRecoveryImage)
 {
     auto path = makeHarmonicBand(3);
