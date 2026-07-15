@@ -194,10 +194,14 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
-    const EigenMatrix& positions, EigenMatrix& K_post)
+    const EigenMatrix& positions, EigenMatrix& K_post,
+    const bool allow_hssvd_local)
 {
     const Eigen::Index n_query = positions.rows();
     const Eigen::Index dimensions = positions.cols();
+    hssvd_last_local_posterior_config_count_for_testing_ = 0;
+    hssvd_last_local_posterior_observation_count_for_testing_ = 0;
+    hssvd_last_local_posterior_condition_for_testing_ = 0.0;
     if (n_query <= 0 || dimensions <= 0) {
         K_post.resize(0, 0);
         return;
@@ -215,20 +219,28 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                              /*serial_per_rank=*/true);
 
     if (canUseHssvdVariance()) {
-        EigenMatrix cross_covariance;
-        if (!assembleHssvdDualFullCrossCovariance(
-                positions, cross_covariance, nullptr)) {
-            evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
-                                     query_indices, cross_covariance,
-                                     /*serial_per_rank=*/true);
-        }
-        const double total_sigma2 =
-            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
-        if (cross_covariance.rows() != hssvd_basis_.numObs() ||
-            cross_covariance.cols() != query_rows.rows() ||
-            !subtractStableBasisProjectedCovariance(
-                hssvd_basis_, cross_covariance, prior, total_sigma2, K_post)) {
-            K_post = prior;
+        const bool used_local =
+            allow_hssvd_local &&
+            calculateObservationPosteriorCovarianceHssvdLocal(
+                positions, query_rows, query_indices, prior, K_post);
+        if (!used_local) {
+            EigenMatrix cross_covariance;
+            if (!assembleHssvdDualFullCrossCovariance(
+                    positions, cross_covariance, nullptr)) {
+                evaluateCovarianceMatrix(R_matrix, query_rows, R_indices,
+                                         query_indices, cross_covariance,
+                                         /*serial_per_rank=*/true);
+            }
+            const double total_sigma2 =
+                (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
+                jitter_sigma2;
+            if (cross_covariance.rows() != hssvd_basis_.numObs() ||
+                cross_covariance.cols() != query_rows.rows() ||
+                !subtractStableBasisProjectedCovariance(
+                    hssvd_basis_, cross_covariance, prior, total_sigma2,
+                    K_post)) {
+                K_post = prior;
+            }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;
@@ -317,6 +329,55 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         }
     }
     K_post *= outputVarianceScaleSquared();
+}
+
+bool GaussianProcessRegression::
+    calculateObservationPosteriorCovarianceHssvdLocal(
+        const EigenMatrix& positions, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        EigenMatrix& K_post)
+{
+    const Eigen::Index n_query = positions.rows();
+    const Eigen::Index dimensions = positions.cols();
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
+        hssvd_local_posterior_active_set_size_ <= 0 || n_query <= 0 ||
+        dimensions <= 0 || hssvd_train_qtil_.rows() <= 0 ||
+        R_matrix.cols() != dimensions + 1) {
+        return false;
+    }
+
+    const std::vector<int> selected = selectHssvdLocalActiveSetForPositions(
+        positions, hssvd_local_posterior_active_set_size_);
+    if (selected.empty()) return false;
+
+    HssvdDualLocalModel local_model;
+    if (!buildHssvdDualLocalModelFromSelection(selected, local_model) ||
+        local_model.basis.rank() <= 0 ||
+        local_model.basis.numObs() != local_model.train_x.rows()) {
+        return false;
+    }
+
+    EigenMatrix cross_covariance;
+    evaluateCovarianceMatrix(local_model.train_x, query_rows,
+                             local_model.train_indices, query_indices,
+                             cross_covariance,
+                             /*serial_per_rank=*/true);
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    if (cross_covariance.rows() != local_model.basis.numObs() ||
+        cross_covariance.cols() != query_rows.rows() ||
+        !subtractStableBasisProjectedCovariance(
+            local_model.basis, cross_covariance, prior, total_sigma2, K_post)) {
+        return false;
+    }
+
+    hssvd_last_local_posterior_config_count_for_testing_ =
+        local_model.config_count;
+    hssvd_last_local_posterior_observation_count_for_testing_ =
+        local_model.observation_count;
+    hssvd_last_local_posterior_condition_for_testing_ =
+        local_model.condition_number;
+    return true;
 }
 
 void GaussianProcessRegression::calculateChainPosteriorCovariance(
