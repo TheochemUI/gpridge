@@ -220,6 +220,12 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
 
 #ifdef GPR_LINALG_SCALAPACK
     const Eigen::Index n_channels = query_rows.rows();
+    auto& distributed_state = linalg::DistributedState::instance();
+    const Eigen::Index tile_size = distributed_state.block_size();
+    const Eigen::Index n_padded =
+        tile_size > 0
+            ? ((n_channels + tile_size - 1) / tile_size) * tile_size
+            : n_channels;
     std::vector<Index_t> query_permutation(
         static_cast<std::size_t>(n_channels));
     for (Eigen::Index image = 0; image < n_query; ++image) {
@@ -231,11 +237,12 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         }
     }
 
-    EigenMatrix query_rows_permuted(query_rows.rows(), query_rows.cols());
-    Eigen::VectorXd query_indices_permuted(query_indices.size());
-    for (Eigen::Index row = 0; row < n_channels; ++row) {
+    EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
+    Eigen::VectorXd query_indices_permuted(n_padded);
+    for (Eigen::Index row = 0; row < n_padded; ++row) {
+        const Eigen::Index real_row = std::min(row, n_channels - 1);
         const Index_t source =
-            query_permutation[static_cast<std::size_t>(row)];
+            query_permutation[static_cast<std::size_t>(real_row)];
         query_rows_permuted.row(row) = query_rows.row(source);
         query_indices_permuted(row) = query_indices(source);
     }
@@ -253,7 +260,7 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         linalg::forward_solve_mat_bilinear_distributed(
             L, std::move(cross_covariance), descriptor,
             static_cast<int>(training_rows.rows()),
-            static_cast<int>(n_channels));
+            static_cast<int>(n_padded));
     evaluateCovarianceMatrix(query_rows_permuted, query_rows_permuted,
                              query_indices_permuted,
                              query_indices_permuted, prior,
