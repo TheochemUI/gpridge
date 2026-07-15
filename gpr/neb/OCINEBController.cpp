@@ -1203,11 +1203,13 @@ bool isRefreshedExhaustedRecoveryHandoff(
     bool exhausted_recovery_reject_applies,
     bool current_chain_certificate,
     bool current_saddle_stencil_certificate, bool rejected_seed_replay,
+    bool rejected_seed_position_matches,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
 {
     return exhausted_recovery_reject_applies &&
            current_chain_certificate &&
            current_saddle_stencil_certificate && !rejected_seed_replay &&
+           !rejected_seed_position_matches &&
            ci_posterior_confident && ci_is_energy_maximum;
 }
 
@@ -1992,7 +1994,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool oie_acquisition_quiet,
                                      bool rejected_seed_replay,
                                      bool current_chain_certificate,
-                                     bool current_saddle_stencil_certificate)
+                                     bool current_saddle_stencil_certificate,
+                                     bool rejected_seed_position_matches)
     const
 {
     (void)ntrain_now;  // gate advances from the leased-model fingerprint
@@ -2068,6 +2071,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::isRefreshedExhaustedRecoveryHandoff(
             exhausted_recovery_reject_applies, current_chain_certificate,
             current_saddle_stencil_certificate, rejected_seed_replay,
+            rejected_seed_replay || rejected_seed_position_matches,
             ci_posterior_confident, ci_is_energy_maximum);
     const bool stale_rejected_seed_handoff =
         !exhausted_recovery_reject_applies &&
@@ -4041,7 +4045,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     handoff_ci_is_energy_max, band_information_exhausted,
                     band_acquisition_quiet, rejected_seed_replay,
                     current_chain_certificate,
-                    current_saddle_stencil_certificate);
+                    current_saddle_stencil_certificate,
+                    rejected_position_matches);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
                     const auto diagnostics = controller->diagnostics();
@@ -4087,6 +4092,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.mmf_reject_climbing_image
                               << " rejected_seed="
                               << rejected_seed_replay
+                              << " rejected_position="
+                              << rejected_position_matches
                               << " current_cert="
                               << current_chain_certificate
                               << " local_stencil="
@@ -4171,6 +4178,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " reject_ci="
                           << diagnostics.mmf_reject_climbing_image
                           << " rejected_seed=" << rejected_seed_replay
+                          << " rejected_position="
+                          << rejected_position_matches
                           << " current_cert=" << current_chain_certificate
                           << " local_stencil="
                           << current_saddle_stencil_certificate
