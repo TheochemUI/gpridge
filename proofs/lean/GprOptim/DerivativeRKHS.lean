@@ -29,7 +29,7 @@ noncomputable section
 
 /-! ## Power Function with and without Derivatives
 
-  Value-channel GP at one training point x1:
+  Value-channel marginal of the joint GP at one training point x1:
     P_E^2(x) = k(x,x) - k(x,x1)^2 / k(x1,x1)
 
   Joint [E; G] GP at one training point x1 (1D):
@@ -95,9 +95,9 @@ theorem joint_variance_strict_lt
 
 /-! ## Information Content of Derivative Observations
 
-  Each energy observation gives 1 constraint on the GP.
-  Each d-dimensional gradient observation gives d constraints.
-  So one joint (E, G) observation at a point gives (1 + d) constraints.
+  The energy channel contributes 1 constraint to each observation.
+  The d-dimensional gradient channel contributes d constraints.
+  Every observation is joint (E, G), giving (1 + d) constraints.
 
   For a quadratic function in d dimensions (d*(d+1)/2 + d + 1 parameters),
   the minimum number of joint observations needed to determine it exactly:
