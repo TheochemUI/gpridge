@@ -689,11 +689,10 @@ namespace detail {
     const std::vector<char>& image_observed_current);
 
 [[nodiscard]] bool oieLocalRecoverySuppressesReplaceableWork(
-    bool local_recovery_owns_replaceable_work,
-    bool model_growth_required);
+    bool local_recovery_owns_replaceable_work);
 
 [[nodiscard]] bool shouldAcquireOieOwnerModelGrowth(
-    bool model_growth_required, bool dimer_use_global_gp);
+    bool model_growth_required);
 
 [[nodiscard]] int selectOieRecoveryCandidateCertificateImage(
     int n_images, int recovery_owner, bool model_growth_required,
@@ -1477,7 +1476,7 @@ public:
     /// yields a row the admission gate drops, so the exploration arms
     /// skip it; certificate arms are unaffected. Non-positive
     /// disables the floor.
-    /// ~local_recovery_image~ identifies a confident fixed-image MMF lease.
+    /// ~local_recovery_image~ identifies an active fixed-image MMF lease.
     /// Replaceable posterior arms yield to that lease once it has current true
     /// data; certificate and rejected-proposal arms retain priority.
     OieOracleTargetPlanner(
@@ -1487,8 +1486,7 @@ public:
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0,
-        int local_recovery_image = -1,
-        bool local_recovery_model_growth_required = false);
+        int local_recovery_image = -1);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -1525,7 +1523,6 @@ private:
     const std::vector<double>& per_image_var_;
     double acquisition_noise_floor_ = 0.0;
     int local_recovery_image_ = -1;
-    bool local_recovery_model_growth_required_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 

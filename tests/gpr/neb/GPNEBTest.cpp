@@ -5533,8 +5533,7 @@ TEST(GPNEBTest, OieRecoveryGrowthLeaseKeepsPosteriorWorkOwnerScoped)
         /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
         /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
         variances, /*acquisition_noise_floor=*/0.0,
-        /*local_recovery_image=*/2,
-        /*local_recovery_model_growth_required=*/true);
+        /*local_recovery_image=*/2);
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
     ASSERT_EQ(fallback.image_index, -1);
@@ -5586,8 +5585,7 @@ TEST(GPNEBTest, OieRecoveryGrowthProposalCannotBeReplacedByTpe)
         /*ci_idx=*/2, evaluated, observed_current,
         posterior_certified_current, variances,
         /*acquisition_noise_floor=*/0.0,
-        /*local_recovery_image=*/2,
-        /*local_recovery_model_growth_required=*/true);
+        /*local_recovery_image=*/2);
     const auto fallback = planner.selectPriorityTarget(
         rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
     ASSERT_EQ(fallback.image_index, -1);
