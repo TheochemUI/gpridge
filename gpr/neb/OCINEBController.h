@@ -291,6 +291,27 @@ enum class MmfInformationGate : std::uint8_t {
 using MmfSurrogateFingerprint =
     ActiveLearningSession::SurrogateFingerprint;
 
+/// Posterior quantities that determine the first MMF action at a seed.
+/// ~force_resolution~ is live: it combines the convergence scale with the
+/// current predictive force uncertainty. The Hessian is compared at the
+/// configured dimer separation so its change is expressed in force units.
+struct MmfPosteriorActionFingerprint {
+    MmfSurrogateFingerprint surrogate;
+    Eigen::VectorXd mean_force;
+    Eigen::MatrixXd mean_hessian;
+    double force_resolution = std::numeric_limits<double>::infinity();
+    double dimer_separation = std::numeric_limits<double>::quiet_NaN();
+    bool oracle_required = true;
+    bool valid = false;
+    bool hessian_valid = false;
+};
+
+/// A model mutation is actionable only when it changes an MMF decision at the
+/// seed beyond the current posterior force resolution.
+[[nodiscard]] bool mmfPosteriorActionChanged(
+    const MmfPosteriorActionFingerprint& action_now,
+    const MmfPosteriorActionFingerprint& action_at_last_reject);
+
 /// Advance when the model lease MMF would consume differs from the rejected
 /// lease snapshot; refresh_snapshot is reserved for a multi-stage policy.
 [[nodiscard]] MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
