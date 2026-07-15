@@ -393,6 +393,7 @@ def test_versioned_baker_fixture_manifest_covers_campaign():
         "checkpoint_url": "https://huggingface.co/lab-cosmo/pet-mad/resolve/v1.1.0/models/pet-mad-v1.1.0.ckpt",
         "checkpoint_sha256": "8d5e1588c70f7a4998940e7b535ab84aeb42c0f2253c889d4af23a1a8c6fd553",
         "exporter": "metatrain 2025.12",
+        "archive_member": "results/00_models/pet-mad-v1.1.0.pt",
         "path": "../petmad/pet-mad-v1.1.0.pt",
         "sha256": "25903ad20a4f4648aef557ea339b0fb41d2aae4290c4fa3ab8c5ae59c4b45e8f",
         "size": 13395422,
