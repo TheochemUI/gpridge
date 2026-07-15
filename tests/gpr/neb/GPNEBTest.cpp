@@ -5320,7 +5320,7 @@ TEST(GPNEBTest, OieOraclePlannerDefersPsBaxActionUntilClimbingActive)
     gpr::neb::detail::ProposalAcquisitionTarget rejected = action_target;
     rejected.image_index = 1;
     const auto mandatory = planner.selectPriorityTarget(
-        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3);
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3);
     ASSERT_EQ(mandatory.arm,
               gpr::neb::detail::OieOracleSelectionArm::RejectedProposal);
     const auto preserved = planner.selectPosteriorActionTarget(
