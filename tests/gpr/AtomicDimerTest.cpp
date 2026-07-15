@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <type_traits>
 
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
@@ -23,6 +24,22 @@ namespace gpr {
 namespace tests {
 
 namespace {
+
+template <typename Selector>
+atmd::DimerOracleProgressAction selectDimerOracleProgressActionWithModelUpdate(
+    Selector selector, bool path_leashed_recovery, bool oracle_certified,
+    bool model_updated, double best_oracle_force, double trial_oracle_force)
+{
+    if constexpr (std::is_invocable_r_v<
+                      atmd::DimerOracleProgressAction, Selector, bool, bool,
+                      bool, double, double>) {
+        return selector(path_leashed_recovery, oracle_certified, model_updated,
+                        best_oracle_force, trial_oracle_force);
+    } else {
+        return selector(path_leashed_recovery, oracle_certified,
+                        best_oracle_force, trial_oracle_force);
+    }
+}
 
 void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
                                      const int num_bigiter_initloc,
@@ -2743,10 +2760,9 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     non_descent_dimer.execute(quadratic);
 
     const auto& non_descent_history = non_descent_dimer.getPhaseHistory();
-    ASSERT_EQ(non_descent_history.size(),
-              static_cast<std::size_t>(params.num_bigiter.value));
+    ASSERT_EQ(non_descent_history.size(), static_cast<std::size_t>(1));
     EXPECT_EQ(non_descent_dimer.getRelaxationTerminationReason(),
-              atmd::DimerRelaxationTerminationReason::PhaseBudget);
+              atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
     EXPECT_TRUE(non_descent_history.back().oracle_certified);
     EXPECT_FALSE(non_descent_history.back().measured_descent_certified);
     EXPECT_LT(non_descent_history.back().curvature, 0.0);
@@ -3372,34 +3388,35 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
-     PathLeashedBurstHandsBackAtFirstMeasuredNonDescent)
+     PathLeashedBurstRefitsOnlyAfterModelMutation)
 {
     using Action = atmd::DimerOracleProgressAction;
+    const auto selector = &atmd::selectDimerOracleProgressAction;
 
-    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
-                  /*path_leashed_recovery=*/true,
-                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
-                  /*trial_oracle_force=*/0.4),
+    EXPECT_EQ(selectDimerOracleProgressActionWithModelUpdate(
+                  selector, /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*model_updated=*/false,
+                  /*best_oracle_force=*/0.5, /*trial_oracle_force=*/0.4),
               Action::ContinueBurst);
-    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
-                  /*path_leashed_recovery=*/true,
-                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
-                  /*trial_oracle_force=*/0.5),
-              Action::RestoreBestAndHandBack);
-    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
-                  /*path_leashed_recovery=*/true,
-                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
-                  /*trial_oracle_force=*/0.6),
-              Action::RestoreBestAndHandBack);
-    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
-                  /*path_leashed_recovery=*/false,
-                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
-                  /*trial_oracle_force=*/0.6),
+    EXPECT_EQ(selectDimerOracleProgressActionWithModelUpdate(
+                  selector, /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*model_updated=*/true,
+                  /*best_oracle_force=*/0.5, /*trial_oracle_force=*/0.6),
               Action::ContinueBurst);
-    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
-                  /*path_leashed_recovery=*/true,
-                  /*oracle_certified=*/false, /*best_oracle_force=*/0.5,
-                  /*trial_oracle_force=*/0.6),
+    EXPECT_EQ(selectDimerOracleProgressActionWithModelUpdate(
+                  selector, /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*model_updated=*/false,
+                  /*best_oracle_force=*/0.5, /*trial_oracle_force=*/0.6),
+              Action::RestoreBestAndHandBack);
+    EXPECT_EQ(selectDimerOracleProgressActionWithModelUpdate(
+                  selector, /*path_leashed_recovery=*/false,
+                  /*oracle_certified=*/true, /*model_updated=*/false,
+                  /*best_oracle_force=*/0.5, /*trial_oracle_force=*/0.6),
+              Action::ContinueBurst);
+    EXPECT_EQ(selectDimerOracleProgressActionWithModelUpdate(
+                  selector, /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/false, /*model_updated=*/false,
+                  /*best_oracle_force=*/0.5, /*trial_oracle_force=*/0.6),
               Action::ContinueBurst);
 }
 
