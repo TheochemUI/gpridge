@@ -1169,21 +1169,24 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Index_t inner_iter;
     double curvature = 0.;
     require_midpoint_oracle = false;
-    if (first_action != nullptr) *first_action = {};
+    DimerSurrogateActionCertificate* action_sink = first_action;
+    if (action_sink == nullptr && outer_iter_idx == 0)
+        action_sink = &first_surrogate_action_;
+    if (action_sink != nullptr) *action_sink = {};
     const auto record_first_action =
         [&](DimerSurrogateActionTermination termination, double action_curvature,
             DimerProposalGlobalizationAction proposal_action,
             DimerResidualGlobalizationAction residual_action) {
-            if (first_action == nullptr || first_action->valid) return;
-            first_action->termination = termination;
-            first_action->proposal_action = proposal_action;
-            first_action->residual_action = residual_action;
-            first_action->mode = orient;
-            first_action->curvature = action_curvature;
-            first_action->rotation_tolerance =
+            if (action_sink == nullptr || action_sink->valid) return;
+            action_sink->termination = termination;
+            action_sink->proposal_action = proposal_action;
+            action_sink->residual_action = residual_action;
+            action_sink->mode = orient;
+            action_sink->curvature = action_curvature;
+            action_sink->rotation_tolerance =
                 stop_citeria_gpr.angle_rotation;
-            first_action->force_norm = convergence_force_norm;
-            first_action->valid =
+            action_sink->force_norm = convergence_force_norm;
+            action_sink->valid =
                 termination != DimerSurrogateActionTermination::Uncertifiable;
         };
 
