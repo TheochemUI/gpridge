@@ -2137,6 +2137,65 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
         dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 1u);
 }
 
+TEST_F(AtomicDimerTest,
+       HssvdDualHessianVectorMatchesPredictedGradientDerivative)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    Eigen::VectorXd direction(reference.cols());
+    direction << 0.0, 0.0, 0.0, -0.5, 0.1, -0.2, 0.5, -0.1, 0.2;
+    direction.normalize();
+
+    Eigen::VectorXd analytic_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction, analytic_hv));
+    ASSERT_TRUE(analytic_hv.allFinite());
+
+    const double step = std::cbrt(std::numeric_limits<double>::epsilon()) *
+                        std::max(1.0, reference.norm());
+    gpr::Observation plus;
+    plus.R = reference + step * direction.transpose();
+    gp->calculatePotentialDispatched(plus);
+    gpr::Observation minus;
+    minus.R = reference - step * direction.transpose();
+    gp->calculatePotentialDispatched(minus);
+    ASSERT_EQ(plus.G.rows(), 1);
+    ASSERT_EQ(minus.G.rows(), 1);
+    const Eigen::VectorXd finite_difference_hv =
+        (plus.G.row(0) - minus.G.row(0)).transpose() / (2.0 * step);
+
+    const double scale =
+        std::max({1.0, analytic_hv.norm(), finite_difference_hv.norm()});
+    EXPECT_LT((analytic_hv - finite_difference_hv).norm() / scale,
+              64.0 * std::cbrt(std::numeric_limits<double>::epsilon()));
+}
+
 TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
 {
     gpr::Coord reference(1, 9);
