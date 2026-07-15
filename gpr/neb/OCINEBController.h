@@ -291,47 +291,23 @@ enum class MmfInformationGate : std::uint8_t {
 using MmfSurrogateFingerprint =
     ActiveLearningSession::SurrogateFingerprint;
 
-/// Posterior quantities that determine the first MMF action at a seed.
-/// ~force_resolution~ is live: it combines the convergence scale with the
-/// current predictive force uncertainty. The Hessian is compared at the
-/// configured dimer separation so its change is expressed in force units.
+/// Exact first MMF action selected by the configured dimer and model lease.
 struct MmfPosteriorActionFingerprint {
     MmfSurrogateFingerprint surrogate;
-    Eigen::VectorXd mean_force;
-    Eigen::MatrixXd mean_hessian;
-    double force_resolution = std::numeric_limits<double>::infinity();
-    double dimer_separation = std::numeric_limits<double>::quiet_NaN();
-    bool oracle_required = true;
-    bool valid = false;
-    bool hessian_valid = false;
-};
-
-struct MmfPosteriorActionProbeConfig {
-    double force_tolerance = std::numeric_limits<double>::quiet_NaN();
-    double posterior_kappa = 0.0;
-    double energy_variance_threshold = 0.0;
-    double energy_variance_threshold_relative = 0.0;
-    double dimer_separation = std::numeric_limits<double>::quiet_NaN();
+    atmd::DimerSurrogateActionCertificate action;
 };
 
 [[nodiscard]] MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     ActiveLearningSession& session, int image_idx, bool dimer_use_global_gp,
-    const Eigen::VectorXd& seed,
-    const MmfPosteriorActionProbeConfig& config);
+    const Eigen::VectorXd& seed, const Eigen::VectorXd& seed_gradient,
+    const Eigen::VectorXd& initial_mode, const GPNEBConfig& neb_config,
+    const OCINEBConfig& oci_config);
 
-/// A model mutation is actionable only when it changes an MMF decision at the
-/// seed beyond the current posterior force resolution.
+/// A model mutation is actionable only when the configured dimer selects a
+/// different first action at the rejected seed.
 [[nodiscard]] bool mmfPosteriorActionChanged(
     const MmfPosteriorActionFingerprint& action_now,
     const MmfPosteriorActionFingerprint& action_at_last_reject);
-
-[[nodiscard]] double posteriorMmfForceResolution(
-    const gpr::Coord& force_variance, double force_tolerance,
-    double posterior_kappa);
-
-[[nodiscard]] bool posteriorMmfOracleRequired(
-    double energy_variance, const gpr::Coord& force_variance,
-    double force_tolerance, double energy_variance_threshold);
 
 /// Advance when the model lease MMF would consume differs from the rejected
 /// lease snapshot; refresh_snapshot is reserved for a multi-stage policy.
