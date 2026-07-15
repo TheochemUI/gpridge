@@ -1800,6 +1800,53 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
 }
 
+TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
+{
+    initializeDimerForFirstStepTrustTest(
+        dimer, 0.05, false, 1e-14,
+        /*inner_iteration_limit=*/0);
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+
+    const atmd::DimerSurrogateActionCertificate preview =
+        dimer.previewFirstSurrogateAction(middle_point, orient);
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+    const atmd::DimerSurrogateActionCertificate& executed =
+        dimer.getFirstSurrogateActionCertificate();
+
+    ASSERT_TRUE(preview.valid);
+    ASSERT_TRUE(executed.valid);
+    EXPECT_EQ(preview.termination, executed.termination);
+    EXPECT_EQ(preview.proposal_action, executed.proposal_action);
+    EXPECT_EQ(preview.residual_action, executed.residual_action);
+    EXPECT_EQ(std::signbit(preview.curvature),
+              std::signbit(executed.curvature));
+    ASSERT_EQ(preview.mode.size(), executed.mode.size());
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(preview.mode, executed.mode)), 1.0,
+                1e-12);
+}
+
 TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
 {
     gpr::FieldMatrixd gradient_jacobian(3, 3);
