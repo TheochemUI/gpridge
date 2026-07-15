@@ -2778,6 +2778,52 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryDefersToLocalRecoveryOwner)
               -1);
 }
 
+TEST(GPNEBTest, OieAdjacentMepRecoveryTakesOverFromQuietLocalOwner)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(2).energy = 1.0;
+    path.image(2).gradient << 0.0, 0.10;
+    path.image(1).gradient << 0.0, 0.40;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/true, path,
+                  /*ci_idx=*/2, /*energy_force_tol=*/0.05,
+                  /*mep_force_tol=*/0.20),
+              1);
+}
+
+TEST(GPNEBTest, OieAdjacentMepRecoveryPreemptsLocalFixedImageLease)
+{
+    gpr::neb::OieFixedImageLease local_lease;
+    local_lease.image_index = 2;
+    local_lease.retain_climbing_marker = true;
+    local_lease.model_growth_required = true;
+
+    const auto preempted =
+        gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
+            local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/2,
+            /*adjacent_recovery_target_idx=*/1);
+    EXPECT_EQ(preempted.image_index, -1);
+    EXPECT_FALSE(preempted.retain_climbing_marker);
+    EXPECT_FALSE(preempted.model_growth_required);
+
+    const auto retained =
+        gpr::neb::detail::arbitrateOieRecoveryBandOwnership(
+            local_lease, /*ci_idx=*/2, /*adjacent_recovery_ci_idx=*/3,
+            /*adjacent_recovery_target_idx=*/2);
+    EXPECT_EQ(retained.image_index, 2);
+    EXPECT_TRUE(retained.retain_climbing_marker);
+    EXPECT_TRUE(retained.model_growth_required);
+}
+
 TEST(GPNEBTest, MeasuredResidualStepAcceptsCertifiedStrictDescent)
 {
     Eigen::VectorXd source_position(1), source_force(1);
