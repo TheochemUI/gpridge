@@ -12706,6 +12706,25 @@ TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
     EXPECT_NEAR(candidates[2](0), 2.0, 1e-12);
 }
 
+TEST(GPNEBTest, RecoveryGrowthSelectionPrioritizesMeasuredUtility)
+{
+    const std::vector<double> variances = {1.0, 4.0, 9.0};
+    const std::vector<double> trust_distances = {3.0, 2.0, 1.0};
+
+    EXPECT_EQ(gpr::neb::detail::selectOieRecoveryGrowthCandidate(
+                  /*admissible=*/{1, 1, 1}, variances, trust_distances,
+                  /*measured_step_index=*/0, /*secant_backtrack_index=*/-1),
+              0);
+    EXPECT_EQ(gpr::neb::detail::selectOieRecoveryGrowthCandidate(
+                  /*admissible=*/{1, 1, 1}, variances, trust_distances,
+                  /*measured_step_index=*/0, /*secant_backtrack_index=*/2),
+              2);
+    EXPECT_EQ(gpr::neb::detail::selectOieRecoveryGrowthCandidate(
+                  /*admissible=*/{0, 1, 1}, variances, trust_distances,
+                  /*measured_step_index=*/0, /*secant_backtrack_index=*/-1),
+              2);
+}
+
 TEST(GPNEBTest, RecoveryGrowthCandidatesRejectDegenerateSteps)
 {
     Eigen::VectorXd source = Eigen::VectorXd::Zero(2);
