@@ -12805,6 +12805,50 @@ static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof)
     return path;
 }
 
+TEST(GPNEBTest, PsBaxExecutesProductionNebActionOnJointPosteriorSample)
+{
+    auto path = makeHarmonicBand(3);
+    const int n_interior = path.numImages() - 2;
+    const Eigen::Index dof = path.image(0).positions.size();
+    Eigen::VectorXd sample(n_interior * (dof + 1));
+    sample << 0.1, 0.9, 0.2,
+              0.2, -0.4, 0.3,
+              0.5, 0.1, -0.6;
+
+    auto sampled_path = path;
+    for (int image = 1; image < sampled_path.numImages() - 1; ++image) {
+        const Eigen::Index interior = image - 1;
+        sampled_path.image(image).energy = sample(interior);
+        for (Eigen::Index dimension = 0; dimension < dof; ++dimension) {
+            sampled_path.image(image).gradient(dimension) =
+                sample(n_interior + dimension * n_interior + interior);
+        }
+        sampled_path.image(image).evaluated = true;
+    }
+
+    gpr::neb::GPNEBConfig config;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 1.0;
+    config.sidpp_geodesic = false;
+    gpr::neb::detail::MeasuredNebStepStatus expected_status;
+    const auto expected = gpr::neb::detail::proposeMeasuredNebStep(
+        sampled_path, config, -1, &expected_status);
+
+    gpr::neb::detail::MeasuredNebStepStatus actual_status;
+    const auto actual = gpr::neb::detail::proposePsBaxSampledNebStep(
+        path, sample, config, &actual_status);
+
+    ASSERT_EQ(expected_status,
+              gpr::neb::detail::MeasuredNebStepStatus::Proposed);
+    ASSERT_EQ(actual_status, expected_status);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t image = 0; image < actual.size(); ++image) {
+        EXPECT_TRUE(actual[image].isApprox(expected[image], 1.0e-12));
+        EXPECT_TRUE(path.image(static_cast<int>(image)).positions.isApprox(
+            makeHarmonicBand(3).image(static_cast<int>(image)).positions));
+    }
+}
+
 TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
 {
     auto path = makeHarmonicBand(3);
