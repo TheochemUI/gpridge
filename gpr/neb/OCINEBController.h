@@ -687,6 +687,13 @@ MMFRunResult continueImmediateOciRecovery(
     int ci_image_idx, bool exhausted_recovery_reject_active,
     long reject_climbing_image);
 
+/// Exhausted recovery grows the rejected owner's model while that image is
+/// still the saddle candidate. A distinct candidate leaves acquisition free
+/// to build its handover certificate.
+[[nodiscard]] OieFixedImageLease makeOieExhaustedRecoveryEvidenceLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image, int candidate_image);
+
 [[nodiscard]] bool isOieRecoveryOwnerModelGrowthReady(
     bool model_growth_requested,
     const MmfSurrogateFingerprint& surrogate_now,
@@ -697,6 +704,12 @@ MMFRunResult continueImmediateOciRecovery(
     bool recovery_model_growth_ready, bool current_chain_certificate,
     bool current_saddle_stencil_certificate,
     bool recovery_owner_is_energy_maximum);
+
+[[nodiscard]] bool isOieExhaustedRecoveryModelGrowthCertified(
+    int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum, bool rejected_seed_replay);
 
 [[nodiscard]] bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
