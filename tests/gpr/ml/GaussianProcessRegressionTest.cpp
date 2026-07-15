@@ -1149,6 +1149,8 @@ TEST_F(GaussianProcessRegressionTest,
         this->hssvdVarianceCalibrationFactorForTesting();
     ASSERT_TRUE(std::isfinite(variance_calibration));
     ASSERT_GT(variance_calibration, 0.0);
+    EXPECT_DOUBLE_EQ(this->reportedVarianceCalibrationFactor(),
+                     variance_calibration);
     for (Eigen::Index image = 0; image < n_query; ++image) {
         EXPECT_NEAR(variance_calibration *
                         observation_covariance(image, image),
