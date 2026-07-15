@@ -58,7 +58,7 @@ class TestSurrogateConvergenceToTrueSaddle:
                 K[i, j] = k(x_train[i], x_train[j])
                 for d in range(2):
                     K[i, (1 + d) * n + j] = dk(x_train[i], x_train[j], d)
-                    K[(1 + d) * n + i, j] = -dk(x_train[j], x_train[i], d)
+                    K[(1 + d) * n + i, j] = -dk(x_train[i], x_train[j], d)
                 for di in range(2):
                     for dj in range(2):
                         K[(1 + di) * n + i, (1 + dj) * n + j] = d2k(
