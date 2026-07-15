@@ -197,7 +197,6 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
     gpr::neb::detail::OwnedImageState local;
     local.valid.assign(static_cast<std::size_t>(n_images), 0);
     local.energy.assign(static_cast<std::size_t>(n_images), 0.0);
-    local.variance.assign(static_cast<std::size_t>(n_images), 0.0);
     local.gradient = Eigen::MatrixXd::Zero(n_images, dof);
 
     int local_owned = 0;
@@ -207,8 +206,6 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
         ++local_owned;
         local.valid[static_cast<std::size_t>(image)] = 1;
         local.energy[static_cast<std::size_t>(image)] = 10.0 * image + owner;
-        local.variance[static_cast<std::size_t>(image)] =
-            0.25 * image + 0.5 * owner;
         for (int c = 0; c < dof; ++c) {
             local.gradient(image, c) = 100.0 * image + 10.0 * owner + c;
         }
@@ -228,7 +225,6 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
 
     ASSERT_EQ(consensus.valid.size(), static_cast<std::size_t>(n_images));
     ASSERT_EQ(consensus.energy.size(), static_cast<std::size_t>(n_images));
-    ASSERT_EQ(consensus.variance.size(), static_cast<std::size_t>(n_images));
     ASSERT_EQ(consensus.gradient.rows(), n_images);
     ASSERT_EQ(consensus.gradient.cols(), dof);
 
@@ -237,8 +233,6 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
         EXPECT_EQ(consensus.valid[static_cast<std::size_t>(image)], 1);
         EXPECT_DOUBLE_EQ(consensus.energy[static_cast<std::size_t>(image)],
                          10.0 * image + owner);
-        EXPECT_DOUBLE_EQ(consensus.variance[static_cast<std::size_t>(image)],
-                         0.25 * image + 0.5 * owner);
         for (int c = 0; c < dof; ++c) {
             EXPECT_DOUBLE_EQ(consensus.gradient(image, c),
                              100.0 * image + 10.0 * owner + c);
