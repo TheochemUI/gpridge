@@ -1407,6 +1407,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         const double proposed_force_variance =
             maxPredictiveForceVariance(variance_probe_scratch_.G,
                                        convergence_force_norm);
+        const double reported_variance_calibration =
+            gpr_model->reportedVarianceCalibrationFactor();
+        const double latent_force_variance =
+            std::isfinite(reported_variance_calibration) &&
+                    reported_variance_calibration > 1.0
+                ? proposed_force_variance / reported_variance_calibration
+                : proposed_force_variance;
         const DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
                 curvature, current_residual, stop_citeria_dimer.force,
@@ -1473,6 +1480,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 << current_residual << ", last=" << backtrack.residual
                 << ", curvature=" << curvature
                 << ", force_variance=" << proposed_force_variance
+                << ", latent_force_variance=" << latent_force_variance
+                << ", variance_calibration="
+                << reported_variance_calibration
                 << ", force_variance_tolerance="
                 << stop_citeria_dimer.force * stop_citeria_dimer.force
                 << ", evaluations=" << backtrack.evaluations << ").\n";
