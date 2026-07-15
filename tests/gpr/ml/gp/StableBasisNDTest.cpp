@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -1857,7 +1858,8 @@ TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
     Eigen::VectorXd eps(d);
     eps << 0.6, 0.9;
     const double alpha = 1.0, scale = 1.3, h = 1e-6;
-    std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd(d, 0));  // energy-only
+    const std::vector<Eigen::MatrixXd> jac(
+        M, Eigen::MatrixXd::Identity(d, d));
 
     gpr::StableBasisND b;
     b.factorizeGPCartesian(X, eps, alpha, scale, maxdeg, jac);
@@ -1876,4 +1878,23 @@ TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
     const double err = (dPhi - (Php - Phm) / (2.0 * h)).cwiseAbs().maxCoeff();
     std::printf("[nd_eps_grad] max|dPhi/deps_j - fd| = %.3e\n", err);
     REQUIRE(err < 1e-6);
+}
+
+TEST_CASE("StableBasisND: Cartesian factorization requires gradient channels",
+          "[stable_basis_nd][joint_observation]")
+{
+    constexpr int d = 2;
+    constexpr int M = 3;
+    Eigen::MatrixXd X(M, d);
+    X << -0.5, 0.1, 0.0, 0.2, 0.5, -0.1;
+    const Eigen::VectorXd eps = Eigen::VectorXd::Ones(d);
+    const std::vector<Eigen::MatrixXd> missing_gradient(
+        M, Eigen::MatrixXd(d, 0));
+
+    gpr::StableBasisND basis;
+    REQUIRE_THROWS_AS(
+        basis.factorizeGPCartesian(
+            X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
+            /*max_degree=*/3, missing_gradient),
+        std::invalid_argument);
 }
