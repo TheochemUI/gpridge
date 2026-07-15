@@ -306,6 +306,19 @@ struct MmfPosteriorActionFingerprint {
     bool hessian_valid = false;
 };
 
+struct MmfPosteriorActionProbeConfig {
+    double force_tolerance = std::numeric_limits<double>::quiet_NaN();
+    double posterior_kappa = 0.0;
+    double energy_variance_threshold = 0.0;
+    double energy_variance_threshold_relative = 0.0;
+    double dimer_separation = std::numeric_limits<double>::quiet_NaN();
+};
+
+[[nodiscard]] MmfPosteriorActionFingerprint probeMmfPosteriorAction(
+    ActiveLearningSession& session, int image_idx, bool dimer_use_global_gp,
+    const Eigen::VectorXd& seed,
+    const MmfPosteriorActionProbeConfig& config);
+
 /// A model mutation is actionable only when it changes an MMF decision at the
 /// seed beyond the current posterior force resolution.
 [[nodiscard]] bool mmfPosteriorActionChanged(
