@@ -3378,19 +3378,28 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
-    bool candidate_applied, int current_band_acquisition_image)
+    bool candidate_applied, int current_band_acquisition_image,
+    bool force_posterior_unresolved)
 {
     return static_cast<bool>(pending_acquisition) || candidate_applied ||
-           current_band_acquisition_image > 0;
+           current_band_acquisition_image > 0 || force_posterior_unresolved;
 }
 
 bool shouldPreemptOieInnerForPosteriorAction(
     AcquisitionType acquisition, bool ci_active,
-    bool band_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept
 {
     return acquisition == AcquisitionType::PSBAX && ci_active &&
-           band_posterior_resolved && static_cast<bool>(posterior_action);
+           static_cast<bool>(posterior_action);
+}
+
+bool shouldSkipOieInnerForUnresolvedForcePosterior(
+    bool force_resolved, int current_band_acquisition_image) noexcept
+{
+    // When acquisition_image > 0 the pending-acquisition path already skips.
+    // The remaining case is an unresolved force posterior with every current
+    // image observed; inner relaxation must not use that uncertified field.
+    return !force_resolved && current_band_acquisition_image <= 0;
 }
 
 namespace {
@@ -3910,7 +3919,11 @@ bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
 
 bool isPosteriorActionReplaceableArm(OieOracleSelectionArm arm)
 {
-    return isPosteriorAcquisitionReplaceableArm(arm) ||
+    // A fully observed current band can leave the planner idle while its force
+    // posterior remains unresolved. PS-BAX may replace that idle decision with
+    // a trust-certified off-path action geometry.
+    return arm == OieOracleSelectionArm::None ||
+           isPosteriorAcquisitionReplaceableArm(arm) ||
            arm == OieOracleSelectionArm::PredictionKernelDrift;
 }
 
@@ -4167,12 +4180,11 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPosteriorActionTarget(
     const OieOracleTargetDecision& fallback,
     const ProposalAcquisitionTarget& target,
-    const bool band_posterior_resolved,
     const bool target_within_training_trust, double posterior_force_variance,
     double force_noise_floor, OieOracleSelectionArm arm) const
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
-    if (frozen_sweep_ || !ci_active_ || !band_posterior_resolved ||
+    if (frozen_sweep_ || !ci_active_ ||
         fallback.selectedByRejectedProposal() ||
         !isPosteriorActionReplaceableArm(fallback.arm) || !target ||
         !target_within_training_trust || !isInterior(target.image_index) ||
@@ -7510,9 +7522,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             std::optional<detail::PsBaxActionProposal>
                 pre_inner_psbax_action;
+            // Build PS-BAX from the pre-inner joint posterior whenever CI is
+            // active and the joint probe ran. The sampled action identifies
+            // the next unresolved trust-certified geometry even when the
+            // current-band force posterior is unresolved.
             if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
-                pre_inner_readiness.has_value() &&
-                pre_inner_readiness->resolved()) {
+                pre_inner_readiness.has_value()) {
                 if (session) session->ensureSingletonForGlobal();
                 const std::uint64_t posterior_seed =
                     (static_cast<std::uint64_t>(
@@ -7532,14 +7547,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pre_inner_psbax_action.has_value() &&
                 detail::shouldPreemptOieInnerForPosteriorAction(
                     config.acquisition, ci_active,
-                    pre_inner_readiness.has_value() &&
-                        pre_inner_readiness->resolved(),
                     pre_inner_psbax_action->target);
+            const bool force_posterior_unresolved =
+                pre_inner_readiness.has_value() &&
+                !pre_inner_readiness->force_resolved;
+            const bool skip_inner_for_force_uncertainty =
+                detail::shouldSkipOieInnerForUnresolvedForcePosterior(
+                    !force_posterior_unresolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
-                    current_band_acquisition_image) ||
+                    current_band_acquisition_image,
+                    force_posterior_unresolved) ||
                 adjacent_mep_trial_pending || preempt_inner_for_psbax;
             // Closed-form maximal certified step for the per-step trust
             // gate below: min over interior images of TrustRadius::
@@ -7685,6 +7705,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  ? "psbax_action"
                     : current_band_acquisition_image > 0
                                  ? "joint_acquisition"
+                    : skip_inner_for_force_uncertainty ? "force_unresolved"
                     : adjacent_mep_trial_pending ? "mep_trial"
                     : fixed_point_applied_kind ==
                             FixedPointProposalKind::Reparameterization
@@ -9010,14 +9031,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Action-level PS-BAX draws one joint posterior E/G realization,
             // executes the production NEB action on that sampled surface, and
             // queries the trust-certified action-output geometry with the
-            // largest latent force variance. It can redirect prediction-kernel
-            // boundary sampling; geometric trust boundaries, certificates,
-            // and rejected proposals retain their geometry-specific priority.
-            // An active CI and a resolved current-band posterior certify that
-            // the sampled action represents the current saddle-search stage.
+            // largest latent force variance. Geometric trust boundaries,
+            // certificates, and rejected proposals retain priority. Full-band
+            // force readiness is not required: the sampled action itself
+            // identifies the unresolved trust-certified output.
             if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
-                !variance_exceeded && !frozen_sweep &&
-                !local_recovery_acquisition_hold &&
+                !frozen_sweep && !local_recovery_acquisition_hold &&
                 local_oracle_decision
                     .replaceableByPosteriorActionAcquisition()) {
                 if (!psbax_action.target) {
@@ -9041,7 +9060,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     local_oracle_decision =
                         oracle_target_planner.selectPosteriorActionTarget(
                             local_oracle_decision, psbax_action.target,
-                            /*band_posterior_resolved=*/!variance_exceeded,
                             psbax_action.trust_certified,
                             psbax_action.force_variance, force_noise_floor,
                             detail::OieOracleSelectionArm::PSBAX);
