@@ -3528,6 +3528,38 @@ TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
 
+TEST(GPNEBTest, JointForceCertificateRemovesReportedCalibrationOnlyFromForce)
+{
+    gpr::neb::ObservationVariance reported;
+    reported.energy = 3.0;
+    reported.gradient.resize(3);
+    reported.gradient << 4.0, 8.0, 12.0;
+
+    const auto latent =
+        gpr::neb::detail::jointForceCertificationVariance(
+            reported, /*reported_variance_calibration=*/4.0);
+
+    EXPECT_DOUBLE_EQ(latent.energy, 3.0);
+    EXPECT_TRUE(latent.gradient.isApprox(
+        (Eigen::Vector3d() << 1.0, 2.0, 3.0).finished()));
+}
+
+TEST(GPNEBTest, JointForceCertificatePreservesUnscaledVariance)
+{
+    gpr::neb::ObservationVariance reported;
+    reported.energy = 3.0;
+    reported.gradient = Eigen::Vector2d(4.0, 8.0);
+
+    for (const double scale: {
+             1.0, 0.0, std::numeric_limits<double>::quiet_NaN()}) {
+        const auto latent =
+            gpr::neb::detail::jointForceCertificationVariance(reported,
+                                                               scale);
+        EXPECT_DOUBLE_EQ(latent.energy, reported.energy);
+        EXPECT_TRUE(latent.gradient.isApprox(reported.gradient));
+    }
+}
+
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;
