@@ -1225,7 +1225,8 @@ bool shouldReleaseOieRecoveryForCertifiedHandover(
 
 bool shouldReleaseOieRecoveryForInvalidatedOwner(
     bool active_recovery, int recovery_owner_image, int retry_image,
-    bool recovery_model_growth_ready, bool owner_chain_certificate,
+    bool recovery_model_growth_ready, bool band_force_converged,
+    bool owner_chain_certificate,
     bool owner_saddle_stencil_certificate,
     bool owner_posterior_confident, bool owner_is_energy_maximum)
 {
@@ -1236,7 +1237,8 @@ bool shouldReleaseOieRecoveryForInvalidatedOwner(
                                    owner_posterior_confident &&
                                    owner_is_energy_maximum;
     return active_recovery && owner_identity_matches &&
-           recovery_model_growth_ready && !owner_certificate;
+           recovery_model_growth_ready && band_force_converged &&
+           !owner_certificate;
 }
 
 bool shouldAdvanceOieRecoveryInformationGate(bool active_recovery,
@@ -3658,7 +3660,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool release_invalidated_owner =
                 detail::shouldReleaseOieRecoveryForInvalidatedOwner(
                     active_recovery, recovery_owner, ci_image_idx,
-                    recovery_model_growth_ready, current_chain_certificate,
+                    recovery_model_growth_ready, band_force_converged,
+                    current_chain_certificate,
                     current_saddle_stencil_certificate,
                     ci_posterior_confident, ci_is_energy_max);
             if (release_invalidated_owner) {
@@ -3670,6 +3673,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << "[ocineb] recovery-owner-invalidated outer="
                         << outer_iter << " owner=" << recovery_owner
                         << " retry=" << ci_image_idx
+                        << " band_force_cert=" << band_force_converged
                         << " owner_chain_cert="
                         << current_chain_certificate
                         << " owner_stencil_cert="
