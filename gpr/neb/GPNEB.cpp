@@ -1032,15 +1032,29 @@ OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
             target.image_index = image_index;
         }
     };
-    auto considerForce = [&](int image_index) {
+    auto considerForceResidual = [&](double force, int image_index) {
         if (!(force_tolerance > 0.0) ||
             !std::isfinite(force_tolerance)) {
             return;
         }
-        const double force = path.nebForce(image_index).norm();
         if (force >= 0.0 && std::isfinite(force)) {
             consider(force / force_tolerance, image_index);
         }
+    };
+    auto considerForce = [&](int image_index) {
+        considerForceResidual(path.nebForce(image_index).norm(), image_index);
+    };
+    auto considerCiOnlyForce = [&](int image_index) {
+        double force = std::numeric_limits<double>::quiet_NaN();
+        if (image_index == ci_idx) {
+            const Eigen::VectorXd& ci_force = path.nebForce(image_index);
+            if (ci_force.size() > 0) {
+                force = ci_force.cwiseAbs().maxCoeff();
+            }
+        } else {
+            force = ciPerpendicularForceResidual(path, image_index);
+        }
+        considerForceResidual(force, image_index);
     };
     auto considerVariance = [&](int image_index) {
         if (!(variance_threshold > 0.0) ||
@@ -1060,7 +1074,11 @@ OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
         const int lo = std::max(1, ci_idx - 1);
         const int hi = std::min(path.numImages() - 2, ci_idx + 1);
         for (int i = lo; i <= hi; ++i) {
-            considerForce(i);
+            if (climbing_image_converged_only) {
+                considerCiOnlyForce(i);
+            } else {
+                considerForce(i);
+            }
             considerVariance(i);
         }
         if (climbing_image_converged_only) return target;
