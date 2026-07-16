@@ -6509,6 +6509,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
+        std::optional<double> measured_proposal_inverse_curvature;
         int active_oie_fixed_image = -1;
         detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
         detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
@@ -7547,6 +7548,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 fixed_image, std::move(active_band_images));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
                 pending_fixed_point_acquisition;
+            detail::ProposalAcquisitionTarget inner_trial_acquisition;
             const bool adjacent_mep_trial_pending =
                 adjacent_mep_recovery_active &&
                 adjacent_mep_recovery.hasPendingTrial();
@@ -7925,8 +7927,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
-                const auto measured_inverse_curvature =
+                auto measured_inverse_curvature =
                     adjacent_mep_recovery.takeMeasuredInverseCurvature();
+                if (!measured_inverse_curvature &&
+                    measured_proposal_inverse_curvature) {
+                    measured_inverse_curvature = std::exchange(
+                        measured_proposal_inverse_curvature, std::nullopt);
+                }
                 if (!band_optimizer.step(band_objective, band_max_step,
                                          measured_inverse_curvature)) {
                     inner_exit = "optimizer_stop";
@@ -8122,8 +8129,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (!proposal_decision.accept) {
                         if (proposal_decision.acquisition &&
                             !rejected_proposal_acquisition) {
-                            rejected_proposal_acquisition =
+                            inner_trial_acquisition =
                                 std::move(proposal_decision.acquisition);
+                            rejected_proposal_acquisition =
+                                inner_trial_acquisition;
                         }
                         band_objective.setPositions(accepted_positions);
                         (void)band_objective.refresh(false);
@@ -9291,6 +9300,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool oracle_uses_rejected_proposal =
                 oracle_uses_off_path_proposal &&
                 local_oracle_decision.selectedByRejectedProposal();
+            const bool oracle_uses_inner_trial_proposal =
+                oracle_uses_rejected_proposal && inner_trial_acquisition &&
+                worst_idx == inner_trial_acquisition.image_index &&
+                detail::positionsCoincide(oracle_consensus.positions,
+                                           inner_trial_acquisition.positions);
             const bool oracle_uses_recovery_growth_proposal =
                 oracle_uses_off_path_proposal &&
                 local_oracle_target_from_recovery_growth;
@@ -9435,6 +9449,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::numeric_limits<double>::quiet_NaN();
             Eigen::VectorXd recovery_growth_trial_gradient;
             Eigen::VectorXd recovery_growth_trial_positions;
+            bool inner_trial_measured = false;
+            int inner_trial_image = -1;
+            double inner_trial_energy =
+                std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd inner_trial_gradient;
+            Eigen::VectorXd inner_trial_positions;
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
             std::vector<char> oracle_off_path_position;
@@ -9658,6 +9678,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             config.oracle_optimization_outcome(*progress);
                         }
                     }
+                    if (oracle_uses_inner_trial_proposal &&
+                        image_idx == inner_trial_acquisition.image_index &&
+                        detail::positionsCoincide(
+                            oracle_positions,
+                            inner_trial_acquisition.positions)) {
+                        inner_trial_measured = true;
+                        inner_trial_image = image_idx;
+                        inner_trial_energy = e_oracle;
+                        inner_trial_gradient = g_oracle;
+                        inner_trial_positions = oracle_positions;
+                    }
                     if (adjacent_mep_recovery_active &&
                         adjacent_mep_recovery.hasPendingTrial() &&
                         image_idx == adjacent_mep_recovery.targetImage() &&
@@ -9720,6 +9751,65 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 detail::throwIfOracleSessionRestartRequested(
                     config.oracle_session_restart_requested);
+            }
+
+            if (inner_trial_measured) {
+                NEBPath measured_source = path;
+                bool source_observations_restored = true;
+                for (int i = 1; i < measured_source.numImages() - 1; ++i) {
+                    source_observations_restored =
+                        detail::restoreObservedImageIfPresent(
+                            training_obs, measured_source.image(i)) &&
+                        source_observations_restored;
+                }
+
+                detail::MeasuredBandProposalAssessment assessment;
+                NEBPath measured_candidate = measured_source;
+                if (source_observations_restored && inner_trial_image > 0 &&
+                    inner_trial_image < measured_candidate.numImages() - 1 &&
+                    inner_trial_gradient.size() ==
+                        inner_trial_positions.size()) {
+                    Image& candidate =
+                        measured_candidate.image(inner_trial_image);
+                    candidate.positions = inner_trial_positions;
+                    candidate.energy = inner_trial_energy;
+                    candidate.gradient = inner_trial_gradient;
+                    candidate.evaluated = true;
+                    assessment = detail::assessMeasuredBandProposal(
+                        measured_source, measured_candidate);
+                }
+                if (assessment.inverse_curvature) {
+                    measured_proposal_inverse_curvature =
+                        assessment.inverse_curvature;
+                }
+                const bool accepted =
+                    assessment.accept &&
+                    detail::commitMeasuredBandCandidate(path,
+                                                        measured_candidate);
+                if (accepted) {
+                    if (session) {
+                        session->appendCurrentChainObservation(
+                            inner_trial_image, inner_trial_positions,
+                            inner_trial_energy, inner_trial_gradient);
+                    }
+                    band_optimizer.reset();
+                    oracle_updates_current_path = true;
+                    any_oracle_path_update = true;
+                    current_ci_oracle_updates_path =
+                        current_ci_oracle_updates_path ||
+                        inner_trial_image == ci_idx;
+                }
+                if (config.verbose && log_rank == 0) {
+                    std::cout
+                        << "[gp_oie] measured inner trial outer=" << outer
+                        << " image=" << inner_trial_image
+                        << " fully_measured=" << assessment.fully_measured
+                        << " action=" << (accepted ? "accept" : "reject")
+                        << " inverse_curvature="
+                        << assessment.inverse_curvature.value_or(
+                               std::numeric_limits<double>::quiet_NaN())
+                        << std::endl;
+                }
             }
 
             if (recovery_growth_trial_measured) {
