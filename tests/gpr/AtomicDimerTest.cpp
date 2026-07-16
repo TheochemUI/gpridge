@@ -3525,7 +3525,7 @@ TEST(DimerRelaxationProgressCertificateTest,
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
-     PosteriorTrustedNegativeCurvatureStillRequiresResidualDescent)
+     PosteriorTrustedGlobalStepDoesNotUseLocalResidualSearch)
 {
     using Proposal = atmd::DimerProposalGlobalizationAction;
     using Residual = atmd::DimerResidualGlobalizationAction;
@@ -3533,14 +3533,23 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
                   Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
                   /*current_residual=*/1.0, /*backtrack_accepted=*/false),
-              Residual::OracleTrustedTrial);
+              Residual::AcceptTrial);
     EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
                   Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
                   /*current_residual=*/1.0, /*backtrack_accepted=*/true),
-              Residual::AcceptBacktrackedTrial);
+              Residual::AcceptTrial);
     EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
                   Proposal::OracleTrustedTrial, /*curvature=*/-3.0,
                   /*current_residual=*/1.0, /*backtrack_accepted=*/true),
+              Residual::OracleTrustedTrial);
+
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::SearchLocalResidualDescent, /*curvature=*/-3.0,
+                  /*current_residual=*/0.2, /*backtrack_accepted=*/true),
+              Residual::AcceptBacktrackedTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::SearchLocalResidualDescent, /*curvature=*/-3.0,
+                  /*current_residual=*/0.2, /*backtrack_accepted=*/false),
               Residual::OracleTrustedTrial);
 }
 

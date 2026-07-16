@@ -302,15 +302,18 @@ selectDimerResidualGlobalizationAction(double curvature,
                : DimerResidualGlobalizationAction::OracleTrustedTrial;
 }
 
-/// Posterior resolution permits a surrogate proposal to be tested; it does
-/// not replace strict residual descent in negative curvature. An unresolved
-/// proposal goes directly to the oracle, while a resolved proposal still
-/// passes through residual globalization.
+/// Posterior resolution certifies global surrogate motion. Once the translated
+/// force enters its local convergence basin, residual globalization supplies
+/// the stronger root-finding certificate. An unresolved proposal is measured.
 [[nodiscard]] inline DimerResidualGlobalizationAction
 selectDimerPosteriorResidualGlobalizationAction(
     DimerProposalGlobalizationAction proposal_action, double curvature,
     double current_residual, bool backtrack_accepted) noexcept
 {
+    if (proposal_action ==
+        DimerProposalGlobalizationAction::AcceptTrustedTrial) {
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    }
     if (proposal_action ==
         DimerProposalGlobalizationAction::OracleTrustedTrial) {
         return DimerResidualGlobalizationAction::OracleTrustedTrial;
