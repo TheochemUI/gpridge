@@ -3277,6 +3277,16 @@ bool acceptTrustCertifiedProposal(
     return false;
 }
 
+bool acceptPosteriorCertifiedProposal(
+    GlobalLBFGSObjective& objective, const Eigen::VectorXd& accepted_positions,
+    const std::function<bool()>& posterior_resolved_at_current,
+    Eigen::VectorXd* rejected_positions)
+{
+    return acceptTrustCertifiedProposal(
+        objective, accepted_positions, posterior_resolved_at_current,
+        std::numeric_limits<double>::digits, rejected_positions);
+}
+
 bool shouldProbeRejectedProposalVariance(bool step_certified, bool drift_break)
 {
     return !step_certified && !drift_break;
@@ -8373,58 +8383,68 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                            proposal_positions);
                         });
                 if (certified && !drift_break) {
-                    const auto proposal_variance =
-                        probeChainObservationVariance(
-                            /*force_global_only=*/true);
-                    const auto proposal_readiness =
-                        detail::assessOieBandPosteriorReadiness(
+                    const Eigen::VectorXd trial_positions =
+                        band_objective.positions();
+                    auto assessProposalReadiness = [&]() {
+                        const auto proposal_variance =
+                            probeChainObservationVariance(
+                                /*force_global_only=*/true);
+                        return detail::assessOieBandPosteriorReadiness(
                             proposal_variance.force_certification_per_image,
                             uncertainty_threshold,
                             detail::effectiveModelNoiseTolerance(config),
                             gp.getSigma2(), currentBandObservationMask());
+                    };
+                    const auto proposal_readiness = assessProposalReadiness();
                     auto proposal_decision =
                         detail::decideOieInnerProposal(
-                            proposal_readiness, band_objective.positions(),
+                            proposal_readiness, trial_positions,
                             band_objective.imageDof(), training_obs);
                     if (!proposal_decision.accept) {
-                        const Eigen::VectorXd trial_positions =
-                            band_objective.positions();
-                        pending_band_action_acquisition.clear();
-                        if (pending_band_action.stage(
-                                accepted_positions, trial_positions,
-                                band_objective.imageDof())) {
-                            EigenMatrix action_covariance;
-                            if (calculateBandActionPosteriorCovariance(
-                                    trial_positions, action_covariance)) {
-                                pending_band_action_acquisition =
-                                    detail::selectOieBandActionAcquisition(
-                                        trial_positions,
-                                        band_objective.imageDof(),
-                                        action_covariance, training_obs,
-                                        gp.getLikGaussian().getSigma2())
-                                        .target;
+                        const bool accepted_posterior_segment =
+                            detail::acceptPosteriorCertifiedProposal(
+                                band_objective, accepted_positions,
+                                [&]() {
+                                    return assessProposalReadiness().resolved();
+                                });
+                        if (!accepted_posterior_segment) {
+                            pending_band_action_acquisition.clear();
+                            if (pending_band_action.stage(
+                                    accepted_positions, trial_positions,
+                                    band_objective.imageDof())) {
+                                EigenMatrix action_covariance;
+                                if (calculateBandActionPosteriorCovariance(
+                                        trial_positions, action_covariance)) {
+                                    pending_band_action_acquisition =
+                                        detail::selectOieBandActionAcquisition(
+                                            trial_positions,
+                                            band_objective.imageDof(),
+                                            action_covariance, training_obs,
+                                            gp.getLikGaussian().getSigma2())
+                                            .target;
+                                }
+                                if (!pending_band_action_acquisition) {
+                                    pending_band_action_acquisition =
+                                        std::move(
+                                            proposal_decision.acquisition);
+                                }
+                                if (pending_band_action_acquisition) {
+                                    rejected_proposal_acquisition =
+                                        pending_band_action_acquisition;
+                                }
+                            } else {
+                                pending_band_action.clear();
                             }
-                            if (!pending_band_action_acquisition) {
-                                pending_band_action_acquisition =
-                                    std::move(
-                                        proposal_decision.acquisition);
-                            }
-                            if (pending_band_action_acquisition) {
-                                rejected_proposal_acquisition =
-                                    pending_band_action_acquisition;
-                            }
-                        } else {
-                            pending_band_action.clear();
+                            band_objective.setPositions(accepted_positions);
+                            (void)band_objective.refresh(false);
+                            band_optimizer.reset();
+                            pending_band_action_waiting =
+                                pending_band_action.active();
+                            inner_exit = pending_band_action_acquisition
+                                             ? "psbax_action"
+                                             : "posterior_unresolved";
+                            break;
                         }
-                        band_objective.setPositions(accepted_positions);
-                        (void)band_objective.refresh(false);
-                        band_optimizer.reset();
-                        pending_band_action_waiting =
-                            pending_band_action.active();
-                        inner_exit = pending_band_action_acquisition
-                                         ? "psbax_action"
-                                         : "posterior_unresolved";
-                        break;
                     }
                 }
                 if (certified && !drift_break) {
@@ -9622,6 +9642,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (oracle_uses_pending_band_action) {
                 pending_band_action_acquisition.clear();
+                // The observation updates the posterior used to define the
+                // action. Replan from the unchanged accepted band instead of
+                // exhaustively certifying a stale multi-image trial.
+                pending_band_action.clear();
             }
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
