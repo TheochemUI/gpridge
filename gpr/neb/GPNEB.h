@@ -1525,6 +1525,19 @@ struct ProposalAcquisitionTarget {
     }
 };
 
+struct OieInnerProposalDecision {
+    bool accept = true;
+    ProposalAcquisitionTarget acquisition;
+};
+
+/// A joint-posterior deficit rejects the trial band and turns its selected
+/// image into an off-path energy-and-gradient acquisition. Only a resolved
+/// trial may become the accepted band.
+[[nodiscard]] OieInnerProposalDecision decideOieInnerProposal(
+    const OieBandPosteriorReadiness& readiness,
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const gpr::Observation& training_obs);
+
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied = false, int current_band_acquisition_image = -1,
