@@ -2106,6 +2106,18 @@ using PsBaxTrustCertificate =
     const NEBPath& source,
     const std::vector<Eigen::VectorXd>& proposed_positions, int selected_image);
 
+struct MeasuredBandProposalAssessment {
+    bool fully_measured = false;
+    bool accept = false;
+    std::optional<double> inverse_curvature;
+};
+
+/// Compare two fully measured bands and derive a scalar inverse-Hessian seed
+/// from their exact NEB-force secant. Incomplete oracle state yields an empty
+/// assessment.
+[[nodiscard]] MeasuredBandProposalAssessment assessMeasuredBandProposal(
+    const NEBPath& source, const NEBPath& candidate);
+
 /// Return descending true NEB-force norms for a fully measured band.
 /// An empty profile denotes incomplete or non-finite oracle data.
 [[nodiscard]] std::vector<double> measuredBandForceProfile(const NEBPath& path);
