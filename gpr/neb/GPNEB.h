@@ -1534,6 +1534,44 @@ struct OieInnerProposalDecision {
     ProposalAcquisitionTarget acquisition;
 };
 
+/// Persistent geometry of one trust-certified whole-band action. The source
+/// remains the accepted band while joint oracle observations refine the fixed
+/// trial. A resolved trial is committed coherently instead of image by image.
+class OiePendingBandAction {
+public:
+    [[nodiscard]] bool stage(const Eigen::VectorXd& source_positions,
+                             const Eigen::VectorXd& trial_positions,
+                             Eigen::Index image_dof);
+    void clear();
+
+    [[nodiscard]] bool active() const noexcept;
+    [[nodiscard]] bool sourceMatches(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] const Eigen::VectorXd& sourcePositions() const noexcept;
+    [[nodiscard]] const Eigen::VectorXd& trialPositions() const noexcept;
+    [[nodiscard]] Eigen::Index imageDof() const noexcept;
+
+private:
+    Eigen::VectorXd source_positions_;
+    Eigen::VectorXd trial_positions_;
+    Eigen::Index image_dof_ = 0;
+};
+
+struct OieBandActionAcquisition {
+    ProposalAcquisitionTarget target;
+    double force_variance_reduction =
+        std::numeric_limits<double>::quiet_NaN();
+    double target_force_variance =
+        std::numeric_limits<double>::quiet_NaN();
+};
+
+/// Select the unobserved joint oracle atom with the largest exact reduction
+/// of force covariance over a fixed whole-band action.
+[[nodiscard]] OieBandActionAcquisition selectOieBandActionAcquisition(
+    const Eigen::VectorXd& action_positions, Eigen::Index image_dof,
+    const EigenMatrix& posterior_covariance,
+    const gpr::Observation& training_obs, double noise_variance);
+
 /// A joint-posterior deficit rejects the trial band and turns its selected
 /// image into an off-path energy-and-gradient acquisition. Only a resolved
 /// trial may become the accepted band.
