@@ -739,6 +739,14 @@ OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
     return readiness;
 }
 
+int selectOieInnerProposalAcquisitionImage(
+    const OieBandPosteriorReadiness& readiness) noexcept
+{
+    return !readiness.resolved() && readiness.acquisition_image > 0
+               ? readiness.acquisition_image
+               : -1;
+}
+
 double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance)
 {
@@ -8017,6 +8025,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return certifiedOuterTrustStep(accepted_positions,
                                                            proposal_positions);
                         });
+                if (certified && !drift_break) {
+                    const auto proposal_variance =
+                        probeChainObservationVariance();
+                    const auto proposal_readiness =
+                        detail::assessOieBandPosteriorReadiness(
+                            proposal_variance.force_certification_per_image,
+                            uncertainty_threshold,
+                            detail::effectiveModelNoiseTolerance(config),
+                            gp.getSigma2(), currentBandObservationMask());
+                    const int proposal_acquisition_image =
+                        detail::selectOieInnerProposalAcquisitionImage(
+                            proposal_readiness);
+                    if (proposal_acquisition_image > 0) {
+                        current_band_acquisition_image =
+                            proposal_acquisition_image;
+                        band_optimizer.reset();
+                        inner_exit = "joint_acquisition";
+                        ++accepted_inner_steps;
+                        break;
+                    }
+                }
                 if (certified && !drift_break) {
                     const std::vector<double> accepted_step_travel =
                         imageStepTravel(accepted_positions,
