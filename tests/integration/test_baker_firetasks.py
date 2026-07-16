@@ -83,6 +83,38 @@ def test_run_guide_argv_matches_petmad_baker_reference_settings(monkeypatch):
         assert argv[argv.index("--oie-hook-reparam") + 1] == "false"
 
 
+def test_run_guide_argv_records_baker_geometry_trace(monkeypatch):
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        argv = baker.run_guide_argv(
+            gprn=Path("/opt/gprn"),
+            reactant=Path("/data/reactant.con"),
+            product=Path("/data/product.con"),
+            model=Path("/models/pet-mad-v1.1.0.pt"),
+        )
+
+        assert argv[argv.index("--trace-band-history") + 1] == "true"
+        assert argv[argv.index("--trace-con") + 1] == "band_trace.con"
+        assert argv[argv.index("--write-con") + 1] == "final_band.con"
+        assert argv[argv.index("--output") + 1] == "band_trace.h5"
+
+
+def test_parse_gprn_log_recovers_last_outer_state_after_timeout(monkeypatch):
+    text = "\n".join(
+        [
+            "[gp_oie] outer=7 inner=0 bar=1.25 oracle_calls=18 dt=0.5",
+            "[gp_oie] outer=8 inner=0 bar=0.75 oracle_calls=21 dt=0.6",
+        ]
+    )
+    for script in BAKER_FIRETASKS_SCRIPTS:
+        baker = _load_baker_firetasks(monkeypatch, script)
+
+        parsed = baker.parse_gprn_log(text)
+
+        assert parsed == {"conv": "TO", "bar": 0.75, "oracle": 21}
+
+
 def test_run_guide_argv_keeps_so3_averaging_opt_in(monkeypatch):
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
