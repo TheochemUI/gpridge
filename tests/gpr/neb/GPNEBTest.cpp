@@ -5490,6 +5490,29 @@ TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
             /*force_resolved=*/false, /*current_band_acquisition_image=*/3));
 }
 
+TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
+{
+    gpr::neb::detail::OieBandPosteriorReadiness readiness;
+    readiness.energy_resolved = false;
+    readiness.force_resolved = true;
+    readiness.acquisition_image = 3;
+    EXPECT_EQ(
+        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
+        3);
+
+    readiness.energy_resolved = true;
+    readiness.force_resolved = false;
+    readiness.acquisition_image = 2;
+    EXPECT_EQ(
+        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
+        2);
+
+    readiness.force_resolved = true;
+    EXPECT_EQ(
+        gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
+        -1);
+}
+
 TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
 {
     gpr::neb::detail::ProposalAcquisitionTarget action;
