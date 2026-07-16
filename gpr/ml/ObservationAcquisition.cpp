@@ -20,20 +20,20 @@ Eigen::Index observationChannelIndex(Eigen::Index query,
     return channel * query_count + query;
 }
 
-}  // namespace
-
 std::optional<JointObservationVarianceReduction>
-jointObservationVarianceReduction(
+jointObservationVarianceReductionImpl(
     const Eigen::MatrixXd& posterior_covariance,
     const Eigen::Index query_count, const Eigen::Index dimensions,
     const Eigen::Index candidate_query,
     const std::vector<Eigen::Index>& target_queries,
-    const double noise_variance)
+    const double noise_variance, const Eigen::Index first_target_channel)
 {
     const Eigen::Index channels_per_query = dimensions + 1;
     const Eigen::Index total_channels = query_count * channels_per_query;
     if (query_count <= 0 || dimensions < 0 || candidate_query < 0 ||
         candidate_query >= query_count || target_queries.empty() ||
+        first_target_channel < 0 ||
+        first_target_channel >= channels_per_query ||
         posterior_covariance.rows() != total_channels ||
         posterior_covariance.cols() != total_channels ||
         !posterior_covariance.allFinite() || !std::isfinite(noise_variance) ||
@@ -92,14 +92,17 @@ jointObservationVarianceReduction(
         solver.eigenvectors() * inverse_eigenvalues.asDiagonal() *
         solver.eigenvectors().transpose();
 
+    const Eigen::Index target_channels_per_query =
+        channels_per_query - first_target_channel;
     const Eigen::Index target_channel_count =
-        static_cast<Eigen::Index>(target_queries.size()) * channels_per_query;
+        static_cast<Eigen::Index>(target_queries.size()) *
+        target_channels_per_query;
     Eigen::MatrixXd target_candidate_covariance(target_channel_count,
                                                 channels_per_query);
     double target_variance = 0.0;
     Eigen::Index target_row = 0;
     for (const Eigen::Index target_query: target_queries) {
-        for (Eigen::Index target_channel = 0;
+        for (Eigen::Index target_channel = first_target_channel;
              target_channel < channels_per_query;
              ++target_channel, ++target_row) {
             const Eigen::Index source_row = observationChannelIndex(
@@ -134,6 +137,35 @@ jointObservationVarianceReduction(
 
     return JointObservationVarianceReduction{variance_reduction,
                                              target_variance};
+}
+
+}  // namespace
+
+std::optional<JointObservationVarianceReduction>
+jointObservationVarianceReduction(
+    const Eigen::MatrixXd& posterior_covariance,
+    const Eigen::Index query_count, const Eigen::Index dimensions,
+    const Eigen::Index candidate_query,
+    const std::vector<Eigen::Index>& target_queries,
+    const double noise_variance)
+{
+    return jointObservationVarianceReductionImpl(
+        posterior_covariance, query_count, dimensions, candidate_query,
+        target_queries, noise_variance, /*first_target_channel=*/0);
+}
+
+std::optional<JointObservationVarianceReduction>
+jointObservationForceVarianceReduction(
+    const Eigen::MatrixXd& posterior_covariance,
+    const Eigen::Index query_count, const Eigen::Index dimensions,
+    const Eigen::Index candidate_query,
+    const std::vector<Eigen::Index>& target_queries,
+    const double noise_variance)
+{
+    if (dimensions <= 0) return std::nullopt;
+    return jointObservationVarianceReductionImpl(
+        posterior_covariance, query_count, dimensions, candidate_query,
+        target_queries, noise_variance, /*first_target_channel=*/1);
 }
 
 }  // namespace gpr
