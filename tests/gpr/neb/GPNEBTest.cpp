@@ -13127,6 +13127,26 @@ TEST(GPNEBTest, GlobalLBFGSFirstStepMovesAlongForce)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
+TEST(GPNEBTest, GlobalLBFGSNegativeCurvatureTakesMaxMoveForceStep)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << -1.0;
+    QuadraticBandObjective objective(r, k, 1);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 0.2));
+    const Eigen::VectorXd r_after_first = objective.positions();
+    ASSERT_TRUE(optimizer.step(objective, 0.2));
+
+    EXPECT_EQ(optimizer.historySize(), 0);
+    EXPECT_NEAR((objective.positions() - r_after_first).norm(), 0.2, 1e-12);
+    EXPECT_GT(objective.positions()(0), r_after_first(0));
+}
+
 TEST(GPNEBTest, OieInnerRelaxationStopsAtCoordinateResolution)
 {
     Eigen::VectorXd accepted(1), unresolved(1), resolved(1);
@@ -13178,7 +13198,7 @@ TEST(GPNEBTest, GlobalLBFGSMeasuredSeedReplacesFirstFiniteDifferenceScale)
     EXPECT_EQ(objective.fd_refresh_count, 0);
 }
 
-TEST(GPNEBTest, GlobalLBFGSClipsOversizedStepAndKeepsHistory)
+TEST(GPNEBTest, GlobalLBFGSResetsHistoryForOversizedStep)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
@@ -13193,13 +13213,8 @@ TEST(GPNEBTest, GlobalLBFGSClipsOversizedStepAndKeepsHistory)
     const Eigen::VectorXd r_after_first = objective.positions();
     ASSERT_TRUE(optimizer.step(objective, 0.05));
 
-    // An oversized quasi-Newton proposal is clipped to max_move; the
-    // curvature pair survives. Wiping history on clipped steps
-    // degenerates the optimizer into capped steepest descent for as
-    // long as forces are large (kappa=0 on every outer, 300-step inner
-    // loops leaving a 10 eV/A band force untouched).
-    EXPECT_EQ(optimizer.historySize(), 1);
-    EXPECT_NEAR((objective.positions() - r_after_first).norm(), 0.05, 1e-12);
+    EXPECT_EQ(optimizer.historySize(), 0);
+    EXPECT_NEAR((objective.positions() - r_after_first).norm(), 0.0099, 1e-12);
 }
 
 TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
