@@ -30,6 +30,20 @@ jointObservationVarianceReduction(
     Eigen::Index dimensions, Eigen::Index candidate_query,
     const std::vector<Eigen::Index>& target_queries, double noise_variance);
 
+/**
+ * @brief Integrated force-variance reduction from one joint energy-force query.
+ *
+ * The candidate conditions on its complete energy-and-gradient observation
+ * block, while the target trace contains only Cartesian-gradient channels.
+ * The resulting score therefore has force-variance units and can rank
+ * acquisitions for a force-readiness decision without mixing physical units.
+ */
+[[nodiscard]] std::optional<JointObservationVarianceReduction>
+jointObservationForceVarianceReduction(
+    const Eigen::MatrixXd& posterior_covariance, Eigen::Index query_count,
+    Eigen::Index dimensions, Eigen::Index candidate_query,
+    const std::vector<Eigen::Index>& target_queries, double noise_variance);
+
 }  // namespace gpr
 
 #endif  // GPR_ML_OBSERVATIONACQUISITION_H_
