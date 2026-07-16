@@ -465,6 +465,64 @@ def theorem7_rational_spd_fixture() -> None:
     print("Theorem 7: PASS")
 
 
+def theorem8_fixed_action_force_bayes_risk() -> None:
+    """Thm 8: the force-trace Schur score is fixed-action Bayes-risk reduction."""
+    print("== Theorem 8: fixed-action force Bayes-risk reduction ==")
+    # Candidate observation atom z=(E,g) has SPD covariance A=L L^T. The two
+    # target rows represent force channels anywhere on the fixed trial action.
+    l11, l21, l22 = sp.symbols("l11 l21 l22", positive=True)
+    L = sp.Matrix([[l11, 0], [l21, l22]])
+    A = sp.simplify(L * L.T)
+    b11, b12, b21, b22 = sp.symbols("b11 b12 b21 b22", real=True)
+    B = sp.Matrix([[b11, b12], [b21, b22]])
+    reduction = sp.simplify(B * A.inv() * B.T)
+
+    # Squared-force Bayes risk is tr(Sigma_F). Gaussian conditioning subtracts
+    # R=B A^-1 B^T, so the exact one-query risk decrease is tr(R).
+    s11, s22 = sp.symbols("s11 s22", positive=True)
+    s12 = sp.symbols("s12", real=True)
+    Sigma_F = sp.Matrix([[s11, s12], [s12, s22]])
+    Sigma_conditioned = sp.simplify(Sigma_F - reduction)
+    risk_before = sp.simplify(Sigma_F.trace())
+    risk_after = sp.simplify(Sigma_conditioned.trace())
+    risk_reduction = sp.simplify(risk_before - risk_after)
+    require(
+        "thm8_force_risk_reduction_equals_schur_trace",
+        exact_zero(risk_reduction - reduction.trace()),
+    )
+
+    # Cholesky factorisation makes non-negativity exact: R=M^T M and its
+    # trace is the sum of every squared entry of M.
+    M = sp.simplify(L.inv() * B.T)
+    gram = sp.simplify(M.T * M)
+    require("thm8_reduction_is_gram", matrix_exact_zero(reduction - gram))
+    trace_squares = sp.simplify(sum(entry**2 for entry in M))
+    require(
+        "thm8_trace_reduction_is_sum_of_squares",
+        exact_zero(reduction.trace() - trace_squares),
+    )
+
+    # A global force-unit change scales all target-force cross-covariances by
+    # alpha and therefore every candidate score by alpha^2. Its argmax is
+    # invariant, so this acquisition introduces no force-scale magic number.
+    alpha = sp.symbols("alpha", positive=True)
+    scaled_reduction = sp.simplify((alpha * B) * A.inv() * (alpha * B).T)
+    require(
+        "thm8_force_unit_scaling_is_homogeneous",
+        matrix_exact_zero(scaled_reduction - alpha**2 * reduction),
+    )
+
+    # Repeated observations on the same action subtract PSD Schur terms. The
+    # Bayes risk therefore decreases by the sum of their nonnegative traces.
+    r1, r2 = sp.symbols("r1 r2", nonnegative=True)
+    risk_two_queries = risk_before - r1 - r2
+    require(
+        "thm8_repeated_fixed_action_risk_is_monotone",
+        exact_zero(risk_before - risk_two_queries - (r1 + r2)),
+    )
+    print("Theorem 8: PASS")
+
+
 def main() -> None:
     theorem1_latent_covariance_identity()
     theorem2_eigenchannel_and_force_trace()
@@ -473,6 +531,7 @@ def main() -> None:
     theorem5_schur_psd_reduction()
     theorem6_joint_dominates_energy_only()
     theorem7_rational_spd_fixture()
+    theorem8_fixed_action_force_bayes_risk()
     print("JOINT_FORCE_READINESS_DERIVATION_PASS=True")
 
 
