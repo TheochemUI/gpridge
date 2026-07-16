@@ -1155,6 +1155,12 @@ struct OieBandPosteriorReadiness {
     }
 };
 
+/// Select the current-chain image that must be measured after a GP band step.
+/// A resolved joint posterior permits another inner step; an unresolved
+/// posterior hands its highest-deficit unobserved image to the oracle.
+[[nodiscard]] int selectOieInnerProposalAcquisitionImage(
+    const OieBandPosteriorReadiness& readiness) noexcept;
+
 /// Assess the complete energy-and-gradient posterior over an indexed band.
 /// Endpoint entries are ignored. The force ceiling is the larger of the
 /// requested L2 force tolerance squared and the D-channel likelihood floor.
