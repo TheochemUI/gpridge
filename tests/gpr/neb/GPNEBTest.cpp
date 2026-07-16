@@ -5525,6 +5525,47 @@ TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
         -1);
 }
 
+TEST(GPNEBTest, UnresolvedInnerProposalRejectsTrialAndQueuesTrialGeometry)
+{
+    gpr::neb::detail::OieBandPosteriorReadiness readiness;
+    readiness.energy_resolved = true;
+    readiness.force_resolved = false;
+    readiness.acquisition_image = 2;
+    readiness.per_image_deficit = {0.0, 1.5, 4.0, 0.0, 0.0};
+
+    Eigen::VectorXd proposal(6);
+    proposal << 10.0, 11.0, 20.0, 21.0, 30.0, 31.0;
+    gpr::Observation observations;
+
+    const auto decision = gpr::neb::detail::decideOieInnerProposal(
+        readiness, proposal, /*image_dof=*/2, observations);
+
+    EXPECT_FALSE(decision.accept);
+    ASSERT_TRUE(decision.acquisition);
+    EXPECT_EQ(decision.acquisition.image_index, 2);
+    ASSERT_EQ(decision.acquisition.positions.size(), 2);
+    EXPECT_DOUBLE_EQ(decision.acquisition.positions(0), 20.0);
+    EXPECT_DOUBLE_EQ(decision.acquisition.positions(1), 21.0);
+}
+
+TEST(GPNEBTest, ResolvedInnerProposalRemainsAccepted)
+{
+    gpr::neb::detail::OieBandPosteriorReadiness readiness;
+    readiness.energy_resolved = true;
+    readiness.force_resolved = true;
+    readiness.per_image_deficit = {0.0, 0.5, 0.25, 0.0};
+
+    Eigen::VectorXd proposal(2);
+    proposal << 10.0, 20.0;
+    gpr::Observation observations;
+
+    const auto decision = gpr::neb::detail::decideOieInnerProposal(
+        readiness, proposal, /*image_dof=*/1, observations);
+
+    EXPECT_TRUE(decision.accept);
+    EXPECT_FALSE(decision.acquisition);
+}
+
 TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
 {
     gpr::neb::detail::ProposalAcquisitionTarget action;
