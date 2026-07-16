@@ -13111,6 +13111,25 @@ TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
               (accepted - proposed).norm());
 }
 
+TEST(GPNEBTest, PosteriorLimitedBandProposalUsesCertifiedSegment)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 0.0, 0.0;
+    proposed << 2.0, 0.0;
+    stiffness << 1.0, 1.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+    auto posterior_resolved = [&]() {
+        return objective.positions().squaredNorm() <= 0.25;
+    };
+
+    EXPECT_TRUE(gpr::neb::detail::acceptPosteriorCertifiedProposal(
+        objective, accepted, posterior_resolved));
+    EXPECT_GT(objective.positions()(0), 0.0);
+    EXPECT_LE(objective.positions().squaredNorm(), 0.25);
+    EXPECT_DOUBLE_EQ(objective.positions()(0), 0.5);
+}
+
 TEST(GPNEBTest, TrustCertifiedStepMustResolveFromAcceptedBand)
 {
     Eigen::VectorXd accepted(1), proposed(1), stiffness(1);
