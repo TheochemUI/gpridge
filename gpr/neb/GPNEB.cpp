@@ -5430,6 +5430,64 @@ std::vector<double> measuredBandForceProfile(const NEBPath& source)
     return profile;
 }
 
+MeasuredBandProposalAssessment assessMeasuredBandProposal(
+    const NEBPath& source, const NEBPath& candidate)
+{
+    MeasuredBandProposalAssessment assessment;
+    if (source.numImages() <= 2 ||
+        source.numImages() != candidate.numImages()) {
+        return assessment;
+    }
+
+    const std::vector<double> source_profile =
+        measuredBandForceProfile(source);
+    const std::vector<double> candidate_profile =
+        measuredBandForceProfile(candidate);
+    if (source_profile.empty() ||
+        source_profile.size() != candidate_profile.size()) {
+        return assessment;
+    }
+
+    const Eigen::Index image_dof = source.image(0).positions.size();
+    const Eigen::Index interior_count = source.numImages() - 2;
+    if (image_dof <= 0) return assessment;
+    for (int i = 0; i < source.numImages(); ++i) {
+        if (source.image(i).positions.size() != image_dof ||
+            candidate.image(i).positions.size() != image_dof) {
+            return assessment;
+        }
+    }
+
+    NEBPath measured_source = source;
+    NEBPath measured_candidate = candidate;
+    measured_source.computeNEBForces();
+    measured_candidate.computeNEBForces();
+    Eigen::VectorXd source_positions(interior_count * image_dof);
+    Eigen::VectorXd source_forces(interior_count * image_dof);
+    Eigen::VectorXd candidate_positions(interior_count * image_dof);
+    Eigen::VectorXd candidate_forces(interior_count * image_dof);
+    for (Eigen::Index interior = 0; interior < interior_count; ++interior) {
+        const int image = static_cast<int>(interior) + 1;
+        const Eigen::Index offset = interior * image_dof;
+        source_positions.segment(offset, image_dof) =
+            measured_source.image(image).positions;
+        source_forces.segment(offset, image_dof) =
+            measured_source.nebForce(image);
+        candidate_positions.segment(offset, image_dof) =
+            measured_candidate.image(image).positions;
+        candidate_forces.segment(offset, image_dof) =
+            measured_candidate.nebForce(image);
+    }
+
+    assessment.fully_measured = true;
+    assessment.accept =
+        shouldAcceptMeasuredBandCandidate(candidate_profile, source_profile);
+    assessment.inverse_curvature = oieBbForceStepLength(
+        source_positions, source_forces, candidate_positions,
+        candidate_forces);
+    return assessment;
+}
+
 int selectMeasuredBandForceTarget(const NEBPath& source)
 {
     const std::vector<double> force_norms = measuredBandForceNorms(source);
