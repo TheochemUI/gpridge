@@ -3406,6 +3406,104 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+bool OiePendingBandAction::stage(
+    const Eigen::VectorXd& source_positions,
+    const Eigen::VectorXd& trial_positions, const Eigen::Index image_dof)
+{
+    clear();
+    if (image_dof <= 0 || source_positions.size() == 0 ||
+        source_positions.size() != trial_positions.size() ||
+        source_positions.size() % image_dof != 0 ||
+        !source_positions.allFinite() || !trial_positions.allFinite() ||
+        positionsCoincide(source_positions, trial_positions)) {
+        return false;
+    }
+    source_positions_ = source_positions;
+    trial_positions_ = trial_positions;
+    image_dof_ = image_dof;
+    return true;
+}
+
+void OiePendingBandAction::clear()
+{
+    source_positions_.resize(0);
+    trial_positions_.resize(0);
+    image_dof_ = 0;
+}
+
+bool OiePendingBandAction::active() const noexcept
+{
+    return image_dof_ > 0 && source_positions_.size() > 0 &&
+           source_positions_.size() == trial_positions_.size() &&
+           source_positions_.size() % image_dof_ == 0;
+}
+
+bool OiePendingBandAction::sourceMatches(
+    const Eigen::VectorXd& positions) const
+{
+    return active() && positionsCoincide(source_positions_, positions);
+}
+
+const Eigen::VectorXd& OiePendingBandAction::sourcePositions() const noexcept
+{
+    return source_positions_;
+}
+
+const Eigen::VectorXd& OiePendingBandAction::trialPositions() const noexcept
+{
+    return trial_positions_;
+}
+
+Eigen::Index OiePendingBandAction::imageDof() const noexcept
+{
+    return image_dof_;
+}
+
+OieBandActionAcquisition selectOieBandActionAcquisition(
+    const Eigen::VectorXd& action_positions, const Eigen::Index image_dof,
+    const EigenMatrix& posterior_covariance,
+    const gpr::Observation& training_obs, const double noise_variance)
+{
+    OieBandActionAcquisition result;
+    if (image_dof <= 0 || action_positions.size() == 0 ||
+        action_positions.size() % image_dof != 0 ||
+        !action_positions.allFinite()) {
+        return result;
+    }
+    const Eigen::Index query_count = action_positions.size() / image_dof;
+    const Eigen::Index expected_channels = query_count * (image_dof + 1);
+    if (posterior_covariance.rows() != expected_channels ||
+        posterior_covariance.cols() != expected_channels ||
+        !posterior_covariance.allFinite()) {
+        return result;
+    }
+
+    std::vector<Eigen::Index> target_queries(
+        static_cast<std::size_t>(query_count));
+    std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
+    double best_reduction = -std::numeric_limits<double>::infinity();
+    for (Eigen::Index query = 0; query < query_count; ++query) {
+        const Eigen::VectorXd positions =
+            action_positions.segment(query * image_dof, image_dof);
+        if (hasPosition(training_obs, positions)) continue;
+        const auto reduction = gpr::jointObservationForceVarianceReduction(
+            posterior_covariance, query_count, image_dof, query,
+            target_queries, noise_variance);
+        if (!reduction ||
+            !std::isfinite(reduction->variance_reduction) ||
+            reduction->variance_reduction < 0.0 ||
+            reduction->variance_reduction <= best_reduction) {
+            continue;
+        }
+        best_reduction = reduction->variance_reduction;
+        result.target.image_index = static_cast<int>(query + 1);
+        result.target.positions = positions;
+        result.force_variance_reduction = reduction->variance_reduction;
+        result.target_force_variance = reduction->target_variance;
+    }
+    return result;
+}
+
 OieInnerProposalDecision decideOieInnerProposal(
     const OieBandPosteriorReadiness& readiness,
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
