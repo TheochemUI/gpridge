@@ -3392,9 +3392,11 @@ bool shouldSkipOieInnerForPendingAcquisition(
 
 bool shouldPreemptOieInnerForPosteriorAction(
     AcquisitionType acquisition, bool ci_active,
+    bool force_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept
 {
     return acquisition == AcquisitionType::PSBAX && ci_active &&
+           !force_posterior_resolved &&
            static_cast<bool>(posterior_action);
 }
 
@@ -7556,13 +7558,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return clipped;
             };
-            std::optional<detail::PsBaxActionProposal>
-                pre_inner_psbax_action;
-            // Build PS-BAX from the pre-inner joint posterior whenever CI is
-            // active and the joint probe ran. The sampled action identifies
-            // the next unresolved trust-certified geometry even when the
-            // current-band force posterior is unresolved.
+            const bool force_posterior_resolved =
+                !pre_inner_readiness.has_value() ||
+                pre_inner_readiness->force_resolved;
+            const bool force_posterior_unresolved =
+                !force_posterior_resolved;
+            std::optional<detail::PsBaxActionProposal> pre_inner_psbax_action;
+            // An unresolved current force posterior cannot drive a GP-mean
+            // band step. PS-BAX supplies an informative off-chain target for
+            // that blocked state. A resolved band advances first and samples
+            // any action acquisition from its updated geometry below.
             if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
+                force_posterior_unresolved &&
                 pre_inner_readiness.has_value()) {
                 if (session) session->ensureSingletonForGlobal();
                 const std::uint64_t posterior_seed =
@@ -7583,11 +7590,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pre_inner_psbax_action.has_value() &&
                 detail::shouldPreemptOieInnerForPosteriorAction(
                     config.acquisition, ci_active,
+                    force_posterior_resolved,
                     pre_inner_psbax_action->target);
-            const bool force_posterior_resolved =
-                !pre_inner_readiness.has_value() ||
-                pre_inner_readiness->force_resolved;
-            const bool force_posterior_unresolved = !force_posterior_resolved;
             const bool skip_inner_for_force_uncertainty =
                 detail::shouldSkipOieInnerForUnresolvedForcePosterior(
                     force_posterior_resolved, current_band_acquisition_image);
