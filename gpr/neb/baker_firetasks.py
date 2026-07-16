@@ -272,6 +272,7 @@ def run_guide_argv(
     fixed_point_reparam: bool = False,
     hook_reparam: bool = False,
     mmf_perturb: float = 0.05,
+    max_wall_seconds: int | float = 0,
 ) -> list[str]:
     """Canonical PET-MAD v1.1.0 Baker benchmark argv."""
     cmd = [
@@ -358,6 +359,8 @@ def run_guide_argv(
         "--output",
         "band_trace.h5",
     ]
+    if max_wall_seconds > 0:
+        cmd.extend(["--max-wall-seconds", str(max_wall_seconds)])
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
         cmd = ["mpirun", "-np", str(np), *cmd, "--scalapack-nprow", "1"]
@@ -489,6 +492,7 @@ class GprnBakerNebTask(FiretaskBase):
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
             mmf_perturb=mmf_perturb,
+            max_wall_seconds=wall,
         )
         env = os.environ.copy()
         for k, v in fw_env.items():

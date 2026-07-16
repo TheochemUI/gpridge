@@ -1515,6 +1515,18 @@ bool gpInnerIterationAllowed(int inner_iteration, int configured_limit)
     return gpr::iterationAllowedByLimit(inner_iteration, configured_limit);
 }
 
+bool oieAttemptWallBudgetExhausted(double elapsed_seconds,
+                                   double longest_outer_seconds,
+                                   double budget_seconds) noexcept
+{
+    if (!(budget_seconds > 0.0) || !std::isfinite(budget_seconds)) return false;
+    if (!std::isfinite(elapsed_seconds)) return true;
+    if (!std::isfinite(longest_outer_seconds)) return true;
+    return std::max(0.0, elapsed_seconds) +
+               std::max(0.0, longest_outer_seconds) >=
+           budget_seconds;
+}
+
 bool shouldStopOieInnerAtCoordinateResolution(
     const Eigen::VectorXd& accepted_positions,
     const Eigen::VectorXd& proposed_positions) noexcept
@@ -6756,11 +6768,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             config.trust_adaptive_A /
                 std::sqrt(std::max(1.0, static_cast<double>(config.n_atoms))));
         const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
+        auto previous_outer_wall_t0 = gpneb_wall_t0;
+        double longest_outer_seconds = 0.0;
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
-            if (config.attempt_wall_seconds > 0.0 &&
+            if (outer > 0) {
+                longest_outer_seconds = std::max(
+                    longest_outer_seconds,
+                    std::chrono::duration<double>(outer_wall_t0 -
+                                                  previous_outer_wall_t0)
+                        .count());
+            }
+            previous_outer_wall_t0 = outer_wall_t0;
+            const double elapsed_seconds =
                 std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
-                        .count() > config.attempt_wall_seconds) {
+                    .count();
+            if (detail::oieAttemptWallBudgetExhausted(
+                    elapsed_seconds, longest_outer_seconds,
+                    config.attempt_wall_seconds)) {
                 break;
             }
             int log_rank = 0;
