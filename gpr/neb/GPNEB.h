@@ -1519,11 +1519,12 @@ struct ProposalAcquisitionTarget {
     bool candidate_applied = false, int current_band_acquisition_image = -1,
     bool force_posterior_unresolved = false);
 
-/// Preempt deterministic inner relaxation when PS-BAX has identified a
-/// trust-admitted action target. The action output supplies the informative
-/// geometry, so full-band force readiness is not an admission prerequisite.
+/// Preempt deterministic inner relaxation when an unresolved force posterior
+/// has a trust-admitted PS-BAX action target. A resolved band advances on the
+/// GP mean before PS-BAX samples an action from the updated geometry.
 [[nodiscard]] bool shouldPreemptOieInnerForPosteriorAction(
     AcquisitionType acquisition, bool ci_active,
+    bool force_posterior_resolved,
     const ProposalAcquisitionTarget& posterior_action) noexcept;
 
 /// True when the force posterior is unresolved and no unobserved current-chain
