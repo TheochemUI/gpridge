@@ -1103,9 +1103,9 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double band_force, double f0,
                                  double ci_candidate_variance)
 {
-    // Adaptive activation uses a current true oracle force. The threshold is
-    // the eOn-style maximum of the absolute and relative gates. Candidate
-    // variance can request an oracle through
+    // Adaptive activation uses the current mixed exact/GP whole-band force.
+    // The threshold is the eOn-style maximum of the absolute and relative
+    // gates. Candidate variance can request an oracle through
     // shouldEvaluateClimbingImageCandidate; it does not block a
     // force-certified activation.
     (void)ci_candidate_variance;
@@ -3714,17 +3714,20 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     return state;
 }
 
-bool oieClimbingImageActivationCertificate(bool posterior_peak_confident,
+bool oieClimbingImageActivationCertificate(bool force_gate_ready,
+                                            bool posterior_peak_confident,
                                             bool local_triplet_evaluated,
                                             bool saddle_exists,
                                             bool band_posterior_resolved) noexcept
 {
-    return posterior_peak_confident && local_triplet_evaluated &&
-           saddle_exists && band_posterior_resolved;
+    return force_gate_ready && posterior_peak_confident &&
+           local_triplet_evaluated && saddle_exists &&
+           band_posterior_resolved;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
-    const GPNEBConfig& config, NEBPath& path, bool ci_active,
+    const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
+    double current_band_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling, int certified_ci_idx)
 {
@@ -3751,6 +3754,9 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         path, activation_candidate_idx, confidence_width);
     const bool local_triplet_evaluated =
         oieActivationCandidateTripletEvaluated(path, activation_candidate_idx);
+    const bool force_gate_ready = shouldActivateClimbingImage(
+        config, ci_active, outer, current_band_force, f0,
+        ci_candidate_variance);
     bool saddle_exists = false;
     if (!ci_active && config.climbing_image && activation_candidate_idx > 0) {
         std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
@@ -3775,8 +3781,8 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool band_posterior_resolved = posteriorVarianceConverged(
         max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
-        posterior_peak_confident, local_triplet_evaluated, saddle_exists,
-        band_posterior_resolved);
+        force_gate_ready, posterior_peak_confident, local_triplet_evaluated,
+        saddle_exists, band_posterior_resolved);
     if (activation_certified) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
@@ -8545,6 +8551,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
+            const double ci_candidate_variance =
+                (ci_candidate_idx > 0 &&
+                 ci_candidate_idx < static_cast<int>(per_image_var.size()))
+                    ? per_image_var[ci_candidate_idx]
+                    : std::numeric_limits<double>::infinity();
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
@@ -8589,8 +8600,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                        image_observed_current);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
-                    config, path, ci_active, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold,
+                    config, path, ci_active, outer, relaxed_gp_force,
+                    f0_baseline, ci_candidate_variance, per_image_var,
+                    config.ucb_kappa, uncertainty_threshold,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
@@ -9889,8 +9901,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_was_active = ci_active;
             const auto post_oracle_activation_state =
                 detail::updateOieClimbingImageActivation(
-                    config, path, ci_active, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold,
+                    config, path, ci_active, outer, max_oracle_force,
+                    f0_baseline, ci_candidate_variance, per_image_var,
+                    config.ucb_kappa, uncertainty_threshold,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
