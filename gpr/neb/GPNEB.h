@@ -876,6 +876,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool gpInnerIterationAllowed(int inner_iteration,
                                            int configured_limit);
 
+[[nodiscard]] bool oieAttemptWallBudgetExhausted(
+    double elapsed_seconds, double longest_outer_seconds,
+    double budget_seconds) noexcept;
+
 [[nodiscard]] bool shouldStopOieInnerAtCoordinateResolution(
     const Eigen::VectorXd& accepted_positions,
     const Eigen::VectorXd& proposed_positions) noexcept;
