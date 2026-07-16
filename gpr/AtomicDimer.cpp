@@ -2245,7 +2245,7 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
     std::vector<Eigen::Index> target_queries(
         static_cast<std::size_t>(query_idx));
     std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
-    const auto reduction = gpr::jointObservationVarianceReduction(
+    const auto reduction = gpr::jointObservationForceVarianceReduction(
         K_post, chain_pos.rows(), chain_pos.cols(), query_idx, target_queries,
         sigma_n2);
     if (!reduction || !(reduction->target_variance > 0.0)) return false;

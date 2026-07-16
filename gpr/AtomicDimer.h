@@ -1191,17 +1191,16 @@ public:
 
         /// IMSPE soft-skip threshold. When > 0, after the variance
         /// gate would have fired the oracle (var >= accept_tau), the
-        /// dimer additionally computes an IMSPE score
-        ///   S(x*)  =  sum_h K_post(x*, h)^2
-        ///                  / (K_post(x*, x*) + sigma_n^2)
-        /// over the EMD-filtered recent-query ring buffer. The oracle
+        /// dimer additionally computes the force-specific IMSPE score
+        ///   S_F(x*) = tr(Sigma_F) - tr(Sigma_F | E(x*), grad E(x*))
+        /// over the EMD-filtered recent-query ring buffer. The complete
+        /// energy-gradient oracle atom conditions the force target. The oracle
         /// is suppressed (GP-mean used in place) when S(x*) <
         /// imspe_soft_threshold: oracling at x* would not collapse
-        /// summed posterior variance over the dimer's recent novel
+        /// summed posterior force variance over the dimer's recent novel
         /// exploration neighborhood. The EMD dedup primary gate still
         /// catches genuinely redundant candidates. Default 0 leaves
-        /// the soft gate disabled and the behaviour bit-identical to
-        /// the absolute / relative variance gates alone.
+        /// the soft gate disabled.
         double imspe_soft_threshold = 0.0;
 
         /// Maximum size of the EMD-filtered query ring buffer used by
