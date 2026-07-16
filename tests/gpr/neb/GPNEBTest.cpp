@@ -5582,6 +5582,81 @@ TEST(GPNEBTest, ResolvedInnerProposalRemainsAccepted)
     EXPECT_FALSE(decision.acquisition);
 }
 
+TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
+{
+    Eigen::VectorXd source(6);
+    source << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
+    Eigen::VectorXd trial(6);
+    trial << 1.5, 2.5, 3.5, 4.5, 5.5, 6.5;
+
+    gpr::neb::detail::OiePendingBandAction action;
+    ASSERT_TRUE(action.stage(source, trial, /*image_dof=*/2));
+    EXPECT_TRUE(action.active());
+    EXPECT_TRUE(action.sourceMatches(source));
+    EXPECT_EQ(action.sourcePositions(), source);
+    EXPECT_EQ(action.trialPositions(), trial);
+    EXPECT_EQ(action.imageDof(), 2);
+
+    Eigen::VectorXd moved_source = source;
+    moved_source(2) += 0.1;
+    EXPECT_FALSE(action.sourceMatches(moved_source));
+    EXPECT_EQ(action.trialPositions(), trial);
+
+    action.clear();
+    EXPECT_FALSE(action.active());
+}
+
+TEST(GPNEBTest, BandActionAcquisitionMaximizesForceRiskReduction)
+{
+    // Two one-dimensional action images in derivative-major ordering:
+    // [E0, E1, G0, G1]. Query 1 has the larger integrated force-covariance
+    // reduction even though both candidates condition complete E/G atoms.
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(4, 4);
+    covariance.diagonal() << 4.0, 9.0, 16.0, 25.0;
+    covariance(0, 1) = covariance(1, 0) = 2.0;
+    covariance(0, 3) = covariance(3, 0) = 1.0;
+    covariance(2, 1) = covariance(1, 2) = 0.5;
+    covariance(2, 3) = covariance(3, 2) = 3.0;
+    Eigen::VectorXd positions(2);
+    positions << 10.0, 20.0;
+    gpr::Observation observations;
+
+    const auto acquisition =
+        gpr::neb::detail::selectOieBandActionAcquisition(
+            positions, /*image_dof=*/1, covariance, observations,
+            /*noise_variance=*/1.0);
+
+    ASSERT_TRUE(acquisition.target);
+    EXPECT_EQ(acquisition.target.image_index, 2);
+    ASSERT_EQ(acquisition.target.positions.size(), 1);
+    EXPECT_DOUBLE_EQ(acquisition.target.positions(0), 20.0);
+    EXPECT_DOUBLE_EQ(acquisition.target_force_variance, 41.0);
+    EXPECT_GT(acquisition.force_variance_reduction, 24.0);
+}
+
+TEST(GPNEBTest, BandActionAcquisitionSkipsObservedOracleAtoms)
+{
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(4, 4);
+    covariance.diagonal() << 4.0, 9.0, 16.0, 25.0;
+    covariance(0, 3) = covariance(3, 0) = 1.0;
+    covariance(2, 1) = covariance(1, 2) = 0.5;
+    covariance(2, 3) = covariance(3, 2) = 3.0;
+    Eigen::VectorXd positions(2);
+    positions << 10.0, 20.0;
+    gpr::Observation observations;
+    observations.R.resize(1, 1);
+    observations.R(0, 0) = 20.0;
+
+    const auto acquisition =
+        gpr::neb::detail::selectOieBandActionAcquisition(
+            positions, /*image_dof=*/1, covariance, observations,
+            /*noise_variance=*/1.0);
+
+    ASSERT_TRUE(acquisition.target);
+    EXPECT_EQ(acquisition.target.image_index, 1);
+    EXPECT_DOUBLE_EQ(acquisition.target.positions(0), 10.0);
+}
+
 TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
 {
     gpr::neb::detail::ProposalAcquisitionTarget action;
