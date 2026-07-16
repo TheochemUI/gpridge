@@ -223,6 +223,18 @@ TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
     EXPECT_TRUE(gpr::neb::detail::gpInnerIterationAllowed(0, -7));
 }
 
+TEST(GPNEBDiagnosticsTest, ForwardBarrierUsesReactantEndpoint)
+{
+    const Eigen::VectorXd reactant = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd product = Eigen::VectorXd::Ones(1);
+    gpr::neb::NEBPath path(reactant, product, /*n_images=*/1);
+    path.image(0).energy = -10.0;
+    path.image(1).energy = -7.0;
+    path.image(2).energy = -12.0;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::forwardBarrierEnergy(path, 1), 3.0);
+}
+
 TEST(GPNEBConfigTest, OieFixedImageProviderIsValidatedAgainstBandInterior)
 {
     const Eigen::VectorXd initial = Eigen::VectorXd::Zero(2);
