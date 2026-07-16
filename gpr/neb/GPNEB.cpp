@@ -4736,12 +4736,16 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const Eigen::VectorXd df = f_prev_ - force;
         const double denom = dr.dot(df);
         const double df_norm2 = df.squaredNorm();
-        // Non-conservative NEB forces can yield non-positive curvature
-        // pairs. Such pairs are not valid BB seeds, but they do not
-        // invalidate older accepted curvature pairs; update() already
-        // skips appending them to the L-BFGS history.
-        if (denom > 0.0 && std::isfinite(denom) && df_norm2 > 0.0 &&
-            std::isfinite(df_norm2) && options_.auto_scale) {
+        // A non-positive force secant gives a non-positive inverse-Hessian
+        // scale. The reference eOn L-BFGS discards that curvature model and
+        // takes a bounded force step, preserving descent orientation without
+        // introducing a second displacement scale.
+        if (!(denom > 0.0) || !std::isfinite(denom) || !(df_norm2 > 0.0) ||
+            !std::isfinite(df_norm2)) {
+            clearHistory();
+            return objective.limitMotion(1000.0 * force, max_move);
+        }
+        if (options_.auto_scale) {
             H0 = gpr::optim::barzilaiBorweinInverseScale(dr, df, H0);
         }
     }
@@ -4834,16 +4838,16 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     }
 
     const Eigen::VectorXd proposed = -z;
-    // A quasi-Newton proposal larger than max_move is CLIPPED, never used
-    // as a reset signal. Wiping the history on oversized proposals
-    // degenerates the optimizer into capped steepest descent for as long
-    // as forces are large -- on a k ~ 10 spring band that is every early
-    // iteration, and 300-step inner loops then leave a 10 eV/A band force
-    // untouched (kappa=0 on every logged outer). The curvature pairs stay
-    // valid under clipping (Nocedal & Wright Sec. 7.2); it is exactly the
-    // stiff spring curvature the history must accumulate for the step to
-    // shrink naturally. The ascent-angle guard below remains the only
-    // history reset.
+    // max_move bounds the region where the quasi-Newton model is trusted.
+    // The reference eOn distance reset discards a model whose proposal
+    // reaches that boundary and retries with the scalar H0 force step.
+    const double proposed_motion = objective.maxMotion(proposed);
+    if (options_.distance_reset && max_move > 0.0 &&
+        std::isfinite(max_move) && std::isfinite(proposed_motion) &&
+        proposed_motion >= max_move) {
+        clearHistory();
+        return objective.limitMotion(H0 * force, max_move);
+    }
 
     const double proposed_norm = proposed.norm();
     const double force_norm = force.norm();
@@ -5159,6 +5163,7 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     options.finite_difference = 0.0;
     options.auto_scale = false;
     options.angle_reset = config.lbfgs_angle_reset;
+    options.distance_reset = config.lbfgs_distance_reset;
 
     NEBBandObjectiveGeodesicOptions geodesic;
     geodesic.enabled = config.sidpp_geodesic;
@@ -6410,6 +6415,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.finite_difference = config.lbfgs_finite_difference;
         band_options.auto_scale = config.lbfgs_auto_scale;
         band_options.angle_reset = config.lbfgs_angle_reset;
+        band_options.distance_reset = config.lbfgs_distance_reset;
         band_options.sketch_history = config.lbfgs_sketch_history;
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
@@ -11684,6 +11690,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.finite_difference = config.lbfgs_finite_difference;
     ndl_band_options.auto_scale = config.lbfgs_auto_scale;
     ndl_band_options.angle_reset = config.lbfgs_angle_reset;
+    ndl_band_options.distance_reset = config.lbfgs_distance_reset;
     ndl_band_options.sketch_history = config.lbfgs_sketch_history;
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
