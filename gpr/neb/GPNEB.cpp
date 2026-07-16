@@ -8565,9 +8565,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 } else if (config.acquisition == AcquisitionType::IMSPE) {
                     // Exact joint-observation IMSPE acquisition. One oracle
                     // call conditions every energy and Cartesian-gradient
-                    // channel at its geometry, so the score is the trace
-                    // reduction from that complete D+1 channel block over
-                    // the complete interior-band posterior.
+                    // channel at its geometry. The score is the force-trace
+                    // reduction from that complete D+1 conditioning block
+                    // over the complete interior-band force posterior.
                     EigenMatrix chain_pos(n_im - 2,
                                           path.image(0).positions.size());
                     for (int i = 1; i < n_im - 1; ++i) {
@@ -8594,7 +8594,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
                         const auto reduction =
-                            gpr::jointObservationVarianceReduction(
+                            gpr::jointObservationForceVarianceReduction(
                                 K_post, chain_pos.rows(), chain_pos.cols(), ki,
                                 target_queries, sigma_n_sq);
                         if (!reduction) {
