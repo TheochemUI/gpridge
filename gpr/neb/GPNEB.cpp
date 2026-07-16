@@ -3394,6 +3394,24 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+OieInnerProposalDecision decideOieInnerProposal(
+    const OieBandPosteriorReadiness& readiness,
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const gpr::Observation& training_obs)
+{
+    OieInnerProposalDecision decision;
+    if (readiness.resolved()) return decision;
+
+    decision.accept = false;
+    if (readiness.acquisition_image <= 0) return decision;
+
+    const std::vector<char> eligible(readiness.per_image_deficit.size(), 1);
+    decision.acquisition = selectRejectedProposalAcquisitionTarget(
+        proposal_positions, image_dof, readiness.per_image_deficit, eligible,
+        training_obs, readiness.acquisition_image);
+    return decision;
+}
+
 bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied, int current_band_acquisition_image,
@@ -8039,15 +8057,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             uncertainty_threshold,
                             detail::effectiveModelNoiseTolerance(config),
                             gp.getSigma2(), currentBandObservationMask());
-                    const int proposal_acquisition_image =
-                        detail::selectOieInnerProposalAcquisitionImage(
-                            proposal_readiness);
-                    if (proposal_acquisition_image > 0) {
-                        current_band_acquisition_image =
-                            proposal_acquisition_image;
+                    auto proposal_decision =
+                        detail::decideOieInnerProposal(
+                            proposal_readiness, band_objective.positions(),
+                            band_objective.imageDof(), training_obs);
+                    if (!proposal_decision.accept) {
+                        if (proposal_decision.acquisition &&
+                            !rejected_proposal_acquisition) {
+                            rejected_proposal_acquisition =
+                                std::move(proposal_decision.acquisition);
+                        }
+                        band_objective.setPositions(accepted_positions);
+                        (void)band_objective.refresh(false);
                         band_optimizer.reset();
-                        inner_exit = "joint_acquisition";
-                        ++accepted_inner_steps;
+                        inner_exit = rejected_proposal_acquisition
+                                         ? "joint_acquisition"
+                                         : "posterior_unresolved";
                         break;
                     }
                 }
