@@ -13696,6 +13696,7 @@ TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
     source.image(1).energy =
         0.5 * source.image(1).positions.squaredNorm();
     source.image(1).gradient = source.image(1).positions;
+    source.setSpringBounds(/*k_max=*/0.1, /*k_min=*/0.1);
     source.computeNEBForces();
 
     auto candidate = source;
