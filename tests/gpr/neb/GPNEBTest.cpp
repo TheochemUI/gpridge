@@ -6912,6 +6912,31 @@ TEST(GPNEBTest, OiePsBaxActionReplacesIdlePlannerWhenForceUnresolved)
     EXPECT_EQ(selected.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
 }
 
+TEST(GPNEBTest, OiePendingBandActionKeepsPsBaxOwnershipBeforeClimbing)
+{
+    std::vector<char> evaluated = {1, 1, 1, 1, 1};
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
+    std::vector<char> posterior_certified_current = {0, 1, 1, 1, 0};
+    std::vector<double> variances = {0.0, 0.01, 0.01, 0.01, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    gpr::neb::detail::ProposalAcquisitionTarget pending_action;
+    pending_action.image_index = 3;
+    pending_action.positions = Eigen::VectorXd::Ones(2);
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/false,
+        /*ci_idx=*/-1, evaluated, observed_current,
+        posterior_certified_current, variances);
+    const auto decision = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1,
+        /*current_chain_priority_idx=*/-1, /*accepted_drift=*/{},
+        /*current_chain_required=*/true, pending_action);
+
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_EQ(decision.arm, gpr::neb::detail::OieOracleSelectionArm::PSBAX);
+    EXPECT_TRUE(decision.requires_force_quality);
+}
+
 TEST(GPNEBTest, OiePsBaxActionReplacesPredictionKernelDriftEvidence)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
