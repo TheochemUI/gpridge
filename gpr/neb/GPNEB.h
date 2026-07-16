@@ -1733,7 +1733,8 @@ public:
         bool variance_exceeded, int max_var_idx,
         int current_chain_priority_idx = -1,
         OieAcceptedDriftTarget accepted_drift = {},
-        bool current_chain_required = true) const;
+        bool current_chain_required = true,
+        const ProposalAcquisitionTarget& pending_band_action = {}) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,

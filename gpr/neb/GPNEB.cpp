@@ -4212,7 +4212,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::decision(
 OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx, int current_chain_priority_idx,
-    OieAcceptedDriftTarget accepted_drift, bool current_chain_required) const
+    OieAcceptedDriftTarget accepted_drift, bool current_chain_required,
+    const ProposalAcquisitionTarget& pending_band_action) const
 {
     const int variance_target = bestVarianceTarget(max_var_idx);
     // CI activation depends on a resolved whole-band posterior. An unresolved
@@ -4234,6 +4235,16 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         !hasTrueCurrentOracleData(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CurrentChainPriority);
+    }
+
+    // A fixed whole-band action owns its own off-path information campaign.
+    // It remains an action-level PS-BAX query before and after CI activation;
+    // current-chain activation and convergence certificates retain priority.
+    if (!frozen_sweep_ && pending_band_action &&
+        isInterior(pending_band_action.image_index) &&
+        pending_band_action.positions.allFinite()) {
+        return decision(pending_band_action.image_index,
+                        OieOracleSelectionArm::PSBAX);
     }
 
     if (rejected_proposal_acquisition &&
