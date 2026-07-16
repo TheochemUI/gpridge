@@ -13691,15 +13691,15 @@ TEST(GPNEBTest, FixedPointForceProfileRanksFullyMeasuredBandResiduals)
 
 TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
 {
-    auto source = makeHarmonicBand(/*n_interior=*/1);
-    source.image(1).positions(1) = 1.0;
+    auto source = makeHarmonicBand(/*n_interior=*/1, /*dof=*/1);
+    source.image(1).positions(0) = 0.5;
     source.image(1).energy =
         0.5 * source.image(1).positions.squaredNorm();
     source.image(1).gradient = source.image(1).positions;
     source.computeNEBForces();
 
     auto candidate = source;
-    candidate.image(1).positions(1) = 0.5;
+    candidate.image(1).positions(0) = 0.25;
     candidate.image(1).energy =
         0.5 * candidate.image(1).positions.squaredNorm();
     candidate.image(1).gradient = candidate.image(1).positions;
@@ -13711,7 +13711,7 @@ TEST(GPNEBTest, MeasuredBandProposalDerivesExactTrueForceCurvature)
     EXPECT_TRUE(assessment.fully_measured);
     EXPECT_TRUE(assessment.accept);
     ASSERT_TRUE(assessment.inverse_curvature.has_value());
-    EXPECT_NEAR(*assessment.inverse_curvature, 1.0, 1e-12);
+    EXPECT_NEAR(*assessment.inverse_curvature, 5.0, 1e-12);
 }
 
 TEST(GPNEBTest, MeasuredBandProposalRejectsIncompleteOracleState)
