@@ -5463,24 +5463,29 @@ TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
             /*force_resolved=*/false, /*current_band_acquisition_image=*/3));
 }
 
-TEST(GPNEBTest, PsBaxActionBypassesDeterministicInnerRelaxation)
+TEST(GPNEBTest, PsBaxActionPreemptsOnlyUnresolvedForcePosterior)
 {
     gpr::neb::detail::ProposalAcquisitionTarget action;
     action.image_index = 2;
     action.positions = Eigen::VectorXd::Ones(3);
 
-    // Full band force readiness is not required: the trust-certified action
-    // target itself is the unresolved informative geometry.
     EXPECT_TRUE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true, action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*force_posterior_resolved=*/false, action));
+    EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*force_posterior_resolved=*/true, action));
 
     gpr::neb::detail::ProposalAcquisitionTarget no_action;
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true, no_action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/true,
+        /*force_posterior_resolved=*/false, no_action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::MaxVariance, /*ci_active=*/true, action));
+        gpr::neb::AcquisitionType::MaxVariance, /*ci_active=*/true,
+        /*force_posterior_resolved=*/false, action));
     EXPECT_FALSE(gpr::neb::detail::shouldPreemptOieInnerForPosteriorAction(
-        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false, action));
+        gpr::neb::AcquisitionType::PSBAX, /*ci_active=*/false,
+        /*force_posterior_resolved=*/false, action));
 }
 
 TEST(GPNEBTest, ClearedRejectedProposalDoesNotPreemptCurrentChain)
