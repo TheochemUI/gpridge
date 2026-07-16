@@ -223,6 +223,22 @@ TEST(GPNEBConfigTest, InnerIterationBudgetDefaultsToConditionDriven)
     EXPECT_TRUE(gpr::neb::detail::gpInnerIterationAllowed(0, -7));
 }
 
+TEST(GPNEBConfigTest, OieWallBudgetReservesLongestMeasuredOuter)
+{
+    EXPECT_FALSE(gpr::neb::detail::oieAttemptWallBudgetExhausted(
+        /*elapsed_seconds=*/80.0, /*longest_outer_seconds=*/30.0,
+        /*budget_seconds=*/120.0));
+    EXPECT_TRUE(gpr::neb::detail::oieAttemptWallBudgetExhausted(
+        /*elapsed_seconds=*/90.0, /*longest_outer_seconds=*/30.0,
+        /*budget_seconds=*/120.0));
+    EXPECT_TRUE(gpr::neb::detail::oieAttemptWallBudgetExhausted(
+        /*elapsed_seconds=*/121.0, /*longest_outer_seconds=*/0.0,
+        /*budget_seconds=*/120.0));
+    EXPECT_FALSE(gpr::neb::detail::oieAttemptWallBudgetExhausted(
+        /*elapsed_seconds=*/121.0, /*longest_outer_seconds=*/30.0,
+        /*budget_seconds=*/0.0));
+}
+
 TEST(GPNEBDiagnosticsTest, ForwardBarrierUsesReactantEndpoint)
 {
     const Eigen::VectorXd reactant = Eigen::VectorXd::Zero(1);

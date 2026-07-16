@@ -92,12 +92,14 @@ def test_run_guide_argv_records_baker_geometry_trace(monkeypatch):
             reactant=Path("/data/reactant.con"),
             product=Path("/data/product.con"),
             model=Path("/models/pet-mad-v1.1.0.pt"),
+            max_wall_seconds=120,
         )
 
         assert argv[argv.index("--trace-band-history") + 1] == "true"
         assert argv[argv.index("--trace-con") + 1] == "band_trace.con"
         assert argv[argv.index("--write-con") + 1] == "final_band.con"
         assert argv[argv.index("--output") + 1] == "band_trace.h5"
+        assert argv[argv.index("--max-wall-seconds") + 1] == "120"
 
 
 def test_parse_gprn_log_recovers_last_outer_state_after_timeout(monkeypatch):
