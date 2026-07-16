@@ -1191,6 +1191,10 @@ struct OieBandPosteriorReadiness {
 
 [[nodiscard]] double effectiveModelNoiseTolerance(const GPNEBConfig& config);
 
+/// Forward barrier relative to the reactant endpoint (image 0).
+[[nodiscard]] double forwardBarrierEnergy(const NEBPath& path,
+                                          int saddle_image);
+
 void throwIfOracleSessionRestartRequested(
     const std::function<bool()>& restart_requested);
 

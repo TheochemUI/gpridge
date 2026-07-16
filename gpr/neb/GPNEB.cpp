@@ -778,6 +778,11 @@ double effectiveModelNoiseTolerance(const GPNEBConfig& config)
                              : requested_tol;
 }
 
+double forwardBarrierEnergy(const NEBPath& path, int saddle_image)
+{
+    return path.image(saddle_image).energy - path.image(0).energy;
+}
+
 void throwIfOracleSessionRestartRequested(
     const std::function<bool()>& restart_requested)
 {
@@ -10194,7 +10199,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const int hi_bar =
                         detail::selectOieClimbingImageIndex(ci_active, path);
                     composition_rec.barrier_estimate =
-                        path.image(hi_bar).energy - path.image(0).energy;
+                        detail::forwardBarrierEnergy(path, hi_bar);
                 }
                 composition_rec.theta.clear();
                 composition_rec.theta.push_back(
@@ -11075,9 +11080,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             if (config.verbose && log_rank == 0) {
                 int hi = detail::selectOieClimbingImageIndex(ci_active, path);
-                double bar = path.image(hi).energy -
-                             std::min(path.image(0).energy,
-                                      path.image(path.numImages() - 1).energy);
+                const double bar = detail::forwardBarrierEnergy(path, hi);
                 std::cout
                     << "[gp_oie] outer=" << outer << " inner=" << inner
                     << " max_gp_F=" << max_inner
@@ -11698,7 +11701,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // the same -22.12 eV first-order TS (1 imag mode at -1.2 kcm
         // under PET-MAD-s, validated via scripts/validate_saddle.py).
         result.barrier_energy =
-            path.image(result.max_energy_image).energy - path.image(0).energy;
+            detail::forwardBarrierEnergy(path, result.max_energy_image);
         result.reverse_barrier_energy =
             path.image(result.max_energy_image).energy -
             path.image(path.numImages() - 1).energy;
@@ -11830,7 +11833,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 {
                     const int hi = path.highestEnergyImageIndex();
                     rec.barrier_estimate =
-                        path.image(hi).energy - path.image(0).energy;
+                        detail::forwardBarrierEnergy(path, hi);
                 }
                 rec.certificates.force_tolerance = true;
                 rec.certificates.mep_force_ok =
@@ -11884,7 +11887,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (config.verbose) {
             const int hi_now = path.highestEnergyImageIndex();
             const double bar_now =
-                path.image(hi_now).energy - path.image(0).energy;
+                detail::forwardBarrierEnergy(path, hi_now);
             std::cout << "[aie] outer=" << outer << " max_F=" << max_force
                       << " conv_F=" << convergence_force
                       << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi_now
@@ -12034,7 +12037,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             {
                 const int hi = path.highestEnergyImageIndex();
                 rec.barrier_estimate =
-                    path.image(hi).energy - path.image(0).energy;
+                    detail::forwardBarrierEnergy(path, hi);
             }
             const double model_tol =
                 detail::effectiveModelNoiseTolerance(config);
@@ -12059,7 +12062,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // the eOn results.dat extremum convention consumed downstream).
     result.max_energy_image = path.highestEnergyImageIndex();
     result.barrier_energy =
-        path.image(result.max_energy_image).energy - path.image(0).energy;
+        detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(path.numImages() - 1).energy;
     result.path = std::move(path_ptr);
