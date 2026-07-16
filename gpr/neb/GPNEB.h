@@ -1490,6 +1490,14 @@ class GlobalLBFGSObjective;
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {},
     const std::function<double()>& certified_step = {});
 
+/// Keep the largest segment of a proposed band step whose joint posterior is
+/// resolved. The boundary search runs to floating-point coordinate resolution,
+/// so posterior admission has no iteration-count tuning parameter.
+[[nodiscard]] bool acceptPosteriorCertifiedProposal(
+    GlobalLBFGSObjective& objective, const Eigen::VectorXd& accepted_positions,
+    const std::function<bool()>& posterior_resolved_at_current,
+    Eigen::VectorXd* rejected_positions = nullptr);
+
 [[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
                                                        bool drift_break);
 
