@@ -11299,6 +11299,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                            local_oracle_decision.arm)
                     << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                     << " bar=" << bar << " ntrain=" << training_obs.R.rows()
+                    << " oracle_calls=" << result.oracle_calls
                     << " exit=" << inner_exit
                     << " asteps=" << accepted_inner_steps
                     << " bms=" << band_max_step

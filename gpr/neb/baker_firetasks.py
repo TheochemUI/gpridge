@@ -349,6 +349,14 @@ def run_guide_argv(
         "true" if fixed_point_reparam else "false",
         "--oie-hook-reparam",
         "true" if hook_reparam else "false",
+        "--trace-band-history",
+        "true",
+        "--trace-con",
+        "band_trace.con",
+        "--write-con",
+        "final_band.con",
+        "--output",
+        "band_trace.h5",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
@@ -360,10 +368,24 @@ def parse_gprn_log(text: str) -> dict[str, Any]:
     conv_m = re.findall(r"Converged:\s*(yes|no)", text)
     bar_m = re.findall(r"Barrier energy \(eV\):\s*([-\d.eE+]+)", text)
     orc_m = re.findall(r"Oracle calls \(to convergence\):\s*(\d+)", text)
+    outer_bar_m = re.findall(
+        r"^\[gp_oie\] outer=\d+ inner=.*?\bbar=([-\d.eE+]+)",
+        text,
+        re.MULTILINE,
+    )
+    outer_orc_m = re.findall(
+        r"^\[gp_oie\] outer=\d+ inner=.*?\boracle_calls=(\d+)",
+        text,
+        re.MULTILINE,
+    )
     return {
         "conv": conv_m[-1] if conv_m else "TO",
-        "bar": float(bar_m[-1]) if bar_m else None,
-        "oracle": int(orc_m[-1]) if orc_m else None,
+        "bar": float(bar_m[-1] if bar_m else outer_bar_m[-1])
+        if bar_m or outer_bar_m
+        else None,
+        "oracle": int(orc_m[-1] if orc_m else outer_orc_m[-1])
+        if orc_m or outer_orc_m
+        else None,
     }
 
 
