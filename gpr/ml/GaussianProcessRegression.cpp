@@ -1138,7 +1138,10 @@ std::optional<double>
 GaussianProcessRegression::inferInternalCoordinateLengthScale(
     const geometry::InternalCoordinateChart& chart) const
 {
-    if (!sexpat_cov_func || !chart.valid()) return std::nullopt;
+    if (!sexpat_cov_func || !chart.valid() ||
+        sexpat_cov_func->getLengthScaleRef().size() <= 0) {
+        return std::nullopt;
+    }
     const Eigen::Index dimensions = chart.anchor().size();
     const Eigen::Index rank = chart.rank();
     if (dimensions <= 0 || rank <= 0 ||
