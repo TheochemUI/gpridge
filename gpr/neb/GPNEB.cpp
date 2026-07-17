@@ -10726,6 +10726,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            if (!pending_band_action.active() && ci_active &&
+                config.climbing_image_converged_only &&
+                ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
+                std::isfinite(ci_force_now) &&
+                ci_force_now < model_noise_tol) {
+                result.converged = true;
+                result.convergence_status =
+                    detail::convergenceStatusForCurrentTolerance(config);
+                converged_worst_idx = conv_ci_idx;
+                if (config.record_composition_trace) {
+                    composition_rec.certificates.certified_ci_only_branch =
+                        true;
+                    composition_rec.certificates.ci_force_ok = true;
+                }
+                push_composition_trace();
+                break;
+            }
             // Proactive collapse restore: a force-quiet CI on a barrier that
             // dropped well below a retained certified climb is a shoulder, not
             // a new pass. Restore the best climb even when the collapsed path
