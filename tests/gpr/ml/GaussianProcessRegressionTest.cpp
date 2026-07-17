@@ -4345,5 +4345,83 @@ TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
     EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0.02), 0.01);
 }
 
+// Classic GP families must restore the published dense joint [E,F] path as
+// one indivisible bundle: dense NLML/SCG, raw targets, Sexpat PriorSqrtt /
+// PriorGaussian density, and no experimental HS-SVD / local / geodesic mix.
+TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack)
+{
+    ASSERT_TRUE(gpr::usesClassicJointEnergyForcePrior(GPModelProfile::CHEMGP));
+    ASSERT_TRUE(
+        gpr::usesClassicJointEnergyForcePrior(GPModelProfile::GPRD_ZBL));
+    ASSERT_FALSE(
+        gpr::usesClassicJointEnergyForcePrior(GPModelProfile::EXTENDED));
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setMagnSigma2(1.0e-3);
+    sexpat.getLengthScaleRef()(0, 0) = 0.5;
+    sexpat.setConfInfo(conf_info);
+
+    PriorBase prior;
+    prior.setMu(0.0);
+    prior.setNu(20.0);
+    prior.setS2(1.0);
+    sexpat.setPriorParametersGaussian(prior);
+    sexpat.setPriorParametersSqrtt(prior);
+
+    // Arm experimental knobs that RunGuide enables by default so the
+    // classic profile has something real to clear.
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdLocalActiveSetSize(12);
+    this->setHssvdLocalPosteriorActiveSetSize(8);
+    this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+    this->setDisableOutputNormalization(false);
+    this->setUseAlphaKPredictMean(true);
+    this->setUseAlphaKLaplaceMean(true);
+    this->setUseLsPrior(true);
+    this->setPrincipledNugget(true);
+    this->setRFFFeaturesRequested(64);
+    Eigen::VectorXd mu_log(2);
+    mu_log << 0.0, 0.0;
+    this->setHierarchicalPrior(mu_log, 1.0);
+
+    for (const GPModelProfile profile :
+         {GPModelProfile::GPRD_ZBL, GPModelProfile::CHEMGP}) {
+        this->setModelProfile(profile);
+
+        EXPECT_EQ(this->getModelProfile(), profile);
+        EXPECT_EQ(sexpat.getModelProfile(), profile);
+        EXPECT_FALSE(this->getHssvdBackend());
+        EXPECT_FALSE(this->getHssvdObjectiveContractions());
+        EXPECT_EQ(this->getHssvdLocalActiveSetSize(), 0);
+        EXPECT_EQ(this->getHssvdLocalPosteriorActiveSetSize(), 0);
+        EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+                  HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(this->getHyperparameterOptimizationMode(),
+                  HyperparameterOptimizationMode::SCG);
+        EXPECT_TRUE(this->getDisableOutputNormalization());
+        EXPECT_FALSE(this->getUseAlphaKPredictMean());
+        EXPECT_FALSE(this->getUseAlphaKLaplaceMean());
+        EXPECT_FALSE(this->getUseLsPrior());
+        EXPECT_FALSE(this->getPrincipledNugget());
+        EXPECT_EQ(this->getRFFFeaturesRequested(), 0);
+
+        // Classic prior density is finite and non-flat (PriorSqrtt + Jacobian).
+        const double lp = sexpat.calculateLogPrior();
+        EXPECT_TRUE(std::isfinite(lp));
+        EXPECT_NE(lp, 0.0) << "classic Sexpat prior must not be flat";
+    }
+
+    // EXTENDED leaves independent knobs alone after re-arming.
+    this->setHssvdBackend(true);
+    this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+    this->setModelProfile(GPModelProfile::EXTENDED);
+    EXPECT_EQ(this->getModelProfile(), GPModelProfile::EXTENDED);
+    EXPECT_TRUE(this->getHssvdBackend());
+    EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+              HyperparameterObjectiveMode::LOO);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

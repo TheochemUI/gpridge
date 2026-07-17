@@ -388,6 +388,10 @@ struct GPNEBConfig {
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
+    // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
+    // independent solver/objective/normalization knobs in applyConfigToGP.
+    // EXTENDED leaves those knobs under their own controls.
+    GPModelProfile model_profile = GPModelProfile::EXTENDED;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
     // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
     // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior

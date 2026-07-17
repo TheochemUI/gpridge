@@ -224,6 +224,18 @@ public:
     void initialize(const InputParameters& parameters,
                     const AtomsConfiguration& conf_info);
 
+    /// Select a coherent GP model family.
+    ///
+    /// CHEMGP / GPRD_ZBL restore classic joint energy-force configurations as
+    /// indivisible bundles (dense NLML, raw targets, classic Sexpat prior).
+    /// GPRD_ZBL matches the published gpr_optim dimer path vendored in
+    /// gprd_zbl; EXTENDED leaves independent knobs alone.
+    void setModelProfile(GPModelProfile profile);
+    [[nodiscard]] GPModelProfile getModelProfile() const noexcept
+    {
+        return model_profile_;
+    }
+
     /**
      * @brief Set up hyperparameters for GPR.
      * @param all_obs Structure of all observations
@@ -2151,6 +2163,7 @@ private:
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
         HyperparameterObjectiveMode::NLML;
+    GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
