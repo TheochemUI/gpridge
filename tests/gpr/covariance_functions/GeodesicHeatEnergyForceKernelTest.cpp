@@ -172,6 +172,25 @@ TEST(GeodesicHeatEnergyForceKernelTest,
 }
 
 TEST(GeodesicHeatEnergyForceKernelTest,
+     JointFeatureFactorReconstructsCovariance)
+{
+    const gpr::GeodesicHeatEnergyForceKernel kernel(
+        linearReferencePath(), makeTriatomicConfiguration(), unitLengthScale(),
+        /*covariance_weight=*/0.9);
+    const gpr::Coord positions = queryPositions();
+
+    const Eigen::MatrixXd features =
+        kernel.jointEnergyGradientFeatures(positions);
+    const Eigen::MatrixXd covariance =
+        kernel.jointEnergyGradientCovariance(positions);
+
+    ASSERT_EQ(features.rows(), covariance.rows());
+    ASSERT_EQ(features.cols(), kernel.referenceSize());
+    EXPECT_TRUE(
+        covariance.isApprox(features * features.transpose(), 1.0e-14));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
      DifferentialBlocksMatchFiniteDifference)
 {
     const gpr::GeodesicHeatEnergyForceKernel kernel(
@@ -370,6 +389,26 @@ TEST(GeodesicCovarianceEvidenceTest,
 
     const double weight = gpr::GeodesicCovarianceEvidence::selectWeight(
         base, geodesic, target);
+
+    EXPECT_NEAR(weight, expected_weight,
+                4.0 * std::sqrt(std::numeric_limits<double>::epsilon()));
+}
+
+TEST(GeodesicCovarianceEvidenceTest,
+     FeatureFactorRemainsStableWithIllConditionedBase)
+{
+    Eigen::Matrix2d base = Eigen::Matrix2d::Zero();
+    base(0, 0) = 1.0e-20;
+    base(1, 1) = 1.0;
+    Eigen::Matrix<double, 2, 1> features;
+    features << 2.0e-10, 0.0;
+    constexpr double expected_weight = 3.0;
+    Eigen::Vector2d target;
+    target << 1.0e-10 * std::sqrt(1.0 + 4.0 * expected_weight), 0.0;
+
+    const double weight =
+        gpr::GeodesicCovarianceEvidence::selectWeightFromFeatures(
+            base, features, target);
 
     EXPECT_NEAR(weight, expected_weight,
                 4.0 * std::sqrt(std::numeric_limits<double>::epsilon()));
