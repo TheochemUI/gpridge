@@ -12815,6 +12815,34 @@ TEST(OCINEBControllerTest, HssvdDimerParametersUseAnalyticModeProbe)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
+TEST(OCINEBControllerTest, FixedChartDimerParametersRetainFiniteRotation)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.use_hssvd_solver = true;
+    neb_cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        (void)atoms;
+        params.initrot_nogp.value = 0;
+        params.num_iter_initrot.value = 7;
+        params.num_iter_rot_gp.value = 5;
+        params.eval_image1.value = 1;
+    };
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.dimer_max_rot_iter = 11;
+    cfg.dimer_eval_image1 = true;
+
+    gpr::AtomsConfiguration atoms;
+    const gpr::InputParameters params =
+        gpr::neb::detail::buildDimerParameters(
+            neb_cfg, cfg, atoms, /*use_analytic_hssvd=*/false);
+
+    EXPECT_EQ(params.initrot_nogp.value, 0);
+    EXPECT_EQ(params.num_iter_initrot.value, 7);
+    EXPECT_EQ(params.num_iter_rot_gp.value, cfg.dimer_max_rot_iter);
+    EXPECT_EQ(params.eval_image1.value, 1);
+}
+
 TEST(OCINEBControllerTest, GpOieInstallsMmfHookWhenExplicitlyEnabled)
 {
     gpr::neb::GPNEBConfig neb_cfg;
