@@ -618,6 +618,12 @@ public:
 
     inline PriorBase getPriorParametersSqrtt();
 
+    inline void setModelProfile(GPModelProfile profile);
+    [[nodiscard]] inline GPModelProfile getModelProfile() const noexcept
+    {
+        return model_profile_;
+    }
+
     /// Enable a hierarchical-Bayes Gaussian prior on the *log-space*
     /// kernel parameters: ~log(theta_i) ~ N(mu_log, s2_log * I)~ where
     /// ~mu_log~ is the packed log-parameter target (~[log(magnSigma2),
@@ -710,6 +716,7 @@ private:
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
+    GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
 
     // Hierarchical-Bayes log-space Gaussian prior. Active only when
     // use_hierarchical_prior_ is true; otherwise the global-GP prior

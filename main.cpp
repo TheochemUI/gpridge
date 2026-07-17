@@ -351,6 +351,8 @@ struct CliArgs {
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    // --gp-model-profile chemgp|gprd_zbl|extended
+    std::string model_profile = "extended";
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -689,6 +691,12 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_zbl_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-model-profile")
+                   .argName("NAME")
+                   .help("gp-model-profile {chemgp|gprd_zbl|extended}")
+                   .handler([&](std::string_view value) {
+                       args.model_profile = std::string(value);
+                   }));
 
     parser.add(Option("--use-psis-laplace")
                    .argName("BOOL")
@@ -790,6 +798,18 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
     return gpr::HyperparameterObjectiveMode::NLML;
 }
 
+gpr::GPModelProfile parseModelProfile(const std::string& profile)
+{
+    if (profile == "chemgp" || profile == "chem_gp" || profile == "CHEMGP") {
+        return gpr::GPModelProfile::CHEMGP;
+    }
+    if (profile == "gprd_zbl" || profile == "gprd-zbl" ||
+        profile == "GPRD_ZBL" || profile == "zbl") {
+        return gpr::GPModelProfile::GPRD_ZBL;
+    }
+    return gpr::GPModelProfile::EXTENDED;
+}
+
 int parseConvergenceForceNorm(const std::string& norm)
 {
     if (norm.empty() || norm == "l2" || norm == "l2_norm" || norm == "l2Norm")
@@ -863,6 +883,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
+
+    // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
+    // knobs above as one indivisible GP configuration.
+    gp->setModelProfile(parseModelProfile(cli.model_profile));
 
     applyHyperparameterMode(cli, dimer);
 }
