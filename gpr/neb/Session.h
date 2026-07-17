@@ -239,13 +239,18 @@ struct ActiveLearningSession {
                 throw std::invalid_argument(
                     "image GP requires a valid internal-coordinate chart");
             }
+            if (hasGeodesicReferencePath()) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
             if (internal_coordinate_chart_ == chart &&
                 internal_coordinate_length_scale_ == length_scale) {
                 return;
             }
             internal_coordinate_chart_ = std::move(chart);
             internal_coordinate_length_scale_ = length_scale;
-            ++chart_revision_;
+            ++geometry_prior_revision_;
             ++surrogate_revision_;
             invalidateMaterialization();
         }
@@ -259,7 +264,7 @@ struct ActiveLearningSession {
             if (gp_) {
                 gp_->getSexpAtCovarianceFunction().clearManifoldChart();
             }
-            ++chart_revision_;
+            ++geometry_prior_revision_;
             ++surrogate_revision_;
             invalidateMaterialization();
         }
@@ -274,6 +279,58 @@ struct ActiveLearningSession {
         [[nodiscard]] double internalCoordinateLengthScale() const noexcept
         {
             return internal_coordinate_length_scale_;
+        }
+
+        void setGeodesicReferencePath(gpr::Coord reference_path)
+        {
+            if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+                !reference_path.allFinite()) {
+                throw std::invalid_argument(
+                    "image GP requires a finite geodesic reference path");
+            }
+            if (internal_coordinate_chart_) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
+            if (geodesic_reference_path_.rows() == reference_path.rows() &&
+                geodesic_reference_path_.cols() == reference_path.cols() &&
+                (geodesic_reference_path_.array() ==
+                 reference_path.array())
+                    .all()) {
+                return;
+            }
+            geodesic_reference_path_ = std::move(reference_path);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearGeodesicReferencePath()
+        {
+            if (!hasGeodesicReferencePath()) return;
+            geodesic_reference_path_.resize(0, 0);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] bool hasGeodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_.size() > 0;
+        }
+
+        [[nodiscard]] const gpr::Coord& geodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_;
         }
 
         /// Monotonic version of the local conditioning data. It advances
@@ -439,7 +496,10 @@ struct ActiveLearningSession {
             double likelihood_noise_floor_sigma2) const
         {
             if (materialized_revision_ != observation_revision_) return false;
-            if (materialized_chart_revision_ != chart_revision_) return false;
+            if (materialized_geometry_prior_revision_ !=
+                geometry_prior_revision_) {
+                return false;
+            }
             return surrogateInputsMatch(
                 materialized_theta_, materialized_noise_floor_sigma2_,
                 theta_global, likelihood_noise_floor_sigma2);
@@ -453,7 +513,8 @@ struct ActiveLearningSession {
             (void)synchronizeSurrogateRevision(
                 theta_global, effective_noise_sigma2);
             materialized_revision_ = observation_revision_;
-            materialized_chart_revision_ = chart_revision_;
+            materialized_geometry_prior_revision_ =
+                geometry_prior_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ =
                 likelihood_noise_floor_sigma2;
@@ -489,7 +550,7 @@ struct ActiveLearningSession {
         void invalidateMaterialization()
         {
             materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
-            materialized_chart_revision_ =
+            materialized_geometry_prior_revision_ =
                 std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
             materialized_noise_floor_sigma2_ =
@@ -502,19 +563,20 @@ struct ActiveLearningSession {
             internal_coordinate_chart_;
         double internal_coordinate_length_scale_ =
             std::numeric_limits<double>::quiet_NaN();
+        gpr::Coord geodesic_reference_path_;
         std::vector<int> selected_indices_;
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
         mutable std::uint64_t surrogate_revision_ = 0;
-        std::uint64_t chart_revision_ = 0;
+        std::uint64_t geometry_prior_revision_ = 0;
         mutable bool surrogate_inputs_initialized_ = false;
         mutable Eigen::VectorXd surrogate_theta_;
         mutable double surrogate_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
             std::numeric_limits<std::uint64_t>::max();
-        std::uint64_t materialized_chart_revision_ =
+        std::uint64_t materialized_geometry_prior_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
         double materialized_noise_floor_sigma2_ =
@@ -919,6 +981,25 @@ struct ActiveLearningSession {
         return true;
     }
 
+    /// Supply image ~i~'s local GP with the live whole-band geometry used to
+    /// construct its soft geodesic heat covariance. The path amplitude is
+    /// fitted from this image's joint energy-gradient observations at refit.
+    bool setImageGeodesicReferencePath(int i,
+                                       const gpr::Coord& reference_path)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) ||
+            reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+            !reference_path.allFinite()) {
+            return false;
+        }
+        if (atoms_config.positions.cols() > 0 &&
+            reference_path.cols() != atoms_config.positions.cols()) {
+            return false;
+        }
+        image_models[i].setGeodesicReferencePath(reference_path);
+        return true;
+    }
+
     /// Refit image ~i~'s local GP on its current training data, with
     /// theta inherited from the global ~gp~ (no per-image SCG: the
     /// local data is too sparse to give a meaningful hyperparameter
@@ -953,8 +1034,17 @@ struct ActiveLearningSession {
             local_gp->setInternalCoordinateChart(
                 model.internalCoordinateChart(),
                 model.internalCoordinateLengthScale());
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
+        } else if (model.hasGeodesicReferencePath()) {
+            (void)local_gp->applyLikelihoodNoiseVarianceFloor(
+                noise_floor_sigma2, local_obs);
+            (void)local_gp->fitGeodesicHeatPrior(
+                model.geodesicReferencePath(), local_obs);
+        } else {
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
         }
-        materializeWithNoiseFloor(*local_gp, local_obs, noise_floor_sigma2);
         model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
     }
