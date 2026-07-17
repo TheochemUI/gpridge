@@ -166,7 +166,7 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
     if (!is_decomposed_succesfully || a.size() != R_matrix.rows()) {
         return false;
     }
-    if (L.rows() == R_matrix.rows() && L.cols() == R_matrix.rows()) {
+    if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         return true;
     }
 #ifdef GPR_LINALG_SCALAPACK

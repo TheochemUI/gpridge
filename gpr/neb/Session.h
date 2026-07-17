@@ -1049,10 +1049,11 @@ struct ActiveLearningSession {
         markActiveModel(i);
     }
 
-    /// Ensure the global ~gp~ owns the singleton. Cheap when already
-    /// active (returns immediately); refactorises the global K when
-    /// switching from a per-image owner. Call before any ~gp.calculate*~
-    /// or any ~gp~ predict that needs the cached factor.
+    /// Ensure the global ~gp~ owns the singleton. Cheap when already active
+    /// with a usable posterior; refactorises the global K when the recorded
+    /// owner has lost the process-wide factor or when switching from a
+    /// per-image owner. Call before any ~gp.calculate*~ or any ~gp~ predict
+    /// that needs the cached factor.
     void ensureSingletonForGlobal()
     {
         if (training_obs.R.rows() == 0) return;
@@ -1060,6 +1061,10 @@ struct ActiveLearningSession {
         if (activeModelIs(-1)) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
+            if (!gp.activateMaterializedPosterior()) {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          noise_floor_sigma2);
+            }
             markActiveModel(-1);
             return;
         }
@@ -1089,7 +1094,13 @@ struct ActiveLearningSession {
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (model.materializedFor(theta_global, noise_floor_sigma2)) {
-            if (activeModelIs(i)) return;
+            if (activeModelIs(i)) {
+                if (!local_gp->activateMaterializedPosterior()) {
+                    local_gp->updateModelWithFullData(local_obs);
+                    markActiveModel(i);
+                }
+                return;
+            }
             parkActiveModelBeforeSwitch(i);
             if (local_gp->activateMaterializedPosterior()) {
                 markActiveModel(i);
