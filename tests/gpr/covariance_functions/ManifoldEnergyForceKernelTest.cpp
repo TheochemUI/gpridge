@@ -47,8 +47,21 @@ std::shared_ptr<const gpr::geometry::InternalCoordinateChart> makeChart()
 gpr::AtomsConfiguration makeDiatomicConfiguration()
 {
     gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 6);
+    configuration.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    configuration.is_frozen.resize(1, 2);
+    configuration.is_frozen.setConstant(MOVING_ATOM);
+    configuration.id.resize(1, 2);
+    configuration.id << 0, 1;
+    configuration.type.resize(1, 2);
+    configuration.type.setZero();
+    configuration.atoms_mov.resize(2);
     configuration.atoms_mov.type.resize(1, 2);
     configuration.atoms_mov.type.setZero();
+    for (gpr::Index_t atom = 0; atom < 2; ++atom) {
+        gpr::coord::set(configuration.atoms_mov.positions, 0, atom,
+                        gpr::coord::at(configuration.positions, atom));
+    }
     configuration.atomicNrs.resize(1, 2);
     configuration.atomicNrs.setConstant(1);
     configuration.pairtype.resize(1, 1);
