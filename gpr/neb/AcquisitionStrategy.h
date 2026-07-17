@@ -29,7 +29,7 @@ namespace neb {
  * @brief Available acquisition strategies for image selection.
  */
 enum class AcquisitionType {
-    MaxVariance,          // Select image with highest posterior energy variance
+    MaxVariance,          // Select image with highest posterior force variance
     MaxForce,             // Select image with highest NEB force
     UCB,                  // Upper confidence bound: |F| + kappa * sigma_perp
     ThompsonSampling,     // Sample from GP posterior, select max |F|

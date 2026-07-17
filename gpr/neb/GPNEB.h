@@ -1544,7 +1544,7 @@ struct OieInnerProposalDecision {
 };
 
 /// The reference OIE policy relaxes on the joint energy-gradient GP, uses
-/// geometric support to stop inner motion, and samples posterior energy
+/// geometric support to stop inner motion, and samples posterior force
 /// variance between relaxation bursts.
 [[nodiscard]] bool usesClassicOieRelaxation(
     AcquisitionType acquisition) noexcept;
