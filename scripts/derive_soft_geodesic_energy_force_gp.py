@@ -150,6 +150,56 @@ def theorem_normalized_affinity_jacobian() -> None:
     print("Smooth geodesic query extension: PASS")
 
 
+def theorem_constant_heat_mode_is_redundant() -> None:
+    """The path-Laplacian null mode duplicates the scalar constant kernel."""
+    print("== Constant heat-mode projection ==")
+    x, y = sp.symbols("x y", real=True)
+    p = sp.Function("p")
+    q = sp.Function("q")
+    c, v0, v1 = sp.symbols("c v0 v1", real=True)
+
+    probability_x = sp.Matrix([[p(x), 1 - p(x)]])
+    probability_y = sp.Matrix([[q(y), 1 - q(y)]])
+    nodal_features = sp.Matrix([[c, v0], [c, v1]])
+    query_x = sp.simplify(probability_x * nodal_features)
+    query_y = sp.simplify(probability_y * nodal_features)
+
+    require_zero(
+        "normalized_affinity_maps_null_mode_to_constant",
+        query_x[0, 0] - c,
+    )
+    require_zero(
+        "constant_query_mode_has_zero_cartesian_derivative",
+        sp.diff(query_x[0, 0], x),
+    )
+
+    full_kernel = sp.expand((query_x * query_y.T)[0])
+    projected_kernel = sp.expand(query_x[0, 1] * query_y[0, 1])
+    require_zero(
+        "null_mode_is_exact_constant_covariance",
+        full_kernel - projected_kernel - c**2,
+    )
+
+    joint_x = sp.Matrix(
+        [
+            [query_x[0, 1]],
+            [sp.diff(query_x[0, 1], x)],
+        ]
+    )
+    joint_covariance = sp.simplify(joint_x * joint_x.T)
+    a0, a1 = sp.symbols("a0 a1", real=True)
+    coefficients = sp.Matrix([a0, a1])
+    quadratic = sp.expand(
+        (coefficients.T * joint_covariance * coefficients)[0]
+    )
+    feature_norm = sp.expand((joint_x.T * coefficients)[0] ** 2)
+    require_zero(
+        "projected_joint_energy_force_covariance_is_psd",
+        quadratic - feature_norm,
+    )
+    print("Constant heat-mode projection: PASS")
+
+
 def theorem_soft_joint_energy_force_blocks() -> None:
     """The atomistic and heat terms form one conservative joint E/F tensor."""
     print("== Soft joint energy-force covariance ==")
@@ -323,6 +373,7 @@ def main() -> None:
     theorem_mass_normalized_path_laplacian_is_psd()
     theorem_heat_features_are_positive_semidefinite()
     theorem_normalized_affinity_jacobian()
+    theorem_constant_heat_mode_is_redundant()
     theorem_soft_joint_energy_force_blocks()
     theorem_linear_geometry_descriptor_is_regular()
     theorem_feature_factor_whitening()
