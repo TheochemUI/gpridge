@@ -320,7 +320,7 @@ TEST(ManifoldEnergyForceKernelTest,
     positions.row(0) = chart->anchor().transpose();
     Eigen::MatrixXd query_rows;
     Eigen::VectorXd query_indices;
-    gpr::aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         positions, query_rows, query_indices);
     Eigen::MatrixXd prior;
     model.evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
