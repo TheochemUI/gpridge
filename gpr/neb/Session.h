@@ -570,9 +570,14 @@ struct ActiveLearningSession {
     [[nodiscard]] int mmfModelOwner(int image_idx,
                                     bool dimer_use_global_gp) const
     {
+        const bool image_model_eligible =
+            imageModelEligibleForPrediction(image_idx);
+        if (image_model_eligible &&
+            image_models[image_idx].internalCoordinateChart()) {
+            return image_idx;
+        }
         return selectMmfModelOwner(
-            dimer_use_global_gp,
-            imageModelEligibleForPrediction(image_idx), image_idx);
+            dimer_use_global_gp, image_model_eligible, image_idx);
     }
 
     [[nodiscard]] SurrogateFingerprint mmfSurrogateFingerprint(

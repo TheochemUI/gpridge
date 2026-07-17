@@ -350,13 +350,10 @@ struct GPNEBConfig {
     // oracle force) into GPNEBResult::composition_trace. Off by default; the
     // golden-trace regression harness enables it. Deterministic content only.
     bool record_composition_trace = false;
-    // Route the OCI/MMF dimer burst to the GLOBAL band GP (inherits the full
-    // distributed band dataset) instead of the CI image's per-image GP. The
-    // per-image Eigen-Cholesky surrogate is ~5x slower than the global
-    // distributed (ScaLAPACK) GP and carries unstable per-image theta on
-    // clustered burst rows; the burst's scoped parameter restore reinstalls the
-    // entry theta afterward, so the global route is safe. Default on; per-image
-    // remains available as an explicit opt-in (set false).
+    // Prefer the global band GP over an ordinary per-image Cartesian GP. An
+    // eligible CI image carrying a fixed molecular tangent chart owns MMF so
+    // the dimer and its action certificates use the constrained scalar-energy
+    // posterior. Set false to prefer an eligible per-image model generally.
     bool dimer_use_global_gp = true;
     bool has_initial_path = false;
     EigenMatrix initial_path;
