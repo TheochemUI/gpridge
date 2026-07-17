@@ -355,14 +355,16 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // If we get here, then we haven't terminated in the given number of
-    // iterations.
-    exit_code = 0;
-    if (settings.common.report_level >= 1 &&
-        iter_counter == settings.common.max_iter) {
+    // Exhausting the iteration budget is an optimizer failure independently
+    // of logging verbosity. The caller uses this state to replace a capped
+    // warm-start attempt with a full-budget fit.
+    if (iter_counter == settings.common.max_iter) {
+        exit_code = 0;
         this->failedOptim = true;
-        log_man << " Maximum number of iterations has been exceeded."
-                << "\n";
+        if (settings.common.report_level >= 1) {
+            log_man << " Maximum number of iterations has been exceeded."
+                    << "\n";
+        }
     }
 
     if (settings.common.report_level >= 2) {
