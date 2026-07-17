@@ -687,6 +687,60 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
     return best;
 }
 
+InternalCoordinateChart::InternalCoordinateChart(
+    std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
+    Eigen::VectorXd anchor_positions)
+    : internal_coordinates_(std::move(internal_coordinates)),
+      anchor_positions_(std::move(anchor_positions))
+{
+    if (!internal_coordinates_) {
+        throw std::invalid_argument(
+            "internal coordinate chart requires a coordinate set");
+    }
+
+    anchor_internal_values_ =
+        internal_coordinates_->values(anchor_positions_);
+    const Eigen::MatrixXd B0 =
+        internal_coordinates_->jacobian(anchor_positions_);
+    if (B0.rows() == 0 || B0.cols() == 0) return;
+
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+        B0, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const Eigen::Index nonredundant_rank = svd.rank();
+    if (nonredundant_rank <= 0) return;
+
+    const Eigen::VectorXd inverse_singular_values =
+        svd.singularValues().head(nonredundant_rank).cwiseInverse();
+    normal_operator_ =
+        inverse_singular_values.asDiagonal() *
+        svd.matrixU().leftCols(nonredundant_rank).transpose();
+    tangent_basis_ = svd.matrixV().leftCols(nonredundant_rank);
+    tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
+}
+
+Eigen::VectorXd InternalCoordinateChart::coordinates(
+    const Eigen::VectorXd& positions) const
+{
+    if (!valid()) return Eigen::VectorXd{};
+    Eigen::VectorXd delta =
+        internal_coordinates_->values(positions) - anchor_internal_values_;
+    const auto& primitives = internal_coordinates_->primitives();
+    for (Eigen::Index i = 0; i < delta.size(); ++i) {
+        if (primitives[static_cast<std::size_t>(i)].kind ==
+            PrimitiveKind::Dihedral) {
+            delta(i) = std::remainder(delta(i), 2.0 * kPi);
+        }
+    }
+    return normal_operator_ * delta;
+}
+
+Eigen::MatrixXd InternalCoordinateChart::jacobian(
+    const Eigen::VectorXd& positions) const
+{
+    if (!valid()) return Eigen::MatrixXd{};
+    return normal_operator_ * internal_coordinates_->jacobian(positions);
+}
+
 Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
 {
     if (constraint_jacobian.cols() == 0) return Eigen::MatrixXd();
