@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -318,6 +319,102 @@ TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
     // part is large (~0.05 here), i.e. it does not take the shortest internal
     // path.
     EXPECT_GT(null_retracted.norm(), 1.0e-2);
+}
+
+TEST(InternalCoordinateTest, TangentChartIsOrthonormalAtAnchor)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const auto internals = std::make_shared<InternalCoordinateSet>(
+        4, std::vector<char>{},
+        std::vector<PrimitiveInternal>{
+            PrimitiveInternal::bond(0, 1),
+            PrimitiveInternal::bond(1, 2),
+            PrimitiveInternal::bond(2, 3),
+            PrimitiveInternal::angle(0, 1, 2),
+            PrimitiveInternal::angle(1, 2, 3),
+            PrimitiveInternal::dihedral(0, 1, 2, 3),
+        });
+    const Eigen::VectorXd anchor = referencePositions();
+    InternalCoordinateChart chart(internals, anchor);
+
+    ASSERT_TRUE(chart.valid());
+    ASSERT_EQ(chart.rank(), 6);
+    EXPECT_TRUE(chart.coordinates(anchor).isZero(1.0e-14));
+
+    const Eigen::MatrixXd J = chart.jacobian(anchor);
+    const Eigen::MatrixXd P = chart.tangentProjector();
+    EXPECT_TRUE((J * J.transpose())
+                    .isApprox(Eigen::MatrixXd::Identity(6, 6), 1.0e-12));
+    EXPECT_TRUE(P.isApprox(P.transpose(), 1.0e-13));
+    EXPECT_TRUE((P * P).isApprox(P, 1.0e-12));
+    EXPECT_TRUE((J.transpose() * J).isApprox(P, 1.0e-12));
+}
+
+TEST(InternalCoordinateTest, TangentChartAnnihilatesRigidMotion)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+
+    const Eigen::VectorXd anchor = referencePositions();
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        4, std::vector<char>{},
+        gpr::geometry::primitiveTopologyFromGeometry(4, anchor));
+    InternalCoordinateChart chart(internals, anchor);
+    ASSERT_TRUE(chart.valid());
+
+    Eigen::VectorXd translation = Eigen::VectorXd::Zero(anchor.size());
+    for (Eigen::Index atom = 0; atom < 4; ++atom) {
+        translation.segment<3>(3 * atom) << 0.3, -0.2, 0.4;
+    }
+
+    Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
+    for (Eigen::Index atom = 0; atom < 4; ++atom) {
+        centroid += anchor.segment<3>(3 * atom);
+    }
+    centroid /= 4.0;
+    Eigen::VectorXd rotation = Eigen::VectorXd::Zero(anchor.size());
+    const Eigen::Vector3d axis(0.0, 0.0, 1.0);
+    for (Eigen::Index atom = 0; atom < 4; ++atom) {
+        const Eigen::Vector3d relative =
+            anchor.segment<3>(3 * atom) - centroid;
+        rotation.segment<3>(3 * atom) = axis.cross(relative);
+    }
+
+    const Eigen::MatrixXd J = chart.jacobian(anchor);
+    EXPECT_TRUE((J * translation).isZero(1.0e-12));
+    EXPECT_TRUE((J * rotation).isZero(1.0e-12));
+}
+
+TEST(InternalCoordinateTest, TangentChartJacobianMatchesCoordinates)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+
+    const Eigen::VectorXd anchor = referencePositions();
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        4, std::vector<char>{},
+        gpr::geometry::primitiveTopologyFromGeometry(4, anchor));
+    InternalCoordinateChart chart(internals, anchor);
+    ASSERT_TRUE(chart.valid());
+
+    Eigen::VectorXd x = anchor;
+    x << 0.01, -0.02, 0.03, 1.02, 0.01, -0.01, 0.98, 1.03, 0.02, 1.01,
+        0.97, 1.04;
+    const Eigen::MatrixXd J = chart.jacobian(x);
+    const double eps = std::sqrt(std::numeric_limits<double>::epsilon());
+    for (Eigen::Index col = 0; col < x.size(); ++col) {
+        Eigen::VectorXd xp = x;
+        Eigen::VectorXd xm = x;
+        xp(col) += eps;
+        xm(col) -= eps;
+        const Eigen::VectorXd finite_difference =
+            (chart.coordinates(xp) - chart.coordinates(xm)) / (2.0 * eps);
+        EXPECT_TRUE(finite_difference.isApprox(J.col(col), 5.0e-7))
+            << "column " << col;
+    }
 }
 
 }  // namespace
