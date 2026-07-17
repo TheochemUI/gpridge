@@ -12,8 +12,11 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
@@ -80,6 +83,21 @@ void appendHarmonicBondObservation(gpr::Observation& observed_data,
     obs.G(0, 5) = -k * dr;
 
     observed_data.append(obs);
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeHarmonicBondChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
 }
 
 double forceToleranceAboveVarianceTrace(const double force_variance_trace)
@@ -888,6 +906,46 @@ TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
 
     EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1))
         << "Unchanged all_obs must not pay a second GP optimization.";
+}
+
+TEST_F(AtomicDimerTest, FixedChartRefitConditionsCompleteGeometryRows)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::GaussianProcessRegression* model = dimer.getGPRModel();
+    ASSERT_NE(model, nullptr);
+    model->setInternalCoordinateChart(makeHarmonicBondChart(), 0.35);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    ASSERT_EQ(observed_data.R.rows(), observed_data.E.rows());
+    ASSERT_EQ(observed_data.R.rows(), observed_data.G.rows());
+    ASSERT_EQ(observed_data.R.cols(), observed_data.G.cols());
+    ASSERT_TRUE(model->getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_EQ(model->getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+              1);
+    EXPECT_DOUBLE_EQ(
+        model->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0), 0.35);
+
+    EXPECT_NO_THROW(optimizeGPRModelForTest());
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(0));
+    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(),
+              static_cast<gpr::Index_t>(1));
+
+    gpr::Observation prediction;
+    prediction.R = observed_data.R.middleRows(1, 1);
+    model->calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.rows(), 1);
+    ASSERT_EQ(prediction.E.cols(), 1);
+    ASSERT_EQ(prediction.G.rows(), 1);
+    ASSERT_EQ(prediction.G.cols(), observed_data.G.cols());
+    EXPECT_TRUE(prediction.E.allFinite());
+    EXPECT_TRUE(prediction.G.allFinite());
 }
 
 TEST_F(AtomicDimerTest, MutableObservationAccessInvalidatesOptimizeGuard)
