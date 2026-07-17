@@ -4984,9 +4984,9 @@ TEST(GPNEBTest, ClimbingMeritUsesCurrentCiForceForCiOnlyConvergence)
         /*convergence_uses_ci_only=*/true)));
 }
 
-TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
+TEST(GPNEBTest, CiOnlyClimbMeritFollowsConfiguredConvergenceNorm)
 {
-    EXPECT_FALSE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
+    EXPECT_TRUE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
         /*mmf_handoff_snapshot=*/false,
         /*convergence_uses_ci_only=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
@@ -4994,6 +4994,9 @@ TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
         /*convergence_uses_ci_only=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
         /*mmf_handoff_snapshot=*/true,
+        /*convergence_uses_ci_only=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
+        /*mmf_handoff_snapshot=*/false,
         /*convergence_uses_ci_only=*/false));
 }
 
