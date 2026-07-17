@@ -22,6 +22,7 @@ inline void SexpatCF::setMagnSigma2(double value)
 inline void SexpatCF::setLengthScale(double value)
 {
     clearGeodesicHeatKernel();
+    if (lengthScale.size() == 0) lengthScale.resize(1, 1);
     lengthScale.setConstant(value);
 }
 
