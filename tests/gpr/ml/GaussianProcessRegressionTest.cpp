@@ -4405,8 +4405,9 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
         EXPECT_EQ(this->getHyperparameterOptimizationMode(),
                   HyperparameterOptimizationMode::SCG);
         EXPECT_TRUE(this->getDisableOutputNormalization());
-        EXPECT_FALSE(this->getUseLsPrior());
-        EXPECT_FALSE(this->getPrincipledNugget());
+        // Caller knobs: ls-prior / principled-nugget are preserved (armed true above).
+        EXPECT_TRUE(this->getUseLsPrior());
+        EXPECT_TRUE(this->getPrincipledNugget());
         EXPECT_EQ(this->getRFFFeaturesRequested(), 0);
 
         // Classic prior density is finite and non-flat (PriorSqrtt + Jacobian).
