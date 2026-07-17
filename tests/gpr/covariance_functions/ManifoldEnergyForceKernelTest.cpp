@@ -260,6 +260,10 @@ TEST(ManifoldEnergyForceKernelTest,
     model.setJitterSigma2(1.0e-12);
     model.updateModelWithFullData(training);
 
+    ASSERT_EQ(training.E.rows(), training.R.rows());
+    ASSERT_EQ(training.E.cols(), 1);
+    ASSERT_EQ(training.G.rows(), training.R.rows());
+    ASSERT_EQ(training.G.cols(), training.R.cols());
     EXPECT_TRUE(model.getSexpAtCovarianceFunction().usesManifoldChart());
     EXPECT_FALSE(model.getHssvdBackend());
     EXPECT_FALSE(model.getUseAlphaKPredictMean());
@@ -270,9 +274,11 @@ TEST(ManifoldEnergyForceKernelTest,
     gpr::Observation prediction;
     prediction.R = training.R;
     model.calculatePotentialDispatched(prediction);
-    ASSERT_EQ(prediction.E.rows(), training.E.rows());
+    ASSERT_EQ(prediction.E.rows(), 1);
+    ASSERT_EQ(prediction.E.cols(), training.E.rows());
     ASSERT_EQ(prediction.G.rows(), training.G.rows());
-    EXPECT_TRUE(prediction.E.isApprox(training.E, 2.0e-6));
+    ASSERT_EQ(prediction.G.cols(), training.G.cols());
+    EXPECT_TRUE(prediction.E.transpose().isApprox(training.E, 2.0e-6));
     EXPECT_TRUE(prediction.G.isApprox(training.G, 2.0e-5));
 
     Eigen::MatrixXd posterior;
