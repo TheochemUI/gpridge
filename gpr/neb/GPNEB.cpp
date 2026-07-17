@@ -1767,10 +1767,10 @@ double oieClimbMeritForce(bool ci_active, bool oracle_updates_current_path,
                : std::numeric_limits<double>::infinity();
 }
 
-bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
+bool shouldUseCiOnlyClimbMerit(bool /*mmf_handoff_snapshot*/,
                                bool convergence_uses_ci_only)
 {
-    return mmf_handoff_snapshot && convergence_uses_ci_only;
+    return convergence_uses_ci_only;
 }
 
 bool isTruePesSaddleEnergyCandidate(double saddle_energy,
