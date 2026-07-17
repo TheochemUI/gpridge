@@ -1423,6 +1423,39 @@ TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
     EXPECT_GT(model.surrogateRevision(), chart_revision);
 }
 
+TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    model.replaceNeighborhood(makeRows(3, 6), std::vector<int>{0, 1, 2});
+    Eigen::VectorXd theta(2);
+    theta << 1.0, 2.0;
+    const double noise_floor = 0.04;
+    model.recordMaterialized(theta, noise_floor);
+    ASSERT_TRUE(model.materializedFor(theta, noise_floor));
+
+    gpr::Coord reference_path(4, 6);
+    for (Eigen::Index row = 0; row < reference_path.rows(); ++row) {
+        reference_path.row(row) =
+            makeTwoAtomGPConfig().positions.row(0);
+        reference_path(row, 5) += 0.1 * static_cast<double>(row);
+    }
+    model.setGeodesicReferencePath(reference_path);
+    EXPECT_FALSE(model.materializedFor(theta, noise_floor));
+    ASSERT_TRUE(model.hasGeodesicReferencePath());
+    EXPECT_TRUE(model.geodesicReferencePath().isApprox(reference_path, 0.0));
+    const std::uint64_t path_revision = model.surrogateRevision();
+
+    model.recordMaterialized(theta, noise_floor);
+    model.setGeodesicReferencePath(reference_path);
+    EXPECT_TRUE(model.materializedFor(theta, noise_floor));
+    EXPECT_EQ(model.surrogateRevision(), path_revision);
+
+    reference_path(2, 5) += 0.05;
+    model.setGeodesicReferencePath(reference_path);
+    EXPECT_FALSE(model.materializedFor(theta, noise_floor));
+    EXPECT_GT(model.surrogateRevision(), path_revision);
+}
+
 TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
 {
     gpr::neb::ActiveLearningSession session;
@@ -1464,7 +1497,68 @@ TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
-TEST(GPNEBTest, GpOieAnchorsImageModelsToMolecularTangentCharts)
+TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.magnSigma2.value = 1.0e-8;
+        params.constSigma2.value = 0.0;
+        params.sigma2.value = 1.0e-10;
+        params.jitter_sigma2.value = 1.0e-12;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.gp.setDisableOutputNormalization(true);
+    for (auto& model: session.image_models) {
+        ASSERT_NE(model.gp(), nullptr);
+        model.gp()->setDisableOutputNormalization(true);
+    }
+
+    gpr::Coord reference_path(5, 6);
+    for (Eigen::Index row = 0; row < reference_path.rows(); ++row) {
+        reference_path.row(row) =
+            makeTwoAtomGPConfig().positions.row(0);
+        reference_path(row, 5) =
+            3.2 + 0.12 * static_cast<double>(row);
+        const double displacement = reference_path(row, 5) - 3.45;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -8.0 * displacement;
+        gradient(5) = 8.0 * displacement;
+        session.appendObservation(
+            1, reference_path.row(row).transpose(),
+            4.0 * displacement * displacement, gradient);
+    }
+    session.gp.setHyperparameters(session.training_obs, session.atoms_config,
+                                  false, false, false);
+    session.gp.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    session.gp.updateModelWithFullData(session.training_obs);
+
+    ASSERT_TRUE(session.setImageGeodesicReferencePath(1, reference_path));
+    session.refitImageGP(1);
+
+    const auto* local = session.image_models[1].gp();
+    ASSERT_NE(local, nullptr);
+    EXPECT_TRUE(
+        local->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_FALSE(local->getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_EQ(session.image_models[1].observations().E.rows(),
+              reference_path.rows());
+    EXPECT_EQ(session.image_models[1].observations().G.rows(),
+              reference_path.rows());
+
+    gpr::Observation prediction;
+    prediction.R = reference_path.middleRows(2, 1);
+    auto lease = session.acquireImageModel(1);
+    lease.gp().calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.size(), 1);
+    ASSERT_EQ(prediction.G.rows(), 1);
+    EXPECT_TRUE(prediction.E.allFinite());
+    EXPECT_TRUE(prediction.G.allFinite());
+}
+
+TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -1510,11 +1604,21 @@ TEST(GPNEBTest, GpOieAnchorsImageModelsToMolecularTangentCharts)
                           &session);
 
     ASSERT_EQ(session.image_models.size(), 5U);
+    const gpr::Coord& reference_path =
+        session.image_models[1].geodesicReferencePath();
+    ASSERT_EQ(reference_path.rows(), 5);
+    ASSERT_EQ(reference_path.cols(), 6);
+    ASSERT_TRUE(reference_path.allFinite());
     for (int image = 1; image < 4; ++image) {
-        ASSERT_TRUE(
-            session.image_models[image].internalCoordinateChart() != nullptr);
+        ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
+        EXPECT_TRUE(session.image_models[image]
+                        .geodesicReferencePath()
+                        .isApprox(reference_path, 0.0));
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
         auto local = session.acquireImageModel(image);
-        EXPECT_TRUE(local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_FALSE(
+            local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
     }
 }
 
