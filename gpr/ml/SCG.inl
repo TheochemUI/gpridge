@@ -285,13 +285,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         if (success) {
-            if (findMaxAbsValue(p * alpha) < settings.common.tolerance_sol) {
+            const bool solution_converged =
+                findMaxAbsValue(p * alpha) <
+                settings.common.tolerance_sol;
+            const bool objective_converged =
+                std::fabs(f_new - f_old) <
+                settings.common.tolerance_func *
+                    (std::fabs(f_old) + 1.0);
+            if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
-            } else if (std::fabs(f_new - f_old) <
-                       settings.common.tolerance_func *
-                           (std::fabs(f_old) + 1.0)) {
+            } else {
                 // Relative (plus unit-floor) function-change test. An absolute
                 // tolerance on |f_new - f_old| is a scale-magic number: the
                 // marginal-likelihood objective scales with the target
@@ -301,10 +306,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 // iteration cap (Success: 0) even when f has flattened. Scaling
                 // by (|f_old| + 1) converges on the relative change and reduces
                 // to the original test when |f| ~ 1.
-                exit_code = 3;
-                this->failedOptim = false;
-                break;
-            } else {
                 // Update variables for new position
                 f_old = f_new;
 
