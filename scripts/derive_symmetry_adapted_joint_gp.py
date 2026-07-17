@@ -268,7 +268,7 @@ def theorem_joint_tensor_is_one_feature_gram() -> None:
 def normalized_path_features(first, second) -> sp.Matrix:
     """Two-node heat extension with smooth normalized Cartesian affinities."""
     affinity0 = sp.exp(-(first**2 + (second - 2) ** 2) / 2)
-    affinity1 = sp.exp(-((first - 1) ** 2 + (second - 3) ** 2) / 2)
+    affinity1 = sp.exp(-((first - 1) ** 2 + (second - 4) ** 2) / 2)
     normalizer = affinity0 + affinity1
     return sp.Matrix([affinity0 / normalizer, affinity1 / normalizer])
 
