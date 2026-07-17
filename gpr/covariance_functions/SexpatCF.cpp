@@ -383,6 +383,8 @@ FieldMatrixd SexpatCF::manifoldCovarianceBlock(
     }
     const Eigen::MatrixXd left = x1.leftCols(dimensions);
     const Eigen::MatrixXd right = x2.leftCols(dimensions);
+    manifold_geometry_rows_evaluated_for_testing_ +=
+        static_cast<std::size_t>(left.rows() + right.rows());
     ManifoldEnergyForceKernel kernel(manifold_chart_, magnSigma2,
                                      lengthScale(0, 0));
     return kernel.covarianceBlock(left, right, left_channel, right_channel);

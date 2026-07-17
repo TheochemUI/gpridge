@@ -254,6 +254,39 @@ TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
 }
 
 TEST(ManifoldEnergyForceKernelTest,
+     JointAssemblyEvaluatesEachGeometryOncePerOperand)
+{
+    const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
+    const gpr::Observation observations = makeDiatomicHarmonicObservations();
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 1.0;
+    parameters.constSigma2.value = 0.0;
+    parameters.sigma2.value = 1.0e-10;
+    parameters.jitter_sigma2.value = 1.0e-12;
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setHyperparameters(observations, configuration, false, false, false);
+    model.setInternalCoordinateChart(makeDiatomicChart(), 0.2);
+
+    Eigen::MatrixXd rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        observations.R, rows, indices);
+    auto& covariance = model.getSexpAtCovarianceFunction();
+    covariance.resetManifoldGeometryRowsEvaluatedForTesting();
+
+    Eigen::MatrixXd joint;
+    model.evaluateCovarianceMatrix(rows, rows, indices, indices, joint,
+                                   /*serial_per_rank=*/true);
+
+    ASSERT_EQ(joint.rows(), rows.rows());
+    ASSERT_EQ(joint.cols(), rows.rows());
+    EXPECT_EQ(covariance.manifoldGeometryRowsEvaluatedForTesting(),
+              static_cast<std::size_t>(2 * observations.R.rows()));
+}
+
+TEST(ManifoldEnergyForceKernelTest,
      RegressionConditionsOnCompleteEnergyGradientRows)
 {
     const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
