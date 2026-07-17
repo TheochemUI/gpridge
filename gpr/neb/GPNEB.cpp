@@ -1722,21 +1722,12 @@ bool shouldSkipOieInnerAfterRejectedHookAttempt(bool hook_ran,
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
                                       double best_climb_force,
                                       bool true_saddle_energy_certificate,
-                                      double candidate_barrier,
-                                      double best_climb_barrier)
+                                      double /*candidate_barrier*/,
+                                      double /*best_climb_barrier*/)
 {
-    if (!(ci_active && true_saddle_energy_certificate &&
-          std::isfinite(candidate_force) && candidate_force > 0.0 &&
-          candidate_force < best_climb_force)) {
-        return false;
-    }
-    // Do not let a lower-force collapsed shoulder replace a higher-energy
-    // certified climb.
-    if (std::isfinite(best_climb_barrier) && std::isfinite(candidate_barrier) &&
-        best_climb_barrier > candidate_barrier) {
-        return false;
-    }
-    return true;
+    return ci_active && true_saddle_energy_certificate &&
+           std::isfinite(candidate_force) && candidate_force > 0.0 &&
+           candidate_force < best_climb_force;
 }
 
 bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
