@@ -1356,7 +1356,7 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
-        gp.getSexpAtCovarianceFunction().clearGeodesicHeatKernel();
+        gp.clearGeodesicHeatPrior();
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();

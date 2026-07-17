@@ -1151,6 +1151,17 @@ void GaussianProcessRegression::setInternalCoordinateChart(
 
 void GaussianProcessRegression::configureExactCompositeKernel()
 {
+    if (!base_kernel_execution_config_.has_value()) {
+        base_kernel_execution_config_ = BaseKernelExecutionConfig{
+            use_hssvd_backend_,
+            use_hssvd_objective_contractions_,
+            use_alpha_k_predict_mean_,
+            use_alpha_k_laplace_mean_,
+            use_training_geometry_handle_,
+            rff_features_requested_,
+            uncertainty_mode_,
+        };
+    }
     use_hssvd_backend_ = false;
     use_hssvd_objective_contractions_ = false;
     use_alpha_k_predict_mean_ = false;
@@ -1165,6 +1176,36 @@ void GaussianProcessRegression::configureExactCompositeKernel()
     is_training_cov_matrix_evaluated = false;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+}
+
+void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
+{
+    if (!base_kernel_execution_config_.has_value()) return;
+    const BaseKernelExecutionConfig config = *base_kernel_execution_config_;
+    base_kernel_execution_config_.reset();
+    use_hssvd_backend_ = config.use_hssvd_backend;
+    use_hssvd_objective_contractions_ =
+        config.use_hssvd_objective_contractions;
+    use_alpha_k_predict_mean_ = config.use_alpha_k_predict_mean;
+    use_alpha_k_laplace_mean_ = config.use_alpha_k_laplace_mean;
+    use_training_geometry_handle_ = config.use_training_geometry_handle;
+    rff_features_requested_ = config.rff_features_requested;
+    rff_features_ = 0;
+    rff_replaces_exact_ = false;
+    uncertainty_mode_ = config.uncertainty_mode;
+    active_training_geom_ = nullptr;
+    clearHssvdBasisState();
+    is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
+void GaussianProcessRegression::clearGeodesicHeatPrior()
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->clearGeodesicHeatKernel();
+    }
+    restoreBaseKernelExecutionConfig();
 }
 
 double GaussianProcessRegression::fitGeodesicHeatPrior(
@@ -1182,7 +1223,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
             "fixed manifold and soft geodesic kernels are mutually exclusive");
     }
 
-    sexpat_cov_func->clearGeodesicHeatKernel();
+    clearGeodesicHeatPrior();
     aux::AuxiliaryFunctionality auxiliary;
     EigenMatrix training_rows;
     Eigen::VectorXd training_indices;
