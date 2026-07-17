@@ -1412,6 +1412,16 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL) cannot keep theta frozen
+        // across training-set growth the way HS-SVD LOO can: fixed-theta
+        // refreshes leave joint force ratios catastrophic for dozens of
+        // outers. When the training revision moved since the last SCG, run a
+        // warm full refit instead of a pure Cholesky rebuild.
+        if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
+            hyperparametersNeedRefit()) {
+            refitGP(/*reinit_seeds=*/false);
+            return;
+        }
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
