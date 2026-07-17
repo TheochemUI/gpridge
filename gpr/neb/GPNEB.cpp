@@ -3859,22 +3859,24 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     return state;
 }
 
-bool oieClimbingImageActivationCertificate(bool force_posterior_resolved,
+bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
+                                            bool force_posterior_resolved,
                                             bool posterior_peak_confident,
                                             bool local_triplet_evaluated,
                                             bool saddle_exists,
                                             bool band_posterior_resolved) noexcept
 {
-    return force_posterior_resolved && posterior_peak_confident &&
-           local_triplet_evaluated && saddle_exists &&
-           band_posterior_resolved;
+    return band_force_gate_ready && force_posterior_resolved &&
+           posterior_peak_confident && local_triplet_evaluated &&
+           saddle_exists && band_posterior_resolved;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     bool force_posterior_resolved,
     const std::vector<double>& posterior_energy_variance,
-    double confidence_width, double variance_ceiling, int certified_ci_idx)
+    double confidence_width, double variance_ceiling, int certified_ci_idx,
+    bool band_force_gate_ready)
 {
     OieClimbingImageActivationState state;
     state.ci_active = ci_active;
@@ -3923,7 +3925,8 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool band_posterior_resolved = posteriorVarianceConverged(
         max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
-        force_posterior_resolved, posterior_peak_confident,
+        band_force_gate_ready, force_posterior_resolved,
+        posterior_peak_confident,
         local_triplet_evaluated, saddle_exists, band_posterior_resolved);
     if (activation_certified) {
         state.ci_active = true;
@@ -9060,6 +9063,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double current_true_activation_force =
                 detail::oieCurrentTrueForceCertificate(path, image_evaluated,
                                                        image_observed_current);
+            const double ci_candidate_variance =
+                ci_candidate_idx >= 0 &&
+                        ci_candidate_idx <
+                            static_cast<int>(per_image_var.size())
+                    ? per_image_var[ci_candidate_idx]
+                    : std::numeric_limits<double>::infinity();
+            const bool ci_band_force_gate_ready =
+                ci_active || detail::shouldActivateClimbingImage(
+                                 config, /*ci_active=*/false, outer,
+                                 relaxation_inner, f0_baseline,
+                                 ci_candidate_variance);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
                     config, path, ci_active, joint_readiness.force_resolved,
@@ -9068,7 +9082,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
-                        : -1);
+                        : -1,
+                    ci_band_force_gate_ready);
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
@@ -10399,6 +10414,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
             const bool ci_was_active = ci_active;
+            const bool post_oracle_ci_band_force_gate_ready =
+                ci_active || detail::shouldActivateClimbingImage(
+                                 config, /*ci_active=*/false, outer,
+                                 relaxation_inner, f0_baseline,
+                                 ci_candidate_variance);
             const auto post_oracle_activation_state =
                 detail::updateOieClimbingImageActivation(
                     config, path, ci_active, joint_readiness.force_resolved,
@@ -10407,7 +10427,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
                         ? config.oracle_transition_focal_image
-                        : -1);
+                        : -1,
+                    post_oracle_ci_band_force_gate_ready);
             ci_active = post_oracle_activation_state.ci_active;
             ci_idx = post_oracle_activation_state.ci_idx;
             if (!ci_was_active && ci_active) {

@@ -257,10 +257,10 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
-    // CI activation controls. Standard true-force NEB follows eOn's
-    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE instead
-    // activates from its joint force-posterior and current oracle saddle
-    // certificates.
+    // CI activation controls. Standard true-force NEB and GP-OIE require the
+    // live band force to pass max(ci_activation_tol,
+    // ci_activation_factor * F0). GP-OIE additionally requires its joint
+    // force posterior and current oracle saddle certificates.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
@@ -1850,9 +1850,9 @@ struct OieClimbingImageActivationState {
 };
 
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
-    bool force_posterior_resolved, bool posterior_peak_confident,
-    bool local_triplet_evaluated, bool saddle_exists,
-    bool band_posterior_resolved) noexcept;
+    bool band_force_gate_ready, bool force_posterior_resolved,
+    bool posterior_peak_confident, bool local_triplet_evaluated,
+    bool saddle_exists, bool band_posterior_resolved) noexcept;
 
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
@@ -1868,7 +1868,7 @@ struct OieClimbingImageActivationState {
     bool force_posterior_resolved,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
-    int certified_ci_idx = -1);
+    int certified_ci_idx = -1, bool band_force_gate_ready = true);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
