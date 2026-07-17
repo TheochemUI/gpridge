@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Exact checks for a soft geodesic joint energy-force Gaussian process.
+
+The molecular path is represented by a weighted reference graph. Its
+mass-normalized graph Laplacian supplies a finite heat-kernel feature map.
+Queries are extended to that map through smooth, normalized affinities in the
+ordinary atomistic GP metric. The geodesic component is added to, rather than
+substituted for, the atomistic scalar-energy kernel:
+
+    k(x, y) = k_atom(x, y) + gamma * h(x).T * h(y),  gamma >= 0.
+
+Energy and every Cartesian force component remain differential observations of
+this one scalar process. Pair-distance query affinities are finite at linear
+geometries, unlike ordinary bond-angle charts.
+
+Run: pixi run -e symbolic derive-soft-geodesic-energy-force-gp
+"""
+
+from __future__ import annotations
+
+import sympy as sp
+
+
+def require(name: str, condition) -> None:
+    if condition is True or condition is sp.true:
+        print(f"{name}: ok")
+        return
+    simplified = sp.simplify(condition)
+    if simplified is not sp.true:
+        raise AssertionError(f"{name} FAILED ({simplified!r})")
+    print(f"{name}: ok")
+
+
+def require_zero(name: str, expression) -> None:
+    require(name, sp.simplify(expression) == 0)
+
+
+def require_zero_matrix(name: str, matrix: sp.MatrixBase) -> None:
+    require(name, all(sp.simplify(value) == 0 for value in matrix))
+
+
+def theorem_mass_normalized_path_laplacian_is_psd() -> None:
+    """A weighted path discretization gives a PSD Laplace-Beltrami operator."""
+    print("== Mass-normalized path Laplacian ==")
+    c0, c1 = sp.symbols("c0 c1", positive=True)
+    m0, m1, m2 = sp.symbols("m0 m1 m2", positive=True)
+    z0, z1, z2 = sp.symbols("z0 z1 z2", real=True)
+
+    incidence = sp.Matrix([[-1, 1, 0], [0, -1, 1]])
+    conductance = sp.diag(c0, c1)
+    mass_inverse_half = sp.diag(
+        1 / sp.sqrt(m0), 1 / sp.sqrt(m1), 1 / sp.sqrt(m2)
+    )
+    laplacian = sp.simplify(
+        mass_inverse_half
+        * incidence.T
+        * conductance
+        * incidence
+        * mass_inverse_half
+    )
+    z = sp.Matrix([z0, z1, z2])
+    quadratic = sp.expand((z.T * laplacian * z)[0])
+    edge_norm = sp.expand(
+        (
+            sp.sqrt(conductance)
+            * incidence
+            * mass_inverse_half
+            * z
+        ).dot(
+            sp.sqrt(conductance)
+            * incidence
+            * mass_inverse_half
+            * z
+        )
+    )
+
+    require_zero_matrix("laplacian_is_symmetric", laplacian - laplacian.T)
+    require_zero("laplacian_quadratic_is_edge_norm", quadratic - edge_norm)
+    constant_mode = sp.Matrix([sp.sqrt(m0), sp.sqrt(m1), sp.sqrt(m2)])
+    require_zero_matrix(
+        "mass_weighted_constant_is_null", laplacian * constant_mode
+    )
+    print("Mass-normalized path Laplacian: PASS")
+
+
+def theorem_heat_features_are_positive_semidefinite() -> None:
+    """Every finite spectral heat kernel is a Gram covariance."""
+    print("== Spectral heat covariance ==")
+    t = sp.symbols("t", positive=True)
+    lam0, lam1, lam2 = sp.symbols(
+        "lambda0 lambda1 lambda2", nonnegative=True
+    )
+    v00, v01, v02, v10, v11, v12 = sp.symbols(
+        "v00 v01 v02 v10 v11 v12", real=True
+    )
+    features = sp.Matrix(
+        [
+            [
+                v00 * sp.exp(-t * lam0 / 2),
+                v01 * sp.exp(-t * lam1 / 2),
+                v02 * sp.exp(-t * lam2 / 2),
+            ],
+            [
+                v10 * sp.exp(-t * lam0 / 2),
+                v11 * sp.exp(-t * lam1 / 2),
+                v12 * sp.exp(-t * lam2 / 2),
+            ],
+        ]
+    )
+    covariance = features * features.T
+    a0, a1 = sp.symbols("a0 a1", real=True)
+    a = sp.Matrix([a0, a1])
+    quadratic = sp.expand((a.T * covariance * a)[0])
+    gram_norm = sp.expand((features.T * a).dot(features.T * a))
+
+    require_zero_matrix(
+        "heat_covariance_is_symmetric", covariance - covariance.T
+    )
+    require_zero("heat_covariance_is_gram", quadratic - gram_norm)
+    print("Spectral heat covariance: PASS")
+
+
+def theorem_normalized_affinity_jacobian() -> None:
+    """The smooth query extension has the softmax covariance derivative."""
+    print("== Smooth geodesic query extension ==")
+    x = sp.symbols("x", real=True)
+    a0 = sp.exp(-(x + 1) ** 2 / 2)
+    a1 = sp.exp(-(x - 1) ** 2 / 2)
+    affinities = sp.Matrix([a0, a1])
+    probabilities = affinities / sum(affinities)
+    log_gradients = sp.Matrix(
+        [sp.diff(sp.log(a0), x), sp.diff(sp.log(a1), x)]
+    )
+    expected = sp.Matrix(
+        [
+            probabilities[i]
+            * (
+                log_gradients[i]
+                - (probabilities.T * log_gradients)[0]
+            )
+            for i in range(2)
+        ]
+    )
+    direct = probabilities.diff(x)
+
+    require_zero_matrix("normalized_affinity_derivative", direct - expected)
+    require_zero(
+        "normalized_affinity_derivatives_sum_to_zero", sum(direct)
+    )
+    print("Smooth geodesic query extension: PASS")
+
+
+def theorem_soft_joint_energy_force_blocks() -> None:
+    """The atomistic and heat terms form one conservative joint E/F tensor."""
+    print("== Soft joint energy-force covariance ==")
+    sigma2, ell, gamma = sp.symbols(
+        "sigma2 ell gamma", positive=True
+    )
+    x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
+    x = sp.Matrix([x1, x2])
+    y = sp.Matrix([y1, y2])
+
+    delta = x - y
+    atomistic = sigma2 * sp.exp(-delta.dot(delta) / (2 * ell**2))
+    hx = sp.Matrix([sp.sin(x1), x1 * x2])
+    hy = sp.Matrix([sp.sin(y1), y1 * y2])
+    heat = gamma * hx.dot(hy)
+    kernel = atomistic + heat
+
+    direct_eg = sp.Matrix([[sp.diff(kernel, yi) for yi in y]])
+    direct_ge = sp.Matrix([sp.diff(kernel, xi) for xi in x])
+    direct_gg = sp.Matrix(
+        [[sp.diff(kernel, xi, yi) for yi in y] for xi in x]
+    )
+
+    jx = hx.jacobian(x)
+    jy = hy.jacobian(y)
+    expected_eg = sp.Matrix(
+        [[sp.diff(atomistic, yi) for yi in y]]
+    ) + gamma * (hx.T * jy)
+    expected_ge = sp.Matrix(
+        [sp.diff(atomistic, xi) for xi in x]
+    ) + gamma * (jx.T * hy)
+    expected_gg = sp.Matrix(
+        [[sp.diff(atomistic, xi, yi) for yi in y] for xi in x]
+    ) + gamma * (jx.T * jy)
+
+    require_zero_matrix("energy_gradient_heat_block", direct_eg - expected_eg)
+    require_zero_matrix("gradient_energy_heat_block", direct_ge - expected_ge)
+    require_zero_matrix(
+        "gradient_gradient_heat_block", direct_gg - expected_gg
+    )
+    require_zero(
+        "zero_geodesic_weight_recovers_atomistic_kernel",
+        kernel.subs(gamma, 0) - atomistic,
+    )
+    print("Soft joint energy-force covariance: PASS")
+
+
+def theorem_linear_geometry_descriptor_is_regular() -> None:
+    """Log pair distances and their Jacobian stay finite at a linear molecule."""
+    print("== Linear-geometry regularity ==")
+    a, b = sp.symbols("a b", positive=True)
+    x0, y0, x1, y1, x2, y2 = sp.symbols(
+        "x0 y0 x1 y1 x2 y2", real=True
+    )
+    positions = [sp.Matrix([x0, y0]), sp.Matrix([x1, y1]), sp.Matrix([x2, y2])]
+    descriptor = []
+    for i, j in ((0, 1), (1, 2), (0, 2)):
+        delta = positions[i] - positions[j]
+        descriptor.append(sp.log(delta.dot(delta)) / 2)
+    descriptor_vector = sp.Matrix(descriptor)
+    coordinates = sp.Matrix([x0, y0, x1, y1, x2, y2])
+    jacobian = descriptor_vector.jacobian(coordinates)
+    collinear = {x0: -a, y0: 0, x1: 0, y1: 0, x2: b, y2: 0}
+    value_at_linear = sp.simplify(descriptor_vector.subs(collinear))
+    jacobian_at_linear = sp.simplify(jacobian.subs(collinear))
+
+    require(
+        "linear_descriptor_has_no_singularity",
+        not value_at_linear.has(sp.zoo, sp.oo, -sp.oo, sp.nan),
+    )
+    require(
+        "linear_descriptor_jacobian_has_no_singularity",
+        not jacobian_at_linear.has(sp.zoo, sp.oo, -sp.oo, sp.nan),
+    )
+    print("Linear-geometry regularity: PASS")
+
+
+def theorem_fixed_base_evidence_weight() -> None:
+    """Woodbury reduction gives the exact one-dimensional mixing objective."""
+    print("== Evidence-selected soft weight ==")
+    gamma, a, c = sp.symbols("gamma a c", nonnegative=True)
+    delta_nlml = sp.Rational(1, 2) * (
+        sp.log(1 + gamma * a)
+        - gamma * c**2 / (1 + gamma * a)
+    )
+    score = sp.Rational(1, 2) * (
+        a / (1 + gamma * a)
+        - c**2 / (1 + gamma * a) ** 2
+    )
+
+    require_zero(
+        "evidence_weight_score_is_exact",
+        sp.diff(delta_nlml, gamma) - score,
+    )
+    require_zero(
+        "zero_weight_is_exact_base_model", delta_nlml.subs(gamma, 0)
+    )
+    require_zero(
+        "boundary_score_uses_feature_signal",
+        score.subs(gamma, 0) - (a - c**2) / 2,
+    )
+    print("Evidence-selected soft weight: PASS")
+
+
+def main() -> None:
+    theorem_mass_normalized_path_laplacian_is_psd()
+    theorem_heat_features_are_positive_semidefinite()
+    theorem_normalized_affinity_jacobian()
+    theorem_soft_joint_energy_force_blocks()
+    theorem_linear_geometry_descriptor_is_regular()
+    theorem_fixed_base_evidence_weight()
+    print("ALL_CHECKS_PASS")
+
+
+if __name__ == "__main__":
+    main()
