@@ -10642,6 +10642,36 @@ TEST(OCINEBControllerTest, MmfGateTracksConfiguredSurrogateLease)
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
 }
 
+TEST(OCINEBControllerTest, MmfUsesEligibleImageTangentChart)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        session.appendObservation(1, pos, 0.5 * pos.squaredNorm(), 0.1 * pos);
+    }
+    session.refitGP(true);
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(
+        1, makeTwoAtomInternalCoordinateChart(base)));
+
+    EXPECT_EQ(session.mmfModelOwner(
+                  /*image_idx=*/1, /*dimer_use_global_gp=*/true),
+              1);
+    auto model = session.acquireImageModel(1);
+    EXPECT_EQ(model.owner(), 1);
+    EXPECT_TRUE(
+        model.gp().getSexpAtCovarianceFunction().usesManifoldChart());
+}
+
 TEST(OCINEBControllerTest, ActiveRecoveryRequestsMeasuredModelGrowth)
 {
     using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
