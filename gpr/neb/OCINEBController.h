@@ -771,6 +771,10 @@ MMFRunResult continueImmediateOciRecovery(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
     gpr::AtomsConfiguration& tmp);
 
+[[nodiscard]] gpr::InputParameters buildDimerParameters(
+    const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
+    gpr::AtomsConfiguration& tmp, bool use_analytic_hssvd);
+
 }  // namespace detail
 
 /// OCINEB controller config. All fields match the eOn
