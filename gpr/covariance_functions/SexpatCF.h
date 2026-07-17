@@ -14,12 +14,14 @@
 #define GPR_SEXPAT_H_
 
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/Distance.h"
+#include "ManifoldEnergyForceKernel.h"
 #include "../prior/PriorBase.h"
 
 namespace gpr {
@@ -532,6 +534,18 @@ public:
 
     inline void setLengthScale(double value);
 
+    /// Route scalar-energy and Cartesian-gradient covariance blocks through a
+    /// fixed nonredundant molecular tangent chart. The chart kernel uses one
+    /// intrinsic length scale and preserves the joint Observation layout.
+    void setManifoldChart(
+        std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+        double length_scale);
+    void clearManifoldChart();
+    [[nodiscard]] bool usesManifoldChart() const noexcept
+    {
+        return static_cast<bool>(manifold_chart_);
+    }
+
     inline void setConfInfo(const AtomsConfiguration& value);
     [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
     {
@@ -637,6 +651,9 @@ public:
 
 private:
     void truncateValue(double& value);
+    [[nodiscard]] FieldMatrixd manifoldCovarianceBlock(
+        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+        Eigen::Index right_channel) const;
 
 private:
     bool initialized;
@@ -644,6 +661,7 @@ private:
     FieldMatrixd lengthScale;
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
+    std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
