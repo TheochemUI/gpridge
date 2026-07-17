@@ -21,16 +21,19 @@ inline void SexpatCF::setMagnSigma2(double value)
 
 inline void SexpatCF::setLengthScale(double value)
 {
+    clearGeodesicHeatKernel();
     lengthScale.setConstant(value);
 }
 
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 {
+    clearGeodesicHeatKernel();
     conf_info = value;
 }
 
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
+    clearGeodesicHeatKernel();
     magnSigma2 = std::exp(w(0));
     for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
         *(lengthScale.data() + n) = std::exp(w(n + 1));
@@ -53,6 +56,7 @@ inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
 
 inline void SexpatCF::clear()
 {
+    clearGeodesicHeatKernel();
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.setConstant(0.);
