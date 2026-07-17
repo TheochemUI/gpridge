@@ -31,6 +31,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -1232,6 +1233,83 @@ struct OCINEBResult {
     int mmf_bursts = 0;
     double barrier_energy = 0.0;
     Eigen::VectorXd ci_final_position;
+};
+
+struct OCINEBOracleCallSummary {
+    int attempts = 0;
+    int endpoints = 0;
+    int initial = 0;
+    int outer = 0;
+    int validation = 0;
+    int dimer = 0;
+    int transition = 0;
+    int to_convergence = 0;
+    int total = 0;
+    int outer_iterations = 0;
+    int hyperparameter_refits = 0;
+    int fixed_theta_refreshes = 0;
+};
+
+/// Aggregates completed OCINEB attempts while the provider counter remains
+/// authoritative for calls made by aborted oracle-surface sessions.
+class OCINEBOracleCallLedger {
+  public:
+    void record(const OCINEBResult& attempt)
+    {
+        const auto& neb = attempt.neb_result;
+        const int neb_breakdown = neb.oracle_calls_endpoints +
+                                  neb.oracle_calls_initial +
+                                  neb.oracle_calls_outer +
+                                  neb.oracle_calls_validation;
+        if (neb_breakdown != neb.oracle_calls ||
+            attempt.dimer_oracle_calls < 0) {
+            throw std::logic_error("inconsistent OCINEB oracle accounting");
+        }
+        ++attempts_;
+        endpoints_ += neb.oracle_calls_endpoints;
+        initial_ += neb.oracle_calls_initial;
+        outer_ += neb.oracle_calls_outer;
+        validation_ += neb.oracle_calls_validation;
+        dimer_ += attempt.dimer_oracle_calls;
+        outer_iterations_ += neb.outer_iterations;
+        hyperparameter_refits_ += neb.hyperparameter_refits;
+        fixed_theta_refreshes_ += neb.fixed_theta_refreshes;
+    }
+
+    [[nodiscard]] OCINEBOracleCallSummary reconcile(int provider_calls) const
+    {
+        const int completed_calls =
+            endpoints_ + initial_ + outer_ + validation_ + dimer_;
+        if (provider_calls < completed_calls) {
+            throw std::logic_error(
+                "provider oracle count is smaller than completed attempts");
+        }
+        OCINEBOracleCallSummary summary;
+        summary.attempts = attempts_;
+        summary.endpoints = endpoints_;
+        summary.initial = initial_;
+        summary.outer = outer_;
+        summary.validation = validation_;
+        summary.dimer = dimer_;
+        summary.transition = provider_calls - completed_calls;
+        summary.to_convergence = provider_calls - validation_;
+        summary.total = provider_calls;
+        summary.outer_iterations = outer_iterations_;
+        summary.hyperparameter_refits = hyperparameter_refits_;
+        summary.fixed_theta_refreshes = fixed_theta_refreshes_;
+        return summary;
+    }
+
+  private:
+    int attempts_ = 0;
+    int endpoints_ = 0;
+    int initial_ = 0;
+    int outer_ = 0;
+    int validation_ = 0;
+    int dimer_ = 0;
+    int outer_iterations_ = 0;
+    int hyperparameter_refits_ = 0;
+    int fixed_theta_refreshes_ = 0;
 };
 
 /// Entry point. Builds a stateful ~OCINEBController~, installs
