@@ -60,6 +60,21 @@ TEST(AcquisitionStrategyTest, MaxVarianceSkipsAlreadyEvaluatedImages)
               2);
 }
 
+TEST(AcquisitionStrategyTest, MaxVarianceRanksEnergyPosteriorVariance)
+{
+    std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Zero(2));
+    std::vector<gpr::neb::ObservationVariance> variances = {
+        jointVariance(4.0, {0.0, 0.0}),
+        jointVariance(1.0, {100.0, 100.0}),
+    };
+    std::vector<Eigen::VectorXd> tangents(2, Eigen::VectorXd::Zero(2));
+    std::vector<bool> evaluated(2, false);
+
+    EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
+                                        gpr::neb::AcquisitionType::MaxVariance),
+              0);
+}
+
 TEST(AcquisitionStrategyTest, IMSPEReducesToVarianceRankingWithMarginals)
 {
     std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
