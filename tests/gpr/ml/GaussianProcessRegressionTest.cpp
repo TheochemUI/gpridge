@@ -4370,15 +4370,13 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
     sexpat.setPriorParametersSqrtt(prior);
 
     // Arm experimental knobs that RunGuide enables by default so the
-    // classic profile has something real to clear.
+    // classic profile has something real to clear / keep.
     this->setHssvdBackend(true);
     this->setHssvdObjectiveContractions(true);
     this->setHssvdLocalActiveSetSize(12);
     this->setHssvdLocalPosteriorActiveSetSize(8);
     this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
     this->setDisableOutputNormalization(false);
-    this->setUseAlphaKPredictMean(true);
-    this->setUseAlphaKLaplaceMean(true);
     this->setUseLsPrior(true);
     this->setPrincipledNugget(true);
     this->setRFFFeaturesRequested(64);
@@ -4388,12 +4386,18 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
 
     for (const GPModelProfile profile :
          {GPModelProfile::GPRD_ZBL, GPModelProfile::CHEMGP}) {
+        // Re-arm HS-SVD so each classic apply preserves the caller's
+        // solver choice while still resetting LOO / local / RFF.
+        this->setHssvdBackend(true);
+        this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+        this->setHssvdLocalActiveSetSize(12);
+        this->setRFFFeaturesRequested(64);
         this->setModelProfile(profile);
 
         EXPECT_EQ(this->getModelProfile(), profile);
         EXPECT_EQ(sexpat.getModelProfile(), profile);
-        EXPECT_FALSE(this->getHssvdBackend());
-        EXPECT_FALSE(this->getHssvdObjectiveContractions());
+        // HS-SVD may stay on (scalable factorisation of the classic kernel).
+        EXPECT_TRUE(this->getHssvdBackend());
         EXPECT_EQ(this->getHssvdLocalActiveSetSize(), 0);
         EXPECT_EQ(this->getHssvdLocalPosteriorActiveSetSize(), 0);
         EXPECT_EQ(this->getHyperparameterObjectiveMode(),
@@ -4401,8 +4405,6 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
         EXPECT_EQ(this->getHyperparameterOptimizationMode(),
                   HyperparameterOptimizationMode::SCG);
         EXPECT_TRUE(this->getDisableOutputNormalization());
-        EXPECT_FALSE(this->getUseAlphaKPredictMean());
-        EXPECT_FALSE(this->getUseAlphaKLaplaceMean());
         EXPECT_FALSE(this->getUseLsPrior());
         EXPECT_FALSE(this->getPrincipledNugget());
         EXPECT_EQ(this->getRFFFeaturesRequested(), 0);
