@@ -27,6 +27,15 @@ double jointVarianceTrace(const ObservationVariance& variance)
     return trace;
 }
 
+double forceVarianceTrace(const ObservationVariance& variance)
+{
+    double trace = 0.0;
+    for (Eigen::Index d = 0; d < variance.gradient.size(); ++d) {
+        trace += nonNegativeFinite(variance.gradient(d));
+    }
+    return trace;
+}
+
 }  // namespace
 
 double perpendicularSigma(const Eigen::VectorXd& gradient_variance,
@@ -64,7 +73,7 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
 
         switch (strategy) {
             case AcquisitionType::MaxVariance:
-                score = nonNegativeFinite(variances[i].energy);
+                score = forceVarianceTrace(variances[i]);
                 break;
 
             case AcquisitionType::PriorityCascade:
