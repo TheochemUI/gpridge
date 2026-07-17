@@ -281,7 +281,7 @@ struct ActiveLearningSession {
             return internal_coordinate_length_scale_;
         }
 
-        void setGeodesicReferencePath(gpr::Coord reference_path)
+        void initializeGeodesicReferencePath(gpr::Coord reference_path)
         {
             if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
                 !reference_path.allFinite()) {
@@ -293,13 +293,7 @@ struct ActiveLearningSession {
                     "fixed chart and soft geodesic image priors are mutually "
                     "exclusive");
             }
-            if (geodesic_reference_path_.rows() == reference_path.rows() &&
-                geodesic_reference_path_.cols() == reference_path.cols() &&
-                (geodesic_reference_path_.array() ==
-                 reference_path.array())
-                    .all()) {
-                return;
-            }
+            if (hasGeodesicReferencePath()) return;
             geodesic_reference_path_ = std::move(reference_path);
             if (gp_) {
                 gp_->getSexpAtCovarianceFunction()
@@ -981,11 +975,13 @@ struct ActiveLearningSession {
         return true;
     }
 
-    /// Supply image ~i~'s local GP with the live whole-band geometry used to
-    /// construct its soft geodesic heat covariance. The path amplitude is
-    /// fitted from this image's joint energy-gradient observations at refit.
-    bool setImageGeodesicReferencePath(int i,
-                                       const gpr::Coord& reference_path)
+    /// Anchor image ~i~'s local GP to one whole-band geometry used to
+    /// construct its soft geodesic heat covariance. Repeated initialization
+    /// preserves the original path; callers must clear it explicitly before
+    /// selecting a different reference. The path amplitude is fitted from
+    /// this image's joint energy-gradient observations at refit.
+    bool initializeImageGeodesicReferencePath(
+        int i, const gpr::Coord& reference_path)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size()) ||
             reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
@@ -996,7 +992,7 @@ struct ActiveLearningSession {
             reference_path.cols() != atoms_config.positions.cols()) {
             return false;
         }
-        image_models[i].setGeodesicReferencePath(reference_path);
+        image_models[i].initializeGeodesicReferencePath(reference_path);
         return true;
     }
 
