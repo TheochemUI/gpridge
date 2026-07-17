@@ -38,6 +38,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -228,6 +229,53 @@ struct ActiveLearningSession {
             return observations_;
         }
 
+        void setInternalCoordinateChart(
+            std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+                chart,
+            double length_scale)
+        {
+            if (!chart || !chart->valid() || !(length_scale > 0.0) ||
+                !std::isfinite(length_scale)) {
+                throw std::invalid_argument(
+                    "image GP requires a valid internal-coordinate chart");
+            }
+            if (internal_coordinate_chart_ == chart &&
+                internal_coordinate_length_scale_ == length_scale) {
+                return;
+            }
+            internal_coordinate_chart_ = std::move(chart);
+            internal_coordinate_length_scale_ = length_scale;
+            ++chart_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearInternalCoordinateChart()
+        {
+            if (!internal_coordinate_chart_) return;
+            internal_coordinate_chart_.reset();
+            internal_coordinate_length_scale_ =
+                std::numeric_limits<double>::quiet_NaN();
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction().clearManifoldChart();
+            }
+            ++chart_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] const std::shared_ptr<
+            const gpr::geometry::InternalCoordinateChart>&
+        internalCoordinateChart() const noexcept
+        {
+            return internal_coordinate_chart_;
+        }
+
+        [[nodiscard]] double internalCoordinateLengthScale() const noexcept
+        {
+            return internal_coordinate_length_scale_;
+        }
+
         /// Monotonic version of the local conditioning data. It advances
         /// only when the observations available to this image change, so
         /// callers can distinguish a genuinely refreshed local model from
@@ -391,6 +439,7 @@ struct ActiveLearningSession {
             double likelihood_noise_floor_sigma2) const
         {
             if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_chart_revision_ != chart_revision_) return false;
             return surrogateInputsMatch(
                 materialized_theta_, materialized_noise_floor_sigma2_,
                 theta_global, likelihood_noise_floor_sigma2);
@@ -404,6 +453,7 @@ struct ActiveLearningSession {
             (void)synchronizeSurrogateRevision(
                 theta_global, effective_noise_sigma2);
             materialized_revision_ = observation_revision_;
+            materialized_chart_revision_ = chart_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ =
                 likelihood_noise_floor_sigma2;
@@ -439,6 +489,8 @@ struct ActiveLearningSession {
         void invalidateMaterialization()
         {
             materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
+            materialized_chart_revision_ =
+                std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
             materialized_noise_floor_sigma2_ =
                 std::numeric_limits<double>::quiet_NaN();
@@ -446,16 +498,23 @@ struct ActiveLearningSession {
 
         gpr::Observation observations_;
         std::unique_ptr<gpr::GaussianProcessRegression> gp_;
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+            internal_coordinate_chart_;
+        double internal_coordinate_length_scale_ =
+            std::numeric_limits<double>::quiet_NaN();
         std::vector<int> selected_indices_;
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
         mutable std::uint64_t surrogate_revision_ = 0;
+        std::uint64_t chart_revision_ = 0;
         mutable bool surrogate_inputs_initialized_ = false;
         mutable Eigen::VectorXd surrogate_theta_;
         mutable double surrogate_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        std::uint64_t materialized_chart_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
         double materialized_noise_floor_sigma2_ =
@@ -833,6 +892,28 @@ struct ActiveLearningSession {
         model.replaceNeighborhood(std::move(neigh), std::move(kept));
     }
 
+    /// Anchor image ~i~'s local GP to a nonredundant molecular tangent chart.
+    /// The intrinsic scalar length is inherited by matching the fitted global
+    /// GP's tangent force variance. An unavailable global metric clears a
+    /// stale chart and leaves prediction on the ordinary global fallback.
+    bool setImageInternalCoordinateChart(
+        int i,
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) || !chart) {
+            return false;
+        }
+        const std::optional<double> length_scale =
+            gp.inferInternalCoordinateLengthScale(*chart);
+        if (!length_scale) {
+            image_models[i].clearInternalCoordinateChart();
+            return false;
+        }
+        image_models[i].setInternalCoordinateChart(std::move(chart),
+                                                   *length_scale);
+        return true;
+    }
+
     /// Refit image ~i~'s local GP on its current training data, with
     /// theta inherited from the global ~gp~ (no per-image SCG: the
     /// local data is too sparse to give a meaningful hyperparameter
@@ -862,6 +943,11 @@ struct ActiveLearningSession {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
+        if (model.internalCoordinateChart()) {
+            local_gp->setInternalCoordinateChart(
+                model.internalCoordinateChart(),
+                model.internalCoordinateLengthScale());
+        }
         materializeWithNoiseFloor(*local_gp, local_obs, noise_floor_sigma2);
         model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
