@@ -23,6 +23,8 @@
 #include "JointObservation.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
+#include "../covariance_functions/GeodesicCovarianceEvidence.h"
+#include "../covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "gp/Helpers.h"
 #include "gp/LaplacePosteriorTypes.h"
 #include "gpr/Enums.h"
@@ -1125,7 +1127,11 @@ void GaussianProcessRegression::setInternalCoordinateChart(
             "internal coordinate chart requires an initialized GP");
     }
     sexpat_cov_func->setManifoldChart(std::move(chart), length_scale);
+    configureExactCompositeKernel();
+}
 
+void GaussianProcessRegression::configureExactCompositeKernel()
+{
     use_hssvd_backend_ = false;
     use_hssvd_objective_contractions_ = false;
     use_alpha_k_predict_mean_ = false;
@@ -1140,6 +1146,53 @@ void GaussianProcessRegression::setInternalCoordinateChart(
     is_training_cov_matrix_evaluated = false;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+}
+
+double GaussianProcessRegression::fitGeodesicHeatPrior(
+    const Coord& reference_path, const Observation& training_data)
+{
+    detail::requireJointTrainingObservation(
+        training_data,
+        "GaussianProcessRegression::fitGeodesicHeatPrior");
+    if (!sexpat_cov_func) {
+        throw std::logic_error(
+            "geodesic heat prior requires an initialized GP");
+    }
+    if (sexpat_cov_func->usesManifoldChart()) {
+        throw std::logic_error(
+            "fixed manifold and soft geodesic kernels are mutually exclusive");
+    }
+
+    sexpat_cov_func->clearGeodesicHeatKernel();
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix training_rows;
+    Eigen::VectorXd training_indices;
+    Eigen::VectorXd targets;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(
+        training_data.R, training_rows, training_indices);
+    auxiliary.assembleVectorFromEnergyAndGradient(training_data, targets);
+    subtractPriorMeanFromTargets(training_data.R, training_data.E.size(),
+                                 targets);
+    standardizeTargets(targets, training_data.E.size());
+
+    EigenMatrix base_covariance;
+    evaluateTrainingCovarianceMatrix(training_rows, training_indices,
+                                     base_covariance,
+                                     /*serial_per_rank=*/true);
+    const GeodesicHeatEnergyForceKernel unit_geodesic(
+        reference_path, atoms_config, sexpat_cov_func->getLengthScaleRef(),
+        /*covariance_weight=*/1.0);
+    const EigenMatrix unit_geodesic_covariance =
+        unit_geodesic.jointEnergyGradientCovariance(training_data.R);
+    const double weight = GeodesicCovarianceEvidence::selectWeight(
+        base_covariance, unit_geodesic_covariance, targets);
+
+    if (weight > 0.0) {
+        sexpat_cov_func->setGeodesicHeatReferencePath(reference_path, weight);
+        configureExactCompositeKernel();
+    }
+    updateModelWithFullData(training_data);
+    return weight;
 }
 
 std::optional<double>
