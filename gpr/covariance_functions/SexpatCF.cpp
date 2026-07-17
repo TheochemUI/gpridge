@@ -35,6 +35,8 @@ thread_local bool sexpat_local_oracle_active = false;
 }  // namespace gpr
 
 #include <cfloat>
+#include <stdexcept>
+#include <utility>
 
 #include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Gradient.h"
@@ -312,6 +314,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
 void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
                                          FieldMatrixd& C)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        C = manifoldCovarianceBlock(x1, x2, -1, -1);
+        return;
+    }
     // Based on equation (2.3)
     if (x2.size() == 0) x2 = x1;
 
@@ -337,6 +344,50 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 #endif
 }
 
+void SexpatCF::setManifoldChart(
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    double length_scale)
+{
+    if (!chart || !chart->valid()) {
+        throw std::invalid_argument(
+            "Sexpat manifold dispatch requires a valid tangent chart");
+    }
+    if (!(length_scale > 0.0) || !std::isfinite(length_scale)) {
+        throw std::invalid_argument(
+            "Sexpat manifold length scale must be positive and finite");
+    }
+    manifold_chart_ = std::move(chart);
+    lengthScale.resize(1, 1);
+    lengthScale(0, 0) = length_scale;
+    clearDistanceCache();
+}
+
+void SexpatCF::clearManifoldChart()
+{
+    manifold_chart_.reset();
+    clearDistanceCache();
+}
+
+FieldMatrixd SexpatCF::manifoldCovarianceBlock(
+    const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+    Eigen::Index right_channel) const
+{
+    if (!manifold_chart_ || lengthScale.size() != 1) {
+        throw std::logic_error(
+            "Sexpat manifold covariance is not configured");
+    }
+    const Eigen::Index dimensions = manifold_chart_->anchor().size();
+    if (x1.cols() < dimensions || x2.cols() < dimensions) {
+        throw std::invalid_argument(
+            "Sexpat manifold covariance geometry dimension mismatch");
+    }
+    const Eigen::MatrixXd left = x1.leftCols(dimensions);
+    const Eigen::MatrixXd right = x2.leftCols(dimensions);
+    ManifoldEnergyForceKernel kernel(manifold_chart_, magnSigma2,
+                                     lengthScale(0, 0));
+    return kernel.covarianceBlock(left, right, left_channel, right_channel);
+}
+
 void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
                                                  FieldMatrixd& C)
 {
@@ -353,6 +404,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
                                        const FieldMatrixIdx& dims2,
                                        CrossBlockGeometry& geometry) const
 {
+    if (usesManifoldChart()) return false;
     geometry = CrossBlockGeometry{};
     geometry.derivative_options = derivative_options;
 
@@ -449,6 +501,7 @@ bool SexpatCF::buildSharedDistanceForTrainingGeometry(
     const Coord& x_loc,
     std::vector<FieldMatrixd>& shared_distance_neg_per_pt) const
 {
+    if (usesManifoldChart()) return false;
     shared_distance_neg_per_pt.clear();
     if (conf_info.n_pt <= 0 || x_loc.rows() <= 0) return false;
     FieldMatrixd unit_length_scale(1, conf_info.n_pt);
@@ -472,6 +525,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
     const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
     CrossBlockGeometry& geometry) const
 {
+    if (usesManifoldChart()) return false;
     geometry = CrossBlockGeometry{};
     geometry.derivative_options = derivative_options;
 
@@ -1879,6 +1933,17 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        DKff.clear();
+        DKff.reserve(static_cast<std::size_t>(dims.size()));
+        for (Eigen::Index n = 0; n < dims.size(); ++n) {
+            const Eigen::Index channel = dims(n) - 1;
+            DKff.push_back(
+                manifoldCovarianceBlock(x1, x2, channel, channel));
+        }
+        return;
+    }
     // thread_local assembly scratch: reuses the gradient-block temporaries
     // across the many ginput calls per outer (per SCG NLML eval and per
     // inner-loop predict). The Derivatives vectors are cleared at entry so
@@ -1928,6 +1993,18 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                        FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        DKff.clear();
+        DKff.reserve(static_cast<std::size_t>(dims1.size() * dims2.size()));
+        for (Eigen::Index i = 0; i < dims1.size(); ++i) {
+            for (Eigen::Index j = 0; j < dims2.size(); ++j) {
+                DKff.push_back(manifoldCovarianceBlock(
+                    x1, x2, dims1(i) - 1, dims2(j) - 1));
+            }
+        }
+        return;
+    }
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
     thread_local aux::Gradient grad_calculator;
@@ -1978,6 +2055,16 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
+    if (usesManifoldChart()) {
+        if (x2.size() == 0) x2 = x1;
+        DKff.clear();
+        DKff.reserve(static_cast<std::size_t>(dims.size()));
+        for (Eigen::Index n = 0; n < dims.size(); ++n) {
+            DKff.push_back(
+                manifoldCovarianceBlock(x1, x2, dims(n) - 1, -1));
+        }
+        return;
+    }
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
     thread_local aux::Gradient grad_calculator;
