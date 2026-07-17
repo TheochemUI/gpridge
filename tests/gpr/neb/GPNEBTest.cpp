@@ -1887,6 +1887,66 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
     state.invalidate_inv();
     state.configure(0, 0);
 }
+
+TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.gp.setHssvdBackend(false);
+    for (auto& model: session.image_models) {
+        ASSERT_NE(model.gp(), nullptr);
+        model.gp()->setHssvdBackend(false);
+    }
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(2) += 0.04 * static_cast<double>(row + 1);
+        positions(5) -= 0.03 * static_cast<double>(row + 1);
+        const Eigen::VectorXd gradient = 0.1 * positions;
+        session.appendObservation(1, positions,
+                                  0.05 * positions.squaredNorm(), gradient);
+    }
+
+    session.refitGP(true);
+    session.refitImageGP(1);
+    auto* local_gp = session.image_models[1].gp();
+    ASSERT_NE(local_gp, nullptr);
+
+    state.invalidate_L();
+    local_gp->getSexpAtCovarianceFunction().setMagnSigma2(
+        std::numeric_limits<double>::quiet_NaN());
+    local_gp->resetFullDataRebuildCountersForTesting();
+
+    auto lease = session.acquireImageModel(1);
+    ASSERT_EQ(lease.owner(), -1);
+    ASSERT_EQ(&lease.gp(), &session.gp);
+    EXPECT_EQ(local_gp->fullDataRebuildsForTesting(), 1U);
+
+    gpr::Observation prediction;
+    prediction.R = base.transpose();
+    lease.gp().calculatePotentialDispatched(prediction);
+    EXPECT_TRUE(prediction.E.allFinite());
+    EXPECT_TRUE(prediction.G.allFinite());
+
+    gpr::Observation variance;
+    variance.R = base.transpose();
+    lease.gp().calculateVarianceDispatched(variance);
+    EXPECT_TRUE(variance.E.allFinite());
+    EXPECT_TRUE(variance.G.allFinite());
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
 #endif
 
 TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
