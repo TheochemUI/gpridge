@@ -14728,11 +14728,17 @@ TEST(OCINEBControllerTest, OracleCallLedgerAggregatesWallRetries)
     first.neb_result.oracle_calls_endpoints = 2;
     first.neb_result.oracle_calls_outer = 43;
     first.neb_result.oracle_calls = 45;
+    first.neb_result.outer_iterations = 59;
+    first.neb_result.hyperparameter_refits = 8;
+    first.neb_result.fixed_theta_refreshes = 35;
 
     gpr::neb::OCINEBResult second;
     second.neb_result.oracle_calls_outer = 17;
     second.neb_result.oracle_calls_validation = 2;
     second.neb_result.oracle_calls = 19;
+    second.neb_result.outer_iterations = 11;
+    second.neb_result.hyperparameter_refits = 3;
+    second.neb_result.fixed_theta_refreshes = 9;
     second.dimer_oracle_calls = 3;
 
     gpr::neb::OCINEBOracleCallLedger ledger;
@@ -14749,6 +14755,9 @@ TEST(OCINEBControllerTest, OracleCallLedgerAggregatesWallRetries)
     EXPECT_EQ(summary.transition, 2);
     EXPECT_EQ(summary.to_convergence, 67);
     EXPECT_EQ(summary.total, 69);
+    EXPECT_EQ(summary.outer_iterations, 70);
+    EXPECT_EQ(summary.hyperparameter_refits, 11);
+    EXPECT_EQ(summary.fixed_theta_refreshes, 44);
 }
 
 // Cap fitted magnSigma2 by robust training energy variance so a runaway
