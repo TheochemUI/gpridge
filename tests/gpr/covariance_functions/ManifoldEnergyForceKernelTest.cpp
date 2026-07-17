@@ -287,6 +287,54 @@ TEST(ManifoldEnergyForceKernelTest,
 }
 
 TEST(ManifoldEnergyForceKernelTest,
+     JointMatvecEvaluatesEachGeometryOncePerOperand)
+{
+    constexpr double magnitude = 1.4;
+    constexpr double length = 0.3;
+    const auto chart = makeDiatomicChart();
+    const gpr::Observation observations = makeDiatomicHarmonicObservations();
+    const Eigen::MatrixXd query_positions = observations.R.topRows(2);
+    Eigen::MatrixXd training_rows;
+    Eigen::MatrixXd query_rows;
+    Eigen::VectorXd training_indices;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        observations.R, training_rows, training_indices);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        query_positions, query_rows, query_indices);
+    Eigen::VectorXd gradient_channels(observations.R.cols());
+    for (Eigen::Index channel = 0; channel < gradient_channels.size();
+         ++channel) {
+        gradient_channels(channel) = static_cast<double>(channel + 1);
+    }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(
+        training_rows.rows(), -0.7, 1.1);
+
+    gpr::SexpatCF covariance;
+    covariance.setManifoldChart(chart, length);
+    covariance.setMagnSigma2(magnitude);
+    covariance.resetManifoldGeometryRowsEvaluatedForTesting();
+    gpr::GaussianProcessRegression model;
+    Eigen::VectorXd output;
+    model.accumulateCrossCovarianceMatVecLocal(
+        training_rows, query_rows, training_indices, gradient_channels,
+        query_indices, gradient_channels, covariance, weights, output,
+        /*do_reduce=*/false);
+
+    const gpr::ManifoldEnergyForceKernel kernel(chart, magnitude, length);
+    const Eigen::VectorXd expected =
+        kernel
+            .jointEnergyGradientCrossCovariance(observations.R,
+                                                query_positions)
+            .transpose() *
+        weights;
+    EXPECT_TRUE(output.isApprox(expected, 1.0e-12));
+    EXPECT_EQ(covariance.manifoldGeometryRowsEvaluatedForTesting(),
+              static_cast<std::size_t>(observations.R.rows() +
+                                       query_positions.rows()));
+}
+
+TEST(ManifoldEnergyForceKernelTest,
      RegressionConditionsOnCompleteEnergyGradientRows)
 {
     const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
