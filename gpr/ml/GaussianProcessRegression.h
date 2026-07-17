@@ -1437,6 +1437,10 @@ public:
     [[nodiscard]] double fitGeodesicHeatPrior(
         const Coord& reference_path, const Observation& training_data);
 
+    /// Remove the additive geodesic covariance and restore the configured
+    /// base-kernel execution backend for hyperparameter fitting.
+    void clearGeodesicHeatPrior();
+
     /// Match one isotropic intrinsic length to the fitted global kernel's
     /// mean force variance in a nonredundant molecular tangent space. Returns
     /// no value when the chart or projected force metric is not positive and
@@ -2208,6 +2212,16 @@ private:
     double laplace_skip_scg_threshold_ = 0.0;
     bool objective_stationarity_skip_auto_ = false;
     bool use_training_geometry_handle_ = true;
+    struct BaseKernelExecutionConfig {
+        bool use_hssvd_backend = true;
+        bool use_hssvd_objective_contractions = true;
+        bool use_alpha_k_predict_mean = true;
+        bool use_alpha_k_laplace_mean = true;
+        bool use_training_geometry_handle = true;
+        int rff_features_requested = 0;
+        UncertaintyMode uncertainty_mode = UncertaintyMode::MAP;
+    };
+    std::optional<BaseKernelExecutionConfig> base_kernel_execution_config_;
     bool profile_predict_mean_ = false;
     bool profile_energy_split_ = false;
     bool profile_gradient_split_ = false;
@@ -2530,6 +2544,7 @@ private:
                                   const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
     void configureExactCompositeKernel();
+    void restoreBaseKernelExecutionConfig();
     [[nodiscard]] bool assembleHssvdDualTrainingKernel(
         const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
         EigenMatrix& kernel) const;
