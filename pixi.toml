@@ -202,6 +202,7 @@ derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kf
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
 derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readiness.py" }
 derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_coordinate_prior.py" }
+derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
