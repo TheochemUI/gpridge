@@ -1444,8 +1444,10 @@ struct ActiveLearningSession {
 
 private:
     // Full SCG every this many training-set appends under classic profiles.
-    // Balances frozen-seed force blow-up against O(n^3) dense NLML cost.
-    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+    // Cadence 5 left Baker03 best true force at 0.05137 (just over 0.05) with
+    // a stale theta during the final residual. Cadence 2 keeps the classic
+    // NLML fit fresher without returning to every-outer thrash (Baker05).
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 2;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
