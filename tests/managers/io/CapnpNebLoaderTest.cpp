@@ -53,6 +53,7 @@ TEST(CapnpNebLoader, RoundTripNebParams)
     neb.setCiActivationFactor(0.73);
     neb.setSidpp(true);
     neb.setSidppGeodesic(true);
+    neb.setGeodesicImagePrior(true);
     neb.setThreePhasePicker(false);
     neb.setOieEvals(2);
     neb.setPerImageKnn(11);
@@ -84,6 +85,7 @@ TEST(CapnpNebLoader, RoundTripNebParams)
     EXPECT_DOUBLE_EQ(config.ci_activation_factor, 0.73);
     EXPECT_TRUE(config.use_sidpp);
     EXPECT_TRUE(config.sidpp_geodesic);
+    EXPECT_TRUE(config.use_geodesic_image_prior);
     EXPECT_FALSE(config.use_three_phase_picker);
     EXPECT_EQ(config.evals_per_iter, 2);
     EXPECT_EQ(config.per_image_knn, 11);
