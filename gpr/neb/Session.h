@@ -1045,6 +1045,7 @@ struct ActiveLearningSession {
             materializeWithNoiseFloor(*local_gp, local_obs,
                                       noise_floor_sigma2);
         }
+        local_gp->claimActiveTrainingCholeskyFactor();
         if (!local_gp->activateMaterializedPosterior()) return false;
         model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
@@ -1099,6 +1100,7 @@ struct ActiveLearningSession {
             if (activeModelIs(i)) {
                 if (!local_gp->activateMaterializedPosterior()) {
                     local_gp->updateModelWithFullData(local_obs);
+                    local_gp->claimActiveTrainingCholeskyFactor();
                     if (!local_gp->activateMaterializedPosterior()) {
                         return false;
                     }
@@ -1112,6 +1114,7 @@ struct ActiveLearningSession {
                 return true;
             }
             local_gp->updateModelWithFullData(local_obs);
+            local_gp->claimActiveTrainingCholeskyFactor();
             if (!local_gp->activateMaterializedPosterior()) return false;
             markActiveModel(i);
             return true;
