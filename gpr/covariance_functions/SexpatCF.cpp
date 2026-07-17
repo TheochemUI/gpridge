@@ -424,8 +424,15 @@ FieldMatrixd SexpatCF::geodesicHeatCovarianceBlock(
         throw std::logic_error(
             "Sexpat geodesic heat covariance is not configured");
     }
+    const Eigen::Index dimensions = geodesic_heat_kernel_->dimensions();
+    if (x1.cols() < dimensions || x2.cols() < dimensions) {
+        throw std::invalid_argument(
+            "Sexpat geodesic heat covariance geometry dimension mismatch");
+    }
+    const Coord left = x1.leftCols(dimensions);
+    const Coord right = x2.leftCols(dimensions);
     return geodesic_heat_kernel_->covarianceBlock(
-        x1, x2, left_channel, right_channel);
+        left, right, left_channel, right_channel);
 }
 
 FieldMatrixd SexpatCF::manifoldCovarianceBlock(
