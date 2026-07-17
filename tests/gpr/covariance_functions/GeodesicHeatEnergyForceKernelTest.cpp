@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 
+#include "../../../gpr/covariance_functions/GeodesicCovarianceEvidence.h"
 #include "../../../gpr/covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 
@@ -279,6 +280,62 @@ TEST(GeodesicHeatEnergyForceKernelTest,
     atomistic.calculateCovarianceMatrix(x, y, atomistic_covariance);
     fallback.calculateCovarianceMatrix(x, y, fallback_covariance);
     EXPECT_EQ(fallback_covariance, atomistic_covariance);
+}
+
+TEST(GeodesicCovarianceEvidenceTest, ZeroTargetSelectsExactFallback)
+{
+    const Eigen::MatrixXd base = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::MatrixXd geodesic = Eigen::MatrixXd::Zero(3, 3);
+    geodesic.diagonal() << 0.5, 2.0, 1.0;
+    const Eigen::VectorXd target = Eigen::VectorXd::Zero(3);
+
+    EXPECT_EQ(gpr::GeodesicCovarianceEvidence::selectWeight(
+                  base, geodesic, target),
+              0.0);
+}
+
+TEST(GeodesicCovarianceEvidenceTest, RankOneRecoversAnalyticWeight)
+{
+    const Eigen::MatrixXd base = Eigen::MatrixXd::Identity(2, 2);
+    Eigen::MatrixXd geodesic = Eigen::MatrixXd::Zero(2, 2);
+    geodesic(0, 0) = 2.0;
+    Eigen::VectorXd target(2);
+    target << 3.0, 0.0;
+
+    const double weight = gpr::GeodesicCovarianceEvidence::selectWeight(
+        base, geodesic, target);
+
+    EXPECT_NEAR(weight, 4.0,
+                std::sqrt(std::numeric_limits<double>::epsilon()));
+}
+
+TEST(GeodesicCovarianceEvidenceTest,
+     WhitenedMultipleModesRecoverSharedAnalyticWeight)
+{
+    Eigen::MatrixXd lower(3, 3);
+    lower << 1.4, 0.0, 0.0, -0.2, 0.9, 0.0, 0.3, 0.1, 1.1;
+    const Eigen::MatrixXd base = lower * lower.transpose();
+
+    Eigen::MatrixXd rotation(3, 3);
+    rotation << 0.8, -0.6, 0.0, 0.6, 0.8, 0.0, 0.0, 0.0, 1.0;
+    Eigen::Vector3d modes;
+    modes << 0.5, 2.0, 0.0;
+    const Eigen::MatrixXd whitened =
+        rotation * modes.asDiagonal() * rotation.transpose();
+    const Eigen::MatrixXd geodesic =
+        lower * whitened * lower.transpose();
+
+    constexpr double expected_weight = 3.0;
+    Eigen::Vector3d whitened_target;
+    whitened_target << std::sqrt(1.0 + expected_weight * modes(0)),
+        std::sqrt(1.0 + expected_weight * modes(1)), 0.0;
+    const Eigen::VectorXd target = lower * rotation * whitened_target;
+
+    const double weight = gpr::GeodesicCovarianceEvidence::selectWeight(
+        base, geodesic, target);
+
+    EXPECT_NEAR(weight, expected_weight,
+                4.0 * std::sqrt(std::numeric_limits<double>::epsilon()));
 }
 
 }  // namespace
