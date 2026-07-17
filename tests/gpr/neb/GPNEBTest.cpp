@@ -5963,6 +5963,11 @@ TEST(GPNEBTest, PendingReparamAcquisitionBypassesInnerRelaxation)
         pending, /*candidate_applied=*/false,
         /*current_band_acquisition_image=*/-1,
         /*force_posterior_unresolved=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipOieInnerForPendingAcquisition(
+        pending, /*candidate_applied=*/false,
+        /*current_band_acquisition_image=*/-1,
+        /*force_posterior_unresolved=*/false,
+        /*activation_stencil_pending=*/true));
 }
 
 TEST(GPNEBTest, UnresolvedForcePosteriorBlocksInnerWithoutAcquisitionImage)
