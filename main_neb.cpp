@@ -1004,7 +1004,16 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
         // priors / SCG settings the dimer uses; the gprn binary
         // re-uses them so the layered chain has the same numerical
         // baseline as gprd.
-        params.gp_sigma2.value = 1e-5;
+        //
+        // Likelihood noise is fixed (LikGaussian::combineParameters is empty,
+        // so SCG never optimizes sigma2). The historical gprd dimer value
+        // 1e-5 collapses posterior max_var to ~1e-7 once NEB training grows
+        // past ~50 rows under deterministic PET-MAD (force_noise=0), trapping
+        // GP-OIE in posterior_unresolved thrash on Baker cells (campaign
+        // 1517: 22/24 SIGTERM with plateaued max_oracle_F). Floor at 1e-4
+        // (RMS ~0.01 eV/Angstrom) so the noise scale matches the force-pass
+        // resolution band without loosening the 0.05 contract criterion.
+        params.gp_sigma2.value = 1e-4;
         // Principled nugget (was 0.0 + data-dependent rescue ladder, which let
         // cond(K) float to wherever the minimal PD shift landed -> max|alpha|
         // swinging 1e5-1e8). A fixed relative nugget (outputs are standardized
@@ -1012,7 +1021,9 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
         // deterministically. Testing eps=1e-4 (cond ~1e4). See
         // project_kernel_conditioning_diagnosis.
         params.jitter_sigma2.value = 1e-4;
-        params.sigma2.value = 1e-7;
+        // Keep the LikGaussian diagonal in the same physical units as
+        // gp_sigma2 (no-output-norm classic path: y_scale=1).
+        params.sigma2.value = 1e-4;
         params.magnSigma2.value = 0.0;
         params.constSigma2.value = 0.0;
         params.prior_mu.value = 0;
@@ -1612,6 +1623,19 @@ int main(int argc, char** argv)
                     double* force_noise_rms, const double* box) mutable {
                     if (energy_noise_rms) *energy_noise_rms = 0.0;
                     if (force_noise_rms) *force_noise_rms = 0.0;
+                    // Floor zero force-noise from deterministic raw PET-MAD so
+                    // Session::likelihoodNoiseFloorRms raises the GP noise
+                    // floor to the same 0.01 eV/Angstrom band as gp_sigma2.
+                    // Without this the oracle reports force_noise=0 forever
+                    // and the fixed 1e-5 likelihood collapses posterior
+                    // variance under NEB-scale training.
+                    auto floor_zero_force_noise = [&]() {
+                        if (force_noise_rms &&
+                            (!(std::isfinite(*force_noise_rms)) ||
+                             *force_noise_rms <= 0.0)) {
+                            *force_noise_rms = 1e-2;
+                        }
+                    };
                     const bool rotations_available = metatomic_rotations > 0;
                     const auto adaptive_mode =
                         adaptive_so3_session->evaluationMode();
@@ -1661,6 +1685,7 @@ int main(int argc, char** argv)
                         probe_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_out, box);
+                        floor_zero_force_noise();
                         if (adaptive_so3_transition_enabled) {
                             adaptive_so3_session->observeForceComponentRms(
                                 *force_noise_out);
@@ -1673,6 +1698,7 @@ int main(int argc, char** argv)
                         averaged_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_rms, box);
+                        floor_zero_force_noise();
                         return;
                     }
                     if (!raw_potential) {
@@ -1681,6 +1707,7 @@ int main(int argc, char** argv)
                     raw_potential->forceWithUncertainty(
                         N, R, atomicNrs, F, U, energy_noise_rms,
                         force_noise_rms, box);
+                    floor_zero_force_noise();
                 });
         }
 #endif
