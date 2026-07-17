@@ -1561,9 +1561,9 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
-TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
+void runOneOuterTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
+                             bool use_geodesic_image_prior)
 {
-    gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
         params = makeTwoAtomGPParams();
@@ -1591,6 +1591,7 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
     config.initial_path = initial_path;
     config.use_idpp = false;
     config.sidpp_geodesic = false;
+    config.use_geodesic_image_prior = use_geodesic_image_prior;
     config.n_atoms = 2;
     config.moving_atoms = {1, 1};
     config.max_outer_iter = 1;
@@ -1605,6 +1606,12 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
                           product.transpose(), /*n_images=*/3, config,
                           &session);
+}
+
+TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, true);
 
     ASSERT_EQ(session.image_models.size(), 5U);
     const gpr::Coord& reference_path =
@@ -1620,6 +1627,25 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
         EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
                   nullptr);
         auto local = session.acquireImageModel(image);
+        EXPECT_FALSE(
+            local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
+    }
+}
+
+TEST(GPNEBTest, GpOieLeavesImageModelsCartesianByDefault)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false);
+
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        EXPECT_FALSE(
+            session.image_models[image].hasGeodesicReferencePath());
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        auto local = session.acquireImageModel(image);
+        EXPECT_FALSE(
+            local.gp().getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
         EXPECT_FALSE(
             local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
     }
