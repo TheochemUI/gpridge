@@ -1922,8 +1922,7 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
     ASSERT_NE(local_gp, nullptr);
 
     state.invalidate_L();
-    local_gp->getSexpAtCovarianceFunction().setMagnSigma2(
-        std::numeric_limits<double>::quiet_NaN());
+    local_gp->getConstantCovarianceFunction().setConstSigma2(-1.0e6);
     local_gp->resetFullDataRebuildCountersForTesting();
 
     auto lease = session.acquireImageModel(1);
