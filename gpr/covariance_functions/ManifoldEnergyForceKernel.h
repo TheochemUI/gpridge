@@ -52,6 +52,12 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
 
+    /// Cross covariance in Observation order on each operand:
+    /// [E; G_col0; ...; G_colD-1].
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const;
+
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
@@ -71,6 +77,10 @@ private:
     [[nodiscard]] double covariance(
         const ChartPoint& left, const ChartPoint& right,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
+    [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
+        const std::vector<ChartPoint>& left,
+        const std::vector<ChartPoint>& right,
+        Eigen::Index dimensions) const;
     void validateChannel(Eigen::Index channel,
                          Eigen::Index dimensions) const;
 

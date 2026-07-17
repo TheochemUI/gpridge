@@ -390,6 +390,46 @@ FieldMatrixd SexpatCF::manifoldCovarianceBlock(
     return kernel.covarianceBlock(left, right, left_channel, right_channel);
 }
 
+FieldMatrixd SexpatCF::manifoldJointEnergyGradientCovariance(
+    const Coord& positions) const
+{
+    if (!manifold_chart_ || lengthScale.size() != 1) {
+        throw std::logic_error(
+            "Sexpat manifold covariance is not configured");
+    }
+    const Eigen::Index dimensions = manifold_chart_->anchor().size();
+    if (positions.cols() != dimensions) {
+        throw std::invalid_argument(
+            "Sexpat manifold covariance geometry dimension mismatch");
+    }
+    manifold_geometry_rows_evaluated_for_testing_ +=
+        static_cast<std::size_t>(positions.rows());
+    ManifoldEnergyForceKernel kernel(manifold_chart_, magnSigma2,
+                                     lengthScale(0, 0));
+    return kernel.jointEnergyGradientCovariance(positions);
+}
+
+FieldMatrixd SexpatCF::manifoldJointEnergyGradientCrossCovariance(
+    const Coord& left_positions, const Coord& right_positions) const
+{
+    if (!manifold_chart_ || lengthScale.size() != 1) {
+        throw std::logic_error(
+            "Sexpat manifold covariance is not configured");
+    }
+    const Eigen::Index dimensions = manifold_chart_->anchor().size();
+    if (left_positions.cols() != dimensions ||
+        right_positions.cols() != dimensions) {
+        throw std::invalid_argument(
+            "Sexpat manifold covariance geometry dimension mismatch");
+    }
+    manifold_geometry_rows_evaluated_for_testing_ += static_cast<std::size_t>(
+        left_positions.rows() + right_positions.rows());
+    ManifoldEnergyForceKernel kernel(manifold_chart_, magnSigma2,
+                                     lengthScale(0, 0));
+    return kernel.jointEnergyGradientCrossCovariance(left_positions,
+                                                      right_positions);
+}
+
 void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
                                                  FieldMatrixd& C)
 {

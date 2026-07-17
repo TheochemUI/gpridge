@@ -142,25 +142,46 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::covarianceBlock(
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
     const Eigen::MatrixXd& positions) const
 {
-    const Eigen::Index n = positions.rows();
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto points = evaluatePoints(positions);
+    return assembleJointEnergyGradientCovariance(points, points, dimensions);
+}
+
+Eigen::MatrixXd
+ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    const Eigen::Index dimensions = chart_->anchor().size();
+    const auto left = evaluatePoints(left_positions);
+    const auto right = evaluatePoints(right_positions);
+    return assembleJointEnergyGradientCovariance(left, right, dimensions);
+}
+
+Eigen::MatrixXd
+ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
+    const std::vector<ChartPoint>& left,
+    const std::vector<ChartPoint>& right, Eigen::Index dimensions) const
+{
+    const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
+    const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
     Eigen::MatrixXd result =
-        Eigen::MatrixXd::Zero(n * (dimensions + 1), n * (dimensions + 1));
-    const auto channelOffset = [n](Eigen::Index channel) {
+        Eigen::MatrixXd::Zero(n_left * (dimensions + 1),
+                              n_right * (dimensions + 1));
+    const auto channelOffset = [](Eigen::Index channel, Eigen::Index n) {
         return channel < 0 ? Eigen::Index{0} : n + channel * n;
     };
     for (Eigen::Index left_channel = -1; left_channel < dimensions;
          ++left_channel) {
-        const Eigen::Index row0 = channelOffset(left_channel);
+        const Eigen::Index row0 = channelOffset(left_channel, n_left);
         for (Eigen::Index right_channel = -1; right_channel < dimensions;
              ++right_channel) {
-            const Eigen::Index col0 = channelOffset(right_channel);
-            for (Eigen::Index i = 0; i < n; ++i) {
-                for (Eigen::Index j = 0; j < n; ++j) {
+            const Eigen::Index col0 = channelOffset(right_channel, n_right);
+            for (Eigen::Index i = 0; i < n_left; ++i) {
+                for (Eigen::Index j = 0; j < n_right; ++j) {
                     result(row0 + i, col0 + j) = covariance(
-                        points[static_cast<std::size_t>(i)],
-                        points[static_cast<std::size_t>(j)], left_channel,
+                        left[static_cast<std::size_t>(i)],
+                        right[static_cast<std::size_t>(j)], left_channel,
                         right_channel);
                 }
             }
