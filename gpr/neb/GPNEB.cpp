@@ -3542,10 +3542,11 @@ bool usesClassicOieRelaxation(AcquisitionType acquisition) noexcept
 bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied, int current_band_acquisition_image,
-    bool force_posterior_unresolved)
+    bool force_posterior_unresolved, bool activation_stencil_pending)
 {
     return static_cast<bool>(pending_acquisition) || candidate_applied ||
-           current_band_acquisition_image > 0 || force_posterior_unresolved;
+           current_band_acquisition_image > 0 || force_posterior_unresolved ||
+           activation_stencil_pending;
 }
 
 bool shouldPreemptOieInnerForPosteriorAction(
@@ -7878,6 +7879,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int current_band_acquisition_image = -1;
             const bool classic_oie_relaxation =
                 detail::usesClassicOieRelaxation(config.acquisition);
+            const std::vector<char> pre_inner_current_observed =
+                classic_oie_relaxation && !ci_active
+                    ? currentBandObservationMask()
+                    : std::vector<char>{};
+            const int pre_inner_ci_candidate_idx =
+                classic_oie_relaxation && !ci_active
+                    ? path.highestEnergyImageIndex()
+                    : -1;
+            const bool activation_stencil_pending =
+                classic_oie_relaxation && !ci_active &&
+                !detail::selectOieActivationTripletOracleTargets(
+                     pre_inner_ci_candidate_idx, path.numImages(),
+                     pre_inner_current_observed, pre_inner_current_observed,
+                     /*posterior_energy_variance=*/{})
+                     .empty();
             if (!classic_oie_relaxation && !pending_fixed_point_acquisition &&
                 !pending_band_action.active() &&
                 fixed_point_applied_kind == FixedPointProposalKind::None &&
@@ -8018,7 +8034,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
                     current_band_acquisition_image,
-                    force_posterior_unresolved) ||
+                    force_posterior_unresolved, activation_stencil_pending) ||
                 pending_band_action_waiting || adjacent_mep_trial_pending ||
                 preempt_inner_for_psbax || skip_inner_for_force_uncertainty;
             // Closed-form maximal certified step for the per-step trust
@@ -8167,6 +8183,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  ? "psbax_action"
                     : current_band_acquisition_image > 0
                                  ? "joint_acquisition"
+                    : activation_stencil_pending
+                                 ? "activation_acquisition"
                     : skip_inner_for_force_uncertainty ? "force_unresolved"
                     : adjacent_mep_trial_pending ? "mep_trial"
                     : fixed_point_applied_kind ==
