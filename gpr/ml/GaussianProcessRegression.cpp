@@ -1108,6 +1108,32 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     }
 }
 
+void GaussianProcessRegression::setInternalCoordinateChart(
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    double length_scale)
+{
+    if (!sexpat_cov_func) {
+        throw std::logic_error(
+            "internal coordinate chart requires an initialized GP");
+    }
+    sexpat_cov_func->setManifoldChart(std::move(chart), length_scale);
+
+    use_hssvd_backend_ = false;
+    use_hssvd_objective_contractions_ = false;
+    use_alpha_k_predict_mean_ = false;
+    use_alpha_k_laplace_mean_ = false;
+    use_training_geometry_handle_ = false;
+    rff_features_requested_ = 0;
+    rff_features_ = 0;
+    rff_replaces_exact_ = false;
+    uncertainty_mode_ = UncertaintyMode::MAP;
+    active_training_geom_ = nullptr;
+    clearHssvdBasisState();
+    is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
 double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)

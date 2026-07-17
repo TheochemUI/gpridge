@@ -237,6 +237,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
+        throw std::logic_error(
+            "fixed-chart local GPs condition on inherited scalar "
+            "hyperparameters");
+    }
     has_been_optimized_ = true;
 
     if (hyperparameter_optimization_mode_ ==
