@@ -1548,7 +1548,8 @@ struct OieInnerProposalDecision {
 /// trial. A resolved trial is committed coherently instead of image by image.
 class OiePendingBandAction {
 public:
-    [[nodiscard]] bool stage(const Eigen::VectorXd& source_positions,
+    [[nodiscard]] bool stage(AcquisitionType acquisition,
+                             const Eigen::VectorXd& source_positions,
                              const Eigen::VectorXd& trial_positions,
                              Eigen::Index image_dof);
     void clear();
