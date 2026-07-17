@@ -8851,8 +8851,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             const bool variance_exceeded =
                 classic_oie_relaxation
-                    ? detail::posteriorVarianceExceedsTolerance(
-                          max_chain_var, uncertainty_threshold)
+                    ? !joint_readiness.force_resolved
                     : !joint_readiness.resolved();
             {
                 // Phase 1 acquisition dispatch. config.acquisition
@@ -8885,8 +8884,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 } else if (config.acquisition ==
                            AcquisitionType::MaxVariance) {
                     for (int i = 1; i < n_im - 1; ++i) {
-                        const double score = detail::sanitizePosteriorVariance(
-                            per_image_var[i]);
+                        const double score = per_image_gradient_var[i];
                         acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
