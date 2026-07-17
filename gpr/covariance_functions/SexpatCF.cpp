@@ -342,6 +342,9 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 #ifdef USE_HIGHWAY
     }
 #endif
+    if (usesGeodesicHeatKernel()) {
+        C += geodesicHeatCovarianceBlock(x1, x2, -1, -1);
+    }
 }
 
 void SexpatCF::setManifoldChart(
@@ -366,6 +369,42 @@ void SexpatCF::clearManifoldChart()
 {
     manifold_chart_.reset();
     clearDistanceCache();
+}
+
+void SexpatCF::setGeodesicHeatReferencePath(
+    const Coord& reference_path, double covariance_weight)
+{
+    if (manifold_chart_) {
+        throw std::logic_error(
+            "fixed manifold and soft geodesic kernels are mutually "
+            "exclusive");
+    }
+    if (covariance_weight == 0.0) {
+        clearGeodesicHeatKernel();
+        return;
+    }
+    geodesic_heat_kernel_ =
+        std::make_shared<const GeodesicHeatEnergyForceKernel>(
+            reference_path, conf_info, lengthScale, covariance_weight);
+    clearDistanceCache();
+}
+
+void SexpatCF::clearGeodesicHeatKernel() noexcept
+{
+    geodesic_heat_kernel_.reset();
+    clearDistanceCache();
+}
+
+FieldMatrixd SexpatCF::geodesicHeatCovarianceBlock(
+    const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+    Eigen::Index right_channel) const
+{
+    if (!geodesic_heat_kernel_) {
+        throw std::logic_error(
+            "Sexpat geodesic heat covariance is not configured");
+    }
+    return geodesic_heat_kernel_->covarianceBlock(
+        x1, x2, left_channel, right_channel);
 }
 
 FieldMatrixd SexpatCF::manifoldCovarianceBlock(
@@ -438,6 +477,10 @@ void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
         C.setZero();
     else
         C.setConstant(magnSigma2);
+    if (usesGeodesicHeatKernel()) {
+        C.col(0) +=
+            geodesicHeatCovarianceBlock(x, x, -1, -1).diagonal();
+    }
 }
 
 bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
@@ -446,7 +489,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
                                        const FieldMatrixIdx& dims2,
                                        CrossBlockGeometry& geometry) const
 {
-    if (usesManifoldChart()) return false;
+    if (usesManifoldChart() || usesGeodesicHeatKernel()) return false;
     geometry = CrossBlockGeometry{};
     geometry.derivative_options = derivative_options;
 
@@ -543,7 +586,7 @@ bool SexpatCF::buildSharedDistanceForTrainingGeometry(
     const Coord& x_loc,
     std::vector<FieldMatrixd>& shared_distance_neg_per_pt) const
 {
-    if (usesManifoldChart()) return false;
+    if (usesManifoldChart() || usesGeodesicHeatKernel()) return false;
     shared_distance_neg_per_pt.clear();
     if (conf_info.n_pt <= 0 || x_loc.rows() <= 0) return false;
     FieldMatrixd unit_length_scale(1, conf_info.n_pt);
@@ -567,7 +610,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
     const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
     CrossBlockGeometry& geometry) const
 {
-    if (usesManifoldChart()) return false;
+    if (usesManifoldChart() || usesGeodesicHeatKernel()) return false;
     geometry = CrossBlockGeometry{};
     geometry.derivative_options = derivative_options;
 
@@ -2028,6 +2071,10 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
               (-0.5 * derivatives.D12[n].array() +
                0.25 * derivatives.D1[n].array() * derivatives.D2[n].array()))
                  .matrix();
+        if (usesGeodesicHeatKernel()) {
+            const Eigen::Index channel = dims(n) - 1;
+            DK += geodesicHeatCovarianceBlock(x1, x2, channel, channel);
+        }
         DKff.push_back(std::move(DK));
     }
 }
@@ -2088,6 +2135,10 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                  (-0.5 * derivatives.D12[n].array() +
                   0.25 * derivatives.D1[n].array() * derivatives.D2[n].array()))
                     .matrix();
+            if (usesGeodesicHeatKernel()) {
+                DK += geodesicHeatCovarianceBlock(
+                    x1, x2, dims1(i) - 1, dims2(j) - 1);
+            }
             DKff.push_back(std::move(DK));
             ++n;
         }
@@ -2141,6 +2192,9 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (exp_factor * derivatives.D1[n].array()).matrix();
+        if (usesGeodesicHeatKernel()) {
+            DK += geodesicHeatCovarianceBlock(x1, x2, dims(n) - 1, -1);
+        }
         DKff.push_back(std::move(DK));
     }
 }
