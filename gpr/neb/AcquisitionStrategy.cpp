@@ -64,7 +64,7 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
 
         switch (strategy) {
             case AcquisitionType::MaxVariance:
-                score = joint_variance;
+                score = nonNegativeFinite(variances[i].energy);
                 break;
 
             case AcquisitionType::PriorityCascade:
