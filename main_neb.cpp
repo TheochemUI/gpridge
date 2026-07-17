@@ -348,6 +348,8 @@ struct CliArgs {
     int per_image_knn = 10;       // --neb-per-image-knn
     bool disable_output_norm = false;     // --gp-no-output-norm
     bool use_zbl_prior_mean = false;      // --gp-zbl-prior-mean
+    // --gp-model-profile chemgp|gprd_zbl|extended
+    std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
     int scalapack_nprow = 0;              // --scalapack-nprow
     bool profile_predict_mean = false;    // --profile-predict-mean
@@ -686,6 +688,8 @@ CliArgs parseCli(int argc, char** argv)
             a.disable_output_norm = bopt(next("--gp-no-output-norm"));
         else if (std::strcmp(argv[i], "--gp-zbl-prior-mean") == 0)
             a.use_zbl_prior_mean = bopt(next("--gp-zbl-prior-mean"));
+        else if (std::strcmp(argv[i], "--gp-model-profile") == 0)
+            a.model_profile = next("--gp-model-profile");
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
             a.scalapack_block_size = std::atoi(next("--scalapack-block-size"));
         else if (std::strcmp(argv[i], "--scalapack-nprow") == 0)
@@ -945,6 +949,17 @@ DistanceMetricType parseTrustMetric(const std::string& s)
     }
     if (s == "rmsd") return DistanceMetricType::RMSD;
     return DistanceMetricType::EMD;
+}
+
+gpr::GPModelProfile parseModelProfile(const std::string& s)
+{
+    if (s == "chemgp" || s == "chem_gp" || s == "CHEMGP") {
+        return gpr::GPModelProfile::CHEMGP;
+    }
+    if (s == "gprd_zbl" || s == "gprd-zbl" || s == "GPRD_ZBL" || s == "zbl") {
+        return gpr::GPModelProfile::GPRD_ZBL;
+    }
+    return gpr::GPModelProfile::EXTENDED;
 }
 
 // Build the gp_setup callback that GPNEB will invoke once on entry to
@@ -1792,6 +1807,7 @@ int main(int argc, char** argv)
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
+    config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;

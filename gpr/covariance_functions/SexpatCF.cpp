@@ -212,6 +212,24 @@ SexpatCF::~SexpatCF()
 
 double SexpatCF::calculateLogPrior()
 {
+    // CHEMGP and GPRD_ZBL: original Sexpat prior density from the published
+    // C++ dimer path (gprd_zbl subrepo SexpatCF.cpp).
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        PriorGaussian prior_gaussian;
+        PriorSqrtt prior_sqrtt;
+        FieldMatrixd magn_sigma2(1, 1);
+        magn_sigma2(0, 0) = magnSigma2;
+        prior_gaussian.setParameters(prior_parameters_gaussian);
+        prior_sqrtt.setParameters(prior_parameters_sqrtt);
+
+        double log_jacobian = std::log(magnSigma2);
+        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
+            log_jacobian += std::log(*(lengthScale.data() + n));
+        }
+        return prior_sqrtt.calculateLogPrior(magn_sigma2) +
+               prior_gaussian.calculateLogPrior(lengthScale) + log_jacobian;
+    }
+
     // Non-hierarchical global GPs use the SCG objective priors as the
     // single regularisation source: half-Cauchy on sigma_m and
     // half-Student-t on each lengthscale, annealed by N_eff via
@@ -270,6 +288,27 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
 {
     FieldMatrixd lpg;
     Eigen::Index num_length_scales = lengthScale.size();
+
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        PriorGaussian prior_gaussian;
+        PriorSqrtt prior_sqrtt;
+        FieldMatrixd magn_sigma2(1, 1);
+        magn_sigma2(0, 0) = magnSigma2;
+        prior_gaussian.setParameters(prior_parameters_gaussian);
+        prior_sqrtt.setParameters(prior_parameters_sqrtt);
+
+        lpg.resize(1, 1 + num_length_scales);
+        const FieldMatrixd magn_gradient =
+            prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
+        lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
+        const FieldMatrixd length_gradient =
+            prior_gaussian.calculateLogPriorGradient(lengthScale);
+        for (Eigen::Index n = 0; n < num_length_scales; ++n) {
+            const double length = *(lengthScale.data() + n);
+            lpg(0, 1 + n) = *(length_gradient.data() + n) * length + 1.0;
+        }
+        return lpg;
+    }
 
     if (use_hierarchical_prior_) {
         // Gradient of the hierarchical Gaussian log-prior wrt the
@@ -1997,6 +2036,39 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     if (direction.size() == 0) return 0.0;
 
     const auto dirs = unpack_direction(*this, direction);
+
+    if (!usesClassicJointEnergyForcePrior(model_profile_)) {
+        if (use_hierarchical_prior_) {
+            const Eigen::Index expected = 1 + lengthScale.size();
+            if (hierarchical_mu_log_.size() != expected ||
+                !(hierarchical_s2_log_ > 0.0)) {
+                return 0.0;
+            }
+            double squared_direction = dirs.sigma_dir * dirs.sigma_dir;
+            for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
+                const double d =
+                    expanded_length_direction(dirs.length_dir, i);
+                squared_direction += d * d;
+            }
+            return -squared_direction / hierarchical_s2_log_;
+        }
+        if (use_pc_lengthscale_prior_ &&
+            pc_lambda_.size() == lengthScale.size()) {
+            double curvature = 0.0;
+            for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
+                const double rho = *(lengthScale.data() + i);
+                const double lambda = pc_lambda_(i);
+                const double d =
+                    expanded_length_direction(dirs.length_dir, i);
+                if (rho > 0.0 && lambda > 0.0) {
+                    curvature -= lambda * d * d / rho;
+                }
+            }
+            return curvature;
+        }
+        return 0.0;
+    }
+
     double curvature = 0.0;
 
     PriorGaussian prior_gaussian;

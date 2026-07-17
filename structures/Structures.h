@@ -169,6 +169,37 @@ enum class UncertaintyMode {
     LAPLACE_SLICE = 5
 };
 
+/// Coherent Gaussian-process model families.
+///
+/// Each profile is an indivisible GP configuration (kernel prior density,
+/// hyperparameter objective, solver backend, and target frame). Independent
+/// knobs remain available under EXTENDED; classic profiles force the bundle
+/// that matches a published or reference code path.
+///
+/// CHEMGP: ChemGP-style joint energy-force inverse-distance GP (dense NLML,
+/// raw targets, Sexpat PriorSqrtt/PriorGaussian with log-space Jacobians).
+/// GPRD_ZBL: published C++ gpr_optim dimer snapshot vendored in the gprd_zbl
+/// paper repo (same classic Sexpat prior density and dense SCG MAP path as
+/// the JCTC dimer; no HS-SVD, hierarchical/PC priors, geodesic heat kernel,
+/// or local active-set posterior).
+/// EXTENDED: current experimental stack — solver, objective, normalization,
+/// and prior choices stay under their existing independent controls.
+enum class GPModelProfile : uint8_t {
+    CHEMGP = 0,
+    GPRD_ZBL = 1,
+    EXTENDED = 2
+};
+
+/// Classic joint [E, F] inverse-distance profiles share the original Sexpat
+/// prior density (PriorSqrtt on magnSigma2, PriorGaussian on length scales,
+/// plus the packed-parameter log Jacobian).
+[[nodiscard]] inline bool usesClassicJointEnergyForcePrior(
+    GPModelProfile profile) noexcept
+{
+    return profile == GPModelProfile::CHEMGP ||
+           profile == GPModelProfile::GPRD_ZBL;
+}
+
 /**
  * @brief Settings shared by every hyperparameter optimizer.
  */
@@ -205,6 +236,7 @@ struct ScgOptimizationSettings {
     bool use_tail_lower_barrier;
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
+    GPModelProfile model_profile;
     /// Annealed (default) or full prior weight; see MapPriorWeightMode.
     MapPriorWeightMode map_prior_weight_mode;
     /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
@@ -234,6 +266,7 @@ struct ScgOptimizationSettings {
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
         curvature_mode = ScgCurvatureMode::EXACT;
+        model_profile = GPModelProfile::EXTENDED;
         map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_magn_prior = false;
         map_magn_prior_mu = 0.;

@@ -5921,6 +5921,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     // unconditionally. Above the design cutoff it replaces the exact
     // dual-kernel eigensolve; below it, it leaves the exact path active.
     gp.setRFFFeaturesRequested(config.rff_features);
+
+    // Apply last so classic profiles (CHEMGP, GPRD_ZBL) form an indivisible
+    // bundle and override independent knobs set above.
+    gp.setModelProfile(config.model_profile);
 }
 
 bool isGpOieMode(NEBMode mode)

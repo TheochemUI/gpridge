@@ -559,6 +559,46 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_posterior_.reset();
 }
 
+void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
+{
+    model_profile_ = profile;
+    scg_opt_settings.model_profile = profile;
+
+    if (sexpat_cov_func) {
+        sexpat_cov_func->setModelProfile(profile);
+    }
+
+    if (!usesClassicJointEnergyForcePrior(profile)) {
+        // EXTENDED: leave solver, objective, normalization, and prior
+        // knobs under their existing independent controls.
+        return;
+    }
+
+    // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): dense SCG MAP/NLML
+    // on raw targets with the published Sexpat prior density. Disable the
+    // experimental backends that the gprd_zbl / ChemGP dimer paths never used.
+    setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
+    setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
+    setHssvdBackend(false);
+    setHssvdObjectiveContractions(false);
+    setHssvdLocalActiveSetSize(0);
+    setHssvdLocalPosteriorActiveSetSize(0);
+    setDisableOutputNormalization(true);
+    setUseAlphaKPredictMean(false);
+    setUseAlphaKLaplaceMean(false);
+    setUseLsPrior(false);
+    setPrincipledNugget(false);
+    setRFFFeaturesRequested(0);
+    clearHierarchicalPrior();
+    clearGeodesicHeatPrior();
+
+    // Residual ZBL prior mean stays an independent CLI/config flag: the
+    // frozen gprd_zbl input.dat defaults leave it off; enabling it is a
+    // deliberate residual-mean choice on top of the classic kernel.
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
 // Per-pairtype descriptor spread (see the declaration in
 // GaussianProcessRegression.h for the physical meaning). Shared by
 // setHyperparameters (length-scale seeding) and

@@ -84,6 +84,17 @@ inline PriorBase SexpatCF::getPriorParametersSqrtt()
     return prior_parameters_sqrtt;
 }
 
+inline void SexpatCF::setModelProfile(GPModelProfile profile)
+{
+    model_profile_ = profile;
+    if (usesClassicJointEnergyForcePrior(profile)) {
+        clearHierarchicalPrior();
+        clearPcLengthScalePrior();
+        clearManifoldChart();
+        clearGeodesicHeatKernel();
+    }
+}
+
 inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                            double s2_log)
 {
