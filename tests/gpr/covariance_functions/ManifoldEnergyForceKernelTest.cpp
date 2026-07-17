@@ -159,8 +159,8 @@ TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
     ASSERT_EQ(covariance.getLengthScaleRef().size(), 1);
     EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), length);
 
-    Eigen::MatrixXd x = queryPositions().topRows(1);
-    Eigen::MatrixXd y = queryPositions().bottomRows(1);
+    gpr::Coord x = queryPositions().topRows(1);
+    gpr::Coord y = queryPositions().bottomRows(1);
     gpr::FieldMatrixd block;
     covariance.calculateCovarianceMatrix(x, y, block);
     EXPECT_TRUE(block.isApprox(expected.covarianceBlock(x, y, -1, -1),
