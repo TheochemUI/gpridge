@@ -7363,25 +7363,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // a no-op when the membership is unchanged, so a per-image
             // refit fires only when the neighbourhood turns over.
             if (session) {
-                const auto internal_coordinates =
-                    detail::makeMolecularInternalCoordinatesForPath(path,
-                                                                     config);
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (internal_coordinates) {
-                        try {
-                            auto chart = std::make_shared<
-                                gpr::geometry::InternalCoordinateChart>(
-                                internal_coordinates,
-                                path.image(i).positions);
-                            (void)session->setImageInternalCoordinateChart(
-                                i, std::move(chart));
-                        } catch (const std::invalid_argument&) {
-                            session->image_models[i]
-                                .clearInternalCoordinateChart();
+                gpr::Coord geodesic_reference_path;
+                bool path_is_finite = path.numImages() > 0;
+                if (path_is_finite) {
+                    const Eigen::Index dimensions =
+                        path.image(0).positions.size();
+                    path_is_finite = dimensions > 0;
+                    geodesic_reference_path.resize(path.numImages(),
+                                                   dimensions);
+                    for (int image = 0;
+                         path_is_finite && image < path.numImages(); ++image) {
+                        const Eigen::VectorXd& positions =
+                            path.image(image).positions;
+                        path_is_finite =
+                            positions.size() == dimensions &&
+                            positions.allFinite();
+                        if (path_is_finite) {
+                            geodesic_reference_path.row(image) =
+                                positions.transpose();
                         }
+                    }
+                }
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    session->image_models[i].clearInternalCoordinateChart();
+                    if (path_is_finite) {
+                        (void)session->setImageGeodesicReferencePath(
+                            i, geodesic_reference_path);
                     } else {
                         session->image_models[i]
-                            .clearInternalCoordinateChart();
+                            .clearGeodesicReferencePath();
                     }
                     const std::vector<int> neigh = trust.kNearestIndices(
                         path.image(i).positions, session->per_image_knn);
