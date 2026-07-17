@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -105,6 +106,19 @@ gpr::AtomsConfiguration makeTwoAtomGPConfig()
     cfg.pairtype(0, 0) = 0;
     cfg.n_pt = 1;
     return cfg;
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeTwoAtomInternalCoordinateChart(const Eigen::VectorXd& anchor)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
 }
 
 #ifdef USE_READCON
@@ -1378,6 +1392,76 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.observations().E.rows(), 3);
     ASSERT_EQ(model.selectedIndices().size(), 3U);
     EXPECT_EQ(model.selectedIndices()[2], 2);
+}
+
+TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    model.replaceNeighborhood(makeRows(3, 6), std::vector<int>{0, 1, 2});
+    Eigen::VectorXd theta(2);
+    theta << 1.0, 2.0;
+    const double noise_floor = 0.04;
+    model.recordMaterialized(theta, noise_floor);
+    ASSERT_TRUE(model.materializedFor(theta, noise_floor));
+
+    Eigen::VectorXd anchor0 = makeTwoAtomGPConfig().positions.row(0);
+    const auto chart0 = makeTwoAtomInternalCoordinateChart(anchor0);
+    model.setInternalCoordinateChart(chart0, 0.4);
+    EXPECT_FALSE(model.materializedFor(theta, noise_floor));
+    const std::uint64_t chart_revision = model.surrogateRevision();
+
+    model.recordMaterialized(theta, noise_floor);
+    model.setInternalCoordinateChart(chart0, 0.4);
+    EXPECT_TRUE(model.materializedFor(theta, noise_floor));
+    EXPECT_EQ(model.surrogateRevision(), chart_revision);
+
+    Eigen::VectorXd anchor1 = anchor0;
+    anchor1(5) += 0.1;
+    model.setInternalCoordinateChart(
+        makeTwoAtomInternalCoordinateChart(anchor1), 0.4);
+    EXPECT_FALSE(model.materializedFor(theta, noise_floor));
+    EXPECT_GT(model.surrogateRevision(), chart_revision);
+}
+
+TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(5) += 0.05 * static_cast<double>(row + 1);
+        const Eigen::VectorXd gradient = 0.1 * positions;
+        session.appendObservation(1, positions,
+                                  0.5 * positions.squaredNorm(), gradient);
+    }
+    session.refitGP(true);
+
+    const auto chart = makeTwoAtomInternalCoordinateChart(base);
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(1, chart));
+    session.refitImageGP(1);
+    const auto* local = session.image_models[1].gp();
+    ASSERT_NE(local, nullptr);
+    EXPECT_TRUE(local->getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_EQ(local->getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+              1);
+    EXPECT_EQ(session.image_models[1].observations().E.rows(), 3);
+    EXPECT_EQ(session.image_models[1].observations().G.rows(), 3);
+
+    gpr::Observation prediction;
+    prediction.R = session.image_models[1].observations().R.middleRows(1, 1);
+    auto lease = session.acquireImageModel(1);
+    lease.gp().calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.size(), 1);
+    ASSERT_EQ(prediction.G.rows(), 1);
+    EXPECT_TRUE(prediction.E.allFinite());
+    EXPECT_TRUE(prediction.G.allFinite());
 }
 
 TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
