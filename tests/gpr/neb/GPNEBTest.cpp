@@ -1464,6 +1464,60 @@ TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
+TEST(GPNEBTest, GpOieAnchorsImageModelsToMolecularTangentCharts)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    const Eigen::RowVectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(5) += 0.3;
+    gpr::EigenMatrix initial_path(5, 6);
+    for (Eigen::Index image = 0; image < initial_path.rows(); ++image) {
+        const double fraction = static_cast<double>(image) /
+                                static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(image) =
+            (1.0 - fraction) * reactant + fraction * product;
+    }
+    auto harmonic_oracle =
+        [](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * positions.squaredNorm(), positions};
+    };
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.has_initial_path = true;
+    config.initial_path = initial_path;
+    config.use_idpp = false;
+    config.sidpp_geodesic = false;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.max_outer_iter = 1;
+    config.max_inner_iter_gp = 1;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.per_image_min_train = 1;
+    config.per_image_knn = 5;
+    config.gp_warm_start_max_iter = 1;
+    config.gp_setup = session.gp_setup;
+
+    (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
+                          product.transpose(), /*n_images=*/3, config,
+                          &session);
+
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        ASSERT_TRUE(
+            session.image_models[image].internalCoordinateChart() != nullptr);
+        auto local = session.acquireImageModel(image);
+        EXPECT_TRUE(local.gp().getSexpAtCovarianceFunction().usesManifoldChart());
+    }
+}
+
 TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
 {
     gpr::neb::ActiveLearningSession session;
@@ -14222,6 +14276,27 @@ TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
 
     EXPECT_TRUE(trial.segment(0, 12).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(9).isApprox(positions.segment<3>(9), 1.0e-14));
+}
+
+TEST(GPNEBTest, MolecularGpChartDoesNotRequireGeodesicBandRetraction)
+{
+    gpr::EigenMatrix image_positions(3, 6);
+    image_positions << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    gpr::neb::GPNEBConfig config;
+    config.sidpp_geodesic = false;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+
+    EXPECT_EQ(gpr::neb::detail::makeGeodesicInternalCoordinatesForPath(
+                  path, config),
+              nullptr);
+    const auto internals =
+        gpr::neb::detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                  config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 1);
 }
 
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
