@@ -5807,7 +5807,8 @@ TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
     trial << 1.5, 2.5, 3.5, 4.5, 5.5, 6.5;
 
     gpr::neb::detail::OiePendingBandAction action;
-    ASSERT_TRUE(action.stage(source, trial, /*image_dof=*/2));
+    ASSERT_TRUE(action.stage(gpr::neb::AcquisitionType::PSBAX, source, trial,
+                             /*image_dof=*/2));
     EXPECT_TRUE(action.active());
     EXPECT_TRUE(action.sourceMatches(source));
     EXPECT_EQ(action.sourcePositions(), source);
@@ -5820,6 +5821,19 @@ TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
     EXPECT_EQ(action.trialPositions(), trial);
 
     action.clear();
+    EXPECT_FALSE(action.active());
+}
+
+TEST(GPNEBTest, PendingBandActionRejectsClassicAcquisitionPolicies)
+{
+    Eigen::VectorXd source(4);
+    source << 1.0, 2.0, 3.0, 4.0;
+    Eigen::VectorXd trial(4);
+    trial << 1.5, 2.5, 3.5, 4.5;
+
+    gpr::neb::detail::OiePendingBandAction action;
+    EXPECT_FALSE(action.stage(gpr::neb::AcquisitionType::MaxVariance, source,
+                              trial, /*image_dof=*/2));
     EXPECT_FALSE(action.active());
 }
 
