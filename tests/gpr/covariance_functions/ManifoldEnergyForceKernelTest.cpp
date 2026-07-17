@@ -321,7 +321,8 @@ TEST(ManifoldEnergyForceKernelTest,
 
     gpr::GaussianProcessRegression model;
     model.initialize(parameters, configuration);
-    model.setHyperparameters(training, configuration, false, false, false);
+    EXPECT_FALSE(model.inferInternalCoordinateLengthScale(*chart).has_value());
+    model.setHyperparameters(training, configuration, true, false, false);
     model.getSexpAtCovarianceFunction().setMagnSigma2(3.0);
     model.getSexpAtCovarianceFunction().setLengthScale(0.4);
 
