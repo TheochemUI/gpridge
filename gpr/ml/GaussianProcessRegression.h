@@ -1457,6 +1457,16 @@ public:
     /// exactly that valid state.
     [[nodiscard]] bool hasTrainingCholeskyFactor(
         Eigen::Index expected_rows) const noexcept;
+    /// Move this model's distributed training factor out of the process-wide
+    /// ScaLAPACK solve slot while another GP owns it.
+    bool parkTrainingCholeskyFactor();
+    /// Reactivate a materialized posterior without rebuilding its joint
+    /// energy-gradient covariance. Eigen factors and HS-SVD posteriors are
+    /// already object-local; ScaLAPACK factors are restored into its solve
+    /// slot.
+    bool activateMaterializedPosterior();
+    /// Associate the live ScaLAPACK factor with this GP after a materialize.
+    void claimActiveTrainingCholeskyFactor();
     [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
     {
         return a;
@@ -2518,6 +2528,8 @@ private:
     // True when member L represents the process-wide ScaLAPACK cached
     // Cholesky factor instead of an Eigen dense factor.
     bool training_cholesky_is_distributed_ = false;
+    linalg::DistributedState::CholeskyFactorSnapshot
+        parked_training_cholesky_;
 #endif
 
     // Physical output-noise variance. LikGaussian stores the corresponding

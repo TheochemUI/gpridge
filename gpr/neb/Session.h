@@ -946,6 +946,7 @@ struct ActiveLearningSession {
         // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        parkActiveModelBeforeSwitch(i);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
         if (model.internalCoordinateChart()) {
@@ -969,6 +970,14 @@ struct ActiveLearningSession {
         if (activeModelIs(-1)) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
+            markActiveModel(-1);
+            return;
+        }
+        parkActiveModelBeforeSwitch(-1);
+        if (!gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                  training_obs) &&
+            gp.activateMaterializedPosterior()) {
+            markActiveModel(-1);
             return;
         }
         materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
@@ -991,7 +1000,8 @@ struct ActiveLearningSession {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (model.materializedFor(theta_global, noise_floor_sigma2)) {
             if (activeModelIs(i)) return;
-            if (local_gp->hasReusableHssvdPosterior()) {
+            parkActiveModelBeforeSwitch(i);
+            if (local_gp->activateMaterializedPosterior()) {
                 markActiveModel(i);
                 return;
             }
@@ -1227,6 +1237,7 @@ struct ActiveLearningSession {
     void refitGP(bool reinit_seeds)
     {
         if (!initialised) initialise();
+        parkActiveModelBeforeSwitch(-1);
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
@@ -1281,6 +1292,7 @@ struct ActiveLearningSession {
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
+        parkActiveModelBeforeSwitch(-1);
         materializeWithNoiseFloor(gp, training_obs,
                                   likelihoodNoiseFloorSigma2());
         gp_model_ready_ = true;
@@ -1370,6 +1382,28 @@ private:
     void markActiveModel(int owner) noexcept
     {
         active_model_owner_ = owner;
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            if (image_models[owner].gp()) {
+                image_models[owner].gp()->claimActiveTrainingCholeskyFactor();
+            }
+        } else if (owner < 0) {
+            gp.claimActiveTrainingCholeskyFactor();
+        }
+    }
+
+    void parkActiveModelBeforeSwitch(int next_owner)
+    {
+        if (active_model_owner_ == next_owner) return;
+        if (active_model_owner_ >= 0 &&
+            active_model_owner_ < static_cast<int>(image_models.size())) {
+            if (auto* active_gp = image_models[active_model_owner_].gp()) {
+                (void)active_gp->parkTrainingCholeskyFactor();
+            }
+            return;
+        }
+        if (active_model_owner_ < 0) {
+            (void)gp.parkTrainingCholeskyFactor();
+        }
     }
 };
 

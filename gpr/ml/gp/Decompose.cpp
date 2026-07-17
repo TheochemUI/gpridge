@@ -145,6 +145,55 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+bool GaussianProcessRegression::parkTrainingCholeskyFactor()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (!training_cholesky_is_distributed_) return false;
+    auto& state = gpr::linalg::DistributedState::instance();
+    auto snapshot = state.take_cached_L(this);
+    if (!snapshot.valid()) return false;
+    parked_training_cholesky_ = std::move(snapshot);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool GaussianProcessRegression::activateMaterializedPosterior()
+{
+    if (hasReusableHssvdPosterior() || rff_replaces_exact_) return true;
+    if (!is_decomposed_succesfully || a.size() != R_matrix.rows()) {
+        return false;
+    }
+    if (L.rows() == R_matrix.rows() && L.cols() == R_matrix.rows()) {
+        return true;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (!training_cholesky_is_distributed_ ||
+        parked_training_cholesky_.order != R_matrix.rows()) {
+        return false;
+    }
+    auto snapshot = std::move(parked_training_cholesky_);
+    parked_training_cholesky_.clear();
+    return gpr::linalg::DistributedState::instance().restore_cached_L(
+        std::move(snapshot), this);
+#else
+    return false;
+#endif
+}
+
+void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (!training_cholesky_is_distributed_) return;
+    auto& state = gpr::linalg::DistributedState::instance();
+    if (state.has_cached_L() &&
+        state.cached_n() == static_cast<int>(R_matrix.rows())) {
+        state.claim_cached_L(this);
+    }
+#endif
+}
+
 void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
