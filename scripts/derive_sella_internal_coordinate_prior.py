@@ -161,6 +161,47 @@ def theorem_chart_gauge_invariance() -> None:
     print("Gauge invariance: PASS")
 
 
+def theorem_tangent_metric_length_inheritance() -> None:
+    """One intrinsic length matches the global tangent force variance."""
+    print("== Tangent-metric scalar length inheritance ==")
+    sigma2, k1, k2, k3 = sp.symbols(
+        "sigma2 k1 k2 k3", positive=True
+    )
+    theta = sp.symbols("theta", real=True)
+    c, s = sp.cos(theta), sp.sin(theta)
+    basis = sp.Matrix([[1, 0], [0, 1], [0, 0]])
+    rotation = sp.Matrix([[c, -s], [s, c]])
+    global_force_covariance = sp.diag(k1, k2, k3)
+    rank = basis.cols
+    tangent_trace = sp.trace(
+        basis.T * global_force_covariance * basis
+    )
+    ell2 = sp.simplify(sigma2 * rank / tangent_trace)
+    local_force_covariance = sigma2 / ell2 * basis * basis.T
+
+    require_zero(
+        "intrinsic_kernel_matches_mean_tangent_force_variance",
+        sp.trace(basis.T * local_force_covariance * basis)
+        - tangent_trace,
+    )
+    rotated_basis = basis * rotation
+    require_zero(
+        "inherited_length_is_tangent_gauge_invariant",
+        sp.trace(
+            rotated_basis.T
+            * global_force_covariance
+            * rotated_basis
+        )
+        - tangent_trace,
+    )
+    require_zero_matrix(
+        "matched_intrinsic_force_prior_is_gauge_invariant",
+        sigma2 / ell2 * rotated_basis * rotated_basis.T
+        - local_force_covariance,
+    )
+    print("Tangent-metric length inheritance: PASS")
+
+
 def theorem_dimer_hessian_vector_chain_rule() -> None:
     """The dimer HVP includes tangent transport from chart curvature."""
     print("== Riemannian energy Hessian-vector product ==")
@@ -205,6 +246,7 @@ def main() -> None:
     theorem_joint_covariance_is_psd()
     theorem_sella_normal_chart()
     theorem_chart_gauge_invariance()
+    theorem_tangent_metric_length_inheritance()
     theorem_dimer_hessian_vector_chain_rule()
     theorem_indivisible_observation_noise()
     print("ALL_CHECKS_PASS")
