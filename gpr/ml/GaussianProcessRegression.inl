@@ -15,6 +15,7 @@
 
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/BlockOwnership.h"
+#include <type_traits>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -56,6 +57,13 @@ void GaussianProcessRegression::applyCovarianceFunction(
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
     bool do_reduce, bool serial_per_rank) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        if (assembleManifoldJointCovariance(x, ind_Ddim, cov_func, Ktemp)) {
+            return;
+        }
+    }
+
     FieldMatrixd Kff;
     std::vector<FieldMatrixd> Kdf;
     std::vector<FieldMatrixd> Kdf2;
@@ -191,6 +199,14 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        if (assembleManifoldJointCrossCovariance(
+                x1, x2, ind_Ddim, ind_Ddim2, cov_func, Ktemp)) {
+            return;
+        }
+    }
+
 #ifndef GPR_LINALG_SCALAPACK
     (void)do_reduce;
 #endif
