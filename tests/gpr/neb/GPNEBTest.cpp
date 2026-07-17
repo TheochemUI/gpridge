@@ -13036,9 +13036,9 @@ TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
         atoms_config, /*max_displacement=*/0.5));
 }
 
-// The classic OIE acquisition ranks posterior energy variance. The selected
+// The classic OIE acquisition ranks posterior force variance. The selected
 // geometry still contributes its complete joint energy-gradient observation.
-TEST(GPNEBTest, OIEUsesEnergyPosteriorVarianceForClassicMaxVariance)
+TEST(GPNEBTest, OIEUsesForcePosteriorVarianceForClassicMaxVariance)
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -13048,7 +13048,7 @@ TEST(GPNEBTest, OIEUsesEnergyPosteriorVarianceForClassicMaxVariance)
 
     const int n_intermediate = 3;
     const int target_idx = 1;
-    const int gradient_variance_idx = 2;
+    const int energy_variance_idx = 2;
 
     std::vector<Eigen::VectorXd> oracle_positions;
     auto recording_oracle =
@@ -13063,17 +13063,16 @@ TEST(GPNEBTest, OIEUsesEnergyPosteriorVarianceForClassicMaxVariance)
     auto stub_variance = [&](const Eigen::VectorXd& x) {
         const double target_t =
             static_cast<double>(target_idx + 1) / (n_intermediate + 1);
-        const double gradient_t =
-            static_cast<double>(gradient_variance_idx + 1) /
+        const double energy_t =
+            static_cast<double>(energy_variance_idx + 1) /
             (n_intermediate + 1);
         const Eigen::VectorXd target = min1 + target_t * (min2 - min1);
-        const Eigen::VectorXd gradient_target =
-            min1 + gradient_t * (min2 - min1);
+        const Eigen::VectorXd energy_target = min1 + energy_t * (min2 - min1);
         gpr::neb::ObservationVariance variance;
-        variance.energy = (x - target).norm() < 1e-6 ? 10.0 : 0.0;
+        variance.energy = (x - energy_target).norm() < 1e-6 ? 1000.0 : 0.0;
         variance.gradient = Eigen::VectorXd::Zero(x.size());
-        if ((x - gradient_target).norm() < 1e-6) {
-            variance.gradient.setConstant(100.0);
+        if ((x - target).norm() < 1e-6) {
+            variance.gradient.setConstant(10.0);
         }
         return variance;
     };
