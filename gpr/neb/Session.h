@@ -996,6 +996,7 @@ struct ActiveLearningSession {
             reference_path.cols() != atoms_config.positions.cols()) {
             return false;
         }
+        setGlobalGeodesicReferencePath(reference_path);
         image_models[i].setGeodesicReferencePath(reference_path);
         return true;
     }
@@ -1355,6 +1356,7 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
+        gp.getSexpAtCovarianceFunction().clearGeodesicHeatKernel();
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
@@ -1363,6 +1365,10 @@ struct ActiveLearningSession {
         gp.optimize(training_obs);
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
+        if (global_geodesic_reference_path_.size() > 0) {
+            (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
+                                          training_obs);
+        }
         gp_model_ready_ = true;
         fitted_training_revision_ = training_revision_;
         markActiveModel(-1);
@@ -1429,6 +1435,19 @@ private:
     mutable Eigen::VectorXd global_surrogate_theta_;
     mutable double global_surrogate_noise_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
+    gpr::Coord global_geodesic_reference_path_;
+
+    void setGlobalGeodesicReferencePath(const gpr::Coord& reference_path)
+    {
+        if (global_geodesic_reference_path_.rows() == reference_path.rows() &&
+            global_geodesic_reference_path_.cols() == reference_path.cols() &&
+            (global_geodesic_reference_path_.array() ==
+             reference_path.array())
+                .all()) {
+            return;
+        }
+        global_geodesic_reference_path_ = reference_path;
+    }
 
     void recordTrainingMutation() noexcept
     {
