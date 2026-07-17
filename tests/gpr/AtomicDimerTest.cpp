@@ -914,6 +914,7 @@ TEST_F(AtomicDimerTest, FixedChartRefitConditionsCompleteGeometryRows)
 
     gpr::GaussianProcessRegression* model = dimer.getGPRModel();
     ASSERT_NE(model, nullptr);
+    model->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
     model->setInternalCoordinateChart(makeHarmonicBondChart(), 0.35);
 
     gpr::Observation observed_data;
