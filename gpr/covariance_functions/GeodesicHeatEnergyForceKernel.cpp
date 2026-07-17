@@ -252,31 +252,37 @@ Eigen::MatrixXd GeodesicHeatEnergyForceKernel::covarianceBlock(
 }
 
 Eigen::MatrixXd
-GeodesicHeatEnergyForceKernel::assembleJointEnergyGradientCovariance(
-    const FeatureEvaluation& left, const FeatureEvaluation& right) const
+GeodesicHeatEnergyForceKernel::assembleJointEnergyGradientFeatures(
+    const FeatureEvaluation& evaluation) const
 {
-    const Eigen::Index n_left = left.values.rows();
-    const Eigen::Index n_right = right.values.rows();
+    const Eigen::Index n = evaluation.values.rows();
     Eigen::MatrixXd result =
-        Eigen::MatrixXd::Zero(n_left * (dimensions_ + 1),
-                              n_right * (dimensions_ + 1));
+        Eigen::MatrixXd::Zero(n * (dimensions_ + 1),
+                              reference_heat_features_.cols());
     const auto channelOffset = [](Eigen::Index channel, Eigen::Index n) {
         return channel < 0 ? Eigen::Index{0} : n + channel * n;
     };
-    for (Eigen::Index left_channel = -1; left_channel < dimensions_;
-         ++left_channel) {
-        const Eigen::Index row0 = channelOffset(left_channel, n_left);
-        const Eigen::MatrixXd& left_features =
-            channelFeatures(left, left_channel);
-        for (Eigen::Index right_channel = -1; right_channel < dimensions_;
-             ++right_channel) {
-            const Eigen::Index col0 = channelOffset(right_channel, n_right);
-            result.block(row0, col0, n_left, n_right).noalias() =
-                covariance_weight_ * left_features *
-                channelFeatures(right, right_channel).transpose();
-        }
+    const double amplitude = std::sqrt(covariance_weight_);
+    for (Eigen::Index channel = -1; channel < dimensions_; ++channel) {
+        const Eigen::Index row0 = channelOffset(channel, n);
+        result.middleRows(row0, n) =
+            amplitude * channelFeatures(evaluation, channel);
     }
     return result;
+}
+
+Eigen::MatrixXd
+GeodesicHeatEnergyForceKernel::assembleJointEnergyGradientCovariance(
+    const FeatureEvaluation& left, const FeatureEvaluation& right) const
+{
+    return assembleJointEnergyGradientFeatures(left) *
+           assembleJointEnergyGradientFeatures(right).transpose();
+}
+
+Eigen::MatrixXd GeodesicHeatEnergyForceKernel::jointEnergyGradientFeatures(
+    const Coord& positions) const
+{
+    return assembleJointEnergyGradientFeatures(evaluateFeatures(positions));
 }
 
 Eigen::MatrixXd
