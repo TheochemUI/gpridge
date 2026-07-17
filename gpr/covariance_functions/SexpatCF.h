@@ -22,6 +22,7 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/Distance.h"
+#include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
 #include "../prior/PriorBase.h"
 
@@ -564,6 +565,17 @@ public:
         return manifold_geometry_rows_evaluated_for_testing_;
     }
 
+    /// Add a finite spectral heat-kernel component on a molecular reference
+    /// path. The path metric uses the fitted atomistic length scales. A zero
+    /// covariance weight disables the component exactly.
+    void setGeodesicHeatReferencePath(const Coord& reference_path,
+                                      double covariance_weight);
+    void clearGeodesicHeatKernel() noexcept;
+    [[nodiscard]] bool usesGeodesicHeatKernel() const noexcept
+    {
+        return static_cast<bool>(geodesic_heat_kernel_);
+    }
+
     inline void setConfInfo(const AtomsConfiguration& value);
     [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
     {
@@ -672,6 +684,9 @@ private:
     [[nodiscard]] FieldMatrixd manifoldCovarianceBlock(
         const Coord& x1, const Coord& x2, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
+    [[nodiscard]] FieldMatrixd geodesicHeatCovarianceBlock(
+        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+        Eigen::Index right_channel) const;
 
 private:
     bool initialized;
@@ -680,6 +695,8 @@ private:
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel>
+        geodesic_heat_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
 
     PriorBase prior_parameters_gaussian;
