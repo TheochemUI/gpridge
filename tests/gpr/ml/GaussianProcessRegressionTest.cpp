@@ -489,7 +489,7 @@ gpr::Observation makeLikelihoodNoiseFloorObservation(
 }
 
 void configureLikelihoodNoiseFloorModel(
-    gpr::tests::GaussianProcessRegressionTest& model,
+    gpr::GaussianProcessRegression& model,
     const gpr::Observation& observation,
     const gpr::AtomsConfiguration& conf_info,
     const bool disable_output_normalization, const double physical_sigma2,
@@ -2920,6 +2920,42 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
     EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       DistributedTrainingFactorIsUsableOnlyByItsOwner)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(observation);
+    this->claimActiveTrainingCholeskyFactor();
+
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(state.cached_L_owned_by(this));
+
+    ExposedRegression other;
+    configureLikelihoodNoiseFloorModel(other, observation, conf_info, false,
+                                       0.1, 0.05);
+    other.setHssvdBackend(false);
+    other.updateModelWithFullData(observation);
+    other.claimActiveTrainingCholeskyFactor();
+
+    ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(state.cached_L_owned_by(&other));
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
+#endif
 
 TEST_F(GaussianProcessRegressionTest,
        SetLikelihoodNoiseVarianceRejectsInvalidPhysicalVariance)
