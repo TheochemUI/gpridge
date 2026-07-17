@@ -189,7 +189,8 @@ void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
     if (!training_cholesky_is_distributed_) return;
     auto& state = gpr::linalg::DistributedState::instance();
     if (state.has_cached_L() &&
-        state.cached_n() == static_cast<int>(R_matrix.rows())) {
+        state.cached_n() == static_cast<int>(R_matrix.rows()) &&
+        state.cached_L_is_unowned()) {
         state.claim_cached_L(this);
     }
 #endif
@@ -2188,6 +2189,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     if (attempt_factorization(0.0)) {
+        st.claim_cached_L(this);
         if (report_level >= 2) {
             log_man << "ScaLAPACK decompose: cholesky done extra_jitter=0.\n";
         }
@@ -2200,6 +2202,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         if (attempt_factorization(rescue_jitter)) {
+            st.claim_cached_L(this);
             if (report_level >= 2) {
                 log_man << "ScaLAPACK decompose: cholesky done extra_jitter="
                         << rescue_jitter << ".\n";
@@ -2354,7 +2357,8 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
         !hasTrainingPermutation() ||
         x.rows() <= incremental_cholesky_x_.rows() ||
         x.rows() != x_ind.rows() ||
-        x.cols() != incremental_cholesky_x_.cols() || !st.has_cached_L() ||
+        x.cols() != incremental_cholesky_x_.cols() ||
+        !st.cached_L_owned_by(this) ||
         st.cached_n() != incremental_cholesky_x_.rows()) {
         return false;
     }
@@ -2613,6 +2617,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
 #endif
 
     st.cache_L(std::move(K_dist), desc, n);
+    st.claim_cached_L(this);
     incremental_cholesky_x_ = x_tiled;
     incremental_cholesky_x_ind_ = x_ind_tiled;
     incremental_cholesky_signature_ = signature;
