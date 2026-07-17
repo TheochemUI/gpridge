@@ -19,10 +19,13 @@ namespace gpr {
 /// metric.
 ///
 /// The reference-path graph discretizes its one-dimensional
-/// Laplace-Beltrami operator with the path's metric arc lengths. All graph
-/// eigenmodes are retained. Query features are normalized atomistic-kernel
-/// affinities applied to the nodal heat features, so they remain invariant to
-/// rigid motion and regular at linear molecular geometries.
+/// Laplace-Beltrami operator with the path's metric arc lengths. Its constant
+/// null mode is omitted because normalized query affinities turn it into a
+/// constant energy feature with zero Cartesian Jacobian, duplicating the
+/// ordinary GP constant covariance. All nonconstant graph eigenmodes are
+/// retained. Query features are normalized atomistic-kernel affinities applied
+/// to the nodal heat features, so they remain invariant to rigid motion and
+/// regular at linear molecular geometries.
 ///
 /// This class returns only the geodesic covariance component. SexpatCF adds it
 /// to the ordinary atomistic scalar-energy kernel with a nonnegative weight.

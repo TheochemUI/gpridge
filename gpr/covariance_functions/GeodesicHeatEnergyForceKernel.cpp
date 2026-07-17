@@ -95,7 +95,7 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
 
     const Eigen::Index n = reference_positions_.rows();
     if (n == 1) {
-        reference_heat_features_ = Eigen::MatrixXd::Ones(1, 1);
+        reference_heat_features_ = Eigen::MatrixXd::Zero(1, 0);
         return;
     }
 
@@ -128,16 +128,23 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
             "geodesic reference Laplacian eigensolve failed");
     }
 
-    Eigen::VectorXd heat_half(eigensolver.eigenvalues().size());
+    // A connected path graph has one mass-weighted constant null mode.
+    // Normalized query affinities map it to a constant feature, whose
+    // derivative is identically zero. The base GP already carries that
+    // covariance through ConstantCF, so the geodesic component contains only
+    // identifiable path-varying modes.
+    Eigen::VectorXd heat_half(n - 1);
     for (Eigen::Index mode = 0; mode < heat_half.size(); ++mode) {
-        const double lambda = std::max(0.0, eigensolver.eigenvalues()(mode));
+        const double lambda =
+            std::max(0.0, eigensolver.eigenvalues()(mode + 1));
         // The atomistic affinity is exp(-d^2/2). Heat time t=1/2 gives the
         // same local geodesic exponent exp(-d_g^2/(4t)); half-features carry
         // exp(-t*lambda/2).
         heat_half(mode) = std::exp(-0.25 * lambda);
     }
     reference_heat_features_ =
-        inverse_sqrt_mass.asDiagonal() * eigensolver.eigenvectors() *
+        inverse_sqrt_mass.asDiagonal() *
+        eigensolver.eigenvectors().rightCols(n - 1) *
         heat_half.asDiagonal();
 }
 
