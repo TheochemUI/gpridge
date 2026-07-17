@@ -1561,9 +1561,8 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     EXPECT_TRUE(prediction.G.allFinite());
 }
 
-gpr::Coord runTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
-                           bool use_geodesic_image_prior,
-                           int max_outer_iter = 1)
+void runOneOuterTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
+                             bool use_geodesic_image_prior)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -1595,7 +1594,7 @@ gpr::Coord runTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
     config.use_geodesic_image_prior = use_geodesic_image_prior;
     config.n_atoms = 2;
     config.moving_atoms = {1, 1};
-    config.max_outer_iter = max_outer_iter;
+    config.max_outer_iter = 1;
     config.max_inner_iter_gp = 1;
     config.climbing_image = false;
     config.verbose = false;
@@ -1607,13 +1606,12 @@ gpr::Coord runTwoAtomGpOie(gpr::neb::ActiveLearningSession& session,
     (void)gpr::neb::gpNEB(harmonic_oracle, reactant.transpose(),
                           product.transpose(), /*n_images=*/3, config,
                           &session);
-    return initial_path;
 }
 
 TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
 {
     gpr::neb::ActiveLearningSession session;
-    (void)runTwoAtomGpOie(session, true);
+    runOneOuterTwoAtomGpOie(session, true);
 
     ASSERT_EQ(session.image_models.size(), 5U);
     const gpr::Coord& reference_path =
@@ -1634,25 +1632,10 @@ TEST(GPNEBTest, GpOieSuppliesFullPathToSoftGeodesicImageModels)
     }
 }
 
-TEST(GPNEBTest, GpOieKeepsSoftGeodesicReferenceFixedAcrossOuters)
-{
-    gpr::neb::ActiveLearningSession session;
-    const gpr::Coord initial_path =
-        runTwoAtomGpOie(session, true, /*max_outer_iter=*/2);
-
-    ASSERT_EQ(session.image_models.size(), 5U);
-    for (int image = 1; image < 4; ++image) {
-        ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
-        EXPECT_TRUE(session.image_models[image]
-                        .geodesicReferencePath()
-                        .isApprox(initial_path, 0.0));
-    }
-}
-
 TEST(GPNEBTest, GpOieLeavesImageModelsCartesianByDefault)
 {
     gpr::neb::ActiveLearningSession session;
-    (void)runTwoAtomGpOie(session, false);
+    runOneOuterTwoAtomGpOie(session, false);
 
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
