@@ -11,6 +11,7 @@
 #include "../../../gpr/covariance_functions/GeodesicCovarianceEvidence.h"
 #include "../../../gpr/covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 
 namespace {
 
@@ -67,6 +68,42 @@ gpr::Coord queryPositions()
     query(0, 1) = 0.02;
     query(1, 4) = -0.03;
     return query;
+}
+
+gpr::Observation linearHarmonicObservations(double spring)
+{
+    const gpr::Coord path = linearReferencePath();
+    gpr::Observation observation;
+    observation.R = path;
+    observation.E.resize(path.rows(), 1);
+    observation.G = Eigen::MatrixXd::Zero(path.rows(), path.cols());
+    constexpr double equilibrium_left = 1.15;
+    constexpr double equilibrium_right = 1.12;
+    for (Eigen::Index row = 0; row < path.rows(); ++row) {
+        const double left = path(row, 3) - path(row, 0);
+        const double right = path(row, 6) - path(row, 3);
+        const double left_displacement = left - equilibrium_left;
+        const double right_displacement = right - equilibrium_right;
+        observation.E(row, 0) =
+            0.5 * spring *
+            (left_displacement * left_displacement +
+             right_displacement * right_displacement);
+        observation.G(row, 0) = -spring * left_displacement;
+        observation.G(row, 3) =
+            spring * (left_displacement - right_displacement);
+        observation.G(row, 6) = spring * right_displacement;
+    }
+    return observation;
+}
+
+gpr::InputParameters weakAtomisticParameters()
+{
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 1.0e-8;
+    parameters.constSigma2.value = 0.0;
+    parameters.sigma2.value = 1.0e-10;
+    parameters.jitter_sigma2.value = 1.0e-12;
+    return parameters;
 }
 
 gpr::Coord rigidlyTransform(const gpr::Coord& positions)
@@ -336,6 +373,59 @@ TEST(GeodesicCovarianceEvidenceTest,
 
     EXPECT_NEAR(weight, expected_weight,
                 4.0 * std::sqrt(std::numeric_limits<double>::epsilon()));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     RegressionFitsAndMaterializesSoftPriorAtLinearGeometry)
+{
+    const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
+    const gpr::Observation training = linearHarmonicObservations(8.0);
+    gpr::GaussianProcessRegression model;
+    model.initialize(weakAtomisticParameters(), configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, configuration,
+                             /*update_sexpat_cf_param=*/false,
+                             /*update_const_cf_param=*/false,
+                             /*update_sqrt_prior_param=*/false);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    model.setHssvdBackend(true);
+
+    const double weight =
+        model.fitGeodesicHeatPrior(linearReferencePath(), training);
+
+    EXPECT_GT(weight, 0.0);
+    EXPECT_TRUE(
+        model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+    EXPECT_FALSE(model.getHssvdBackend());
+
+    gpr::Observation query;
+    query.R = linearReferencePath().middleRows(2, 1);
+    model.calculatePotentialDispatched(query);
+    EXPECT_TRUE(query.E.allFinite());
+    EXPECT_TRUE(query.G.allFinite());
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     RegressionRejectsUnsupportedComponentByExactEvidenceFallback)
+{
+    const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
+    gpr::Observation training = linearHarmonicObservations(0.0);
+    training.E.setConstant(3.2);
+    gpr::GaussianProcessRegression model;
+    model.initialize(weakAtomisticParameters(), configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, configuration,
+                             /*update_sexpat_cf_param=*/false,
+                             /*update_const_cf_param=*/false,
+                             /*update_sqrt_prior_param=*/false);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+
+    const double weight =
+        model.fitGeodesicHeatPrior(linearReferencePath(), training);
+
+    EXPECT_EQ(weight, 0.0);
+    EXPECT_FALSE(
+        model.getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
 }
 
 }  // namespace
