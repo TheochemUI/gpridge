@@ -7354,7 +7354,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     session->image_models[i].clearInternalCoordinateChart();
                     if (path_is_finite) {
-                        (void)session->initializeImageGeodesicReferencePath(
+                        (void)session->setImageGeodesicReferencePath(
                             i, geodesic_reference_path);
                     } else {
                         session->image_models[i]
