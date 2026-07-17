@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "../../../gpr/covariance_functions/GeodesicHeatEnergyForceKernel.h"
+#include "../../../gpr/covariance_functions/SexpatCF.h"
 
 namespace {
 
@@ -192,6 +193,92 @@ TEST(GeodesicHeatEnergyForceKernelTest, ZeroWeightIsZeroComponent)
 
     EXPECT_TRUE(
         kernel.jointEnergyGradientCovariance(query).isZero(0.0));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     SexpatAddsGeodesicComponentToEveryJointBlock)
+{
+    const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
+    const gpr::FieldMatrixd length_scale = unitLengthScale();
+    const gpr::Coord reference = linearReferencePath();
+    gpr::Coord x = queryPositions().topRows(1);
+    gpr::Coord y = queryPositions().bottomRows(1);
+    constexpr double magnitude = 1.4;
+    constexpr double geodesic_weight = 0.7;
+
+    gpr::SexpatCF atomistic;
+    atomistic.setConfInfo(configuration);
+    atomistic.setMagnSigma2(magnitude);
+    atomistic.setLengthScale(length_scale(0, 0));
+
+    gpr::SexpatCF soft;
+    soft.setConfInfo(configuration);
+    soft.setMagnSigma2(magnitude);
+    soft.setLengthScale(length_scale(0, 0));
+    soft.setGeodesicHeatReferencePath(reference, geodesic_weight);
+    ASSERT_TRUE(soft.usesGeodesicHeatKernel());
+
+    const gpr::GeodesicHeatEnergyForceKernel geodesic(
+        reference, configuration, length_scale, geodesic_weight);
+    gpr::FieldMatrixd atomistic_ee;
+    gpr::FieldMatrixd soft_ee;
+    atomistic.calculateCovarianceMatrix(x, y, atomistic_ee);
+    soft.calculateCovarianceMatrix(x, y, soft_ee);
+    EXPECT_TRUE(
+        soft_ee.isApprox(atomistic_ee +
+                             geodesic.covarianceBlock(x, y, -1, -1),
+                         1.0e-12));
+
+    gpr::FieldMatrixIdx dx(1, 1);
+    gpr::FieldMatrixIdx dy(1, 1);
+    dx(0, 0) = 4;
+    dy(0, 0) = 8;
+    std::vector<gpr::FieldMatrixd> atomistic_blocks;
+    std::vector<gpr::FieldMatrixd> soft_blocks;
+
+    atomistic.ginput4(x, y, dx, atomistic_blocks);
+    soft.ginput4(x, y, dx, soft_blocks);
+    ASSERT_EQ(atomistic_blocks.size(), 1U);
+    ASSERT_EQ(soft_blocks.size(), 1U);
+    EXPECT_TRUE(
+        soft_blocks[0].isApprox(atomistic_blocks[0] +
+                                    geodesic.covarianceBlock(x, y, 3, -1),
+                                1.0e-12));
+
+    atomistic.ginput3(x, y, dx, dy, atomistic_blocks);
+    soft.ginput3(x, y, dx, dy, soft_blocks);
+    ASSERT_EQ(atomistic_blocks.size(), 1U);
+    ASSERT_EQ(soft_blocks.size(), 1U);
+    EXPECT_TRUE(
+        soft_blocks[0].isApprox(atomistic_blocks[0] +
+                                    geodesic.covarianceBlock(x, y, 3, 7),
+                                1.0e-12));
+}
+
+TEST(GeodesicHeatEnergyForceKernelTest,
+     SexpatZeroGeodesicWeightIsExactAtomisticFallback)
+{
+    const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
+    gpr::Coord x = queryPositions().topRows(1);
+    gpr::Coord y = queryPositions().bottomRows(1);
+
+    gpr::SexpatCF atomistic;
+    atomistic.setConfInfo(configuration);
+    atomistic.setMagnSigma2(1.4);
+    atomistic.setLengthScale(1.0);
+
+    gpr::SexpatCF fallback;
+    fallback.setConfInfo(configuration);
+    fallback.setMagnSigma2(1.4);
+    fallback.setLengthScale(1.0);
+    fallback.setGeodesicHeatReferencePath(linearReferencePath(),
+                                          /*covariance_weight=*/0.0);
+
+    gpr::FieldMatrixd atomistic_covariance;
+    gpr::FieldMatrixd fallback_covariance;
+    atomistic.calculateCovarianceMatrix(x, y, atomistic_covariance);
+    fallback.calculateCovarianceMatrix(x, y, fallback_covariance);
+    EXPECT_EQ(fallback_covariance, atomistic_covariance);
 }
 
 }  // namespace
