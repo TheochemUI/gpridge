@@ -230,14 +230,15 @@ def theorem_linear_geometry_descriptor_is_regular() -> None:
 def theorem_fixed_base_evidence_weight() -> None:
     """Woodbury reduction gives the exact one-dimensional mixing objective."""
     print("== Evidence-selected soft weight ==")
-    gamma, a, c = sp.symbols("gamma a c", nonnegative=True)
+    gamma, a = sp.symbols("gamma a", positive=True)
+    c = sp.symbols("c", real=True)
     delta_nlml = sp.Rational(1, 2) * (
         sp.log(1 + gamma * a)
-        - gamma * c**2 / (1 + gamma * a)
+        - gamma * a * c**2 / (1 + gamma * a)
     )
     score = sp.Rational(1, 2) * (
         a / (1 + gamma * a)
-        - c**2 / (1 + gamma * a) ** 2
+        - a * c**2 / (1 + gamma * a) ** 2
     )
 
     require_zero(
@@ -249,9 +250,73 @@ def theorem_fixed_base_evidence_weight() -> None:
     )
     require_zero(
         "boundary_score_uses_feature_signal",
-        score.subs(gamma, 0) - (a - c**2) / 2,
+        score.subs(gamma, 0) - a * (1 - c**2) / 2,
+    )
+    require_zero(
+        "individual_mode_stationary_weight",
+        score.subs(gamma, (c**2 - 1) / a),
     )
     print("Evidence-selected soft weight: PASS")
+
+
+def theorem_feature_factor_whitening() -> None:
+    """Whitening the feature factor preserves PSD and the exact likelihood."""
+    print("== Stable feature-factor whitening ==")
+    gamma = sp.symbols("gamma", nonnegative=True)
+    l0, l1 = sp.symbols("l0 l1", positive=True)
+    h0, h1, z0, z1 = sp.symbols("h0 h1 z0 z1", real=True)
+    lower = sp.diag(l0, l1)
+    base = lower * lower.T
+    features = sp.Matrix([h0, h1])
+    whitened_features = lower.inv() * features
+    identity = sp.eye(2)
+
+    composite = base + gamma * features * features.T
+    whitened_composite = (
+        lower
+        * (identity + gamma * whitened_features * whitened_features.T)
+        * lower.T
+    )
+    require_zero_matrix(
+        "feature_whitening_preserves_composite_covariance",
+        composite - whitened_composite,
+    )
+
+    q0, q1 = sp.symbols("q0 q1", real=True)
+    q = sp.Matrix([q0, q1])
+    feature_quadratic = sp.expand(
+        (q.T * features * features.T * q)[0]
+    )
+    require_zero(
+        "feature_component_is_psd_gram",
+        feature_quadratic - (features.T * q)[0] ** 2,
+    )
+
+    mode = (whitened_features.T * whitened_features)[0]
+    unit_composite = identity + gamma * whitened_features * whitened_features.T
+    require_zero(
+        "matrix_determinant_lemma",
+        sp.det(unit_composite) - (1 + gamma * mode),
+    )
+    inverse = (
+        identity
+        - gamma
+        / (1 + gamma * mode)
+        * whitened_features
+        * whitened_features.T
+    )
+    require_zero_matrix(
+        "woodbury_inverse", unit_composite * inverse - identity
+    )
+    z = sp.Matrix([z0, z1])
+    projection = (whitened_features.T * z)[0]
+    require_zero(
+        "woodbury_joint_target_quadratic",
+        (z.T * inverse * z)[0]
+        - z.dot(z)
+        + gamma * projection**2 / (1 + gamma * mode),
+    )
+    print("Stable feature-factor whitening: PASS")
 
 
 def main() -> None:
@@ -260,6 +325,7 @@ def main() -> None:
     theorem_normalized_affinity_jacobian()
     theorem_soft_joint_energy_force_blocks()
     theorem_linear_geometry_descriptor_is_regular()
+    theorem_feature_factor_whitening()
     theorem_fixed_base_evidence_weight()
     print("ALL_CHECKS_PASS")
 

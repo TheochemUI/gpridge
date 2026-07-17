@@ -22,6 +22,14 @@ public:
         const Eigen::MatrixXd& base_covariance,
         const Eigen::MatrixXd& unit_geodesic_covariance,
         const Eigen::VectorXd& standardized_targets);
+
+    /// Select gamma from a factor H with K_geodesic = H H^T. Whitening H
+    /// followed by an SVD preserves nonnegative component modes under an
+    /// ill-conditioned base covariance and scales with the feature rank.
+    [[nodiscard]] static double selectWeightFromFeatures(
+        const Eigen::MatrixXd& base_covariance,
+        const Eigen::MatrixXd& unit_geodesic_features,
+        const Eigen::VectorXd& standardized_targets);
 };
 
 }  // namespace gpr

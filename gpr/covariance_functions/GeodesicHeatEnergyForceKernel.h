@@ -55,6 +55,12 @@ public:
         const Coord& left_positions, const Coord& right_positions,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
 
+    /// Feature factor in Observation order [E; G_col0; ...; G_colD-1].
+    /// Its Gram matrix is the joint covariance, including the configured
+    /// nonnegative covariance weight.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientFeatures(
+        const Coord& positions) const;
+
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Coord& positions) const;
@@ -74,6 +80,8 @@ private:
     void buildReferenceHeatFeatures(const Coord& reference_path);
     [[nodiscard]] FeatureEvaluation evaluateFeatures(
         const Coord& positions) const;
+    [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientFeatures(
+        const FeatureEvaluation& evaluation) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(
         const FeatureEvaluation& left, const FeatureEvaluation& right) const;
     [[nodiscard]] const Eigen::MatrixXd& channelFeatures(
