@@ -701,6 +701,11 @@ public:
         return has_L_ && owner != nullptr && L_owner_ == owner;
     }
 
+    [[nodiscard]] bool cached_L_is_unowned() const noexcept
+    {
+        return has_L_ && L_owner_ == nullptr;
+    }
+
     [[nodiscard]] CholeskyFactorSnapshot take_cached_L(const void* owner)
     {
         CholeskyFactorSnapshot snapshot;
