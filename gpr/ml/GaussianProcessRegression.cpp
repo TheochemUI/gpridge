@@ -1182,10 +1182,11 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     const GeodesicHeatEnergyForceKernel unit_geodesic(
         reference_path, atoms_config, sexpat_cov_func->getLengthScaleRef(),
         /*covariance_weight=*/1.0);
-    const EigenMatrix unit_geodesic_covariance =
-        unit_geodesic.jointEnergyGradientCovariance(training_data.R);
-    const double weight = GeodesicCovarianceEvidence::selectWeight(
-        base_covariance, unit_geodesic_covariance, targets);
+    const EigenMatrix unit_geodesic_features =
+        unit_geodesic.jointEnergyGradientFeatures(training_data.R);
+    const double weight =
+        GeodesicCovarianceEvidence::selectWeightFromFeatures(
+            base_covariance, unit_geodesic_features, targets);
 
     if (weight > 0.0) {
         sexpat_cov_func->setGeodesicHeatReferencePath(reference_path, weight);
