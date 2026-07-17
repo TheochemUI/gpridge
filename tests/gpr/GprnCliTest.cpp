@@ -23,6 +23,33 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     EXPECT_FALSE(cli.use_prune);
 }
 
+TEST(GprnCliTest, GeodesicImagePriorIsExplicitlyOptIn)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-geodesic-image-prior"),
+        const_cast<char*>("true"),
+    };
+
+    const CliArgs enabled =
+        parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_TRUE(enabled.use_geodesic_image_prior);
+
+    std::array<char*, 5> default_argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    const CliArgs defaults =
+        parseCli(static_cast<int>(default_argv.size()), default_argv.data());
+    EXPECT_FALSE(defaults.use_geodesic_image_prior);
+}
+
 TEST(GprnCliTest, PruningRemainsExplicitlyOptIn)
 {
     std::array<char*, 7> argv = {
