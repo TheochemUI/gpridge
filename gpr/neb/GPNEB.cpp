@@ -1441,6 +1441,7 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     };
     if (!has_true_current_data(triplet_center_idx)) {
         targets.push_back(triplet_center_idx);
+        return targets;
     }
 
     const int neighbor_indices[2] = {triplet_center_idx - 1,
@@ -1463,8 +1464,8 @@ std::vector<int> selectOieActivationTripletOracleTargets(
                   if (lhs.second != rhs.second) return lhs.second > rhs.second;
                   return lhs.first < rhs.first;
               });
-    for (const auto& target: missing_neighbors) {
-        targets.push_back(target.first);
+    if (!missing_neighbors.empty()) {
+        targets.push_back(missing_neighbors.front().first);
     }
     return targets;
 }
