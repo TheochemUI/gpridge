@@ -1410,6 +1410,15 @@ public:
     [[nodiscard]] inline SexpatCF& getSexpAtCovarianceFunction();
     [[nodiscard]] inline const SexpatCF& getSexpAtCovarianceFunction() const;
 
+    /// Configure this regression as a fixed-chart local molecular GP. The
+    /// ordinary dense joint energy-gradient posterior remains active, while
+    /// feature paths specialized to inverse-distance Sexpat geometry are
+    /// disabled. Local chart models inherit or set their scalar kernel
+    /// parameters and condition without a separate hyperparameter optimizer.
+    void setInternalCoordinateChart(
+        std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+        double length_scale);
+
     /// Live physical output-noise variance of the fitted model (the value the
     /// resolution-limit admission threshold and RFF path consume).
     [[nodiscard]] double getSigma2() const noexcept
