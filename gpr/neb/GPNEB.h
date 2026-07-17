@@ -287,9 +287,8 @@ struct GPNEBConfig {
     // overshoots to non-bonded geometries mid-chain.
     bool sidpp_geodesic = false;
     // Fit each image-local joint energy-force GP with a soft heat-kernel
-    // covariance anchored to the initialized whole-band path. This is
-    // independent of SIDPP path construction and geodesic NEB step
-    // retraction.
+    // covariance derived from the live whole-band path. This is independent
+    // of SIDPP path construction and geodesic NEB step retraction.
     bool use_geodesic_image_prior = false;
     std::vector<char> moving_atoms;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
