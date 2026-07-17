@@ -575,18 +575,17 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     }
 
     // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
-    // density on raw targets with dense-capable NLML/SCG. Clear experimental
-    // local/geodesic/RFF/PC overlays. Keep HS-SVD dual factor if the caller
-    // enabled it (NEB training sets grow past pure dense Cholesky). Forcing
-    // LOO under classic left Baker03 frozen (CI force 0.726 for 40+ outers);
-    // 01/02 force_pass evidence is under classic NLML.
+    // density on raw targets with NLML/SCG. Clear experimental local/geodesic/
+    // RFF/PC overlays. Keep HS-SVD dual factor if the caller enabled it.
+    // Caller retains principled-nugget / ls-prior: forcing both off left the
+    // classic posterior overconfident (Baker05 chain_var~1e-7 while true force
+    // rose 1.3->2.1 under rejected recovery). 01-03 force_pass used NLML;
+    // nugget defaults on in main_neb and is needed on larger Baker cells.
     setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
     setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
     setHssvdLocalActiveSetSize(0);
     setHssvdLocalPosteriorActiveSetSize(0);
     setDisableOutputNormalization(true);
-    setUseLsPrior(false);
-    setPrincipledNugget(false);
     setRFFFeaturesRequested(0);
     clearHierarchicalPrior();
     clearGeodesicHeatPrior();
