@@ -1413,14 +1413,24 @@ struct ActiveLearningSession {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
         // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL) cannot keep theta frozen
-        // across training-set growth the way HS-SVD LOO can: fixed-theta
-        // refreshes leave joint force ratios catastrophic for dozens of
-        // outers. When the training revision moved since the last SCG, run a
-        // warm full refit instead of a pure Cholesky rebuild.
+        // across long stretches the way HS-SVD LOO can, but a full SCG on every
+        // single fixed-theta refresh burns the wall budget (Baker05: 99 SCGs
+        // -> 1776 s GP host / 1800 s wall without CI activation). Refit on a
+        // training-revision cadence instead: first growth after a fit, then
+        // every kClassicRefitTrainingRevisions appends.
         if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
             hyperparametersNeedRefit()) {
-            refitGP(/*reinit_seeds=*/false);
-            return;
+            const bool never_fitted =
+                fitted_training_revision_ ==
+                std::numeric_limits<std::uint64_t>::max();
+            const std::uint64_t growth =
+                never_fitted
+                    ? kClassicRefitTrainingRevisions
+                    : (training_revision_ - fitted_training_revision_);
+            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
         }
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
@@ -1433,6 +1443,10 @@ struct ActiveLearningSession {
     }
 
 private:
+    // Full SCG every this many training-set appends under classic profiles.
+    // Balances frozen-seed force blow-up against O(n^3) dense NLML cost.
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
     std::uint64_t training_revision_ = 0;
