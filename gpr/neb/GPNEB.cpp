@@ -3417,11 +3417,12 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 }
 
 bool OiePendingBandAction::stage(
-    const Eigen::VectorXd& source_positions,
+    const AcquisitionType acquisition, const Eigen::VectorXd& source_positions,
     const Eigen::VectorXd& trial_positions, const Eigen::Index image_dof)
 {
     clear();
-    if (image_dof <= 0 || source_positions.size() == 0 ||
+    if (acquisition != AcquisitionType::PSBAX || image_dof <= 0 ||
+        source_positions.size() == 0 ||
         source_positions.size() != trial_positions.size() ||
         source_positions.size() % image_dof != 0 ||
         !source_positions.allFinite() || !trial_positions.allFinite() ||
@@ -8436,7 +8437,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (!accepted_posterior_segment) {
                             pending_band_action_acquisition.clear();
                             if (pending_band_action.stage(
-                                    accepted_positions, trial_positions,
+                                    config.acquisition, accepted_positions,
+                                    trial_positions,
                                     band_objective.imageDof())) {
                                 EigenMatrix action_covariance;
                                 if (calculateBandActionPosteriorCovariance(
@@ -8460,6 +8462,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 }
                             } else {
                                 pending_band_action.clear();
+                                rejected_proposal_acquisition =
+                                    std::move(proposal_decision.acquisition);
                             }
                             band_objective.setPositions(accepted_positions);
                             (void)band_objective.refresh(false);
