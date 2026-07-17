@@ -135,14 +135,14 @@ namespace {
     return true;
 }
 
-[[nodiscard]] Coord extractJointManifoldPositions(
+[[nodiscard]] Coord extractJointPositions(
     const EigenMatrix& rows, const Eigen::VectorXd& indices,
     Eigen::Index dimensions)
 {
     if (rows.rows() != indices.rows() || dimensions <= 0 ||
         rows.cols() < dimensions || indices.size() == 0 || indices(0) != 0.0) {
         throw std::invalid_argument(
-            "manifold covariance requires complete joint observation rows");
+            "composite covariance requires complete joint observation rows");
     }
 
     Eigen::Index geometry_count = 0;
@@ -153,13 +153,13 @@ namespace {
     if (geometry_count <= 0 ||
         indices.size() != geometry_count * (dimensions + 1)) {
         throw std::invalid_argument(
-            "manifold covariance requires complete joint observation rows");
+            "composite covariance requires complete joint observation rows");
     }
 
     const Coord positions = rows.topRows(geometry_count).leftCols(dimensions);
     if (!positions.allFinite()) {
         throw std::invalid_argument(
-            "manifold covariance geometry contains non-finite values");
+            "composite covariance geometry contains non-finite values");
     }
     for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
         const Eigen::Index offset = channel * geometry_count;
@@ -170,7 +170,7 @@ namespace {
               positions.array())
                  .all()) {
             throw std::invalid_argument(
-                "manifold covariance rows do not share one joint geometry "
+                "composite covariance rows do not share one joint geometry "
                 "record");
         }
     }
@@ -179,31 +179,52 @@ namespace {
 
 }  // namespace
 
-bool GaussianProcessRegression::assembleManifoldJointCovariance(
+bool GaussianProcessRegression::assembleCompositeJointCovariance(
     const EigenMatrix& x, const Eigen::VectorXd& indices,
     SexpatCF& covariance, EigenMatrix& result) const
 {
-    if (!covariance.usesManifoldChart()) return false;
-    const Coord positions = extractJointManifoldPositions(
-        x, indices, covariance.manifoldDimensions());
-    result = covariance.manifoldJointEnergyGradientCovariance(positions);
-    return true;
+    if (covariance.usesManifoldChart()) {
+        const Coord positions = extractJointPositions(
+            x, indices, covariance.manifoldDimensions());
+        result = covariance.manifoldJointEnergyGradientCovariance(positions);
+        return true;
+    }
+    if (covariance.usesGeodesicHeatKernel()) {
+        const Coord positions = extractJointPositions(
+            x, indices, covariance.geodesicHeatDimensions());
+        result =
+            covariance.geodesicHeatJointEnergyGradientCovariance(positions);
+        return true;
+    }
+    return false;
 }
 
-bool GaussianProcessRegression::assembleManifoldJointCrossCovariance(
+bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const EigenMatrix& left, const EigenMatrix& right,
     const Eigen::VectorXd& left_indices,
     const Eigen::VectorXd& right_indices, SexpatCF& covariance,
     EigenMatrix& result) const
 {
-    if (!covariance.usesManifoldChart()) return false;
-    const Eigen::Index dimensions = covariance.manifoldDimensions();
+    Eigen::Index dimensions = 0;
+    if (covariance.usesManifoldChart()) {
+        dimensions = covariance.manifoldDimensions();
+    } else if (covariance.usesGeodesicHeatKernel()) {
+        dimensions = covariance.geodesicHeatDimensions();
+    } else {
+        return false;
+    }
     const Coord left_positions =
-        extractJointManifoldPositions(left, left_indices, dimensions);
+        extractJointPositions(left, left_indices, dimensions);
     const Coord right_positions =
-        extractJointManifoldPositions(right, right_indices, dimensions);
-    result = covariance.manifoldJointEnergyGradientCrossCovariance(
-        left_positions, right_positions);
+        extractJointPositions(right, right_indices, dimensions);
+    if (covariance.usesManifoldChart()) {
+        result = covariance.manifoldJointEnergyGradientCrossCovariance(
+            left_positions, right_positions);
+    } else {
+        result =
+            covariance.geodesicHeatJointEnergyGradientCrossCovariance(
+                left_positions, right_positions);
+    }
     return true;
 }
 
