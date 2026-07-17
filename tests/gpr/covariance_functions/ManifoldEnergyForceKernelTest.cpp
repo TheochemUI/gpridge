@@ -12,6 +12,7 @@
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
+#include "../../../gpr/covariance_functions/SexpatCF.h"
 
 namespace {
 
@@ -142,6 +143,49 @@ TEST(ManifoldEnergyForceKernelTest, AnchorForcePriorRejectsRigidDirections)
     EXPECT_TRUE((gradient_covariance * translation).isZero(1.0e-11));
     EXPECT_TRUE(gradient_covariance.isApprox(
         (2.0 / (0.5 * 0.5)) * chart->tangentProjector(), 1.0e-11));
+}
+
+TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
+{
+    const auto chart = makeChart();
+    constexpr double magnitude = 1.9;
+    constexpr double length = 0.65;
+    const gpr::ManifoldEnergyForceKernel expected(chart, magnitude, length);
+    gpr::SexpatCF covariance;
+    covariance.setManifoldChart(chart, length);
+    covariance.setMagnSigma2(magnitude);
+
+    EXPECT_TRUE(covariance.usesManifoldChart());
+    ASSERT_EQ(covariance.getLengthScaleRef().size(), 1);
+    EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), length);
+
+    Eigen::MatrixXd x = queryPositions().topRows(1);
+    Eigen::MatrixXd y = queryPositions().bottomRows(1);
+    gpr::FieldMatrixd block;
+    covariance.calculateCovarianceMatrix(x, y, block);
+    EXPECT_TRUE(block.isApprox(expected.covarianceBlock(x, y, -1, -1),
+                               1.0e-13));
+
+    gpr::FieldMatrixIdx left_dimension(1, 1);
+    gpr::FieldMatrixIdx right_dimension(1, 1);
+    left_dimension(0, 0) = 4;   // Cartesian gradient component 3
+    right_dimension(0, 0) = 8;  // Cartesian gradient component 7
+    std::vector<gpr::FieldMatrixd> blocks;
+
+    covariance.ginput4(x, y, left_dimension, blocks);
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, -1),
+                                   1.0e-13));
+
+    covariance.ginput2(x, y, left_dimension, blocks);
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 3),
+                                   1.0e-13));
+
+    covariance.ginput3(x, y, left_dimension, right_dimension, blocks);
+    ASSERT_EQ(blocks.size(), 1u);
+    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 7),
+                                   1.0e-13));
 }
 
 }  // namespace
