@@ -1456,7 +1456,8 @@ public:
     /// A usable training Cholesky factor exists for the
     /// linalg::forward_solve / back_solve consumers: either the dense
     /// member L matches the training rows, or (ScaLAPACK backend) the
-    /// factor lives replicated-distributed in the DistributedState cache.
+    /// factor lives replicated-distributed in the DistributedState cache and
+    /// is owned by this model.
     /// The scalapack cholesky() caches the factor and empties the dense
     /// member, and every triangular solve consults the cache first, so an
     /// empty dense L with a matching cache is fully functional; guards
