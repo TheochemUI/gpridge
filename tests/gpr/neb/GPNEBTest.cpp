@@ -1728,6 +1728,85 @@ TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
     EXPECT_EQ(image2_gp->hssvdFullFactorizationsForTesting(), 0U);
 }
 
+TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(4);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::VectorXd image2_anchor = base;
+    image2_anchor(5) += 0.2;
+    for (int image_idx: {1, 2}) {
+        for (int row = 0; row < 3; ++row) {
+            Eigen::VectorXd positions =
+                image_idx == 1 ? base : image2_anchor;
+            const double displacement =
+                0.04 * static_cast<double>(row + 1);
+            positions(2) += image_idx == 1 ? displacement : -displacement;
+            positions(5) -= image_idx == 1 ? displacement : -displacement;
+            const Eigen::VectorXd gradient = 0.1 * positions;
+            session.appendObservation(image_idx, positions,
+                                      0.05 * positions.squaredNorm(),
+                                      gradient);
+        }
+    }
+
+    session.refitGP(true);
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(
+        1, makeTwoAtomInternalCoordinateChart(base)));
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(
+        2, makeTwoAtomInternalCoordinateChart(image2_anchor)));
+    session.refitImageGP(1);
+    session.refitImageGP(2);
+
+    Eigen::VectorXd query1 = base;
+    query1(5) -= 0.06;
+    Eigen::VectorXd query2 = image2_anchor;
+    query2(2) += 0.07;
+    const auto predict = [&session](int image_idx,
+                                    const Eigen::VectorXd& query) {
+        std::pair<gpr::Observation, gpr::Observation> result;
+        result.first.R = query.transpose();
+        result.second.R = query.transpose();
+        auto model = session.acquireImageModel(image_idx);
+        model.gp().calculatePotentialDispatched(result.first);
+        model.gp().calculateVarianceDispatched(result.second);
+        return result;
+    };
+
+    const auto expected1 = predict(1, query1);
+    const auto expected2 = predict(2, query2);
+    auto* image1_gp = session.image_models[1].gp();
+    auto* image2_gp = session.image_models[2].gp();
+    ASSERT_NE(image1_gp, nullptr);
+    ASSERT_NE(image2_gp, nullptr);
+    image1_gp->resetFullDataRebuildCountersForTesting();
+    image2_gp->resetFullDataRebuildCountersForTesting();
+
+    const auto actual1a = predict(1, query1);
+    const auto actual2 = predict(2, query2);
+    const auto actual1b = predict(1, query1);
+
+    const auto expect_joint_equal = [](const gpr::Observation& actual,
+                                       const gpr::Observation& expected) {
+        EXPECT_TRUE(actual.E.isApprox(expected.E, 1.0e-12));
+        EXPECT_TRUE(actual.G.isApprox(expected.G, 1.0e-12));
+    };
+    expect_joint_equal(actual1a.first, expected1.first);
+    expect_joint_equal(actual1a.second, expected1.second);
+    expect_joint_equal(actual2.first, expected2.first);
+    expect_joint_equal(actual2.second, expected2.second);
+    expect_joint_equal(actual1b.first, expected1.first);
+    expect_joint_equal(actual1b.second, expected1.second);
+    EXPECT_EQ(image1_gp->fullDataRebuildsForTesting(), 0U);
+    EXPECT_EQ(image2_gp->fullDataRebuildsForTesting(), 0U);
+}
+
 TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
