@@ -1604,7 +1604,8 @@ struct OieBandActionAcquisition {
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied = false, int current_band_acquisition_image = -1,
-    bool force_posterior_unresolved = false);
+    bool force_posterior_unresolved = false,
+    bool activation_stencil_pending = false);
 
 /// Preempt deterministic inner relaxation when an unresolved force posterior
 /// has a trust-admitted PS-BAX action target. A resolved band advances on the
