@@ -808,6 +808,10 @@ struct OieChainCertificateTarget {
     double adjacent_recovery_deficit = 0.0);
 
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+makeMolecularInternalCoordinatesForPath(const NEBPath& path,
+                                        const GPNEBConfig& config);
+
+[[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config);
 

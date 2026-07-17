@@ -5052,11 +5052,10 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
 }
 
 std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
-makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
-                                       const GPNEBConfig& config)
+makeMolecularInternalCoordinatesForPath(const NEBPath& path,
+                                        const GPNEBConfig& config)
 {
-    if (!(config.sidpp_geodesic && config.n_atoms > 0 &&
-          path.numImages() > 0)) {
+    if (!(config.n_atoms > 0 && path.numImages() > 0)) {
         return {};
     }
     const Eigen::Index dof = path.image(0).positions.size();
@@ -5087,6 +5086,14 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     } catch (const std::invalid_argument&) {
         return {};
     }
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
+                                       const GPNEBConfig& config)
+{
+    if (!config.sidpp_geodesic) return {};
+    return makeMolecularInternalCoordinatesForPath(path, config);
 }
 
 const char* measuredNebStepStatusName(MeasuredNebStepStatus status) noexcept
@@ -7350,7 +7357,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // a no-op when the membership is unchanged, so a per-image
             // refit fires only when the neighbourhood turns over.
             if (session) {
+                const auto internal_coordinates =
+                    detail::makeMolecularInternalCoordinatesForPath(path,
+                                                                     config);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (internal_coordinates) {
+                        try {
+                            auto chart = std::make_shared<
+                                gpr::geometry::InternalCoordinateChart>(
+                                internal_coordinates,
+                                path.image(i).positions);
+                            (void)session->setImageInternalCoordinateChart(
+                                i, std::move(chart));
+                        } catch (const std::invalid_argument&) {
+                            session->image_models[i]
+                                .clearInternalCoordinateChart();
+                        }
+                    } else {
+                        session->image_models[i]
+                            .clearInternalCoordinateChart();
+                    }
                     const std::vector<int> neigh = trust.kNearestIndices(
                         path.image(i).positions, session->per_image_knn);
                     session->setImageNeighborhood(i, neigh);
