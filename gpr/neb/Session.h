@@ -1004,16 +1004,16 @@ struct ActiveLearningSession {
     /// theta inherited from the global ~gp~ (no per-image SCG: the
     /// local data is too sparse to give a meaningful hyperparameter
     /// fit, and the shared theta makes the local + global predictions
-    /// consistent at the per-image data boundary). No-op if the local
-    /// training set is empty.
-    void refitImageGP(int i)
+    /// consistent at the per-image data boundary). Returns false when no
+    /// valid local posterior can be materialized.
+    bool refitImageGP(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
-        if (!local_gp) return;
+        if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
-        if (local_obs.R.rows() == 0) return;
+        if (local_obs.R.rows() == 0) return false;
         // No per-image SCG. The local set is a geometric
         // neighbourhood of an image that may have been oracled many
         // times at nearly the same geometry, so it carries
@@ -1045,8 +1045,10 @@ struct ActiveLearningSession {
             materializeWithNoiseFloor(*local_gp, local_obs,
                                       noise_floor_sigma2);
         }
+        if (!local_gp->activateMaterializedPosterior()) return false;
         model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
+        return true;
     }
 
     /// Ensure the global ~gp~ owns the singleton. Cheap when already active
@@ -1083,34 +1085,38 @@ struct ActiveLearningSession {
     /// demand. Cheap when already active; otherwise re-syncs theta
     /// from the global and refactorises the per-image K. Call before
     /// any ~image_models[i].gp()->calculate*~ predict.
-    void ensureSingletonForImage(int i)
+    [[nodiscard]] bool ensureSingletonForImage(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
-        if (!local_gp) return;
+        if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
-        if (local_obs.R.rows() == 0) return;
+        if (local_obs.R.rows() == 0) return false;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (model.materializedFor(theta_global, noise_floor_sigma2)) {
             if (activeModelIs(i)) {
                 if (!local_gp->activateMaterializedPosterior()) {
                     local_gp->updateModelWithFullData(local_obs);
+                    if (!local_gp->activateMaterializedPosterior()) {
+                        return false;
+                    }
                     markActiveModel(i);
                 }
-                return;
+                return true;
             }
             parkActiveModelBeforeSwitch(i);
             if (local_gp->activateMaterializedPosterior()) {
                 markActiveModel(i);
-                return;
+                return true;
             }
             local_gp->updateModelWithFullData(local_obs);
+            if (!local_gp->activateMaterializedPosterior()) return false;
             markActiveModel(i);
-            return;
+            return true;
         }
-        refitImageGP(i);
+        return refitImageGP(i);
     }
 
     void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
@@ -1144,7 +1150,13 @@ struct ActiveLearningSession {
                 observations_ = &session_->training_obs;
                 return;
             }
-            session_->ensureSingletonForImage(owner_);
+            if (!session_->ensureSingletonForImage(owner_)) {
+                owner_ = -1;
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
             ImageModel& model = session_->image_models[owner_];
             gp_ = model.gp();
             observations_ = &model.observations();
