@@ -853,6 +853,16 @@ public:
     {
         return disable_output_normalization_;
     }
+    /// Use the same affine output coordinates as another GP.
+    ///
+    /// Local and global posteriors that share kernel parameters must also
+    /// condition on the same residual target E - mean(E). Otherwise changing
+    /// model ownership changes both the predicted energy and, through the
+    /// posterior coefficients, its Cartesian gradient.
+    void synchronizeOutputTransformFrom(
+        const GaussianProcessRegression& source);
+    [[nodiscard]] double outputMean() const noexcept { return y_mean_; }
+    [[nodiscard]] double outputScale() const noexcept { return y_scale_; }
 
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
     void setUseLsPrior(bool use) noexcept

@@ -1029,6 +1029,7 @@ struct ActiveLearningSession {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         parkActiveModelBeforeSwitch(i);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
+        local_gp->synchronizeOutputTransformFrom(gp);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
         if (model.internalCoordinateChart()) {
             local_gp->setInternalCoordinateChart(

@@ -1094,6 +1094,25 @@ void GaussianProcessRegression::clearHierarchicalPrior()
     }
 }
 
+void GaussianProcessRegression::synchronizeOutputTransformFrom(
+    const GaussianProcessRegression& source)
+{
+    if (!std::isfinite(source.y_mean_) || !std::isfinite(source.y_scale_) ||
+        !(source.y_scale_ > 0.0)) {
+        throw std::invalid_argument(
+            "GP output transform requires a finite mean and positive scale");
+    }
+    if (y_mean_ == source.y_mean_ && y_scale_ == source.y_scale_ &&
+        y_mean_frozen_ == source.y_mean_frozen_) {
+        return;
+    }
+
+    y_mean_ = source.y_mean_;
+    y_scale_ = source.y_scale_;
+    y_mean_frozen_ = source.y_mean_frozen_;
+    invalidateLikelihoodNoiseDependentState();
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
