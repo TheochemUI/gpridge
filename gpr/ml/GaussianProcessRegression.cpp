@@ -574,16 +574,13 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
         return;
     }
 
-    // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): SCG + NLML with the
-    // published Sexpat prior density on raw targets. The classic identity is
-    // the kernel prior + NLML objective, not a ban on the HS-SVD dual factor
-    // of that same kernel — NEB training sets grow far past the small-n
-    // Cholesky regime of the original dimer, and forcing pure dense NLML
-    // without HS-SVD left Baker02 stuck on a wrong barrier (~1.5 eV vs
-    // ~0.27 eV historical HS-SVD MAP runs). Keep HS-SVD if the caller enabled
-    // it; still clear experimental local/geodesic/RFF/PC overlays.
+    // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
+    // density on raw targets; clear local/geodesic/RFF/PC overlays. Solver and
+    // objective stay with the caller (RunGuide LOO+HS-SVD).
+    // Keep the caller's LOO/NLML + HS-SVD choices (RunGuide LOO+HS-SVD is the
+    // historical winner for larger Baker cells). Only clear experimental
+    // overlays and force classic SCG MAP with raw targets + Sexpat prior.
     setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
-    setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
     setHssvdLocalActiveSetSize(0);
     setHssvdLocalPosteriorActiveSetSize(0);
     setDisableOutputNormalization(true);
