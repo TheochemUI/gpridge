@@ -9,8 +9,10 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
@@ -290,6 +292,56 @@ TEST(ManifoldEnergyForceKernelTest,
     EXPECT_TRUE(posterior.allFinite());
     EXPECT_LT(posterior(0, 0), 1.0e-8);
     EXPECT_LT(posterior.diagonal().minCoeff(), 1.0e-8);
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     GlobalTangentForceMetricDefinesIntrinsicLength)
+{
+    const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
+    const gpr::Observation training = makeDiatomicHarmonicObservations();
+    const auto chart = makeDiatomicChart();
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 3.0;
+    parameters.constSigma2.value = 0.0;
+    parameters.sigma2.value = 1.0e-10;
+    parameters.jitter_sigma2.value = 1.0e-12;
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setHyperparameters(training, configuration, false, false, false);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(3.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.4);
+
+    const std::optional<double> inherited =
+        model.inferInternalCoordinateLengthScale(*chart);
+    ASSERT_TRUE(inherited.has_value());
+
+    Eigen::MatrixXd positions(1, chart->anchor().size());
+    positions.row(0) = chart->anchor().transpose();
+    Eigen::MatrixXd query_rows;
+    Eigen::VectorXd query_indices;
+    gpr::aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, query_rows, query_indices);
+    Eigen::MatrixXd prior;
+    model.evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                   query_indices, prior,
+                                   /*serial_per_rank=*/true);
+    const Eigen::Index dimensions = chart->anchor().size();
+    const Eigen::MatrixXd force_covariance =
+        prior.block(1, 1, dimensions, dimensions);
+    const Eigen::MatrixXd& tangent = chart->tangentBasis();
+    const double tangent_trace =
+        (tangent.transpose() * force_covariance * tangent).trace();
+    const double expected = std::sqrt(
+        model.getSexpAtCovarianceFunction().getMagnSigma2() * chart->rank() /
+        tangent_trace);
+    EXPECT_NEAR(*inherited, expected, 1.0e-13);
+
+    model.getSexpAtCovarianceFunction().setLengthScale(0.8);
+    const std::optional<double> rescaled =
+        model.inferInternalCoordinateLengthScale(*chart);
+    ASSERT_TRUE(rescaled.has_value());
+    EXPECT_NEAR(*rescaled / *inherited, 2.0, 1.0e-12);
 }
 
 }  // namespace
