@@ -4345,9 +4345,10 @@ TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
     EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0.02), 0.01);
 }
 
-// Classic GP families must restore the published dense joint [E,F] path as
-// one indivisible bundle: dense NLML/SCG, raw targets, Sexpat PriorSqrtt /
-// PriorGaussian density, and no experimental HS-SVD / local / geodesic mix.
+// Classic GP families restore the published joint [E,F] path as one
+// indivisible bundle: NLML/SCG, raw targets, Sexpat PriorSqrtt /
+// PriorGaussian density. Local / RFF / PC overlays are cleared; HS-SVD dual
+// factor is left to the caller for NEB-scale training sets.
 TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack)
 {
     ASSERT_TRUE(gpr::usesClassicJointEnergyForcePrior(GPModelProfile::CHEMGP));
@@ -4386,8 +4387,8 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
 
     for (const GPModelProfile profile :
          {GPModelProfile::GPRD_ZBL, GPModelProfile::CHEMGP}) {
-        // Re-arm knobs: classic preserves solver/objective from the caller
-        // while clearing local / RFF / PC overlays and restoring the prior.
+        // Re-arm knobs: classic forces NLML/SCG and clears local/RFF/PC overlays
+        // while keeping HS-SVD dual factor if the caller enabled it.
         this->setHssvdBackend(true);
         this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
         this->setHssvdLocalActiveSetSize(12);
@@ -4398,7 +4399,7 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
         EXPECT_EQ(sexpat.getModelProfile(), profile);
         EXPECT_TRUE(this->getHssvdBackend());
         EXPECT_EQ(this->getHyperparameterObjectiveMode(),
-                  HyperparameterObjectiveMode::LOO);
+                  HyperparameterObjectiveMode::NLML);
         EXPECT_EQ(this->getHssvdLocalActiveSetSize(), 0);
         EXPECT_EQ(this->getHssvdLocalPosteriorActiveSetSize(), 0);
         EXPECT_EQ(this->getHyperparameterOptimizationMode(),
