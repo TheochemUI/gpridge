@@ -2048,7 +2048,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1);
-    EXPECT_TRUE(force_uncertain.ci_active);
+    EXPECT_FALSE(force_uncertain.ci_active);
     EXPECT_EQ(force_uncertain.ci_idx, 2);
 
     const auto certified_triplet =
@@ -2092,7 +2092,7 @@ TEST(GPNEBTest, OieClimbingActivationRequiresBandForceAndOracleSupport)
         /*band_posterior_resolved=*/false));
 }
 
-TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
+TEST(GPNEBTest, OieResolvedSaddleActivatesBeforeBandForceConvergence)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -2120,7 +2120,8 @@ TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
             /*ci_candidate_variance=*/0.0, variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
 
-    EXPECT_FALSE(hard_residual.ci_active);
+    EXPECT_TRUE(hard_residual.ci_active);
+    EXPECT_EQ(hard_residual.ci_idx, 2);
 
     const auto relaxed = gpr::neb::detail::updateOieClimbingImageActivation(
         cfg, path, /*ci_active=*/false, /*outer=*/4,
