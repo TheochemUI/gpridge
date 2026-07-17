@@ -608,8 +608,12 @@ void GaussianProcessRegression::setHyperparameters(
     detail::requireJointTrainingObservation(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);
-    if (update_sexpat_cf_param || update_const_cf_param ||
-        update_sqrt_prior_param) {
+    const bool fixed_chart =
+        sexpat_cov_func != nullptr && sexpat_cov_func->usesManifoldChart();
+    const bool update_sexpat = update_sexpat_cf_param && !fixed_chart;
+    const bool update_constant = update_const_cf_param && !fixed_chart;
+    const bool update_sqrt_prior = update_sqrt_prior_param && !fixed_chart;
+    if (update_sexpat || update_constant || update_sqrt_prior) {
         invalidateObjectiveStationarityHessian();
     }
     configureZBLPriorMean(conf_info);
@@ -623,7 +627,8 @@ void GaussianProcessRegression::setHyperparameters(
     // toward 0 eV absolute and inflates the signal-variance seed to
     // mean(y^2) ~ E_abs^2.
     const bool needs_output_statistics = true;
-    const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
+    const bool needs_prior_scale_update =
+        sexpat_cov_func != nullptr && !fixed_chart;
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -678,14 +683,14 @@ void GaussianProcessRegression::setHyperparameters(
         y_scale_ = have_scale ? sigma_E : 1.0;
     }
 
-    if (update_const_cf_param) {
+    if (update_constant) {
         // Energy is mean-centred by the y_mean_ transform, so the GP models a
         // zero-mean residual; the constant-offset kernel contributes nothing.
         const_cov_fun->setConstSigma2(0.0);
     }
 
-    if (update_sexpat_cf_param) {
-        if (update_const_cf_param) {
+    if (update_sexpat) {
+        if (update_constant) {
             // Standardized output -> unit signal variance.
             sexpat_cov_func->setMagnSigma2(1.0);
         }
@@ -903,7 +908,7 @@ void GaussianProcessRegression::setHyperparameters(
         }
     }
 
-    if (update_sqrt_prior_param && std::isfinite(target_variance) &&
+    if (update_sqrt_prior && std::isfinite(target_variance) &&
         target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(target_variance);

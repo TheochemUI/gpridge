@@ -430,6 +430,11 @@ void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
 
 void AtomicDimer::optimizeGPRModel()
 {
+    if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
+        refreshGPRModelFixedTheta();
+        markGPRModelOptimizedForObservedData();
+        return;
+    }
     const auto start = std::chrono::steady_clock::now();
     gpr_model->optimize(all_obs);
     markGPRModelOptimizedForObservedData();
