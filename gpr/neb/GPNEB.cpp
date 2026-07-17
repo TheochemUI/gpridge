@@ -7361,7 +7361,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // refit fires only when the neighbourhood turns over.
             if (session) {
                 gpr::Coord geodesic_reference_path;
-                bool path_is_finite = path.numImages() > 0;
+                bool path_is_finite =
+                    config.use_geodesic_image_prior && path.numImages() > 0;
                 if (path_is_finite) {
                     const Eigen::Index dimensions =
                         path.image(0).positions.size();
