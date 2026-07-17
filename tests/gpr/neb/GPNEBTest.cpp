@@ -1426,7 +1426,7 @@ TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
     EXPECT_GT(model.surrogateRevision(), chart_revision);
 }
 
-TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
+TEST(GPNEBTest, ImageModelKeepsInitializedGeodesicPathFixed)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
     model.replaceNeighborhood(makeRows(3, 6), std::vector<int>{0, 1, 2});
@@ -1442,21 +1442,22 @@ TEST(GPNEBTest, ImageModelGeodesicPathRevisionInvalidatesMaterialization)
             makeTwoAtomGPConfig().positions.row(0);
         reference_path(row, 5) += 0.1 * static_cast<double>(row);
     }
-    model.setGeodesicReferencePath(reference_path);
+    model.initializeGeodesicReferencePath(reference_path);
     EXPECT_FALSE(model.materializedFor(theta, noise_floor));
     ASSERT_TRUE(model.hasGeodesicReferencePath());
     EXPECT_TRUE(model.geodesicReferencePath().isApprox(reference_path, 0.0));
     const std::uint64_t path_revision = model.surrogateRevision();
 
     model.recordMaterialized(theta, noise_floor);
-    model.setGeodesicReferencePath(reference_path);
+    model.initializeGeodesicReferencePath(reference_path);
     EXPECT_TRUE(model.materializedFor(theta, noise_floor));
     EXPECT_EQ(model.surrogateRevision(), path_revision);
 
     reference_path(2, 5) += 0.05;
-    model.setGeodesicReferencePath(reference_path);
-    EXPECT_FALSE(model.materializedFor(theta, noise_floor));
-    EXPECT_GT(model.surrogateRevision(), path_revision);
+    model.initializeGeodesicReferencePath(reference_path);
+    EXPECT_TRUE(model.materializedFor(theta, noise_floor));
+    EXPECT_EQ(model.surrogateRevision(), path_revision);
+    EXPECT_FALSE(model.geodesicReferencePath().isApprox(reference_path, 0.0));
 }
 
 TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
@@ -1538,7 +1539,8 @@ TEST(GPNEBTest, SessionImageRefitFitsSoftGeodesicJointPrior)
     session.gp.getSexpAtCovarianceFunction().setLengthScale(1.0);
     session.gp.updateModelWithFullData(session.training_obs);
 
-    ASSERT_TRUE(session.setImageGeodesicReferencePath(1, reference_path));
+    ASSERT_TRUE(
+        session.initializeImageGeodesicReferencePath(1, reference_path));
     session.refitImageGP(1);
 
     const auto* local = session.image_models[1].gp();
@@ -1646,7 +1648,7 @@ TEST(GPNEBTest, SessionKeepsInitializedSoftGeodesicReferenceFixed)
     for (int image = 1; image < 4; ++image) {
         ASSERT_TRUE(session.image_models[image].hasGeodesicReferencePath());
         ASSERT_TRUE(
-            session.setImageGeodesicReferencePath(image, moved_path));
+            session.initializeImageGeodesicReferencePath(image, moved_path));
         EXPECT_TRUE(session.image_models[image]
                         .geodesicReferencePath()
                         .isApprox(initial_path, 0.0));
