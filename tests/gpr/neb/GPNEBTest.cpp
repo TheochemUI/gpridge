@@ -2206,38 +2206,50 @@ TEST(GPNEBTest, OieClimbingActivationRequiresForcePosteriorAndOracleSupport)
     using gpr::neb::detail::oieClimbingImageActivationCertificate;
 
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/false,
         /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_TRUE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/true,
         /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/false,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/true,
+        /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
+        /*band_posterior_resolved=*/true));
+    EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/true,
         /*posterior_peak_confident=*/false,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/true,
         /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/false, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/true,
         /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/false,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
+        /*band_force_gate_ready=*/true,
         /*force_posterior_resolved=*/true,
         /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/false));
 }
 
-TEST(GPNEBTest, OieResolvedSaddleActivatesBeforeBandForceConvergence)
+TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -2262,15 +2274,19 @@ TEST(GPNEBTest, OieResolvedSaddleActivatesBeforeBandForceConvergence)
         gpr::neb::detail::updateOieClimbingImageActivation(
             cfg, path, /*ci_active=*/false,
             /*force_posterior_resolved=*/true, variance,
-            /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+            /*confidence_width=*/0.0, /*variance_ceiling=*/1.0,
+            /*certified_ci_idx=*/-1,
+            /*band_force_gate_ready=*/false);
 
-    EXPECT_TRUE(hard_residual.ci_active);
+    EXPECT_FALSE(hard_residual.ci_active);
     EXPECT_EQ(hard_residual.ci_idx, 2);
 
     const auto relaxed = gpr::neb::detail::updateOieClimbingImageActivation(
         cfg, path, /*ci_active=*/false,
         /*force_posterior_resolved=*/true, variance,
-        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0,
+        /*certified_ci_idx=*/-1,
+        /*band_force_gate_ready=*/true);
 
     EXPECT_TRUE(relaxed.ci_active);
     EXPECT_EQ(relaxed.ci_idx, 2);
