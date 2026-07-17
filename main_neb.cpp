@@ -1023,7 +1023,9 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
 // ---- HDF5 writer for the converged path -----------------------------
 
 #ifdef WITH_HDF5
-void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
+void writePathH5(
+    const std::string& path, const gpr::neb::GPNEBResult& result,
+    const gpr::neb::OCINEBOracleCallSummary& oracle_summary)
 {
     gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
     if (!result.path) return;
@@ -1042,22 +1044,23 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     }
     const double barrier = result.barrier_energy;
     const double barrier_reverse = result.reverse_barrier_energy;
-    const double n_outer = static_cast<double>(result.outer_iterations);
-    const double n_oracle = static_cast<double>(result.oracle_calls);
+    const double n_outer =
+        static_cast<double>(oracle_summary.outer_iterations);
+    const double n_oracle = static_cast<double>(oracle_summary.total);
     const double n_oracle_endpts =
-        static_cast<double>(result.oracle_calls_endpoints);
+        static_cast<double>(oracle_summary.endpoints);
     const double n_oracle_init =
-        static_cast<double>(result.oracle_calls_initial);
+        static_cast<double>(oracle_summary.initial);
     const double n_oracle_outer =
-        static_cast<double>(result.oracle_calls_outer);
+        static_cast<double>(oracle_summary.outer);
     const double n_oracle_val =
-        static_cast<double>(result.oracle_calls_validation);
+        static_cast<double>(oracle_summary.validation);
     const double n_oracle_to_conv =
-        static_cast<double>(result.oracle_calls_to_convergence());
+        static_cast<double>(oracle_summary.to_convergence);
     const double n_gp_refits =
-        static_cast<double>(result.hyperparameter_refits);
+        static_cast<double>(oracle_summary.hyperparameter_refits);
     const double n_fixed_theta =
-        static_cast<double>(result.fixed_theta_refreshes);
+        static_cast<double>(oracle_summary.fixed_theta_refreshes);
     const double conv = result.converged ? 1.0 : 0.0;
     const double conv_status =
         static_cast<double>(static_cast<int>(result.convergence_status));
@@ -2001,7 +2004,9 @@ int main(int argc, char** argv)
             }
         }
     };
+    gpr::neb::OCINEBOracleCallLedger oracle_call_ledger;
     auto oci = run_oci_session();
+    oracle_call_ledger.record(oci);
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
         double last_attempt_s = std::chrono::duration<double>(
@@ -2028,6 +2033,7 @@ int main(int argc, char** argv)
                     std::chrono::steady_clock::now() - t_start)
                     .count();
             oci = run_oci_session();
+            oracle_call_ledger.record(oci);
             last_attempt_s = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - attempt_t0)
                                  .count();
@@ -2051,11 +2057,9 @@ int main(int argc, char** argv)
     // convergence PES validation pass, which only exists so the
     // reported barrier matches a classical-NEB number on the same
     // fixture (GP-predicted barriers drift by O(GP fit error)).
-    const int oracle_to_conv =
-        oracle_session_transition_calls +
-        result.oracle_calls_to_convergence() + oci.dimer_oracle_calls;
-    const int total_oracle = oracle_session_transition_calls +
-                             result.oracle_calls + oci.dimer_oracle_calls;
+    const auto oracle_summary = oracle_call_ledger.reconcile(oracle_calls);
+    const int oracle_to_conv = oracle_summary.to_convergence;
+    const int total_oracle = oracle_summary.total;
     const bool overall_converged =
         oci.dimer_ran ? oci.dimer_converged : result.converged;
     const bool neb_model_noise_converged =
@@ -2079,27 +2083,30 @@ int main(int argc, char** argv)
                   << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
-        std::cout << "Outer relaxation iteration: " << result.outer_iterations
-                  << "\n";
+        std::cout << "Outer relaxation iterations: "
+                  << oracle_summary.outer_iterations << " across "
+                  << oracle_summary.attempts << " attempt(s)\n";
         std::cout << "Oracle calls (to convergence): " << oracle_to_conv
-                  << "  (endpoints=" << result.oracle_calls_endpoints
-                  << ", initial=" << result.oracle_calls_initial
-                  << ", outer=" << result.oracle_calls_outer
-                  << ", dimer=" << oci.dimer_oracle_calls
-                  << ", transition=" << oracle_session_transition_calls
+                  << "  (endpoints=" << oracle_summary.endpoints
+                  << ", initial=" << oracle_summary.initial
+                  << ", outer=" << oracle_summary.outer
+                  << ", dimer=" << oracle_summary.dimer
+                  << ", transition=" << oracle_summary.transition
                   << ")\n";
         std::cout << "Oracle calls (with validation): " << total_oracle
-                  << "  (validation=" << result.oracle_calls_validation
+                  << "  (validation=" << oracle_summary.validation
                   << ")\n";
         std::cout << "GP hyperparameter refits: "
-                  << result.hyperparameter_refits
+                  << oracle_summary.hyperparameter_refits
                   << "  (fixed-theta posterior refreshes="
-                  << result.fixed_theta_refreshes << ")\n";
+                  << oracle_summary.fixed_theta_refreshes << ")\n";
         // Back-compat one-liner for downstream parsers.
         std::cout << "Oracle calls: " << total_oracle
-                  << "  (neb=" << result.oracle_calls
-                  << ", dimer=" << oci.dimer_oracle_calls
-                  << ", transition=" << oracle_session_transition_calls
+                  << "  (neb="
+                  << oracle_summary.endpoints + oracle_summary.initial +
+                         oracle_summary.outer + oracle_summary.validation
+                  << ", dimer=" << oracle_summary.dimer
+                  << ", transition=" << oracle_summary.transition
                   << ")\n";
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
                   << "  (forward: E_saddle - E_reactant)\n";
@@ -2119,7 +2126,7 @@ int main(int argc, char** argv)
     // Other MPI ranks wait below before finalizing MPI.
 #ifdef WITH_HDF5
     if (writer_rank == 0) {
-        writePathH5(cli.output, result);
+        writePathH5(cli.output, result, oracle_summary);
         std::cout << "Path written to: " << cli.output << "\n";
     }
 #else
