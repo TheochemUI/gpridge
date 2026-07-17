@@ -15,6 +15,7 @@
 
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/BlockOwnership.h"
+#include <stdexcept>
 #include <type_traits>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -333,6 +334,21 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     CovFunc& cov_func, const Eigen::VectorXd& weights, Eigen::VectorXd& output,
     bool do_reduce) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        EigenMatrix joint_covariance;
+        if (assembleManifoldJointCrossCovariance(
+                x1, x2, ind_Ddim, ind_Ddim2, cov_func,
+                joint_covariance)) {
+            if (weights.size() != joint_covariance.rows()) {
+                throw std::invalid_argument(
+                    "manifold covariance weights do not match joint rows");
+            }
+            output.noalias() = joint_covariance.transpose() * weights;
+            return;
+        }
+    }
+
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1, dims2;
