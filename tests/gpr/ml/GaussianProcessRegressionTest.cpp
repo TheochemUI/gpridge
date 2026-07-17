@@ -2951,6 +2951,67 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(state.cached_L_owned_by(&other));
     EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
 
+    this->claimActiveTrainingCholeskyFactor();
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+    EXPECT_TRUE(state.cached_L_owned_by(&other));
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       MapVarianceReturnsPriorWithoutOwnedTrainingFactor)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(observation);
+    this->claimActiveTrainingCholeskyFactor();
+
+    gpr::Observation query;
+    query.R = observation.R.topRows(1);
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    gpr::EigenMatrix query_covariance;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        query.R, query_rows, query_indices);
+    this->evaluateTrainingCovarianceMatrix(
+        query_rows, query_indices, query_covariance);
+    const Eigen::VectorXd prior_variance = query_covariance.diagonal();
+
+    gpr::Observation other_observation = observation;
+    other_observation.R.array() += 0.25;
+    ExposedRegression other;
+    configureLikelihoodNoiseFloorModel(
+        other, other_observation, conf_info, false, 0.1, 0.05);
+    other.setHssvdBackend(false);
+    other.updateModelWithFullData(other_observation);
+    other.claimActiveTrainingCholeskyFactor();
+
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+
+    this->calculateVariance(query);
+
+    ASSERT_EQ(query.E.size(), 1);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), query.R.cols());
+    EXPECT_NEAR(query.E(0, 0), prior_variance(0), 1.0e-12);
+    for (Eigen::Index dimension = 0; dimension < query.G.cols();
+         ++dimension) {
+        EXPECT_NEAR(query.G(0, dimension),
+                    prior_variance(dimension + 1), 1.0e-12);
+    }
+
     state.invalidate_L();
     state.invalidate_inv();
     state.configure(0, 0);
