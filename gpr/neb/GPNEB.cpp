@@ -1650,18 +1650,13 @@ bool shouldPreferLatestOieClimbRestart(bool ci_active,
 
 OieRelaxationRestartSource selectOieRelaxationRestartSource(
     bool frozen_sweep, bool use_best_climb, bool use_best_path,
-    bool use_latest_climb, bool use_latest_equal, bool have_best_path,
-    bool have_measured_anchor)
+    bool use_latest_climb, bool use_latest_equal)
 {
     if (frozen_sweep) return OieRelaxationRestartSource::CurrentPath;
     if (use_best_climb) return OieRelaxationRestartSource::BestClimb;
     if (use_best_path) return OieRelaxationRestartSource::BestPath;
     if (use_latest_climb) return OieRelaxationRestartSource::LatestClimb;
     if (use_latest_equal) return OieRelaxationRestartSource::LatestEqual;
-    if (have_best_path) return OieRelaxationRestartSource::BestPath;
-    if (have_measured_anchor) {
-        return OieRelaxationRestartSource::MeasuredAnchor;
-    }
     return OieRelaxationRestartSource::CurrentPath;
 }
 
@@ -6722,17 +6717,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         const std::vector<Eigen::VectorXd> initial_relaxation_positions =
             snapshotPathPositions();
-        // Best-path restart (CatLearn ML-NEB analog,
-        // activelearning/activelearning.py:initiate_structure +
-        // check_fmax). The outer-loop-top restore relaxes from
-        // best_path_positions every outer: the lowest whole-band-max-force
-        // band seen so far. Seeded to the initial interpolation so outer 0
-        // relaxes from the initial path. Protects against the L-BFGS band
-        // falling into a fictitious low-force GP basin (one image wandering
-        // into an extrapolation region) and carrying that diverged geometry
-        // into the next outer, where it compounds (observed: 01_hcn
-        // 18-image blew to bar=552 eV, 36-image to a 6.5e4 eV/A oracle
-        // force).
+        // Best-path recovery is available only through its explicit
+        // force-merit gate. The live trust-accepted band otherwise carries
+        // across outer iterations.
         std::vector<Eigen::VectorXd> best_path_positions =
             initial_relaxation_positions;
         std::vector<Eigen::VectorXd> latest_equal_positions =
@@ -6974,25 +6961,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     pending_band_action.clear();
                     pending_band_action_acquisition.clear();
                 }
-                // Relax from the best (lowest whole-band max-force) band found
-                // so far each outer -- CatLearn ML-NEB best-path restart
-                // (activelearning.py check_fmax). best_path_positions is seeded
-                // to the initial interpolation, so outer 0 relaxes from the
-                // initial path; thereafter it is the lowest
-                // whole-band-max-force geometry seen. Pre-CI this is the
-                // improving MEP. Post-CI the climbing-image force inversion
-                // raises the band force, so no climb band beats the MEP: the
-                // anchor stays at the MEP and the CI re-climbs from it each
-                // outer on the GP refined by that outer's oracle call. This is
-                // what makes the method image-count independent -- a diverged
-                // inner relaxation (one image wandering into a GP-extrapolation
-                // region, observed blowing 18-image 01_hcn to bar=552 eV and
-                // 36-image to a 6.5e4 eV/A oracle force) is discarded rather
-                // than carried into the next outer's starting geometry, where
-                // it would compound. The L-BFGS history is reset below
-                // regardless, so curvature pairs never carry across the
-                // restart.
-                //
+                // Carry the live trust-accepted band by default. Explicit
+                // certified climb and force-merit recovery states may replace
+                // it; the interpolation seed is not recovery evidence.
                 const bool surrogate_restart_allowed =
                     !measured_reparam_restart_protected &&
                     !pending_band_action.active();
@@ -7034,10 +7005,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         : detail::selectOieRelaxationRestartSource(
                               frozen_sweep, use_best_climb_restart,
                               use_best_restart, use_latest_climb,
-                              use_latest_equal,
-                              surrogate_restart_allowed &&
-                                  !best_path_positions.empty(),
-                              !anchor_positions.empty());
+                              use_latest_equal);
                 switch (restart_source) {
                     case detail::OieRelaxationRestartSource::BestClimb:
                         restorePathPositions(best_climb_positions);
@@ -7050,11 +7018,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         break;
                     case detail::OieRelaxationRestartSource::LatestEqual:
                         restorePathPositions(latest_equal_positions);
-                        break;
-                    case detail::OieRelaxationRestartSource::MeasuredAnchor:
-                        (void)detail::restoreOiePathPositions(
-                            path, anchor_positions,
-                            /*preserve_climbing_marker=*/false);
                         break;
                     case detail::OieRelaxationRestartSource::CurrentPath:
                         break;
