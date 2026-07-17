@@ -1663,6 +1663,15 @@ private:
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
+    [[nodiscard]] bool assembleManifoldJointCovariance(
+        const EigenMatrix& x, const Eigen::VectorXd& indices,
+        SexpatCF& covariance, EigenMatrix& result) const;
+    [[nodiscard]] bool assembleManifoldJointCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        const Eigen::VectorXd& left_indices,
+        const Eigen::VectorXd& right_indices, SexpatCF& covariance,
+        EigenMatrix& result) const;
+
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);

@@ -546,6 +546,14 @@ public:
     {
         return static_cast<bool>(manifold_chart_);
     }
+    [[nodiscard]] Eigen::Index manifoldDimensions() const noexcept
+    {
+        return manifold_chart_ ? manifold_chart_->anchor().size() : 0;
+    }
+    [[nodiscard]] FieldMatrixd manifoldJointEnergyGradientCovariance(
+        const Coord& positions) const;
+    [[nodiscard]] FieldMatrixd manifoldJointEnergyGradientCrossCovariance(
+        const Coord& left_positions, const Coord& right_positions) const;
     void resetManifoldGeometryRowsEvaluatedForTesting() const noexcept
     {
         manifold_geometry_rows_evaluated_for_testing_ = 0;
