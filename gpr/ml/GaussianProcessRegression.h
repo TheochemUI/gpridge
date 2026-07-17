@@ -1420,6 +1420,13 @@ public:
         std::shared_ptr<const geometry::InternalCoordinateChart> chart,
         double length_scale);
 
+    /// Fit the nonnegative amplitude of an additive geodesic heat covariance
+    /// against the current noisy atomistic GP by exact joint energy-gradient
+    /// marginal likelihood, then materialize the resulting posterior. A zero
+    /// optimum preserves the atomistic model exactly.
+    [[nodiscard]] double fitGeodesicHeatPrior(
+        const Coord& reference_path, const Observation& training_data);
+
     /// Match one isotropic intrinsic length to the fitted global kernel's
     /// mean force variance in a nonredundant molecular tangent space. Returns
     /// no value when the chart or projected force metric is not positive and
@@ -2511,6 +2518,7 @@ private:
                                   const Eigen::VectorXd& y,
                                   const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
+    void configureExactCompositeKernel();
     [[nodiscard]] bool assembleHssvdDualTrainingKernel(
         const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
         EigenMatrix& kernel) const;
