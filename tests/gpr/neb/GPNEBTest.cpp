@@ -16,6 +16,9 @@
 
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../../gpr/linalg/DistributedState.h"
+#endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
@@ -1831,6 +1834,60 @@ TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
     EXPECT_EQ(image1_gp->hssvdFullFactorizationsForTesting(), 0U);
     EXPECT_EQ(image2_gp->hssvdFullFactorizationsForTesting(), 0U);
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.gp.setHssvdBackend(false);
+    for (auto& model: session.image_models) {
+        ASSERT_NE(model.gp(), nullptr);
+        model.gp()->setHssvdBackend(false);
+    }
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(2) += 0.04 * static_cast<double>(row + 1);
+        positions(5) -= 0.03 * static_cast<double>(row + 1);
+        const Eigen::VectorXd gradient = 0.1 * positions;
+        session.appendObservation(1, positions,
+                                  0.05 * positions.squaredNorm(), gradient);
+    }
+
+    session.refitGP(true);
+    session.refitImageGP(1);
+    auto* local_gp = session.image_models[1].gp();
+    ASSERT_NE(local_gp, nullptr);
+    const auto& local_observations =
+        session.image_models[1].observations();
+    const Eigen::Index training_rows =
+        local_observations.R.rows() * (local_observations.R.cols() + 1);
+    ASSERT_TRUE(local_gp->hasTrainingCholeskyFactor(training_rows));
+
+    state.invalidate_L();
+    ASSERT_FALSE(local_gp->hasTrainingCholeskyFactor(training_rows));
+    local_gp->resetFullDataRebuildCountersForTesting();
+    {
+        auto lease = session.acquireImageModel(1);
+        EXPECT_TRUE(lease.gp().hasTrainingCholeskyFactor(training_rows));
+    }
+    EXPECT_EQ(local_gp->fullDataRebuildsForTesting(), 1U);
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
+#endif
 
 TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
 {
