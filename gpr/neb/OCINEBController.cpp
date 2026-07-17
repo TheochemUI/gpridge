@@ -1670,7 +1670,8 @@ namespace detail {
 /// burst-level convergence tolerance and iteration budget.
 gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           const OCINEBConfig& oci_config,
-                                          gpr::AtomsConfiguration& tmp)
+                                          gpr::AtomsConfiguration& tmp,
+                                          bool use_analytic_hssvd)
 {
     gpr::InputParameters parameters;
     if (neb_config.gp_setup) {
@@ -1705,7 +1706,7 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
-    if (shouldUseHssvdAnalyticDimerCurvature(neb_config)) {
+    if (use_analytic_hssvd) {
         parameters.initrot_nogp.value = 1;
         parameters.num_iter_initrot.value = 0;
         parameters.num_iter_rot_gp.value = 0;
@@ -1714,6 +1715,15 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
         parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
     }
     return parameters;
+}
+
+gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
+                                          const OCINEBConfig& oci_config,
+                                          gpr::AtomsConfiguration& tmp)
+{
+    return buildDimerParameters(
+        neb_config, oci_config, tmp,
+        shouldUseHssvdAnalyticDimerCurvature(neb_config));
 }
 
 MmfPosteriorActionFingerprint probeMmfPosteriorAction(
@@ -1741,15 +1751,17 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     gpr::Coord orientation = flatToCoord1xD(initial_mode.normalized());
 
     gpr::AtomsConfiguration parameter_atoms;
-    gpr::InputParameters parameters =
-        buildDimerParameters(neb_config, oci_config, parameter_atoms);
+    const bool use_analytic_hssvd =
+        shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+        model.gp().hasReusableHssvdPosterior();
+    gpr::InputParameters parameters = buildDimerParameters(
+        neb_config, oci_config, parameter_atoms, use_analytic_hssvd);
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, model.observations(), middle_point,
                      orientation, session.atoms_config);
-    dimer.setUseHssvdAnalyticCurvature(
-        shouldUseHssvdAnalyticDimerCurvature(neb_config));
+    dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
     dimer.setHssvdModeSelectionPolicy(
         atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
     dimer.setAlignmentAbortTol(oci_config.alignment_cos_tol);
@@ -2753,8 +2765,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
         gpr::AtomsConfiguration tmp;
-        gpr::InputParameters parameters =
-            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        const bool use_analytic_hssvd =
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+            model.gp().hasReusableHssvdPosterior();
+        gpr::InputParameters parameters = detail::buildDimerParameters(
+            neb_config, cfg_, tmp, use_analytic_hssvd);
 
         // The lease owns the attached GP handle for the full dimer
         // execution. AtomicDimer may refit theta against its burst
@@ -2763,8 +2778,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         dimer.attachExternalGP(&model.gp());
         dimer.initialize(parameters, init_observations, middle_point,
                          init_orient_coord, session.atoms_config);
-        dimer.setUseHssvdAnalyticCurvature(
-            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
         dimer.setHssvdModeSelectionPolicy(
             atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
         ++mmf_bursts_fired_;
