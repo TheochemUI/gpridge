@@ -60,7 +60,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
 {
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
-        if (assembleManifoldJointCovariance(x, ind_Ddim, cov_func, Ktemp)) {
+        if (assembleCompositeJointCovariance(x, ind_Ddim, cov_func, Ktemp)) {
             return;
         }
     }
@@ -202,7 +202,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 {
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
-        if (assembleManifoldJointCrossCovariance(
+        if (assembleCompositeJointCrossCovariance(
                 x1, x2, ind_Ddim, ind_Ddim2, cov_func, Ktemp)) {
             return;
         }
@@ -337,7 +337,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
                                SexpatCF>::value) {
         EigenMatrix joint_covariance;
-        if (assembleManifoldJointCrossCovariance(
+        if (assembleCompositeJointCrossCovariance(
                 x1, x2, ind_Ddim, ind_Ddim2, cov_func,
                 joint_covariance)) {
             if (weights.size() != joint_covariance.rows()) {

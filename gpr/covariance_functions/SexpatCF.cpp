@@ -395,6 +395,27 @@ void SexpatCF::clearGeodesicHeatKernel() noexcept
     clearDistanceCache();
 }
 
+FieldMatrixd SexpatCF::geodesicHeatJointEnergyGradientCovariance(
+    const Coord& positions) const
+{
+    if (!geodesic_heat_kernel_) {
+        throw std::logic_error(
+            "Sexpat geodesic heat covariance is not configured");
+    }
+    return geodesic_heat_kernel_->jointEnergyGradientCovariance(positions);
+}
+
+FieldMatrixd SexpatCF::geodesicHeatJointEnergyGradientCrossCovariance(
+    const Coord& left_positions, const Coord& right_positions) const
+{
+    if (!geodesic_heat_kernel_) {
+        throw std::logic_error(
+            "Sexpat geodesic heat covariance is not configured");
+    }
+    return geodesic_heat_kernel_->jointEnergyGradientCrossCovariance(
+        left_positions, right_positions);
+}
+
 FieldMatrixd SexpatCF::geodesicHeatCovarianceBlock(
     const Coord& x1, const Coord& x2, Eigen::Index left_channel,
     Eigen::Index right_channel) const

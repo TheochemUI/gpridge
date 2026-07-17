@@ -575,6 +575,15 @@ public:
     {
         return static_cast<bool>(geodesic_heat_kernel_);
     }
+    [[nodiscard]] Eigen::Index geodesicHeatDimensions() const noexcept
+    {
+        return geodesic_heat_kernel_ ? geodesic_heat_kernel_->dimensions() : 0;
+    }
+    [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCovariance(
+        const Coord& positions) const;
+    [[nodiscard]] FieldMatrixd
+    geodesicHeatJointEnergyGradientCrossCovariance(
+        const Coord& left_positions, const Coord& right_positions) const;
 
     inline void setConfInfo(const AtomsConfiguration& value);
     [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
