@@ -1543,6 +1543,12 @@ struct OieInnerProposalDecision {
     ProposalAcquisitionTarget acquisition;
 };
 
+/// The reference OIE policy relaxes on the joint energy-gradient GP, uses
+/// geometric support to stop inner motion, and samples posterior energy
+/// variance between relaxation bursts.
+[[nodiscard]] bool usesClassicOieRelaxation(
+    AcquisitionType acquisition) noexcept;
+
 /// Persistent geometry of one trust-certified whole-band action. The source
 /// remains the accepted band while joint oracle observations refine the fixed
 /// trial. A resolved trial is committed coherently instead of image by image.

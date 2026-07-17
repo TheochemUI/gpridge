@@ -3533,6 +3533,11 @@ OieInnerProposalDecision decideOieInnerProposal(
     return decision;
 }
 
+bool usesClassicOieRelaxation(AcquisitionType acquisition) noexcept
+{
+    return acquisition == AcquisitionType::MaxVariance;
+}
+
 bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
     bool candidate_applied, int current_band_acquisition_image,
@@ -7862,7 +7867,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pre_inner_readiness;
             Eigen::VectorXd pre_inner_variance_positions;
             int current_band_acquisition_image = -1;
-            if (!pending_fixed_point_acquisition &&
+            const bool classic_oie_relaxation =
+                detail::usesClassicOieRelaxation(config.acquisition);
+            if (!classic_oie_relaxation && !pending_fixed_point_acquisition &&
                 !pending_band_action.active() &&
                 fixed_point_applied_kind == FixedPointProposalKind::None &&
                 !adjacent_mep_trial_pending && !frozen_sweep &&
@@ -8409,7 +8416,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return certifiedOuterTrustStep(accepted_positions,
                                                            proposal_positions);
                         });
-                if (certified && !drift_break) {
+                if (certified && !drift_break && !classic_oie_relaxation) {
                     const Eigen::VectorXd trial_positions =
                         band_objective.positions();
                     auto assessProposalReadiness = [&]() {
@@ -8842,7 +8849,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         fixedPointTpePreferredImage());
                 rejected_proposal_acquisition = pending_fixed_point_acquisition;
             }
-            const bool variance_exceeded = !joint_readiness.resolved();
+            const bool variance_exceeded =
+                classic_oie_relaxation
+                    ? detail::posteriorVarianceExceedsTolerance(
+                          max_chain_var, uncertainty_threshold)
+                    : !joint_readiness.resolved();
             {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
@@ -8871,6 +8882,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     !joint_readiness.resolved()) {
                     acquisition_score = joint_readiness.per_image_deficit;
                     max_var_idx = joint_readiness.acquisition_image;
+                } else if (config.acquisition ==
+                           AcquisitionType::MaxVariance) {
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const double score = detail::sanitizePosteriorVariance(
+                            per_image_var[i]);
+                        acquisition_score[i] = score;
+                        if (std::isfinite(score) && score > best_score) {
+                            best_score = score;
+                            max_var_idx = i;
+                        }
+                    }
                 } else if (config.acquisition == AcquisitionType::IMSPE) {
                     // Exact joint-observation IMSPE acquisition. One oracle
                     // call conditions every energy and Cartesian-gradient
