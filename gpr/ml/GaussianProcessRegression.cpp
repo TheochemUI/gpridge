@@ -575,12 +575,13 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     }
 
     // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
-    // density on raw targets; clear local/geodesic/RFF/PC overlays. Solver and
-    // objective stay with the caller (RunGuide LOO+HS-SVD).
-    // Keep the caller's LOO/NLML + HS-SVD choices (RunGuide LOO+HS-SVD is the
-    // historical winner for larger Baker cells). Only clear experimental
-    // overlays and force classic SCG MAP with raw targets + Sexpat prior.
+    // density on raw targets with dense-capable NLML/SCG. Clear experimental
+    // local/geodesic/RFF/PC overlays. Keep HS-SVD dual factor if the caller
+    // enabled it (NEB training sets grow past pure dense Cholesky). Forcing
+    // LOO under classic left Baker03 frozen (CI force 0.726 for 40+ outers);
+    // 01/02 force_pass evidence is under classic NLML.
     setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
+    setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
     setHssvdLocalActiveSetSize(0);
     setHssvdLocalPosteriorActiveSetSize(0);
     setDisableOutputNormalization(true);
