@@ -522,6 +522,7 @@ struct NebParams {
   # GPR_SCALEFREE_TRUST / GPR_SCALEFREE_TAU.
   scalefreeTrust @35 :Bool = false;      # --scalefree-trust
   scalefreeTau @36 :Float64 = 0.5;       # --scalefree-tau
+  geodesicImagePrior @37 :Bool = false;  # --gp-geodesic-image-prior
 
   # Sub-blocks.
   lbfgs @32 :NebLbfgs;                    # --neb-lbfgs-*
