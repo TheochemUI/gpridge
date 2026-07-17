@@ -189,13 +189,9 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
         result = covariance.manifoldJointEnergyGradientCovariance(positions);
         return true;
     }
-    if (covariance.usesGeodesicHeatKernel()) {
-        const Coord positions = extractJointPositions(
-            x, indices, covariance.geodesicHeatDimensions());
-        result =
-            covariance.geodesicHeatJointEnergyGradientCovariance(positions);
-        return true;
-    }
+    // The geodesic heat kernel is additive to SExpAt. Its ordinary block
+    // methods assemble K_sexpat + K_geodesic, so they remain the single source
+    // of truth for the complete joint covariance.
     return false;
 }
 
@@ -205,26 +201,14 @@ bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const Eigen::VectorXd& right_indices, SexpatCF& covariance,
     EigenMatrix& result) const
 {
-    Eigen::Index dimensions = 0;
-    if (covariance.usesManifoldChart()) {
-        dimensions = covariance.manifoldDimensions();
-    } else if (covariance.usesGeodesicHeatKernel()) {
-        dimensions = covariance.geodesicHeatDimensions();
-    } else {
-        return false;
-    }
+    if (!covariance.usesManifoldChart()) return false;
+    const Eigen::Index dimensions = covariance.manifoldDimensions();
     const Coord left_positions =
         extractJointPositions(left, left_indices, dimensions);
     const Coord right_positions =
         extractJointPositions(right, right_indices, dimensions);
-    if (covariance.usesManifoldChart()) {
-        result = covariance.manifoldJointEnergyGradientCrossCovariance(
-            left_positions, right_positions);
-    } else {
-        result =
-            covariance.geodesicHeatJointEnergyGradientCrossCovariance(
-                left_positions, right_positions);
-    }
+    result = covariance.manifoldJointEnergyGradientCrossCovariance(
+        left_positions, right_positions);
     return true;
 }
 
