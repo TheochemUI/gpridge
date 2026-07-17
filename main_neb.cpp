@@ -274,6 +274,8 @@ struct CliArgs {
     bool sidpp_geodesic = false;  // --sidpp-geodesic (inverse-
                                   // distance interp, Zhu-
                                   // Thompson-Martinez 2019)
+    bool use_geodesic_image_prior =
+        false;  // --gp-geodesic-image-prior
     bool use_geometric_spring = false;  // --geometric-spring
     gpr::neb::AcquisitionType acquisition =
         gpr::neb::AcquisitionType::TPE;              // --acquisition
@@ -578,6 +580,9 @@ CliArgs parseCli(int argc, char** argv)
             a.sidpp_alpha = std::atof(next("--sidpp-alpha"));
         else if (std::strcmp(argv[i], "--sidpp-geodesic") == 0)
             a.sidpp_geodesic = bopt(next("--sidpp-geodesic"));
+        else if (std::strcmp(argv[i], "--gp-geodesic-image-prior") == 0)
+            a.use_geodesic_image_prior =
+                bopt(next("--gp-geodesic-image-prior"));
         else if (std::strcmp(argv[i], "--geometric-spring") == 0)
             a.use_geometric_spring = bopt(next("--geometric-spring"));
         else if (std::strcmp(argv[i], "--acquisition") == 0) {
@@ -1742,6 +1747,7 @@ int main(int argc, char** argv)
     config.use_sidpp = cli.use_sidpp;
     config.sidpp_alpha = cli.sidpp_alpha;
     config.sidpp_geodesic = cli.sidpp_geodesic;
+    config.use_geodesic_image_prior = cli.use_geodesic_image_prior;
     config.use_geometric_spring = cli.use_geometric_spring;
     config.acquisition = cli.acquisition;
     config.use_three_phase_picker = cli.use_three_phase_picker;
