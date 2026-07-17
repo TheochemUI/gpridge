@@ -1458,6 +1458,14 @@ void GaussianProcessRegression::updateModelWithFullData(
     detail::requireJointTrainingObservation(
         full_observation,
         "GaussianProcessRegression::updateModelWithFullData");
+#ifdef GPR_LINALG_SCALAPACK
+    parked_training_cholesky_.clear();
+    auto& distributed_state = linalg::DistributedState::instance();
+    if (distributed_state.cached_L_owned_by(this)) {
+        distributed_state.invalidate_L();
+    }
+    training_cholesky_is_distributed_ = false;
+#endif
     ++full_data_rebuilds_for_testing_;
     aux::AuxiliaryFunctionality aux_func;
 

@@ -11,6 +11,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <mutex>
@@ -55,6 +56,24 @@ constexpr const char* distributed_backend_name(
 
 class DistributedState {
 public:
+    struct CholeskyFactorSnapshot {
+        std::vector<double> values;
+        std::array<int, 9> descriptor{};
+        int order = 0;
+
+        [[nodiscard]] bool valid() const noexcept
+        {
+            return order > 0 && !values.empty();
+        }
+
+        void clear() noexcept
+        {
+            values.clear();
+            descriptor.fill(0);
+            order = 0;
+        }
+    };
+
     static DistributedState& instance()
     {
         static DistributedState inst;
@@ -171,6 +190,7 @@ public:
             Cblacs_gridexit(ictxt_);
             ictxt_ = -1;
             has_L_ = false;
+            L_owner_ = nullptr;
             has_inv_ = false;
             L_cache_.clear();
             Inv_cache_.clear();
@@ -667,7 +687,41 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
+        L_owner_ = nullptr;
         has_inv_ = false;
+    }
+
+    void claim_cached_L(const void* owner) noexcept
+    {
+        if (has_L_) L_owner_ = owner;
+    }
+
+    [[nodiscard]] bool cached_L_owned_by(const void* owner) const noexcept
+    {
+        return has_L_ && owner != nullptr && L_owner_ == owner;
+    }
+
+    [[nodiscard]] CholeskyFactorSnapshot take_cached_L(const void* owner)
+    {
+        CholeskyFactorSnapshot snapshot;
+        if (!cached_L_owned_by(owner)) return snapshot;
+        snapshot.values = std::move(L_cache_);
+        std::copy_n(L_desc_, 9, snapshot.descriptor.begin());
+        snapshot.order = L_n_;
+        has_L_ = false;
+        L_owner_ = nullptr;
+        L_n_ = 0;
+        has_inv_ = false;
+        return snapshot;
+    }
+
+    bool restore_cached_L(CholeskyFactorSnapshot snapshot, const void* owner)
+    {
+        if (!snapshot.valid() || owner == nullptr) return false;
+        cache_L(std::move(snapshot.values), snapshot.descriptor.data(),
+                snapshot.order);
+        L_owner_ = owner;
+        return true;
     }
 
     bool has_cached_L() const
@@ -694,6 +748,7 @@ public:
     {
         has_L_ = false;
         has_L_lin_ = false;
+        L_owner_ = nullptr;
     }
 
     // Linear-context (1 x nprocs) cached L for deterministic solves.
@@ -882,6 +937,7 @@ private:
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
+    const void* L_owner_ = nullptr;
 
     std::vector<double> Inv_cache_;
     int Inv_desc_[9] = {};

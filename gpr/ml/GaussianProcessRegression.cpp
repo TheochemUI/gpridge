@@ -123,9 +123,12 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& distributed_state = linalg::DistributedState::instance();
-    distributed_state.invalidate_L();
+    if (distributed_state.cached_L_owned_by(this)) {
+        distributed_state.invalidate_L();
+    }
     distributed_state.invalidate_inv();
     training_cholesky_is_distributed_ = false;
+    parked_training_cholesky_.clear();
 #endif
 }
 
