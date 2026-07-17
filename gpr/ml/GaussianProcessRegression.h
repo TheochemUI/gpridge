@@ -21,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1418,6 +1419,13 @@ public:
     void setInternalCoordinateChart(
         std::shared_ptr<const geometry::InternalCoordinateChart> chart,
         double length_scale);
+
+    /// Match one isotropic intrinsic length to the fitted global kernel's
+    /// mean force variance in a nonredundant molecular tangent space. Returns
+    /// no value when the chart or projected force metric is not positive and
+    /// finite.
+    [[nodiscard]] std::optional<double> inferInternalCoordinateLengthScale(
+        const geometry::InternalCoordinateChart& chart) const;
 
     /// Live physical output-noise variance of the fitted model (the value the
     /// resolution-limit admission threshold and RFF path consume).

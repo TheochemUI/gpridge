@@ -1134,6 +1134,52 @@ void GaussianProcessRegression::setInternalCoordinateChart(
     laplace_posterior_.reset();
 }
 
+std::optional<double>
+GaussianProcessRegression::inferInternalCoordinateLengthScale(
+    const geometry::InternalCoordinateChart& chart) const
+{
+    if (!sexpat_cov_func || !chart.valid()) return std::nullopt;
+    const Eigen::Index dimensions = chart.anchor().size();
+    const Eigen::Index rank = chart.rank();
+    if (dimensions <= 0 || rank <= 0 ||
+        chart.tangentBasis().rows() != dimensions) {
+        return std::nullopt;
+    }
+
+    EigenMatrix positions(1, dimensions);
+    positions.row(0) = chart.anchor().transpose();
+    EigenMatrix observation_rows;
+    Eigen::VectorXd observation_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, observation_rows, observation_indices);
+    EigenMatrix prior;
+    evaluateCovarianceMatrix(observation_rows, observation_rows,
+                             observation_indices, observation_indices, prior,
+                             /*serial_per_rank=*/true);
+    if (prior.rows() != dimensions + 1 ||
+        prior.cols() != dimensions + 1 || !prior.allFinite()) {
+        return std::nullopt;
+    }
+
+    const EigenMatrix force_covariance =
+        prior.block(1, 1, dimensions, dimensions);
+    const EigenMatrix tangent_covariance =
+        chart.tangentBasis().transpose() * force_covariance *
+        chart.tangentBasis();
+    const double tangent_trace = tangent_covariance.trace();
+    const double signal_variance = sexpat_cov_func->getMagnSigma2();
+    if (!(tangent_trace > 0.0) || !std::isfinite(tangent_trace) ||
+        !(signal_variance > 0.0) || !std::isfinite(signal_variance)) {
+        return std::nullopt;
+    }
+    const double length_squared =
+        signal_variance * static_cast<double>(rank) / tangent_trace;
+    if (!(length_squared > 0.0) || !std::isfinite(length_squared)) {
+        return std::nullopt;
+    }
+    return std::sqrt(length_squared);
+}
+
 double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
