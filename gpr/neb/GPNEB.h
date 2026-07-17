@@ -258,8 +258,9 @@ struct GPNEBConfig {
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
     // CI activation controls. Standard true-force NEB follows eOn's
-    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE uses
-    // the same threshold shape with a current whole-band force certificate.
+    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE instead
+    // activates from its joint force-posterior and current oracle saddle
+    // certificates.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
@@ -268,9 +269,9 @@ struct GPNEBConfig {
     // Uncertainty-convergence threshold as a fraction of the GP signal
     // variance. The effective variance cap is unc_convergence * magnSigma2
     // when the fitted signal variance is available, and this raw value for
-    // model-free helper calls. CI activation uses the true-force baseline
-    // predicate, while CI-candidate variance can request an oracle before
-    // activation.
+    // model-free helper calls. GP-OIE uses the corresponding force-posterior
+    // ceiling for CI activation, while CI-candidate variance can request an
+    // oracle before activation.
     double unc_convergence = 0.05;
 
     int n_atoms = 0;  // for IDPP
@@ -1846,7 +1847,7 @@ struct OieClimbingImageActivationState {
 };
 
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
-    bool force_gate_ready, bool posterior_peak_confident,
+    bool force_posterior_resolved, bool posterior_peak_confident,
     bool local_triplet_evaluated, bool saddle_exists,
     bool band_posterior_resolved) noexcept;
 
@@ -1860,8 +1861,8 @@ struct OieClimbingImageActivationState {
     bool require_true_handover_certificate = false, int protected_ci_idx = -1);
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
-    const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
-    double current_band_force, double f0, double ci_candidate_variance,
+    const GPNEBConfig& config, NEBPath& path, bool ci_active,
+    bool force_posterior_resolved,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     int certified_ci_idx = -1);

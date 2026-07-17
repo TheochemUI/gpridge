@@ -2006,9 +2006,8 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     ambiguous_variance[2] = 100.0;
     ambiguous_variance[3] = 100.0;
     const auto ambiguous = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/0,
-        /*current_band_force=*/0.4, /*f0=*/5.0,
-        /*ci_candidate_variance=*/ambiguous_variance[2], ambiguous_variance,
+        cfg, path, /*ci_active=*/false,
+        /*force_posterior_resolved=*/true, ambiguous_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
     EXPECT_FALSE(ambiguous.ci_active);
@@ -2019,9 +2018,8 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     confident_variance[2] = 0.04;
     confident_variance[3] = 0.04;
     const auto confident = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/0,
-        /*current_band_force=*/0.4, /*f0=*/5.0,
-        /*ci_candidate_variance=*/confident_variance[2], confident_variance,
+        cfg, path, /*ci_active=*/false,
+        /*force_posterior_resolved=*/true, confident_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
     EXPECT_FALSE(confident.ci_active);
@@ -2042,9 +2040,9 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     EXPECT_FALSE(force_readiness.force_resolved);
     const auto force_uncertain =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false, /*outer=*/0,
-            /*current_band_force=*/0.4, /*f0=*/5.0,
-            /*ci_candidate_variance=*/confident_variance[2], confident_variance,
+            cfg, path, /*ci_active=*/false,
+            /*force_posterior_resolved=*/force_readiness.force_resolved,
+            confident_variance,
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1);
@@ -2053,41 +2051,46 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
 
     const auto certified_triplet =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false, /*outer=*/0,
-            /*current_band_force=*/0.4, /*f0=*/5.0,
-            /*ci_candidate_variance=*/confident_variance[2], confident_variance,
+            cfg, path, /*ci_active=*/false,
+            /*force_posterior_resolved=*/true, confident_variance,
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0);
     EXPECT_TRUE(certified_triplet.ci_active);
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
-TEST(GPNEBTest, OieClimbingActivationRequiresBandForceAndOracleSupport)
+TEST(GPNEBTest, OieClimbingActivationRequiresForcePosteriorAndOracleSupport)
 {
     using gpr::neb::detail::oieClimbingImageActivationCertificate;
 
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/false, /*posterior_peak_confident=*/true,
+        /*force_posterior_resolved=*/false,
+        /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_TRUE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/true, /*posterior_peak_confident=*/false,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/false,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/false, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/false,
         /*band_posterior_resolved=*/true));
     EXPECT_FALSE(oieClimbingImageActivationCertificate(
-        /*force_gate_ready=*/true, /*posterior_peak_confident=*/true,
+        /*force_posterior_resolved=*/true,
+        /*posterior_peak_confident=*/true,
         /*local_triplet_evaluated=*/true, /*saddle_exists=*/true,
         /*band_posterior_resolved=*/false));
 }
@@ -2115,18 +2118,16 @@ TEST(GPNEBTest, OieResolvedSaddleActivatesBeforeBandForceConvergence)
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto hard_residual =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false, /*outer=*/3,
-            /*current_band_force=*/1.1, /*f0=*/5.0,
-            /*ci_candidate_variance=*/0.0, variance,
+            cfg, path, /*ci_active=*/false,
+            /*force_posterior_resolved=*/true, variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
 
     EXPECT_TRUE(hard_residual.ci_active);
     EXPECT_EQ(hard_residual.ci_idx, 2);
 
     const auto relaxed = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/4,
-        /*current_band_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.0, variance,
+        cfg, path, /*ci_active=*/false,
+        /*force_posterior_resolved=*/true, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
 
     EXPECT_TRUE(relaxed.ci_active);
@@ -2161,9 +2162,8 @@ TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
         config.acquisition = acquisition;
         const auto state =
             gpr::neb::detail::updateOieClimbingImageActivation(
-                config, path, /*ci_active=*/false, /*outer=*/0,
-                /*current_band_force=*/0.4, /*f0=*/5.0,
-                /*ci_candidate_variance=*/0.0, variance,
+                config, path, /*ci_active=*/false,
+                /*force_posterior_resolved=*/true, variance,
                 /*confidence_width=*/1.0,
                 /*variance_ceiling=*/1.0);
         EXPECT_FALSE(state.ci_active);
@@ -2204,9 +2204,8 @@ TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto endpoint_adjacent =
         gpr::neb::detail::updateOieClimbingImageActivation(
-            cfg, path, /*ci_active=*/false, /*outer=*/0,
-            /*current_band_force=*/0.4, /*f0=*/5.0,
-            /*ci_candidate_variance=*/0.0, variance,
+            cfg, path, /*ci_active=*/false,
+            /*force_posterior_resolved=*/true, variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
     EXPECT_FALSE(endpoint_adjacent.ci_active);
 
@@ -2214,9 +2213,8 @@ TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
     path.image(2).energy = 2.0;
     path.image(3).evaluated = true;
     const auto interior = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/0,
-        /*current_band_force=*/0.4, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.0, variance,
+        cfg, path, /*ci_active=*/false,
+        /*force_posterior_resolved=*/true, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
     EXPECT_TRUE(interior.ci_active);
     EXPECT_EQ(interior.ci_idx, 2);
@@ -2334,9 +2332,8 @@ TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
 
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
-        cfg, path, /*ci_active=*/false, /*outer=*/4,
-        /*current_band_force=*/0.5, /*f0=*/10.0,
-        /*ci_candidate_variance=*/0.0, variance,
+        cfg, path, /*ci_active=*/false,
+        /*force_posterior_resolved=*/true, variance,
         /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
 
     EXPECT_TRUE(state.ci_active);
@@ -6569,9 +6566,8 @@ TEST(GPNEBTest, OracleTransitionRestoresCertifiedFocalStencilBeforeRelaxation)
     path.image(1).energy = 20.0;
     std::vector<double> posterior_variance(path.numImages(), 0.01);
     const auto activation = gpr::neb::detail::updateOieClimbingImageActivation(
-        config, path, /*ci_active=*/true, /*outer=*/0,
-        /*current_band_force=*/1.0, /*f0=*/2.0,
-        /*ci_candidate_variance=*/posterior_variance[1], posterior_variance,
+        config, path, /*ci_active=*/true,
+        /*force_posterior_resolved=*/true, posterior_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0, /*certified_ci_idx=*/2);
     EXPECT_TRUE(activation.ci_active);
