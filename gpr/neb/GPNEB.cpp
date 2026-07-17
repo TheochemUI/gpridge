@@ -3801,7 +3801,10 @@ bool restoreObservedImagesAndRefreshForces(
 }
 
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
-                                             int candidate_idx)
+                                             int candidate_idx,
+                                             double force_tolerance =
+                                                 std::numeric_limits<
+                                                     double>::infinity())
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -3814,7 +3817,14 @@ bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
         !std::isfinite(right.energy)) {
         return false;
     }
-    return candidate.energy > left.energy && candidate.energy > right.energy &&
+    const double perpendicular_force =
+        ciPerpendicularForceResidual(path, candidate_idx);
+    const bool force_resolved =
+        !std::isfinite(force_tolerance) ||
+        (force_tolerance > 0.0 && std::isfinite(perpendicular_force) &&
+         perpendicular_force < force_tolerance);
+    return force_resolved && candidate.energy > left.energy &&
+           candidate.energy > right.energy &&
            isTruePesSaddleEnergyCandidate(
                candidate.energy, path.image(0).energy,
                path.image(path.numImages() - 1).energy);
@@ -9211,9 +9221,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<int>(image_observed_current.size()) &&
                 image_observed_current[static_cast<std::size_t>(
                     ci_candidate_idx)];
+            const double ci_handover_force_tolerance =
+                config.ci_activation_tol > 0.0 &&
+                        std::isfinite(config.ci_activation_tol)
+                    ? std::max(config.ci_activation_tol,
+                               detail::effectiveModelNoiseTolerance(config))
+                    : detail::effectiveModelNoiseTolerance(config);
             const bool ci_candidate_handover_certified =
                 detail::hasTrueClimbingImageHandoverCertificate(
-                    path, ci_candidate_idx);
+                    path, ci_candidate_idx, ci_handover_force_tolerance);
             const int recovery_candidate_certificate_image =
                 detail::selectOieRecoveryCandidateCertificateImage(
                     path.numImages(), fixed_image,
@@ -9440,6 +9456,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::isAcceptedDriftCurrentChainPriorityPending(
                         accepted_drift_priority_idx, path.numImages(),
                         image_evaluated, image_observed_current));
+            const bool classic_ci_current_row_required =
+                classic_oie_relaxation && valid_current_ci;
+            const int oracle_chain_priority_idx =
+                classic_ci_current_row_required ? ci_idx
+                                                : certificate_chain_priority_idx;
             const int local_recovery_image =
                 fixed_image_lease.model_growth_required
                     ? fixed_image
@@ -9470,13 +9491,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto local_oracle_decision =
                 oracle_target_planner.selectPriorityTarget(
                     planner_rejected_target, variance_exceeded,
-                    max_var_idx, certificate_chain_priority_idx,
+                    max_var_idx, oracle_chain_priority_idx,
                     detail::OieAcceptedDriftTarget{accepted_drift_priority_idx,
                                                    accepted_drift_kind},
                     ci_activation_needs_oracle ||
                         saddle_handoff_needs_ci_oracle ||
                         ci_candidate_handover_needs_oracle ||
-                        ci_convergence_needs_oracle,
+                        ci_convergence_needs_oracle ||
+                        classic_ci_current_row_required,
                     pending_band_action_acquisition);
             if (current_band_acquisition_image > 0) {
                 local_oracle_decision =
@@ -9740,7 +9762,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         << " ci_deficit=" << ci_certificate_deficit
                         << " chain_deficit="
                         << current_chain_certificate_deficit
-                        << " chain_priority="
+                        << " chain_priority=" << oracle_chain_priority_idx
+                        << " chain_certificate_image="
                         << current_chain_certificate.image_index
                         << " adjacent_mep_priority="
                         << (adjacent_mep_recovery_active
@@ -10331,7 +10354,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 : ci_marker_before_refit > 0 &&
                         ci_candidate_idx != ci_marker_before_refit &&
                         !detail::hasTrueClimbingImageHandoverCertificate(
-                            path, ci_candidate_idx)
+                            path, ci_candidate_idx,
+                            ci_handover_force_tolerance)
                     ? ci_marker_before_refit
                     : ci_candidate_idx;
             detail::refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -10647,6 +10671,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
             auto refreshAdjacentMepRecovery = [&]() {
+                if (classic_oie_relaxation &&
+                    config.climbing_image_converged_only) {
+                    adjacent_mep_recovery.clear();
+                    return false;
+                }
                 const int target = detail::selectOieAdjacentMepRecoveryTarget(
                     ci_active, fixed_image > 0, path, conv_ci_idx,
                     config.conv_tol, model_noise_tol);
