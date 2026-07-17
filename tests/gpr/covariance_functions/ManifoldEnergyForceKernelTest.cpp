@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Eigenvalues>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 
 namespace {
 
@@ -38,6 +40,54 @@ std::shared_ptr<const gpr::geometry::InternalCoordinateChart> makeChart()
         });
     return std::make_shared<InternalCoordinateChart>(internals,
                                                      anchorPositions());
+}
+
+gpr::AtomsConfiguration makeDiatomicConfiguration()
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atoms_mov.type.resize(1, 2);
+    configuration.atoms_mov.type.setZero();
+    configuration.atomicNrs.resize(1, 2);
+    configuration.atomicNrs.setConstant(1);
+    configuration.pairtype.resize(1, 1);
+    configuration.pairtype(0, 0) = 0;
+    configuration.n_pt = 1;
+    return configuration;
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeDiatomicChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
+}
+
+gpr::Observation makeDiatomicHarmonicObservations()
+{
+    constexpr double equilibrium = 1.0;
+    constexpr double spring = 4.0;
+    const std::array<double, 3> distances = {0.9, 1.0, 1.1};
+    gpr::Observation observation;
+    observation.R.resize(3, 6);
+    observation.E.resize(3, 1);
+    observation.G = Eigen::MatrixXd::Zero(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const double distance = distances[static_cast<std::size_t>(row)];
+        observation.R.row(row) << 0.0, 0.0, 0.0, distance, 0.0, 0.0;
+        const double displacement = distance - equilibrium;
+        observation.E(row, 0) = 0.5 * spring * displacement * displacement;
+        observation.G(row, 0) = -spring * displacement;
+        observation.G(row, 3) = spring * displacement;
+    }
+    return observation;
 }
 
 Eigen::MatrixXd queryPositions()
@@ -186,6 +236,54 @@ TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
     ASSERT_EQ(blocks.size(), 1u);
     EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 7),
                                    1.0e-13));
+}
+
+TEST(ManifoldEnergyForceKernelTest,
+     RegressionConditionsOnCompleteEnergyGradientRows)
+{
+    const gpr::AtomsConfiguration configuration = makeDiatomicConfiguration();
+    const gpr::Observation training = makeDiatomicHarmonicObservations();
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 1.0;
+    parameters.constSigma2.value = 0.0;
+    parameters.sigma2.value = 1.0e-10;
+    parameters.jitter_sigma2.value = 1.0e-12;
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, configuration, false, false, false);
+    model.setInternalCoordinateChart(makeDiatomicChart(), 0.2);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    model.getLikGaussian().setSigma2(1.0e-10);
+    model.setJitterSigma2(1.0e-12);
+    model.updateModelWithFullData(training);
+
+    EXPECT_TRUE(model.getSexpAtCovarianceFunction().usesManifoldChart());
+    EXPECT_FALSE(model.getHssvdBackend());
+    EXPECT_FALSE(model.getUseAlphaKPredictMean());
+    EXPECT_FALSE(model.getUseAlphaKLaplaceMean());
+    EXPECT_FALSE(model.getUseTrainingGeometryHandle());
+    EXPECT_EQ(model.getRFFFeaturesRequested(), 0);
+
+    gpr::Observation prediction;
+    prediction.R = training.R;
+    model.calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.rows(), training.E.rows());
+    ASSERT_EQ(prediction.G.rows(), training.G.rows());
+    EXPECT_TRUE(prediction.E.isApprox(training.E, 2.0e-6));
+    EXPECT_TRUE(prediction.G.isApprox(training.G, 2.0e-5));
+
+    Eigen::MatrixXd posterior;
+    model.calculateObservationPosteriorCovariance(training.R.middleRows(1, 1),
+                                                   posterior,
+                                                   /*allow_hssvd_local=*/false);
+    ASSERT_EQ(posterior.rows(), 7);
+    ASSERT_EQ(posterior.cols(), 7);
+    EXPECT_TRUE(posterior.allFinite());
+    EXPECT_LT(posterior(0, 0), 1.0e-8);
+    EXPECT_LT(posterior.diagonal().minCoeff(), 1.0e-8);
 }
 
 }  // namespace
