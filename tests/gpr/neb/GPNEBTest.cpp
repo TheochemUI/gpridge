@@ -14722,6 +14722,35 @@ TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
     EXPECT_TRUE(limited.isApprox(step * 0.2, 1e-12));
 }
 
+TEST(OCINEBControllerTest, OracleCallLedgerAggregatesWallRetries)
+{
+    gpr::neb::OCINEBResult first;
+    first.neb_result.oracle_calls_endpoints = 2;
+    first.neb_result.oracle_calls_outer = 43;
+    first.neb_result.oracle_calls = 45;
+
+    gpr::neb::OCINEBResult second;
+    second.neb_result.oracle_calls_outer = 17;
+    second.neb_result.oracle_calls_validation = 2;
+    second.neb_result.oracle_calls = 19;
+    second.dimer_oracle_calls = 3;
+
+    gpr::neb::OCINEBOracleCallLedger ledger;
+    ledger.record(first);
+    ledger.record(second);
+    const auto summary = ledger.reconcile(/*provider_calls=*/69);
+
+    EXPECT_EQ(summary.attempts, 2);
+    EXPECT_EQ(summary.endpoints, 2);
+    EXPECT_EQ(summary.initial, 0);
+    EXPECT_EQ(summary.outer, 60);
+    EXPECT_EQ(summary.validation, 2);
+    EXPECT_EQ(summary.dimer, 3);
+    EXPECT_EQ(summary.transition, 2);
+    EXPECT_EQ(summary.to_convergence, 67);
+    EXPECT_EQ(summary.total, 69);
+}
+
 // Cap fitted magnSigma2 by robust training energy variance so a runaway
 // amplitude cannot inflate inner_unc_relative * s2.
 // Training-energy MAD is the only amplitude ceiling: pure data scale.
