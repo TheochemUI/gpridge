@@ -1444,10 +1444,11 @@ struct ActiveLearningSession {
 
 private:
     // Full SCG every this many training-set appends under classic profiles.
-    // Cadence 5 left Baker03 best true force at 0.05137 (just over 0.05) with
-    // a stale theta during the final residual. Cadence 2 keeps the classic
-    // NLML fit fresher without returning to every-outer thrash (Baker05).
-    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 2;
+    // Cadence 2 still left soft residual fails (Baker02 F=0.05105, prior Baker03
+    // best 0.05137). Cadence 1 refits on every training growth under classic
+    // NLML; wall thrash on Baker05 was a separate overconfidence pathology
+    // addressed by keeping principled-nugget under classic profiles.
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 1;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
