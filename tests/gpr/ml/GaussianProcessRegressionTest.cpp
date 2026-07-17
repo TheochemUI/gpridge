@@ -4386,8 +4386,8 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
 
     for (const GPModelProfile profile :
          {GPModelProfile::GPRD_ZBL, GPModelProfile::CHEMGP}) {
-        // Re-arm HS-SVD so each classic apply preserves the caller's
-        // solver choice while still resetting LOO / local / RFF.
+        // Re-arm knobs: classic preserves solver/objective from the caller
+        // while clearing local / RFF / PC overlays and restoring the prior.
         this->setHssvdBackend(true);
         this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
         this->setHssvdLocalActiveSetSize(12);
@@ -4396,12 +4396,11 @@ TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack
 
         EXPECT_EQ(this->getModelProfile(), profile);
         EXPECT_EQ(sexpat.getModelProfile(), profile);
-        // HS-SVD may stay on (scalable factorisation of the classic kernel).
         EXPECT_TRUE(this->getHssvdBackend());
+        EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+                  HyperparameterObjectiveMode::LOO);
         EXPECT_EQ(this->getHssvdLocalActiveSetSize(), 0);
         EXPECT_EQ(this->getHssvdLocalPosteriorActiveSetSize(), 0);
-        EXPECT_EQ(this->getHyperparameterObjectiveMode(),
-                  HyperparameterObjectiveMode::NLML);
         EXPECT_EQ(this->getHyperparameterOptimizationMode(),
                   HyperparameterOptimizationMode::SCG);
         EXPECT_TRUE(this->getDisableOutputNormalization());
