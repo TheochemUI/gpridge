@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace funcmin {
@@ -371,6 +373,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
                 << "."
                 << "\n";
+    }
+    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+        std::fprintf(stderr,
+                     "[GPR_TRACE_SCG] iter=%lld max_iter=%d failed=%d "
+                     "exit=%u f=%.17g grad_inf=%.17g\n",
+                     static_cast<long long>(iter_counter),
+                     settings.common.max_iter, this->failedOptim ? 1 : 0,
+                     static_cast<unsigned>(exit_code), f_new,
+                     r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);
     }
 
     if (settings.common.report_level >= 1) log_man << "\n";
