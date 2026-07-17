@@ -13,6 +13,7 @@
 #ifndef GPR_SEXPAT_H_
 #define GPR_SEXPAT_H_
 
+#include <cstddef>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -545,6 +546,15 @@ public:
     {
         return static_cast<bool>(manifold_chart_);
     }
+    void resetManifoldGeometryRowsEvaluatedForTesting() const noexcept
+    {
+        manifold_geometry_rows_evaluated_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    manifoldGeometryRowsEvaluatedForTesting() const noexcept
+    {
+        return manifold_geometry_rows_evaluated_for_testing_;
+    }
 
     inline void setConfInfo(const AtomsConfiguration& value);
     [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
@@ -662,6 +672,7 @@ private:
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
+    mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
