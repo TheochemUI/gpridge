@@ -200,6 +200,7 @@ gpr_optim_sources = files(
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp',
+    'gpr/covariance_functions/GeodesicCovarianceEvidence.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
