@@ -4278,6 +4278,20 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
                         OieOracleSelectionArm::ActivationPriority);
     }
 
+    // A prediction-kernel boundary outranks the certificate arms: while an
+    // image sits outside kernel support the whole band is frozen, so a row
+    // anywhere else cannot change the geometry and the certificate those
+    // arms chase stays unreachable. Support at the blocking image is the
+    // only measurement that restores motion. Ordinary trust-boundary drift
+    // keeps its usual (lower) rank below -- there the band did move.
+    if (accepted_drift.kind ==
+            OieAcceptedDriftKind::PredictionKernelBoundary &&
+        isInterior(accepted_drift.image_index) &&
+        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
+        return decision(accepted_drift.image_index,
+                        OieOracleSelectionArm::PredictionKernelDrift);
+    }
+
     if (current_chain_required && isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx) &&
         clearsNoiseFloor(current_chain_priority_idx)) {
@@ -8778,6 +8792,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const bool kernel_stuck_stall =
                         drift_break && drift_diagnostic_kernel &&
                         accepted_inner_steps == 0 && !certified;
+                    // The blocked image owns the outer's acquisition. While
+                    // it sits outside kernel support the whole band is
+                    // frozen, so a row anywhere else cannot change the
+                    // geometry: only support at the blocking image restores
+                    // motion. Publishing it as the accepted-drift priority
+                    // gives it precedence over the certificate arms, whose
+                    // targets are unreachable until the band can move
+                    // again.
+                    if (kernel_stuck_stall &&
+                        kernel_support_break_image > 0 &&
+                        kernel_support_break_image < path.numImages() - 1) {
+                        accepted_drift_priority_idx =
+                            kernel_support_break_image;
+                        accepted_drift_kind =
+                            detail::OieAcceptedDriftKind::
+                                PredictionKernelBoundary;
+                    }
                     Eigen::VectorXd acquisition_positions =
                         kernel_stuck_stall ? accepted_positions
                         : use_rejected_certification_positions
