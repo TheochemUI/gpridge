@@ -358,6 +358,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_warm_start_max_iter = 3;       // --gp-warm-start-max-iter
+    double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
     std::string trust_metric = "emd";     // --trust-metric
     // Published fixed-EMD certificate by default: the adaptive trust
     // machinery strangled the inner relaxation to 1-2 GP steps per
@@ -711,6 +712,8 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--gp-warm-start-max-iter") == 0)
             a.gp_warm_start_max_iter =
                 std::atoi(next("--gp-warm-start-max-iter"));
+        else if (std::strcmp(argv[i], "--gp-opt-tol") == 0)
+            a.gp_opt_tol = std::atof(next("--gp-opt-tol"));
         else if (std::strcmp(argv[i], "--trust-metric") == 0)
             a.trust_metric = next("--trust-metric");
         else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
@@ -975,10 +978,12 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
             int scalapack_nprow, bool profile_predict_mean,
-            bool profile_energy_split, bool profile_gradient_split)
+            bool profile_energy_split, bool profile_gradient_split,
+            double gp_opt_tol = 1e-3)
 {
     return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow,
-            profile_predict_mean, profile_energy_split, profile_gradient_split](
+            profile_predict_mean, profile_energy_split, profile_gradient_split,
+            gp_opt_tol](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -1035,8 +1040,8 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
         params.prior_s2.value = 1;
         params.optimization_alg.value = "SCG_opt";
         params.max_iter.value = 400;
-        params.tolerance_func.value = 1e-3;
-        params.tolerance_sol.value = 1e-3;
+        params.tolerance_func.value = gp_opt_tol;
+        params.tolerance_sol.value = gp_opt_tol;
         params.lambda_limit.value = 1e16;
         params.lambda.value = 100.0;
         params.curvature_mode.value = "exact";
@@ -1880,7 +1885,8 @@ int main(int argc, char** argv)
         config.gp_setup = makeGpSetup(
             cli.reactant_file, cli.use_prune, cli.scalapack_block_size,
             cli.scalapack_nprow, cli.profile_predict_mean,
-            cli.profile_energy_split, cli.profile_gradient_split);
+            cli.profile_energy_split, cli.profile_gradient_split,
+            cli.gp_opt_tol);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
