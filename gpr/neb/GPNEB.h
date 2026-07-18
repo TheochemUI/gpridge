@@ -553,9 +553,6 @@ struct GPNEBConfig {
     // chain at the lowest whole-band max force seen. If a later outer's
     // force is strictly worse than that held best (same observable, no
     // multiplicative threshold), rewind before the next inner relaxation.
-    // Legacy field name retained for config compatibility; the numeric
-    // value is unused (strict inequality only; no free force-ratio knob).
-    double best_path_restart_factor = 0.0;
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
@@ -569,22 +566,6 @@ struct GPNEBConfig {
     // Default 1: re-init only at outer=0; warm-start from then on.
     int num_bigiter_initparam = 1;
 
-    // use_prune + prune knobs: drop training points whose max gradient
-    // exceeds prune_threshold once training size grows past
-    // start_prune_at. AtomicDimer's defaults
-    // (start_prune_at=10, nprune_vals=4, prune_threshold=0.5) are
-    // calibrated for dimer sampling near a stationary point where
-    // forces should be small. For NEB, the oracle samples along a
-    // reaction path where forces are naturally O(1-10) eV/A even at a
-    // converged image, so the dimer defaults can prune newly admitted points
-    // and leave the training size stagnant. Default off; the warm-start fix
-    // below is what stabilises the GP for NEB. Callers can opt in via
-    // --use-prune true with a NEB-appropriate prune_threshold (>= 100
-    // eV/A) when sampling explicitly crashed geometries.
-    bool use_prune = false;
-    int start_prune_at = 16;         // start pruning once N_train > this
-    int nprune_vals = 1;             // attempt to drop this many per call
-    double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     // The adaptive trust machinery can throttle inner relaxation before the
     // surrogate reaches a useful band optimum. Off by default; the calibrated
@@ -918,12 +899,6 @@ struct OieInnerHandoffPrecheck {
 
 [[nodiscard]] bool shouldBypassOieInnerForHandoff(
     const OieInnerHandoffPrecheck& state, int accepted_inner_steps);
-
-/// Force-ratio best-path restart gate. Always false: best-climb, equal, and
-/// best-path snapshots are restored by explicit priority rather than a free
-/// multiplicative force-ratio threshold.
-[[nodiscard]] bool shouldUseBestPathRestart(double best_force,
-                                            double current_force);
 
 struct OieLowerBarrierEvidence {
     bool true_pes_local_max = false;
