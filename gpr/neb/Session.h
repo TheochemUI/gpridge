@@ -1413,18 +1413,17 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
-        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): SCG frequency is
-        // capped by the training-revision cadence, and a cadence-due
-        // refit is skipped when the objective is already stationary at
-        // the current theta (Newton decrement under SCG's own solution
-        // tolerance). Measured on the Baker contract boards: per-append
-        // SCG random-walks the sloppy NLML magnitude/lengthscale valley
-        // (09/17 barrier flips with 2-3x mag2 swings), an uncapped
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): SCG runs on the
+        // training-revision cadence. Measured on the Baker contract
+        // boards: per-append SCG random-walks the sloppy NLML
+        // magnitude/lengthscale valley (09/17 barrier flips with 2-3x
+        // mag2 swings between consecutive outers), an uncapped
         // stationarity trigger degenerates to per-append on descending
-        // runs and its extra objective evaluation costs the cadence's
-        // savings (06 timed out), and the cadence alone leaves the skip
-        // opportunity on quiet stretches unused. The composition never
-        // runs more SCG than the cadence and runs less when quiet.
+        // runs (06 and 20 timed out on its objective-evaluation cost),
+        // and even a stationarity SKIP at cadence points costs one
+        // objective evaluation each -- enough to push a borderline cell
+        // (03, 127 s) over the 130 s cap for a marginal quiet-stretch
+        // saving. Plain cadence graded best (21/24).
         if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
             hyperparametersNeedRefit()) {
             const bool never_fitted =
@@ -1434,21 +1433,7 @@ struct ActiveLearningSession {
                 never_fitted
                     ? kClassicRefitTrainingRevisions
                     : (training_revision_ - fitted_training_revision_);
-            if (never_fitted) {
-                refitGP(/*reinit_seeds=*/false);
-                return;
-            }
-            if (growth >= kClassicRefitTrainingRevisions) {
-                parkActiveModelBeforeSwitch(-1);
-                (void)gp.applyLikelihoodNoiseVarianceFloor(
-                    likelihoodNoiseFloorSigma2(), training_obs);
-                if (gp.refreshFullDataPosteriorIfObjectiveStationary(
-                        training_obs, nullptr)) {
-                    gp_model_ready_ = true;
-                    fitted_training_revision_ = training_revision_;
-                    markActiveModel(-1);
-                    return;
-                }
+            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
