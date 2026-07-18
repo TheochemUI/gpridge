@@ -606,6 +606,10 @@ CliArgs parseCli(int argc, char** argv)
                 a.acquisition = gpr::neb::AcquisitionType::TPE;
             else if (std::strcmp(v, "psbax") == 0)
                 a.acquisition = gpr::neb::AcquisitionType::PSBAX;
+            else {
+                std::cerr << "unknown --acquisition value: " << v << "\n";
+                std::exit(1);
+            }
         } else if (std::strcmp(argv[i], "--no-three-phase-picker") == 0)
             a.use_three_phase_picker = false;
         else if (std::strcmp(argv[i], "--three-phase-picker") == 0)
