@@ -476,6 +476,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
     report_level = parameters.report_level.value;
+    linalg::CusolverEighLib::setVerbose(report_level >= 3);
     use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
     use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
@@ -1248,7 +1249,7 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     const double weight =
         GeodesicCovarianceEvidence::selectWeightFromFeatures(
             base_covariance, unit_geodesic_features, targets);
-    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+    if (report_level >= 2) {
         std::fprintf(stderr,
                      "[GPR_TRACE_GEODESIC] rows=%lld path=%lld weight=%.17g "
                      "mean=%.17g scale=%.17g\n",

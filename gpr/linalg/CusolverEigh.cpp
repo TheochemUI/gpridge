@@ -50,7 +50,16 @@ using cusolverDnDsyevd_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                 double* /*work*/, int /*lwork*/,
                                                 int* /*devInfo*/);
 
+// Loader/step chatter toggle; failures print regardless. Plain bool
+// (not atomic): set once from config wiring before first use.
+bool g_cusolver_eigh_verbose = false;
+
 }  // namespace
+
+void CusolverEighLib::setVerbose(bool verbose) noexcept
+{
+    g_cusolver_eigh_verbose = verbose;
+}
 
 struct CusolverEighLib::Impl {
     void* cudart_handle = nullptr;
@@ -79,8 +88,7 @@ struct CusolverEighLib::Impl {
 
     void load()
     {
-        const bool verbose =
-            std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr;
+        const bool verbose = g_cusolver_eigh_verbose;
 
         // RTLD_LAZY (not RTLD_NOW): inside a host process that has already
         // loaded another CUDA runtime (e.g. the metatomic/torch oracle's
@@ -322,7 +330,9 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         ok = true;
     } while (false);
 
-    if (!ok && std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr) {
+    // A GPU eigensolve failure silently degrading to the CPU path is a
+    // wall-time cliff worth one line every time, not a debug detail.
+    if (!ok) {
         std::fprintf(stderr,
                      "[CusolverEigh] GPU eigensolve FAILED at %s rc=%d (n=%d) "
                      "-> CPU fallback\n",

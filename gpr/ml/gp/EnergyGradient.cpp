@@ -533,7 +533,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 chol_ok = linalg::cholesky(C, L);
             }
             const double obj_cnorm =
-                (std::getenv("GPR_TRACE_OBJ") != nullptr) ? C.norm() : 0.0;
+                (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
                 // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
@@ -593,7 +593,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     is_decomposed_succesfully = true;
 
                     const Index_t n = static_cast<Index_t>(x.rows());
-                    if (std::getenv("GPR_TRACE_OBJ") != nullptr) {
+                    if (report_level >= 3) {
                         static int obj_dbg = 0;
                         if (obj_dbg++ < 14) {
                             int rk = 0;
