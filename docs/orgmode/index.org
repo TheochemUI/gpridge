@@ -73,6 +73,19 @@ gpr_optim project).  It provides:
    rpc
 #+end_export
 
+* Mathematics
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :caption: Mathematics
+
+   theory/index
+   theory/joint_energy_force_gp
+   theory/soft_geodesic_heat_kernel
+   theory/riemannian_tangent_projection
+#+end_export
+
 * Developer Reference
 
 #+begin_export rst

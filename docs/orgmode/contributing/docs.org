@@ -26,6 +26,7 @@ Use one page shape at a time:
 | Tutorial | "Can I complete one useful workflow?" | =tutorial*.org=, =tutorials/*.org= |
 | How-to | "How do I perform this specific task?" | =howto*.org=, =howto/*.org= |
 | Explanation | "Why does this design work?" | =explanation/*.org= |
+| Theory | "Why is this construction mathematically valid?" | =theory/*.org=, each claim machine-checked by a =scripts/derive_*.py= SymPy proof |
 | Reference | "What is the exact API or option?" | AutoAPI, Doxygen, =design/*.org= |
 
 Tutorials should be linear and runnable. Do not mix design rationale,
