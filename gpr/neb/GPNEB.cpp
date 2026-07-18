@@ -1129,17 +1129,22 @@ bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
                                 int outer, double band_force, double f0)
 {
     (void)outer;
-    if (!config.climbing_image || ci_active || f0 <= 0.0 ||
-        !std::isfinite(f0) || band_force <= 0.0 || !std::isfinite(band_force)) {
+    if (!config.climbing_image || ci_active || band_force <= 0.0 ||
+        !std::isfinite(band_force)) {
         return false;
     }
+    // eOn gate: max of the absolute tolerance and the relative fraction of
+    // the initial force baseline. The absolute arm stands alone so an
+    // unset baseline (no oracle rows yet, or a baseline refresh race)
+    // cannot indefinitely refuse activation of a relaxed band.
     double threshold = 0.0;
     if (config.ci_activation_tol > 0.0 &&
         std::isfinite(config.ci_activation_tol)) {
         threshold = std::max(threshold, config.ci_activation_tol);
     }
     if (config.ci_activation_factor > 0.0 &&
-        std::isfinite(config.ci_activation_factor)) {
+        std::isfinite(config.ci_activation_factor) && f0 > 0.0 &&
+        std::isfinite(f0)) {
         threshold = std::max(threshold, config.ci_activation_factor * f0);
     }
     return threshold > 0.0 && band_force < threshold;
@@ -3875,15 +3880,21 @@ bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
                                             bool saddle_exists,
                                             bool band_posterior_resolved) noexcept
 {
-    // Activation evidence is TRUE data at the peak triplet plus posterior
-    // energy confidence. The band-wide joint force-variance certificate is
-    // an acquisition-target selector, not an activation gate: it can only
-    // resolve on a static fully re-observed band, so conditioning
-    // activation on it deadlocks every system whose band still moves
-    // (goalA/goalC boards: ci_active=0 for entire 120 s runs while the
-    // true CI force sat far below tolerance).
-    return band_force_gate_ready && posterior_peak_confident &&
-           local_triplet_evaluated && saddle_exists && band_posterior_resolved;
+    // Canonical activation: the band is roughly relaxed (eOn force gate)
+    // and the surrogate shows an interior maximum. Activation is cheap and
+    // self-correcting (the climbing marker reassigns every outer), so the
+    // rigor lives on the ACCEPT path (force tolerance, mountain-pass,
+    // band-maximum, path ceiling, adjacent-perpendicular MEP certificate).
+    // Peak-confidence, triplet-at-current-geometry, and band-variance
+    // conjuncts starve activation on a moving band: a physically converged
+    // system (CI true force under tolerance, barrier in the reference
+    // range) sat unactivated for whole runs while the candidate index
+    // alternated between two competing peaks and the triplet rows went
+    // stale each refit.
+    (void)posterior_peak_confident;
+    (void)local_triplet_evaluated;
+    (void)band_posterior_resolved;
+    return band_force_gate_ready && saddle_exists;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
