@@ -1561,15 +1561,6 @@ bool shouldBypassOieInnerForHandoff(const OieInnerHandoffPrecheck& state,
            state.oie_quiet_handoff_stalled;
 }
 
-bool shouldUseBestPathRestart(double best_force, double current_force)
-{
-    // Force-ratio best-path restarts are off. Snapshot restore order is
-    // handled explicitly in the caller: latest_climb, latest_equal, then
-    // best_path when climb restart is inactive.
-    (void)best_force;
-    (void)current_force;
-    return false;
-}
 
 OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
@@ -5918,68 +5909,6 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
         obs.G(k, j) = gradient(j);
 }
 
-// Drop high-force training points so the active-learning loop does not
-// poison the GP fit with crashed geometries. Once the training set exceeds
-// start_prune_at, attempt to drop up to nprune_vals points whose max
-// gradient component exceeds prune_threshold, picking the worst first.
-// The threshold halves (geometrically) each time the set doubles past
-// start_prune_at, so the prune gets tighter as the active set grows.
-// Mutates training_obs in place. Disabled by default (use_prune=false).
-void pruneTrainingObservations(gpr::Observation& training_obs,
-                               const gpr::neb::GPNEBConfig& config,
-                               int& start_prune_at, double& prune_threshold,
-                               std::vector<int>* removed_rows)
-{
-    if (!config.use_prune) return;
-    const Eigen::Index n = training_obs.E.size();
-    if (n <= start_prune_at) return;
-
-    if (n > start_prune_at * 2) {
-        prune_threshold /= 10.0;
-        start_prune_at *= 2;
-    }
-
-    // Compute per-row max |gradient|, find the largest, drop if above
-    // threshold. Repeat up to nprune_vals times (typically 1 per call).
-    for (int k = 0; k < config.nprune_vals; ++k) {
-        const Eigen::Index sz = training_obs.E.size();
-        if (sz <= 1) break;
-        Eigen::Index worst_row = -1;
-        double worst_val = prune_threshold;
-        for (Eigen::Index r = 0; r < sz - 1; ++r) {
-            const double v = training_obs.G.row(r).cwiseAbs().maxCoeff();
-            if (v > worst_val) {
-                worst_val = v;
-                worst_row = r;
-            }
-        }
-        if (worst_row < 0) break;  // nothing exceeds threshold
-        if (removed_rows) {
-            removed_rows->push_back(static_cast<int>(worst_row));
-        }
-
-        // Remove worst_row from E ((n,1) matrix), R + G ((n,D) matrices).
-        // obs.R/E/G are gpr::Coord/FieldMatrixd (RowMajor); use the same
-        // type for the temporaries so assignment is a memcpy not a
-        // storage-order conversion.
-        const Eigen::Index new_sz = sz - 1;
-        gpr::FieldMatrixd new_E(new_sz, 1);
-        gpr::FieldMatrixd new_R(new_sz, training_obs.R.cols());
-        gpr::FieldMatrixd new_G(new_sz, training_obs.G.cols());
-        Eigen::Index w = 0;
-        for (Eigen::Index r = 0; r < sz; ++r) {
-            if (r == worst_row) continue;
-            new_E(w, 0) = training_obs.E(r, 0);
-            new_R.row(w) = training_obs.R.row(r);
-            new_G.row(w) = training_obs.G.row(r);
-            ++w;
-        }
-        training_obs.E = new_E;
-        training_obs.R = new_R;
-        training_obs.G = new_G;
-    }
-}
-
 // Wire the layered-chain knobs from a GPNEBConfig onto a constructed
 // GaussianProcessRegression. Mirrors main.cpp's applyHyperparameterMode +
 // the uncertainty-mode dispatch in main() lines 387-441 exactly so the
@@ -6754,11 +6683,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         ++result.hyperparameter_refits;
 
-        // Prune state mirrors AtomicDimer's; tightens as the training
-        // set grows past start_prune_at_state (doubles each tightening).
-        int start_prune_at_state = config.start_prune_at;
-        double prune_threshold_state = config.prune_threshold;
-
         // Global L-BFGS band optimizer. The whole interior band is a
         // single objective vector, matching the eOn NEB optimizer
         // contract rather than per-image first-order relaxation.
@@ -7124,15 +7048,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (use_drift_climb_restart) {
                     latest_climb_from_drift = false;
                 }
-                // Force-ratio best-path gate is off (see
-                // shouldUseBestPathRestart). When climb restart is inactive,
-                // prefer latest_climb then latest_equal / best_path in the
-                // restore chain below.
-                const bool use_best_restart =
-                    surrogate_restart_allowed && !use_drift_climb_restart &&
-                    !use_best_climb_restart &&
-                    detail::shouldUseBestPathRestart(best_oracle_force,
-                                                     last_outer_oracle_force);
+                // Force-ratio best-path restarts are off; the restore
+                // chain below prefers latest_climb then latest_equal /
+                // best_path when climb restart is inactive.
+                const bool use_best_restart = false;
                 const bool use_latest_climb =
                     surrogate_restart_allowed &&
                     (use_drift_climb_restart ||
@@ -10580,25 +10499,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             // Phase 2 secondary oracle: canonical OIE uses the same
             // worst_idx slot for CI refinement.
-
-            // Drop high-gradient training points before retraining.
-            // Variance-driven worst-image picks can pile crashed geometries
-            // onto the training set and poison the GP fit. This is an
-            // NEB-local policy; AtomicDimer keeps fresh oracle corrections
-            // on high-force landscapes.
-            if (!oracle_positions_batch.empty()) {
-                // Row removal shifts every subsequent training index; the
-                // per-image models hold direct/selected indices into
-                // training_obs and must compact in the same order the
-                // rows were dropped.
-                std::vector<int> pruned_rows;
-                pruneTrainingObservations(training_obs, config,
-                                          start_prune_at_state,
-                                          prune_threshold_state, &pruned_rows);
-                if (session) {
-                    session->recordPrunedTrainingRows(pruned_rows);
-                }
-            }
 
             // Warm-start the hyperparam optimizer after the first
             // num_bigiter_initparam outer iters. Re-seeding from data
