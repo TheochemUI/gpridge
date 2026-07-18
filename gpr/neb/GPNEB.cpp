@@ -5961,30 +5961,6 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 // The threshold halves (geometrically) each time the set doubles past
 // start_prune_at, so the prune gets tighter as the active set grows.
 // Mutates training_obs in place. Disabled by default (use_prune=false).
-namespace {
-// Remove one training row from E ((n,1)), R and G ((n,D)) by index.
-void removeTrainingRow(gpr::Observation& training_obs, Eigen::Index row)
-{
-    const Eigen::Index sz = training_obs.E.size();
-    if (row < 0 || row >= sz) return;
-    const Eigen::Index new_sz = sz - 1;
-    gpr::FieldMatrixd new_E(new_sz, 1);
-    gpr::FieldMatrixd new_R(new_sz, training_obs.R.cols());
-    gpr::FieldMatrixd new_G(new_sz, training_obs.G.cols());
-    Eigen::Index w = 0;
-    for (Eigen::Index r = 0; r < sz; ++r) {
-        if (r == row) continue;
-        new_E(w, 0) = training_obs.E(r, 0);
-        new_R.row(w) = training_obs.R.row(r);
-        new_G.row(w) = training_obs.G.row(r);
-        ++w;
-    }
-    training_obs.E = new_E;
-    training_obs.R = new_R;
-    training_obs.G = new_G;
-}
-}  // namespace
-
 void pruneTrainingObservations(gpr::Observation& training_obs,
                                const gpr::neb::GPNEBConfig& config,
                                int& start_prune_at, double& prune_threshold,
@@ -6032,44 +6008,26 @@ void pruneTrainingObservations(gpr::Observation& training_obs,
         if (removed_rows) {
             removed_rows->push_back(static_cast<int>(worst_row));
         }
-        removeTrainingRow(training_obs, worst_row);
-    }
 
-    // Training-set budget: bound per-outer refit and predict cost by
-    // evicting the most redundant row whenever the set exceeds the
-    // budget. Redundancy lives in the GP's own row metric: the closer
-    // member of the closest pair contributes the least independent
-    // information (its removal changes the posterior least). The newest
-    // row is never evicted; it is the acquisition the outer loop acts
-    // on. Farthest-point-style training capping is the demonstrated
-    // wall-time lever for GP reaction-path surrogates.
-    if (config.train_budget > 0) {
-        while (training_obs.E.size() >
-               static_cast<Eigen::Index>(config.train_budget)) {
-            const Eigen::Index sz = training_obs.E.size();
-            Eigen::Index evict = -1;
-            double closest = std::numeric_limits<double>::infinity();
-            for (Eigen::Index a = 0; a < sz - 1; ++a) {
-                for (Eigen::Index b = a + 1; b < sz - 1; ++b) {
-                    const double d =
-                        (training_obs.R.row(a) - training_obs.R.row(b))
-                            .squaredNorm();
-                    if (d < closest) {
-                        closest = d;
-                        // The later row of the closest pair goes: the
-                        // earlier one anchored the region first and the
-                        // fresher information near it lives in the
-                        // newest (protected) rows.
-                        evict = b;
-                    }
-                }
-            }
-            if (evict < 0) break;
-            if (removed_rows) {
-                removed_rows->push_back(static_cast<int>(evict));
-            }
-            removeTrainingRow(training_obs, evict);
+        // Remove worst_row from E ((n,1) matrix), R + G ((n,D) matrices).
+        // obs.R/E/G are gpr::Coord/FieldMatrixd (RowMajor); use the same
+        // type for the temporaries so assignment is a memcpy not a
+        // storage-order conversion.
+        const Eigen::Index new_sz = sz - 1;
+        gpr::FieldMatrixd new_E(new_sz, 1);
+        gpr::FieldMatrixd new_R(new_sz, training_obs.R.cols());
+        gpr::FieldMatrixd new_G(new_sz, training_obs.G.cols());
+        Eigen::Index w = 0;
+        for (Eigen::Index r = 0; r < sz; ++r) {
+            if (r == worst_row) continue;
+            new_E(w, 0) = training_obs.E(r, 0);
+            new_R.row(w) = training_obs.R.row(r);
+            new_G.row(w) = training_obs.G.row(r);
+            ++w;
         }
+        training_obs.E = new_E;
+        training_obs.R = new_R;
+        training_obs.G = new_G;
     }
 }
 
