@@ -7041,6 +7041,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // rho_trust): state lives across outer iterations; the fidelity
         // update after each oracle evaluation moves it.
         double rho_trust_radius = config.trust_radius;
+        double rho_last_fidelity = std::numeric_limits<double>::quiet_NaN();
         const double rho_trust_cap = std::max(
             config.trust_adaptive_floor,
             config.trust_adaptive_A /
@@ -10300,6 +10301,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const double scale = std::max(
                         oracle_results[0].gradient.norm(), config.conv_tol);
                     const double fidelity = err / scale;
+                    rho_last_fidelity = fidelity;
                     if (std::isfinite(fidelity)) {
                         if (fidelity > 0.75) {
                             rho_trust_radius = std::max(0.25 * rho_trust_radius,
@@ -12033,7 +12035,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " drift_kernel=" << drift_diagnostic_kernel;
                 }
                 if (config.rho_trust) {
-                    std::cout << " rtr=" << rho_trust_radius;
+                    std::cout << " rtr=" << rho_trust_radius
+                              << " rho_fid=" << rho_last_fidelity;
                 }
                 {
                     // Band-tear indicator: the largest adjacent-image
