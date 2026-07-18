@@ -8496,7 +8496,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return certifiedOuterTrustStep(accepted_positions,
                                                            proposal_positions);
                         });
-                if (certified && !drift_break && !classic_oie_relaxation) {
+                // While the live band force residual is still above problem
+                // tolerance, commit trust-certified GP steps without the
+                // posterior-readiness reject. Observed-row joint cert can
+                // report joint_ready=1 at max_gp_F~7 (variance on unobserved
+                // rows only); the posterior gate then rejects every step as
+                // posterior_unresolved and F never moves (Baker 01/02 under
+                // TPE). Classic MaxVariance already skips this gate.
+                const double residual_tol_for_inner =
+                    detail::effectiveModelNoiseTolerance(config);
+                const bool residual_force_open =
+                    std::isfinite(max_inner) && residual_tol_for_inner > 0.0 &&
+                    max_inner > residual_tol_for_inner;
+                if (certified && !drift_break && !classic_oie_relaxation &&
+                    !residual_force_open) {
                     const Eigen::VectorXd trial_positions =
                         band_objective.positions();
                     auto assessProposalReadiness = [&]() {
