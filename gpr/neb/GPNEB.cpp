@@ -3941,6 +3941,16 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool activation_certified = oieClimbingImageActivationCertificate(
         band_force_gate_ready, posterior_peak_confident,
         local_triplet_evaluated, saddle_exists, band_posterior_resolved);
+    if (!ci_active && config.climbing_image && !activation_certified) {
+        std::cout << "[oie-activation] cand=" << activation_candidate_idx
+                  << " force_gate=" << band_force_gate_ready
+                  << " peak_conf=" << posterior_peak_confident
+                  << " triplet=" << local_triplet_evaluated
+                  << " saddle=" << saddle_exists
+                  << " band_res=" << band_posterior_resolved
+                  << " max_band_var=" << max_band_posterior_variance
+                  << " ceiling=" << variance_ceiling << std::endl;
+    }
     if (activation_certified) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
