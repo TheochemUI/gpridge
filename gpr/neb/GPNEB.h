@@ -1874,9 +1874,7 @@ struct OieClimbingImageActivationState {
 };
 
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
-    bool band_force_gate_ready, bool posterior_peak_confident,
-    bool local_triplet_evaluated, bool saddle_exists,
-    bool band_posterior_resolved) noexcept;
+    bool band_force_gate_ready, bool saddle_exists) noexcept;
 
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
