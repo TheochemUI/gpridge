@@ -8695,8 +8695,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
+                    // Kernel-stuck stall: an image outside kernel support
+                    // breaks the inner loop at step zero and the trust
+                    // certifier vetoes even its downhill motion, so the
+                    // band cannot relax the image and its stale force
+                    // poisons the energy-max identity and the whole-band
+                    // gate. Acquire at the band's CURRENT geometry (the
+                    // stuck image's live position, a genuinely occupied
+                    // state, not a GP-mean proposal): its own measured
+                    // row restores kernel support and trust coverage
+                    // there, which re-enables motion on the next outer.
+                    const bool kernel_stuck_stall =
+                        drift_break && drift_diagnostic_kernel &&
+                        accepted_inner_steps == 0 && !certified;
                     Eigen::VectorXd acquisition_positions =
-                        use_rejected_certification_positions
+                        kernel_stuck_stall ? accepted_positions
+                        : use_rejected_certification_positions
                             ? rejected_certification_positions
                             : proposal_positions;
                     // Acquisition rows share the surrogate's trust
@@ -8712,7 +8726,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // represent: the hyperparameter fit flattens the
                     // model (lengthscales at the bound, posterior ==
                     // prior) and the outer loop spins without information gain.
-                    (void)projectProposalToOuterTrust(acquisition_positions);
+                    if (!kernel_stuck_stall) {
+                        (void)projectProposalToOuterTrust(
+                            acquisition_positions);
+                    }
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
                     std::vector<double> acquisition_energy_var(path.numImages(),
