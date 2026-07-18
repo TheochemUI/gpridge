@@ -6700,6 +6700,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         int active_oie_fixed_image = -1;
         detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
         detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
+        // Barrier of the last certified-best snapshot whose restore fired
+        // the terminal stencil check. Restoring the identical snapshot
+        // re-measures identical positions, so the check is spent once per
+        // distinct snapshot.
+        double last_restore_stencil_barrier =
+            std::numeric_limits<double>::quiet_NaN();
         // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
         // radius: the NEB force (spring + tangent projection) is
         // non-conservative, so no merit function exists to drive a
@@ -11021,9 +11027,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                      /*from_drift=*/false);
                     band_optimizer.reset();
                     frozen_sweep = false;
-                    if (best_climb_oracle_force < model_noise_tol &&
-                        best_climb_ci_idx > 0 &&
-                        best_climb_ci_idx < path.numImages() - 1) {
+                    // The restore policy has already selected this snapshot
+                    // as the certified best; the terminal check below runs
+                    // on FRESH oracle data at the restored geometry, so no
+                    // remembered force value gates it (09: the remembered
+                    // best-climb force sat at 0.051-0.08 while the restored
+                    // state measured 0.0216 -- the stale pre-gate vetoed
+                    // collecting the measurement that certifies). Identical
+                    // snapshots are checked once.
+                    if (best_climb_ci_idx > 0 &&
+                        best_climb_ci_idx < path.numImages() - 1 &&
+                        !(best_climb_barrier == last_restore_stencil_barrier)) {
+                        last_restore_stencil_barrier = best_climb_barrier;
                         // The accept certificate below builds tangents at
                         // ci+-1, which read energies at ci+-2; refresh the
                         // full +-2 stencil so no stale pre-restore energy
@@ -11216,20 +11231,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::restoreOiePathPositions(
                             path, best_climb_positions,
                             /*preserve_climbing_marker=*/true)) {
-                        // Restored geometry has evaluated=false. Re-oracle the
-                        // CI (+adj) so certificates see true-PES data; if the
-                        // stored best was already force-quiet under the model-
-                        // noise floor, accept immediately (Baker 01: collapse
-                        // to bar~1.4 after a quiet CI wasted 40+ outer oracles
-                        // thrashing the shoulder instead of certifying the
-                        // retained ~2.16 eV climb).
+                        // Restored geometry has evaluated=false. Re-oracle
+                        // the CI (+adj) so certificates see true-PES data
+                        // (Baker 01: collapse to bar~1.4 after a quiet CI
+                        // wasted 40+ outer oracles thrashing the shoulder
+                        // instead of certifying the retained ~2.16 eV
+                        // climb). The fresh measurements decide the accept;
+                        // no remembered force value gates the check, and an
+                        // identical snapshot is checked once.
                         recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                          /*from_drift=*/false);
                         band_optimizer.reset();
                         frozen_sweep = false;
-                        if (best_climb_oracle_force < model_noise_tol &&
-                            best_climb_ci_idx > 0 &&
-                            best_climb_ci_idx < path.numImages() - 1) {
+                        if (best_climb_ci_idx > 0 &&
+                            best_climb_ci_idx < path.numImages() - 1 &&
+                            !(best_climb_barrier ==
+                              last_restore_stencil_barrier)) {
+                            last_restore_stencil_barrier = best_climb_barrier;
                             std::vector<char> rest_eval(
                                 static_cast<std::size_t>(path.numImages()), 0);
                             std::vector<char> rest_obs(
