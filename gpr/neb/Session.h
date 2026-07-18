@@ -1413,38 +1413,45 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
-        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): refit theta on the
-        // measured stationarity trigger, not a fixed append cadence. Keep
-        // theta while the Newton decrement ||H^-1 g|| of the objective at
-        // the current theta stays under SCG's own solution tolerance;
-        // refit the moment the optimum actually moves. A cadence is the
-        // wrong shape on both sides: per-append SCG random-walks the
-        // sloppy NLML magnitude/lengthscale valley (09/17: the barrier
-        // flips with 2-3x mag2 swings between consecutive outers), while
-        // a blunt every-N cadence starves systems whose optimum genuinely
-        // tracks a long descent (25: converged 190 s with per-append
-        // theta, timed out at 260 s under cadence 5).
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): SCG frequency is
+        // capped by the training-revision cadence, and a cadence-due
+        // refit is skipped when the objective is already stationary at
+        // the current theta (Newton decrement under SCG's own solution
+        // tolerance). Measured on the Baker contract boards: per-append
+        // SCG random-walks the sloppy NLML magnitude/lengthscale valley
+        // (09/17 barrier flips with 2-3x mag2 swings), an uncapped
+        // stationarity trigger degenerates to per-append on descending
+        // runs and its extra objective evaluation costs the cadence's
+        // savings (06 timed out), and the cadence alone leaves the skip
+        // opportunity on quiet stretches unused. The composition never
+        // runs more SCG than the cadence and runs less when quiet.
         if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
             hyperparametersNeedRefit()) {
             const bool never_fitted =
                 fitted_training_revision_ ==
                 std::numeric_limits<std::uint64_t>::max();
+            const std::uint64_t growth =
+                never_fitted
+                    ? kClassicRefitTrainingRevisions
+                    : (training_revision_ - fitted_training_revision_);
             if (never_fitted) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
-            parkActiveModelBeforeSwitch(-1);
-            (void)gp.applyLikelihoodNoiseVarianceFloor(
-                likelihoodNoiseFloorSigma2(), training_obs);
-            if (gp.refreshFullDataPosteriorIfObjectiveStationary(
-                    training_obs, nullptr)) {
-                gp_model_ready_ = true;
-                fitted_training_revision_ = training_revision_;
-                markActiveModel(-1);
+            if (growth >= kClassicRefitTrainingRevisions) {
+                parkActiveModelBeforeSwitch(-1);
+                (void)gp.applyLikelihoodNoiseVarianceFloor(
+                    likelihoodNoiseFloorSigma2(), training_obs);
+                if (gp.refreshFullDataPosteriorIfObjectiveStationary(
+                        training_obs, nullptr)) {
+                    gp_model_ready_ = true;
+                    fitted_training_revision_ = training_revision_;
+                    markActiveModel(-1);
+                    return;
+                }
+                refitGP(/*reinit_seeds=*/false);
                 return;
             }
-            refitGP(/*reinit_seeds=*/false);
-            return;
         }
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
@@ -1457,6 +1464,11 @@ struct ActiveLearningSession {
     }
 
 private:
+    // SCG frequency cap for classic profiles: full refits are considered
+    // only every this many training-set appends (and skipped even then
+    // when the objective is stationary at the current theta).
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
     std::uint64_t training_revision_ = 0;
