@@ -589,6 +589,10 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     setRFFFeaturesRequested(0);
     clearHierarchicalPrior();
     clearGeodesicHeatPrior();
+    // Refits are gated by the objective stationarity test (Newton
+    // decrement under SCG's own solution tolerance): theta holds while
+    // the optimum has not moved and re-optimizes the moment it has.
+    setObjectiveStationaritySkipAuto(true);
 
     // Residual ZBL prior mean stays an independent CLI/config flag: the
     // frozen gprd_zbl input.dat defaults leave it off; enabling it is a
