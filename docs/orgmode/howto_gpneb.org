@@ -90,18 +90,26 @@ std::cout << "Barrier energy: " << result.barrier_energy << "\n";
 
 ** Acquisition strategies
 
-The OIE mode selects which image to evaluate next. Four strategies:
+The OIE mode selects which image to evaluate next. =--acquisition= accepts:
 
-| Strategy | Behavior | Best for |
-|----------+----------+----------|
-| MaxVariance | Highest GP uncertainty | Exploration |
-| MaxForce | Highest NEB force | Exploitation |
-| UCB | Force norm plus kappa * sigma | Balanced |
-| ThompsonSampling | Sample from GP posterior | Adaptive |
+| CLI value | Strategy | Behavior |
+|-----------+------------------+---------------------------------------------|
+| =max_variance= | MaxVariance | Highest GP posterior force variance |
+| =ucb= | UCB | abs(F) plus kappa * =sigma_perp= |
+| =thompson= | ThompsonSampling | Sample from the GP posterior, select max abs(F) |
+| =imspe= | IMSPE | Oracle pick that most reduces summed chain posterior variance |
+| =ei= | ExpectedImprovement | Highest (mu - =mu_best=) Phi(z) + sigma phi(z) |
+| =priorityCascade= / =priority_cascade= | PriorityCascade | Legacy hand-ordered OIE selector |
+| =tpe= | TPE | Tree-structured Parzen Estimator over the interior-image index |
+| =psbax= | PSBAX | Posterior-sampling Bayesian algorithm execution |
 
-=ThompsonSampling= is recommended for most cases. It naturally transitions
-from exploration (early, high uncertainty) to exploitation (late, low
-uncertainty).
+=tpe= is the CLI default. Any other spelling now exits with
+=unknown --acquisition value=; earlier builds kept the default without
+reporting the unrecognized value. The classic joint [E,F] production board
+uses =max_variance=: a certificate arm that would otherwise re-fire an
+already-resolved target now falls through to the variance target, and an
+image outside the prediction kernel's support outranks a merely
+high-drift image for that target.
 
 ** GP-OIE trust controls
 
@@ -111,7 +119,7 @@ intermediate image remains inside the atomic trust set measured against
 the oracle-evaluated training geometries. The default metric is
 permutation-aware EMD with a fixed certificate radius (=--trust-radius
 0.5=); this fixed-EMD path is the production default. The adaptive
-schedule is opt-in: on the Baker 01_hcn probe it broke 98 of 101 inner
+schedule is opt-in: on the Baker =01_hcn= probe it broke 98 of 101 inner
 relaxations (112 oracle calls vs 29 with the fixed-EMD certificate).
 
 The =gprn= CLI exposes the trust knobs directly:
@@ -145,6 +153,75 @@ Atomic dimer uses the same EMD trust calculation through
 =es_half_life=, =es_adaptive_A=, and =es_adaptive_floor=. The fixed
 GPRD path remains the default: =es_dist_metric= is =EMD= and
 =es_threshold= is =1.2=.
+
+** GP model profiles
+
+=--gp-model-profile= selects a coherent GP model family: kernel prior
+density, hyperparameter objective, solver backend, and target frame all
+switch together instead of composing from independent flags.
+
+| CLI value | Profile | Behavior |
+|-------------------+----------+-----------------------------------------------|
+| =extended= (default) | =EXTENDED= | Solver, objective, normalization, and prior stay under their existing independent flags; per-image local-expert GPs run alongside the global GP |
+| =chemgp= | =CHEMGP= | ChemGP-style joint energy-force inverse-distance GP: dense NLML, raw targets |
+| =gprd_zbl= / =zbl= | =GPRD_ZBL= | The published =gprd_zbl= dimer paper's classic prior and dense SCG MAP path |
+
+=chemgp= and =gprd_zbl= share the same classic Sexpat prior (=PriorSqrtt=
+on the signal variance, =PriorGaussian= on the length scales) and force
+=NLML= over =SCG= regardless of =--hyperparameter-mode= /
+=--hyperparameter-objective=. Selecting either one also:
+
+- runs a single global posterior: the per-image local-expert tier and its
+  neighbourhood-refit maintenance turn off, so predictions, variances,
+  band gradients, and trust envelopes all condition on the same model;
+- clears the RFF, hierarchical-prior, and geodesic-heat-kernel overlays,
+  and the local/local-posterior HS-SVD active-set sizes;
+- disables output normalization;
+- keeps the HS-SVD dual-factor solver when =--gp-hssvd= (default =true=)
+  requests it (HS-SVD is a numerically stable solve of the classic
+  prior, not part of what the profile pins).
+
+=--gp-zbl-prior-mean= (residual ZBL prior mean) stays an independent flag
+under either classic profile.
+
+=--gp-opt-tol= (default =1e-3=) sets the SCG optimizer's function and
+solution tolerance for the =gprn= GP fit, independent of the model
+profile.
+
+** Baker-24 classic GP-OIE production board
+
+The production configuration for the Baker-24 reference set is the
+classic Cartesian joint [E,F] GP running pure GP-OIE, with no MMF dimer
+finisher burst:
+
+#+BEGIN_SRC bash
+bld-gprn/gprn \
+    --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
+    --product bench_data/baker/endpoints/01_hcn/product.con \
+    --nimages 8 \
+    --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode gp_oie \
+    --gp-model-profile gprd_zbl \
+    --acquisition max_variance \
+    --use-mmf false
+#+END_SRC
+
+=--nimages 8=, =--climbing-image true=, and =--converged-force 0.05= are
+the =gprn= defaults and match the values recorded in
+=bench_data/baker/manifest.json=; the command lists =--nimages= only
+for clarity. Swap =01_hcn= for any of the 24 labels under
+=bench_data/baker/endpoints/= to run a different cell; each carries its
+own reactant.con and product.con files.
+
+=bench_data/petmad/pet-mad-s-v1.5.0.pt= is the PET-MAD checkpoint
+available in this tree. The exact-provenance reference run in
+=bench_data/baker/manifest.json= pins the archived =pet-mad-v1.1.0.pt=
+artifact and its checksummed endpoints instead; use that checkpoint when
+reproducing a specific recorded acceptance run.
+
+Building =gprn= with metatomic support requires the =scalapack= pixi
+environment (see the external-potentials section below).
 
 ** IDPP path initialization
 
