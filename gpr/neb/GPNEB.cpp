@@ -4407,11 +4407,21 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarg
     }
     // Residual already known on the current max-force geometry: do not
     // re-oracle the same row every outer (that blocked acquisition_idle OCI).
-    // Clear rejected/off-path thrash to idle so shouldRunOciMmfHook can fire.
+    // Clear rejected/off-path thrash to idle so shouldRunOciMmfHook can fire
+    // — but only when the thrash target itself is already a current true row
+    // (or is the residual image). Fixed-point / rejected targets that still
+    // need measurement (Baker 01: pending image 2 while max-force was already
+    // observed) must be preserved; clearing them left arm=none + sticky
+    // pending_fixed_point and burned the wall on empty outers.
     if (hasTrueCurrentOracleData(max_force_image)) {
         if (fallback.selectedByRejectedProposal() ||
             fallback.arm == OieOracleSelectionArm::RecoveryModelGrowth) {
-            return decision(-1, OieOracleSelectionArm::None);
+            const int thrash_idx = fallback.image_index;
+            if (thrash_idx < 0 || thrash_idx == max_force_image ||
+                hasTrueCurrentOracleData(thrash_idx)) {
+                return decision(-1, OieOracleSelectionArm::None);
+            }
+            return fallback;
         }
         return fallback;
     }
@@ -11931,7 +11941,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         fixed_point_signatures.clear();
                         fixed_point_signatures_ntrain = training_obs.R.rows();
                     }
-                    if (!pending_fixed_point_candidate_positions.empty() &&
+                    // Only await when an acquisition target is still open.
+                    // Empty reselect (all current geometries already in the
+                    // training set) must fall through to re-schedule or clear;
+                    // otherwise the campaign spins forever with no oracle.
+                    if (pending_fixed_point_acquisition &&
+                        !pending_fixed_point_candidate_positions.empty() &&
                         detail::positionsCoincide(
                             signature, pending_fixed_point_source_signature)) {
                         if (config.verbose && log_rank == 0) {
