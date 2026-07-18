@@ -1661,6 +1661,7 @@ TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
     };
     double noise_rms = 0.2;
     session.setLikelihoodNoiseFloorRms(&noise_rms);
+    session.refreshLikelihoodNoiseFloor();
     session.initializePerImage(3);
 
     const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
@@ -1680,13 +1681,14 @@ TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
     EXPECT_DOUBLE_EQ(local_gp->getSigma2(), noise_rms * noise_rms);
 
     noise_rms = 0.3;
+    session.refreshLikelihoodNoiseFloor();
     {
         auto local = session.acquireImageModel(1);
         EXPECT_DOUBLE_EQ(local.gp().getSigma2(), noise_rms * noise_rms);
     }
 }
 
-TEST(GPNEBTest, SessionCovarianceRefreshAppliesLiveNoiseFloor)
+TEST(GPNEBTest, SessionCovarianceRefreshAppliesRefreshedNoiseFloor)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -1696,6 +1698,7 @@ TEST(GPNEBTest, SessionCovarianceRefreshAppliesLiveNoiseFloor)
     };
     double noise_rms = 0.2;
     session.setLikelihoodNoiseFloorRms(&noise_rms);
+    session.refreshLikelihoodNoiseFloor();
     session.initialise();
 
     const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
@@ -2128,7 +2131,7 @@ TEST(GPNEBTest, BestPathSnapshotRequiresSaddleBracket)
     EXPECT_FALSE(gpr::neb::detail::bandBracketsSaddle(path));
 }
 
-TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
+TEST(GPNEBTest, OieActivationDoesNotWaitForPosteriorPeakResolution)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -2152,7 +2155,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
         ambiguous_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
-    EXPECT_FALSE(ambiguous.ci_active);
+    EXPECT_TRUE(ambiguous.ci_active);
 
     path.image(2).energy = 1.35;
     std::vector<double> confident_variance(path.numImages(), 0.0);
@@ -2164,7 +2167,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
         confident_variance,
         /*confidence_width=*/1.0,
         /*variance_ceiling=*/1.0);
-    EXPECT_FALSE(confident.ci_active);
+    EXPECT_TRUE(confident.ci_active);
 
     path.image(1).evaluated = true;
     path.image(2).evaluated = true;
@@ -2187,7 +2190,7 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
             /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0,
             /*certified_ci_idx=*/-1);
-    EXPECT_FALSE(force_uncertain.ci_active);
+    EXPECT_TRUE(force_uncertain.ci_active);
     EXPECT_EQ(force_uncertain.ci_idx, 2);
 
     const auto certified_triplet =
@@ -2265,7 +2268,7 @@ TEST(GPNEBTest, OieResolvedSaddleWaitsForBandForceGate)
     EXPECT_EQ(relaxed.ci_idx, 2);
 }
 
-TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
+TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeForceGate)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -2296,7 +2299,9 @@ TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
                 config, path, /*ci_active=*/false,
                 variance,
                 /*confidence_width=*/1.0,
-                /*variance_ceiling=*/1.0);
+                /*variance_ceiling=*/1.0,
+                /*certified_ci_idx=*/-1,
+                /*band_force_gate_ready=*/false);
         EXPECT_FALSE(state.ci_active);
         EXPECT_EQ(state.ci_idx, 2);
         for (int i = 0; i < path.numImages(); ++i) {
@@ -2305,7 +2310,9 @@ TEST(GPNEBTest, OieAcquisitionCannotStartClimbingBeforeOracleSupport)
     }
 }
 
-TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
+// Triplet currency at the marker is an accept-path concern; activation
+// climbs any interior along-path maximum and re-selects every outer.
+TEST(GPNEBTest, OieActivationClimbsInteriorEnergyMaximumWithoutTripletData)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -2338,7 +2345,8 @@ TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
             cfg, path, /*ci_active=*/false,
             variance,
             /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
-    EXPECT_FALSE(endpoint_adjacent.ci_active);
+    EXPECT_TRUE(endpoint_adjacent.ci_active);
+    EXPECT_EQ(endpoint_adjacent.ci_idx, 1);
 
     path.image(1).energy = 1.0;
     path.image(2).energy = 2.0;
@@ -9716,7 +9724,7 @@ TEST(OCINEBControllerTest, OieAcquisitionQuietUsesPosteriorScale)
     EXPECT_FALSE(isOieAcquisitionQuietForMmf(-1.0, 0.1));
 }
 
-TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
+TEST(OCINEBControllerTest, OciHandoffDataReadyRequiresQuietStencilOrConfidentMaximum)
 {
     using gpr::neb::detail::isOciMmfHandoffDataReady;
 
@@ -9726,9 +9734,10 @@ TEST(OCINEBControllerTest, OciHandoffDataRequiresCertifiedLocalSaddle)
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/false,
         /*ci_is_energy_maximum=*/false));
-    // Posterior confidence selects a candidate but does not certify its
-    // neighboring true-oracle forces.
-    EXPECT_FALSE(isOciMmfHandoffDataReady(
+    // A posterior-confident energy maximum fires without a fresh stencil:
+    // the burst measures its own seed, so a drift-stepping band that
+    // re-stales the stencil every outer cannot starve the MMF finisher.
+    EXPECT_TRUE(isOciMmfHandoffDataReady(
         /*band_acquisition_quiet=*/false,
         /*current_saddle_stencil_certificate=*/false,
         /*ci_posterior_confident=*/true,
@@ -13240,7 +13249,11 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
-TEST(OCINEBControllerTest, HssvdDimerParametersUseAnalyticModeProbe)
+// The analytic HS-SVD curvature branch suppresses only the GP rotation
+// phases and eval_image1; the accurate initial-rotation phase passes
+// through from gp_setup so the min mode is corrected before the first
+// translation commits.
+TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
 {
     gpr::neb::GPNEBConfig neb_cfg;
     neb_cfg.use_hssvd_solver = true;
@@ -13261,8 +13274,8 @@ TEST(OCINEBControllerTest, HssvdDimerParametersUseAnalyticModeProbe)
     const gpr::InputParameters params =
         gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
 
-    EXPECT_EQ(params.initrot_nogp.value, 1);
-    EXPECT_EQ(params.num_iter_initrot.value, 0);
+    EXPECT_EQ(params.initrot_nogp.value, 0);
+    EXPECT_EQ(params.num_iter_initrot.value, 7);
     EXPECT_EQ(params.num_iter_rot_gp.value, 0);
     EXPECT_EQ(params.eval_image1.value, 0);
 }
