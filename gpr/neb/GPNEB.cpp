@@ -4799,17 +4799,11 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     // force blow-up / sub-reactant collapses). The trust radii are the band's
     // own per-primitive inter-image spacings (internalTrustFromPathSpacing),
     // so the constraint is parameter-free and unit-consistent per primitive.
-    // GPR_INTERNAL_TRUST (Angstrom/radian) overrides with a single scalar
-    // radius across primitives for experiments.
-    const char* internal_trust_env = std::getenv("GPR_INTERNAL_TRUST");
-    const double internal_trust =
-        internal_trust_env != nullptr ? std::atof(internal_trust_env) : 0.0;
     const bool derived_trust =
-        internal_trust_env == nullptr &&
         geodesic_.internal_trust_per_primitive.size() > 0 &&
         geodesic_.internal_trust_per_primitive.maxCoeff() > 0.0;
-    const bool constrained_step = (internal_trust > 0.0 || derived_trust) &&
-                                  geodesic_.internal_coordinates != nullptr;
+    const bool constrained_step =
+        derived_trust && geodesic_.internal_coordinates != nullptr;
 
     const bool min_distance_capped = geodesic_.min_distance_ratio_limit > 0.0 &&
                                      geodesic_.min_distance_ratio_limit < 1.0 &&
@@ -4874,13 +4868,9 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                     double worst_ratio = 1.0;
                     for (Eigen::Index k = 0; k < ds_int.size(); ++k) {
                         const double radius =
-                            internal_trust > 0.0
-                                ? internal_trust
-                                : (k < geodesic_.internal_trust_per_primitive
-                                               .size()
-                                       ? geodesic_.internal_trust_per_primitive(
-                                             k)
-                                       : 0.0);
+                            k < geodesic_.internal_trust_per_primitive.size()
+                                ? geodesic_.internal_trust_per_primitive(k)
+                                : 0.0;
                         if (!(radius > 0.0)) continue;
                         const double change = std::abs(ds_int(k));
                         if (std::isfinite(change) &&
