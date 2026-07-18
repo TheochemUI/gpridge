@@ -1114,10 +1114,14 @@ bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
 {
-    if (!current_saddle_stencil_certificate) return false;
-    // Whole-band quiet or a posterior-certified energy maximum establishes
-    // that the exact local stencil belongs to the active handoff candidate.
-    return band_acquisition_quiet ||
+    // A quiet band certifies the handoff through its measured local
+    // stencil. A posterior-confident energy maximum fires WITHOUT the
+    // stencil pre-condition: a band that keeps taking drift-bounded
+    // steps re-stales the stencil every outer, so demanding it starves
+    // the finisher exactly when the CI grinds just above tolerance; the
+    // burst measures its own seed first thing and the accept path
+    // carries the saddle certificates.
+    return (band_acquisition_quiet && current_saddle_stencil_certificate) ||
            (ci_posterior_confident && ci_is_energy_maximum);
 }
 
