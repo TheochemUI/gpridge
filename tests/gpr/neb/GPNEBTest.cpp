@@ -4132,7 +4132,7 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
         EXPECT_EQ(clear_rejected.arm, OieOracleSelectionArm::None);
     }
 
-    // Missing true data at max-force image: remeasure it once.
+    // Missing true data at max-force image under rejected thrash: remeasure it.
     {
         std::vector<char> eval_missing = evaluated;
         std::vector<char> obs_missing = observed;
@@ -4141,10 +4141,11 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
         const OieOracleTargetPlanner planner(
             n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
             eval_missing, obs_missing, certified, vars);
-        const auto idle = planner.selectPriorityTarget(
-            {}, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+        OieOracleTargetDecision rejected_fallback;
+        rejected_fallback.image_index = 1;
+        rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
         const auto residual = planner.selectForceResidualRemeasureTarget(
-            idle, /*max_force_image=*/3, /*max_band_force=*/2.0,
+            rejected_fallback, /*max_force_image=*/3, /*max_band_force=*/2.0,
             /*force_tolerance=*/0.05);
         EXPECT_EQ(residual.image_index, 3);
         EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
