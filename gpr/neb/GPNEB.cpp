@@ -2105,6 +2105,25 @@ bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
                                             energy_force_tol, mep_force_tol);
 }
 
+bool bandPerpendicularForceConverged(const NEBPath& path, double force_tol)
+{
+    // Whole-band MEP certificate, matching the reference CI-NEB criterion
+    // (every image relaxed under the convergence force, not the CI stencil
+    // alone). A CI-local stencil is satisfiable off the col: on a flat
+    // ridge the 0.05 eV/A tolerance admits a bead a quarter eV above the
+    // true crossing while its own +-1 stencil passes (25: seeded band
+    // certified 2.606 against the 2.347 reference on the SAME channel
+    // with identical reaction energy). Every interior image must carry
+    // finite true-PES data; the caller evaluates missing interiors first.
+    if (!(std::isfinite(force_tol) && force_tol > 0.0)) return false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!path.image(i).evaluated) return false;
+        const double residual = ciPerpendicularForceResidual(path, i);
+        if (!std::isfinite(residual) || residual >= force_tol) return false;
+    }
+    return true;
+}
+
 bool oieHookChemistryQuietAtTolerance(bool hook_converged,
                                       bool saddle_energy_ok, double ci_force,
                                       double effective_force_tol)
@@ -11039,16 +11058,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         best_climb_ci_idx < path.numImages() - 1 &&
                         !(best_climb_barrier == last_restore_stencil_barrier)) {
                         last_restore_stencil_barrier = best_climb_barrier;
-                        // The accept certificate below builds tangents at
-                        // ci+-1, which read energies at ci+-2; refresh the
-                        // full +-2 stencil so no stale pre-restore energy
-                        // feeds the terminal certificate.
+                        // The accept certificate is band-wide, so refresh
+                        // every interior image of the restored geometry
+                        // with true oracle data before certifying.
                         std::vector<int> rest_targets;
-                        for (int ti = best_climb_ci_idx - 2;
-                             ti <= best_climb_ci_idx + 2; ++ti) {
-                            if (ti > 0 && ti < path.numImages() - 1) {
-                                rest_targets.push_back(ti);
-                            }
+                        for (int ti = 1; ti < path.numImages() - 1; ++ti) {
+                            rest_targets.push_back(ti);
                         }
                         if (!rest_targets.empty()) {
                             std::vector<Eigen::VectorXd> rest_pos;
@@ -11097,6 +11112,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 path, best_climb_ci_idx, config.conv_tol) &&
                             detail::ciAdjacentPerpendicularForceConverged(
                                 path, best_climb_ci_idx, model_noise_tol) &&
+                            detail::bandPerpendicularForceConverged(
+                                path, model_noise_tol) &&
                             std::isfinite(rest_ci_f) &&
                             rest_ci_f < model_noise_tol) {
                             result.converged = true;
@@ -11138,10 +11155,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             i)] = 1;
                     }
                 }
-                const auto missing_conv_stencil =
-                    detail::selectOciHandoffStencilOracleTargets(
-                        conv_ci_idx, path.numImages(), conv_image_evaluated,
-                        conv_image_observed_current);
+                // The accept certificate is band-wide (see
+                // bandPerpendicularForceConverged): fill EVERY interior
+                // image lacking true data at the current geometry, not
+                // just the CI stencil.
+                std::vector<int> missing_conv_stencil;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (conv_image_evaluated[static_cast<std::size_t>(i)] ==
+                        0) {
+                        missing_conv_stencil.push_back(i);
+                    }
+                }
                 if (!missing_conv_stencil.empty()) {
                     std::vector<Eigen::VectorXd> stencil_positions;
                     stencil_positions.reserve(missing_conv_stencil.size());
@@ -11203,7 +11227,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::isfinite(ci_force_now) &&
                     ci_force_now < model_noise_tol &&
                     detail::ciAdjacentPerpendicularForceConverged(
-                        path, conv_ci_idx, model_noise_tol);
+                        path, conv_ci_idx, model_noise_tol) &&
+                    detail::bandPerpendicularForceConverged(path,
+                                                            model_noise_tol);
                 ci_adjacent_mep_checked = true;
                 ci_adjacent_mep_ok = adj_perp_ok;
                 (void)refreshAdjacentMepRecovery();
@@ -11248,14 +11274,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             !(best_climb_barrier ==
                               last_restore_stencil_barrier)) {
                             last_restore_stencil_barrier = best_climb_barrier;
-                            std::vector<char> rest_eval(
-                                static_cast<std::size_t>(path.numImages()), 0);
-                            std::vector<char> rest_obs(
-                                static_cast<std::size_t>(path.numImages()), 0);
-                            const auto rest_targets =
-                                detail::selectOciHandoffStencilOracleTargets(
-                                    best_climb_ci_idx, path.numImages(),
-                                    rest_eval, rest_obs);
+                            // Band-wide certificate: refresh every interior
+                            // image of the restored geometry.
+                            std::vector<int> rest_targets;
+                            for (int ti = 1; ti < path.numImages() - 1;
+                                 ++ti) {
+                                rest_targets.push_back(ti);
+                            }
                             if (!rest_targets.empty()) {
                                 std::vector<Eigen::VectorXd> rest_pos;
                                 rest_pos.reserve(rest_targets.size());
@@ -11308,7 +11333,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     path, best_climb_ci_idx, config.conv_tol);
                             const bool rest_adj_ok =
                                 detail::ciAdjacentPerpendicularForceConverged(
-                                    path, best_climb_ci_idx, model_noise_tol);
+                                    path, best_climb_ci_idx, model_noise_tol) &&
+                                detail::bandPerpendicularForceConverged(
+                                    path, model_noise_tol);
                             if (rest_energy_ok && rest_adj_ok &&
                                 belowPathCeiling(best_climb_ci_idx) &&
                                 std::isfinite(rest_ci_f) &&
@@ -11699,8 +11726,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
                         hook_effective_force_tol);
+                // Band-wide MEP certificate: a hook accept with interior
+                // images missing true data (or off the MEP) declines here
+                // and the terminal accepts below evaluate and decide.
                 const bool hook_certified =
-                    hook_below_path_ceiling && hook_would_certify;
+                    hook_below_path_ceiling && hook_would_certify &&
+                    detail::bandPerpendicularForceConverged(
+                        path, hook_effective_force_tol);
                 // Above-ceiling rejection reroutes rather than refuses:
                 // the certified-but-too-high saddle proves the search left
                 // the channel, and the witness band that DEFINES the

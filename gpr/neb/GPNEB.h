@@ -1042,6 +1042,12 @@ enum class OieRelaxationRestartSource {
                                                          int ci_idx,
                                                          double conv_tol);
 
+/// Whole-band MEP certificate: every interior image holds true-PES data
+/// and its perpendicular force residual sits under force_tol (the
+/// reference CI-NEB convergence criterion).
+[[nodiscard]] bool bandPerpendicularForceConverged(const NEBPath& path,
+                                                   double force_tol);
+
 [[nodiscard]] bool hasOieHookConvergenceCertificate(const NEBPath& path,
                                                     int saddle_index,
                                                     double energy_force_tol,
