@@ -580,6 +580,14 @@ struct GPNEBConfig {
     int start_prune_at = 16;         // start pruning once N_train > this
     int nprune_vals = 1;             // attempt to drop this many per call
     double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
+    // Training-set size budget (0 = unbounded). When the training size
+    // exceeds the budget, the most redundant row is evicted: the closer
+    // member of the closest pair in the GP's own descriptor metric,
+    // never the newest row. Farthest-point-style training-set capping is
+    // the demonstrated wall-time lever for GP reaction-path surrogates;
+    // per-outer refit and predict costs are bounded by the budget
+    // instead of growing with the campaign.
+    int train_budget = 0;
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     // The adaptive trust machinery can throttle inner relaxation before the
     // surrogate reaches a useful band optimum. Off by default; the calibrated

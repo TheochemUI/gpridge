@@ -380,6 +380,7 @@ struct CliArgs {
     int trust_half_life = 50;           // --trust-half-life
     double trust_ratio_at_limit = 0.4;  // --trust-ratio-at-limit
     bool use_prune = false;             // --use-prune (opt-in)
+    int gp_train_budget = 0;            // --gp-train-budget (0 = unbounded)
     double variance_accept_tau = 0.0;   // --variance-accept-tau
     double variance_accept_tau_relative =
         -1.0;                               // --variance-accept-tau-relative
@@ -740,6 +741,8 @@ CliArgs parseCli(int argc, char** argv)
             a.use_prune = bopt(next("--use-prune"));
         else if (std::strcmp(argv[i], "--no-prune") == 0)
             a.use_prune = false;
+        else if (std::strcmp(argv[i], "--gp-train-budget") == 0)
+            a.gp_train_budget = std::atoi(next("--gp-train-budget"));
         else if (std::strcmp(argv[i], "--variance-accept-tau") == 0)
             a.variance_accept_tau = std::atof(next("--variance-accept-tau"));
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0)
@@ -1835,6 +1838,8 @@ int main(int argc, char** argv)
     config.disable_output_normalization = cli.disable_output_norm;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.model_profile = parseModelProfile(cli.model_profile);
+    config.use_prune = cli.use_prune;
+    config.train_budget = cli.gp_train_budget;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
