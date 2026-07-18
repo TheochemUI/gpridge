@@ -9608,28 +9608,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (pre_inner_psbax_action.has_value()) {
                 psbax_action = std::move(*pre_inner_psbax_action);
             }
-            // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
-            // only discretionary variance acquisition. Accepted path motion,
-            // rejected trust steps, CI certificates, and frozen sweeps carry
-            // geometry-specific evidence and retain priority. The TPE pick over
-            // the standardized information-gain utility supplies the spatial
-            // choice and the GP-UCB beta_t schedule supplies the
-            // explore/exploit balance (no kappa, no magic thresholds).
-            // When true force residual is unresolved, keep TPE eligible even
-            // under rejected thrash: observed high-force images must remain
-            // candidates (Baker logs: tpe_eligible=0 for entire thrash).
-            const bool tpe_force_residual_open =
+            // TPE acquisition (opt-in). Only unobserved interiors are eligible
+            // (standard). Do NOT re-oracle already-observed high-force images
+            // via TPE: that produced 10k oracles/120s thrash on Baker 01/02.
+            // Force residual is handled above (remeasure once, else idle→OCI).
+            // When residual force is open under rejected thrash, allow TPE if
+            // replaceable or idle so unobserved picks can still run.
+            const bool tpe_open_under_residual =
                 force_residual_unresolved &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
-                 local_oracle_decision.selectedByRejectedProposal() ||
                  local_oracle_decision.image_index < 0 ||
-                 local_oracle_decision.arm ==
-                     detail::OieOracleSelectionArm::CurrentChainPriority);
+                 local_oracle_decision.selectedByRejectedProposal());
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
-                (!local_recovery_acquisition_hold ||
-                 force_residual_unresolved) &&
+                !local_recovery_acquisition_hold &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
-                 tpe_force_residual_open)) {
+                 tpe_open_under_residual)) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
                 std::vector<double> tpe_force(n_im_tpe, 0.0);
@@ -9640,12 +9633,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         tpe_force[i] = std::isfinite(f) ? f : 0.0;
                     }
                 }
-                // Feed the real per-image gradient (force) variance into the
-                // TPE explore arm. NEB convergence is force-driven, so the
-                // gradient-uncertainty trace is the acquisition-relevant
-                // confidence channel; passing it (rather than an empty vector)
-                // lets the explore-only utility rank images by force
-                // uncertainty instead of energy variance alone.
                 const double tpe_noise_floor = std::max(0.0, gp.getSigma2());
                 std::vector<char> tpe_eligible(
                     static_cast<std::size_t>(n_im_tpe), 0);
@@ -9654,16 +9641,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         !(tpe_noise_floor > 0.0) ||
                         detail::sanitizePosteriorVariance(per_image_var[i]) >
                             tpe_noise_floor;
-                    const bool unobserved_informative =
+                    // Unobserved only — never re-target current true rows.
+                    const bool informative =
                         !image_evaluated[static_cast<std::size_t>(i)] &&
                         !image_observed_current[static_cast<std::size_t>(i)] &&
                         clears_noise_floor;
-                    const bool residual_force_informative =
-                        force_residual_unresolved &&
-                        tpe_force[static_cast<std::size_t>(i)] >
-                            force_residual_tol;
-                    const bool informative =
-                        unobserved_informative || residual_force_informative;
                     tpe_eligible[static_cast<std::size_t>(i)] =
                         informative ? 1 : 0;
                     if (informative) ++tpe_eligible_count;
@@ -9682,24 +9664,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 tpe_candidate_idx = tpe.image_index;
                 if (tpe.image_index >= 1 &&
                     tpe.image_index < path.numImages() - 1) {
-                    if (force_residual_unresolved &&
-                        (local_oracle_decision.selectedByRejectedProposal() ||
-                         local_oracle_decision.image_index < 0)) {
-                        // Force residual open under thrash: TPE may replace
-                        // idle/rejected with a force-ranked current-chain image.
-                        local_oracle_decision =
-                            oracle_target_planner
-                                .selectRequiredCurrentChainMeasurementTarget(
-                                    local_oracle_decision, tpe.image_index);
-                        local_oracle_decision.arm =
-                            detail::OieOracleSelectionArm::TPE;
-                    } else {
-                        local_oracle_decision =
-                            oracle_target_planner
-                                .selectPosteriorAcquisitionTarget(
-                                    local_oracle_decision, tpe.image_index,
-                                    detail::OieOracleSelectionArm::TPE);
-                    }
+                    local_oracle_decision =
+                        oracle_target_planner.selectPosteriorAcquisitionTarget(
+                            local_oracle_decision, tpe.image_index,
+                            detail::OieOracleSelectionArm::TPE);
                 }
             }
             // Action-level PS-BAX draws one joint posterior E/G realization,
