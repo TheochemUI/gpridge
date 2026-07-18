@@ -735,9 +735,12 @@ public:
     void applyActiveImageMask(std::vector<char>& active_images,
                               int n_images) const;
 
-private:
+    /// Drops the anchored triplet; a live lease re-snapshots from the
+    /// current path on the next update. Called when a band restore
+    /// invalidates the anchored geometry.
     void clear();
 
+private:
     int owner_image_ = -1;
     std::vector<Eigen::VectorXd> positions_;
     bool committed_handoff_pending_ = false;
