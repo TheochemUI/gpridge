@@ -4109,7 +4109,8 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     std::vector<char> certified(n, 0);
     std::vector<double> vars(n, 1.0e-8);
     // All interiors already observed: residual remeasure must NOT re-oracle
-    // forever; rejected thrash clears to idle so OCI acquisition_idle can fire.
+    // forever; rejected thrash on an already-true row clears to idle so OCI
+    // acquisition_idle can fire.
     {
         const OieOracleTargetPlanner planner(
             n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
@@ -4130,6 +4131,27 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
             /*force_tolerance=*/0.05);
         EXPECT_LT(clear_rejected.image_index, 0);
         EXPECT_EQ(clear_rejected.arm, OieOracleSelectionArm::None);
+    }
+
+    // Rejected/fixed-point target still unobserved while residual max-force
+    // image is already measured: keep the thrash target (do not arm=none
+    // freeze with sticky pending_fixed_point).
+    {
+        std::vector<char> eval_keep = evaluated;
+        std::vector<char> obs_keep = observed;
+        eval_keep[1] = 0;
+        obs_keep[1] = 0;
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/false, /*ci_idx=*/-1,
+            eval_keep, obs_keep, certified, vars);
+        OieOracleTargetDecision rejected_fallback;
+        rejected_fallback.image_index = 1;
+        rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
+        const auto keep_rejected = planner.selectForceResidualRemeasureTarget(
+            rejected_fallback, /*max_force_image=*/3, /*max_band_force=*/1.5,
+            /*force_tolerance=*/0.05);
+        EXPECT_EQ(keep_rejected.image_index, 1);
+        EXPECT_EQ(keep_rejected.arm, OieOracleSelectionArm::RejectedProposal);
     }
 
     // Missing true data at max-force image under rejected thrash: remeasure it.
