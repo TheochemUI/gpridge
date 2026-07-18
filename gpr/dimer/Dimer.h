@@ -247,8 +247,6 @@ private:
      * @param T_anglerot Convergence threshold for the rotation angle.
      * @param estim_Curv If \e true, an estimate for the curvature along the
      * direction of the dimer after the rotation is calculated
-     * @param estim_G1 If \e true, an estimate for the gradient at image 1 after
-     * the rotation is calculated
      * @param r New unit vector along the direction of the dimer.
      * @param F_rot Rotational force acting on image 1 of the dimer.
      * @param image1_evaluator Energy/gradient evaluator for the trial image.
@@ -261,7 +259,7 @@ private:
      */
     RotationStepResult optimizeRotationAngle(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-        const double T_anglerot, const bool estim_Curv, const bool estim_G1,
+        const double T_anglerot, const bool estim_Curv,
         const Eigen::VectorXd& r, const gpr::Coord& F_rot,
         const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
         double& Curv, gpr::Observation& image1);

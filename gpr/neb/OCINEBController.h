@@ -297,7 +297,6 @@ struct MmfRecoveryAcceptanceDecision {
 enum class MmfInformationGate : std::uint8_t {
     Open = 0,
     AwaitingFirstTrainingGrowth = 1,
-    AwaitingSecondTrainingGrowth = 2,
     /// The first dimer action is certified and remains unchanged. Ordinary
     /// band acquisition supplies the information that can change the action.
     AwaitingActionChange = 3,
