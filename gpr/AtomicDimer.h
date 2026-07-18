@@ -1314,6 +1314,15 @@ public:
     {
         likelihood_noise_floor_sigma2_ = floor_sigma2;
     }
+    /// Model profile for the SELF-OWNED surrogate built by ~initialize~
+    /// from ~empty_obs~. An attached external GP keeps its owner's
+    /// profile; the fresh-bootstrap burst must run the same coherent
+    /// model family (classic CHEMGP/GPRD_ZBL vs EXTENDED) as the session
+    /// it rescues.
+    void setSelfOwnedModelProfile(gpr::GPModelProfile profile) noexcept
+    {
+        self_owned_model_profile_ = profile;
+    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -1421,6 +1430,7 @@ private:
         DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
+    gpr::GPModelProfile self_owned_model_profile_ = gpr::GPModelProfile::EXTENDED;
     double alignment_abort_tol_ = 0.0;
     bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;

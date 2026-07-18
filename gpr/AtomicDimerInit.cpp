@@ -98,6 +98,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
             gpr_model = owned_gpr_model_.get();
         }
         gpr_model->initialize(parameters, atoms_config);
+        gpr_model->setModelProfile(self_owned_model_profile_);
     }
 
     transition_param.step_length = parameters.param_trans.value[0];

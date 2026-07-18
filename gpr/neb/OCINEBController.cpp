@@ -2877,6 +2877,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     std::max(parameters.gp_sigma2.value, rms * rms);
             }
         }
+        dimer.setSelfOwnedModelProfile(neb_config.model_profile);
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                          session.atoms_config);
         if (energy_noise_rms != nullptr) {
