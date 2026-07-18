@@ -2948,6 +2948,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
         preserve_initial_alignment_reference_;
     double best_oracle_force = forceNormForConvergence(middle_point);
+    // Burst-level progress contract: the leashed-recovery handback fires
+    // when a measured trial is worse than the SEED, not worse than the
+    // running best. Per-phase best-monotonicity is stricter than the
+    // controller's own recovery acceptance (recovery_force < pre_force)
+    // and a saddle approach routinely passes through non-monotone
+    // measured forces; demanding descent on every measured phase capped
+    // real bursts at one or two phases and no burst ever converged.
+    const double seed_oracle_force = best_oracle_force;
     gpr::Observation best_oracle_midpoint = middle_point;
     gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
@@ -3094,13 +3102,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         const DimerOracleProgressAction oracle_progress_action =
             selectDimerOracleProgressAction(
                 path_leashed_recovery, midpoint_oracle_certified,
-                best_oracle_force, trial_oracle_force);
+                seed_oracle_force, trial_oracle_force);
         if (!final_force_converged &&
             oracle_progress_action ==
                 DimerOracleProgressAction::RestoreBestAndHandBack) {
             log_man << "True-PES trust handback: measured force "
-                    << trial_oracle_force << " did not improve best force "
-                    << best_oracle_force << " after " << outer_iter + 1
+                    << trial_oracle_force << " regressed past seed force "
+                    << seed_oracle_force << " after " << outer_iter + 1
                     << " phases; restored best oracle midpoint for outer "
                        "path refresh.\n";
             middle_point = best_oracle_midpoint;
