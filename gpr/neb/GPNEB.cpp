@@ -5967,44 +5967,29 @@ void pruneTrainingObservations(gpr::Observation& training_obs,
                                std::vector<int>* removed_rows)
 {
     if (!config.use_prune) return;
-    (void)prune_threshold;
     const Eigen::Index n = training_obs.E.size();
     if (n <= start_prune_at) return;
 
-    // Robust force envelope: a row whose gradient norm sits an order of
-    // magnitude above the median row is outside what one stationary
-    // kernel scale represents (a band-overshoot measurement); it flattens
-    // the fit (lengthscales at the bound, posterior at prior) and pins
-    // the band variance so the whole-band gate never clears. The median
-    // multiple is dimensionless and data-derived; a uniform-force set has
-    // its maximum near the median, so the prune stays inert there. The
-    // newest row is never pruned (it is the acquisition the outer loop is
-    // acting on; the measured force stays on the path image either way).
-    std::vector<double> row_force(static_cast<std::size_t>(n));
-    for (Eigen::Index r = 0; r < n; ++r) {
-        row_force[static_cast<std::size_t>(r)] = training_obs.G.row(r).norm();
+    if (n > start_prune_at * 2) {
+        prune_threshold /= 10.0;
+        start_prune_at *= 2;
     }
-    std::vector<double> sorted_force = row_force;
-    std::nth_element(sorted_force.begin(),
-                     sorted_force.begin() + sorted_force.size() / 2,
-                     sorted_force.end());
-    const double median_force = sorted_force[sorted_force.size() / 2];
-    if (!(median_force > 0.0) || !std::isfinite(median_force)) return;
-    const double cutoff = 10.0 * median_force;
 
+    // Compute per-row max |gradient|, find the largest, drop if above
+    // threshold. Repeat up to nprune_vals times (typically 1 per call).
     for (int k = 0; k < config.nprune_vals; ++k) {
         const Eigen::Index sz = training_obs.E.size();
-        if (sz <= start_prune_at) break;
+        if (sz <= 1) break;
         Eigen::Index worst_row = -1;
-        double worst_val = cutoff;
+        double worst_val = prune_threshold;
         for (Eigen::Index r = 0; r < sz - 1; ++r) {
-            const double v = training_obs.G.row(r).norm();
+            const double v = training_obs.G.row(r).cwiseAbs().maxCoeff();
             if (v > worst_val) {
                 worst_val = v;
                 worst_row = r;
             }
         }
-        if (worst_row < 0) break;  // nothing exceeds the envelope
+        if (worst_row < 0) break;  // nothing exceeds threshold
         if (removed_rows) {
             removed_rows->push_back(static_cast<int>(worst_row));
         }
