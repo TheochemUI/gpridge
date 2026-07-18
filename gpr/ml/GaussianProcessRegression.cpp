@@ -814,43 +814,18 @@ void GaussianProcessRegression::setHyperparameters(
             if (conf_info.n_pt > 0) seed_length_scale_ = acc / conf_info.n_pt;
         }
 
-        // Penalized-Complexity length-scale prior (Fuglstad et al. 2019),
-        // calibrated by a single universal confidence level (NOT a per-system
-        // knob). Per-pairtype rate lambda_k = -rho0_k * ln(alpha) so that
-        // P(rho_k < rho0_k) = alpha, with rho0_k = the per-case, per-pairtype
-        // descriptor std (the data's own length scale, system-derived) and
-        // alpha = 0.01 a fixed 1% tail: "99% prior confidence the length scale
-        // is not below the data's descriptor spread" (below that the SCG
-        // overfits into a near-singular kernel -> the silylene np6 divergence).
-        // The mode-at-data-scale calibration (lambda=2*rho0) was tried and is
-        // too weak -- it let 05's length scales drift and the band overshot the
-        // true ring-opening TS (C-C 1.79) to a broken structure (0.617 vs
-        // 0.173); alpha=0.01 (lambda=4.6*rho0) preserves 05 and fixes 18.
-        // magnSigma2 unpenalised. OPT-IN (GPR_PC=1), OFF by default: the prior
-        // perturbs the SCG trajectory globally, which FIXES the ill-conditioned
-        // np6 cases (silylene 18: np6 stalls -> 23 outers, 0.688) but REGRESSES
-        // well-conditioned ones (vinyl-alcohol 14: 10 outers/2.912 off ->
-        // stalls on). No single tail probability is safe for all (weak
-        // regresses 05, strong regresses 14), so it cannot be the default; it
-        // is exposed as an opt-in conditioning aid pending a per-system-safe
-        // formulation.
-        constexpr double kPcTailAlpha = 0.01;  // universal 1% confidence level
         // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on
         // the chemistry scale rho0_k (per-pairtype descriptor std) with width
-        // ls_prior_s2_log = the data's own relative log-spread (mean squared
-        // coefficient of variation). Unlike the one-sided PC prior it penalises
-        // BOTH collapse (l<<rho0 -> posterior variance pins at prior, system
-        // 20) and over-smoothing (l>>rho0 -> mislocated saddle/drift, system
-        // 10), with NO magic tail probability. Reuses the hierarchical-Gaussian
-        // prior (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2)
-        // keeps the standardized signal variance lightly centred at its current
-        // value. OPT-IN (use_ls_prior_): fixes length-scale collapse (20) +
-        // over-smoothing (10) and improves oracle counts on most Baker systems,
-        // BUT the current CV^2 width over-constrains the simplest system (01
-        // HCN: tiny descriptor CV^2 -> prior pins l too hard -> flat variance
-        // -> the acquisition admits near-duplicate observations and runs to the
-        // wall cap). Not default until the width is made robust (e.g. var(log
-        // descriptor distances)) and the FULL set (incl. 01) is re-validated.
+        // ls_prior_s2_log = var(log pairwise descriptor distance), computed
+        // above. It penalises BOTH collapse (l<<rho0 -> posterior variance
+        // pins at prior, system 20) and over-smoothing (l>>rho0 -> mislocated
+        // saddle/drift, system 10), with NO magic tail probability. Reuses
+        // the hierarchical-Gaussian prior (log(theta) ~ N(mu_log, s2_log I));
+        // mu_log[0]=log(magnSigma2) anchors the amplitude at the robust
+        // energy spread. The log-distance width stays informative even on a
+        // rigid simple system whose per-descriptor CV collapses (01 HCN),
+        // because pairwise row distances span the fine-step-to-full-path
+        // ratio structure. Opt-in via use_ls_prior_ (--ls-prior).
         const bool use_ls_prior =
             use_ls_prior_ && conf_info.n_pt > 0 && have_descriptor_scale &&
             ls_prior_s2_log > 0.0 && std::isfinite(ls_prior_s2_log);
@@ -932,23 +907,6 @@ void GaussianProcessRegression::setHyperparameters(
             }
             sexpat_cov_func->clearPcLengthScalePrior();
             sexpat_cov_func->setHierarchicalPrior(mu_log, ls_prior_s2_log);
-        } else if (std::getenv("GPR_PC") != nullptr && conf_info.n_pt > 0) {
-            sexpat_cov_func->clearHierarchicalPrior();
-            Eigen::VectorXd lambda(conf_info.n_pt);
-            const auto& lsref = sexpat_cov_func->getLengthScaleRef();
-            bool any = false;
-            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                const double rho0 =
-                    *(lsref.data() + k);  // per-pairtype data scale
-                lambda(k) = (std::isfinite(rho0) && rho0 > 0.0)
-                                ? -rho0 * std::log(kPcTailAlpha)
-                                : 0.0;
-                any = any || lambda(k) > 0.0;
-            }
-            if (any)
-                sexpat_cov_func->setPcLengthScalePrior(lambda);
-            else
-                sexpat_cov_func->clearPcLengthScalePrior();
         } else {
             sexpat_cov_func->clearHierarchicalPrior();
             sexpat_cov_func->clearPcLengthScalePrior();
