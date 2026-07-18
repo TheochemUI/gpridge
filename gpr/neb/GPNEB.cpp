@@ -8587,34 +8587,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_drift_image > 0;
                     drift_diagnostic_cycle = cumulative_travel_break;
                     drift_diagnostic_kernel = kernel_support_break_image > 0;
-                    if (kernel_support_break_image > 0 &&
-                        training_obs.R.rows() > 0) {
-                        const Eigen::VectorXd& blocked =
-                            path.image(kernel_support_break_image).positions;
-                        double min_euclid =
-                            std::numeric_limits<double>::infinity();
-                        Eigen::Index arg = -1;
-                        if (training_obs.R.cols() == blocked.size()) {
-                            for (Eigen::Index r = 0; r < training_obs.R.rows();
-                                 ++r) {
-                                const double d =
-                                    (training_obs.R.row(r).transpose() -
-                                     blocked)
-                                        .norm();
-                                if (d < min_euclid) {
-                                    min_euclid = d;
-                                    arg = r;
-                                }
-                            }
-                        }
-                        std::cout << "[kernel-support] img="
-                                  << kernel_support_break_image
-                                  << " ntrain=" << training_obs.R.rows()
-                                  << " cols=" << training_obs.R.cols()
-                                  << " dof=" << blocked.size()
-                                  << " min_euclid=" << min_euclid
-                                  << " argrow=" << arg << std::endl;
-                    }
                 }
                 // The pre-inner joint certificate blocks motion only when an
                 // unresolved force posterior has a new current-chain row to
