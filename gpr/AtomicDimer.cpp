@@ -1110,7 +1110,10 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
     const gpr::Index_t iter_counter, const gpr::Index_t iter_limit,
     const std::string& message)
 {
-    if (iter_counter == iter_limit - 1) {
+    // Call sites pass the post-loop counter of a `for (i = 0; i < limit;
+    // ++i)` loop: exhaustion leaves it AT the limit, a final-iteration
+    // convergence break leaves it at limit - 1.
+    if (iter_counter == iter_limit) {
         log_man << "WARNING: Maximum number of iterations " << iter_counter
                 << " is reached during the " << message << ".\n";
     }

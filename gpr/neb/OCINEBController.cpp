@@ -558,11 +558,8 @@ MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
     if (!mmfSurrogateChanged(surrogate_now, surrogate_at_last_reject)) {
         return gate;
     }
-    // One subsequent surrogate change reopens the lease. Both
-    // waiting states share this transition so persisted states remain
-    // compatible with the single-growth policy.
-    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
-        gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
+    // One subsequent surrogate change reopens the lease.
+    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth) {
         return MmfInformationGate::Open;
     }
     return gate;
@@ -1264,8 +1261,7 @@ bool shouldRequestOieRecoveryModelGrowth(
     bool rejected_recovery_seed, MmfInformationGate info_gate)
 {
     const bool action_uncertifiable =
-        info_gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
-        info_gate == MmfInformationGate::AwaitingSecondTrainingGrowth;
+        info_gate == MmfInformationGate::AwaitingFirstTrainingGrowth;
     return shouldHoldOieFixedImage(force_improving_recovery_active,
                                    trusted_recovery_active,
                                    rejected_recovery_seed) &&
@@ -1817,8 +1813,6 @@ const char* mmfInformationGateName(detail::MmfInformationGate gate)
             return "open";
         case detail::MmfInformationGate::AwaitingFirstTrainingGrowth:
             return "awaiting_first_growth";
-        case detail::MmfInformationGate::AwaitingSecondTrainingGrowth:
-            return "awaiting_second_growth";
         case detail::MmfInformationGate::AwaitingActionChange:
             return "awaiting_action_change";
     }

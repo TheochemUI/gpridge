@@ -213,7 +213,7 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     lbfgs.execute(F_rot, rotinfo, r);
 
     const RotationStepResult result = optimizeRotationAngle(
-        R, orient, G01, T_anglerot, estim_Curv, false, r, F_rot,
+        R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
         image1_evaluator, orient_new, Curv, image1);
 
     if (result != RotationStepResult::EvaluationFailed)
@@ -270,14 +270,13 @@ void Dimer::updateLBFGSInfoStructTrans(
 
 Dimer::RotationStepResult Dimer::optimizeRotationAngle(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const double T_anglerot, const bool estim_Curv, const bool estim_G1,
+    const double T_anglerot, const bool estim_Curv,
     const Eigen::VectorXd& r, const gpr::Coord& F_rot,
     const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
     double& Curv, gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
     gpr::Coord orient_rot_new;
-    gpr::Coord G1;
     double F_0 = 0.;
     double C_0 = 0.;
     double omega_est = 0.;  // Estimated rotational angle
@@ -294,7 +293,6 @@ Dimer::RotationStepResult Dimer::optimizeRotationAngle(
         orient_new = orient;
         orient_rot_new.setConstant(0.);
         Curv = 0.;
-        G1.resize(0, 0);
         image1.R.resize(0, 0);
         image1.E.resize(0, 0);
         image1.G.resize(0, 0);
@@ -351,25 +349,6 @@ Dimer::RotationStepResult Dimer::optimizeRotationAngle(
         else
             Curv = 0.;
 
-        if (estim_G1) {
-            // Eq. 19 from "Minimum mode saddle point searches using Gaussian
-            // process regression with inverse-distance covariance function",
-            // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
-            // Hannes Jonsson
-            double tmp_1 = sin(omega_est - omega) / sin(omega_est);
-            double tmp_2 = sin(omega) / sin(omega_est);
-            double tmp_3 =
-                (1. - cos(omega) - sin(omega) * tan(omega_est * 0.5));
-
-            G1.resize(1, G01.cols());
-
-            for (gpr::Index_t j = 0; j < G1.cols(); ++j) {
-                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * image1.G(0, j) +
-                           tmp_3 * G01(0, j);
-            }
-        } else {
-            G1.resize(0, 0);
-        }
         return RotationStepResult::Updated;
     }
 }

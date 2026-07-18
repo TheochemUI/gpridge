@@ -10866,8 +10866,6 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
     EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
         MmfInformationGate::AwaitingFirstTrainingGrowth));
     EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
-        MmfInformationGate::AwaitingSecondTrainingGrowth));
-    EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
         MmfInformationGate::AwaitingActionChange));
     EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(MmfInformationGate::Open));
 
@@ -10878,11 +10876,6 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
                   &refresh),
               MmfInformationGate::Open);
     EXPECT_FALSE(refresh);
-    EXPECT_EQ(advanceMmfInformationGateOnSurrogateChange(
-                  MmfInformationGate::AwaitingSecondTrainingGrowth,
-                  Fingerprint::global(kSnap + 1), Fingerprint::global(kSnap),
-                  &refresh),
-              MmfInformationGate::Open);
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
