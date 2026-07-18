@@ -211,7 +211,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // setup cost O(N^2 k_eff) >= O(N^3 / 6) full LLT, so no perf win
     // is possible.
     //
-    // Wenger 2022 demonstrates PCG-for-GP on energy-only kernels where
+    // Wenger 2022 demonstrates PCG-for-GP on value-observation kernels where
     // the spectrum decays exponentially -- a few dozen modes capture
     // > 99% of trace. Derivative augmentation flattens the decay
     // because the K^{partial-partial} block introduces high-frequency

@@ -20,10 +20,10 @@ namespace funcmin {
 namespace detail {
 
 template <typename ClassName, typename = void>
-struct HasMapEnergyOnly : std::false_type { };
+struct HasMapObjectiveValue : std::false_type { };
 
 template <typename ClassName>
-struct HasMapEnergyOnly<
+struct HasMapObjectiveValue<
     ClassName, std::void_t<decltype(std::declval<ClassName&>().evaluateEnergy(
                    std::declval<const Eigen::VectorXd&>(),
                    std::declval<const gpr::EigenMatrix&>(),
@@ -214,7 +214,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto evaluate_penalized_energy = [&](const Eigen::VectorXd& w_current,
                                          double& energy) {
-        if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
+        if constexpr (detail::HasMapObjectiveValue<ClassName>::value) {
             energy = holder.evaluateEnergy(w_current, x, x_ind, y);
             if (!std::isfinite(energy)) {
                 return;
@@ -340,7 +340,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             double trial_f = 0.0;
             Eigen::VectorXd trial_grad(nparams);
             const double armijo_term = armijo * alpha * slope;
-            if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
+            if constexpr (detail::HasMapObjectiveValue<ClassName>::value) {
                 if constexpr (detail::HasGradientAfterEnergy<
                                   ClassName>::value) {
                     evaluate_penalized_energy(candidate, trial_f);

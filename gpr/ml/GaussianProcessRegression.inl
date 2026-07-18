@@ -15,6 +15,8 @@
 
 #include "gpr/linalg/Backend.h"
 #include "gpr/ml/BlockOwnership.h"
+#include <stdexcept>
+#include <type_traits>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -56,6 +58,13 @@ void GaussianProcessRegression::applyCovarianceFunction(
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
     bool do_reduce, bool serial_per_rank) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        if (assembleCompositeJointCovariance(x, ind_Ddim, cov_func, Ktemp)) {
+            return;
+        }
+    }
+
     FieldMatrixd Kff;
     std::vector<FieldMatrixd> Kdf;
     std::vector<FieldMatrixd> Kdf2;
@@ -191,6 +200,14 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        if (assembleCompositeJointCrossCovariance(
+                x1, x2, ind_Ddim, ind_Ddim2, cov_func, Ktemp)) {
+            return;
+        }
+    }
+
 #ifndef GPR_LINALG_SCALAPACK
     (void)do_reduce;
 #endif
@@ -317,6 +334,21 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     CovFunc& cov_func, const Eigen::VectorXd& weights, Eigen::VectorXd& output,
     bool do_reduce) const
 {
+    if constexpr (std::is_same<typename std::decay<CovFunc>::type,
+                               SexpatCF>::value) {
+        EigenMatrix joint_covariance;
+        if (assembleCompositeJointCrossCovariance(
+                x1, x2, ind_Ddim, ind_Ddim2, cov_func,
+                joint_covariance)) {
+            if (weights.size() != joint_covariance.rows()) {
+                throw std::invalid_argument(
+                    "manifold covariance weights do not match joint rows");
+            }
+            output.noalias() = joint_covariance.transpose() * weights;
+            return;
+        }
+    }
+
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1, dims2;

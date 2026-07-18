@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace funcmin {
@@ -70,8 +72,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // with the Cartesian gradients; x is N_cfg*(D+1) x (D+1), so the
         // energy block is the leading y.size()/x.cols() entries. Peel the
         // energy block when the [E;G] split is exact; fall back to the whole
-        // vector otherwise (mapRobustSignalVarianceAnchor then degrades to a
-        // plain energy-only robust variance, matching the un-split case).
+        // vector otherwise (mapRobustSignalVarianceAnchor then uses a robust
+        // variance over the complete target vector).
         const Eigen::Index dcol = x.cols();
         Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
         if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
@@ -79,7 +81,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // Anchor to the larger of the energy-block MAD variance and the
         // gradient-implied amplitude floor (mapRobustSignalVarianceAnchor,
         // gpr/ml/MapObjective.h): the GP fits energies AND gradients under
-        // one shared amplitude, so an energy-only anchor can pin magnSigma2
+        // one shared amplitude, so an energy-channel anchor can pin magnSigma2
         // (and thus the posterior variance, which is bounded by it) below
         // what the observed force residuals need to be representable as
         // uncertainty (Baker 21). The MAD (both blocks) tracks the physical
@@ -283,13 +285,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         if (success) {
-            if (findMaxAbsValue(p * alpha) < settings.common.tolerance_sol) {
+            const bool solution_converged =
+                findMaxAbsValue(p * alpha) <
+                settings.common.tolerance_sol;
+            const bool objective_converged =
+                std::fabs(f_new - f_old) <
+                settings.common.tolerance_func *
+                    (std::fabs(f_old) + 1.0);
+            if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
-            } else if (std::fabs(f_new - f_old) <
-                       settings.common.tolerance_func *
-                           (std::fabs(f_old) + 1.0)) {
+            } else {
                 // Relative (plus unit-floor) function-change test. An absolute
                 // tolerance on |f_new - f_old| is a scale-magic number: the
                 // marginal-likelihood objective scales with the target
@@ -299,10 +306,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 // iteration cap (Success: 0) even when f has flattened. Scaling
                 // by (|f_old| + 1) converges on the relative change and reduces
                 // to the original test when |f| ~ 1.
-                exit_code = 3;
-                this->failedOptim = false;
-                break;
-            } else {
                 // Update variables for new position
                 f_old = f_new;
 
@@ -355,20 +358,31 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // If we get here, then we haven't terminated in the given number of
-    // iterations.
-    exit_code = 0;
-    if (settings.common.report_level >= 1 &&
-        iter_counter == settings.common.max_iter) {
+    // Exhausting the iteration budget is an optimizer failure independently
+    // of logging verbosity. The caller uses this state to replace a capped
+    // warm-start attempt with a full-budget fit.
+    if (iter_counter == settings.common.max_iter) {
+        exit_code = 0;
         this->failedOptim = true;
-        log_man << " Maximum number of iterations has been exceeded."
-                << "\n";
+        if (settings.common.report_level >= 1) {
+            log_man << " Maximum number of iterations has been exceeded."
+                    << "\n";
+        }
     }
 
     if (settings.common.report_level >= 2) {
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
                 << "."
                 << "\n";
+    }
+    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+        std::fprintf(stderr,
+                     "[GPR_TRACE_SCG] iter=%lld max_iter=%d failed=%d "
+                     "exit=%u f=%.17g grad_inf=%.17g\n",
+                     static_cast<long long>(iter_counter),
+                     settings.common.max_iter, this->failedOptim ? 1 : 0,
+                     static_cast<unsigned>(exit_code), f_new,
+                     r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);
     }
 
     if (settings.common.report_level >= 1) log_man << "\n";

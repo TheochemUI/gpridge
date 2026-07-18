@@ -29,7 +29,7 @@ namespace neb {
  * @brief Available acquisition strategies for image selection.
  */
 enum class AcquisitionType {
-    MaxVariance,          // Select image with highest GP variance
+    MaxVariance,          // Select image with highest posterior force variance
     MaxForce,             // Select image with highest NEB force
     UCB,                  // Upper confidence bound: |F| + kappa * sigma_perp
     ThompsonSampling,     // Sample from GP posterior, select max |F|
@@ -54,20 +54,30 @@ enum class AcquisitionType {
     PSBAX,                // Posterior-Sampling Bayesian Algorithm Execution
                           // (Cheng et al. NeurIPS 2024, arXiv:2410.20596;
                           // InfoBAX, Neiswanger et al. ICML 2021,
-                          // arXiv:2104.09460). Samples the chain posterior
-                          // covariance, runs the highest-interior-image saddle
-                          // algorithm on each draw, and queries the image of
-                          // maximal saddle-position disagreement (p_i*sigma_i).
-                          // Non-degenerate even when MAP per-image variance is
-                          // flat. Chain-level selector; logic in
-                          // gpr/neb/oie/AcquisitionPolicy.cpp.
+                          // arXiv:2104.09460). Draws one joint energy-gradient
+                          // posterior realization, executes one production NEB
+                          // action on that draw, and queries the most uncertain
+                          // trust-certified action output.
+};
+
+/**
+ * @brief Predictive variance of one joint energy-and-gradient observation.
+ *
+ * Every oracle acquisition supplies both channels. Acquisition strategies may
+ * project this joint record onto energy or perpendicular force according to
+ * the quantity their objective resolves.
+ */
+struct ObservationVariance {
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
 };
 
 /**
  * @brief Select the next image to evaluate via acquisition strategy.
  *
  * @param neb_forces NEB forces at each intermediate image
- * @param variances GP variance at each intermediate image
+ * @param variances Joint energy-and-gradient variance at each intermediate
+ *                  image
  * @param tangents Unit tangent vectors at each intermediate image
  * @param evaluated Which images have been evaluated this iteration
  * @param strategy Acquisition strategy to use
@@ -76,7 +86,7 @@ enum class AcquisitionType {
  * @return Index of the selected image (1-based, intermediate only)
  */
 int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
-                    const std::vector<double>& variances,
+                    const std::vector<ObservationVariance>& variances,
                     const std::vector<Eigen::VectorXd>& tangents,
                     const std::vector<bool>& evaluated,
                     AcquisitionType strategy, double kappa = 1.0,

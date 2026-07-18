@@ -482,11 +482,22 @@ class TestGaussianProcessRegression:
         gp.optimize(obs)
 
         query = gpr_optim.Observation()
-        query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+        positions = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+        query.R = positions
         gp.calculate_variance(query)
 
         E_var = np.asarray(query.E)
-        assert np.all(np.isfinite(E_var)), f"Variance not finite: {E_var}"
+        G_var = np.asarray(query.G)
+        assert E_var.shape == (positions.shape[0], 1)
+        assert G_var.shape == positions.shape
+        assert np.all(np.isfinite(E_var)), f"Energy variance not finite: {E_var}"
+        assert np.all(np.isfinite(G_var)), f"Gradient variance not finite: {G_var}"
+
+        E_returned, G_returned = gp.predict_variance(positions)
+        assert np.asarray(E_returned).shape == (positions.shape[0], 1)
+        assert np.asarray(G_returned).shape == positions.shape
+        np.testing.assert_allclose(E_returned, E_var)
+        np.testing.assert_allclose(G_returned, G_var)
 
     def test_num_potential_calls(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)

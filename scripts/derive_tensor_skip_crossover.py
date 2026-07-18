@@ -229,7 +229,7 @@ def main() -> int:
 
     keff = k_eff_for_cond(sv_aug, target=1e2)
     print("\n[Q3] spectrum flattening from derivative augmentation")
-    print(f"     energy-only Kff:    cond ~ 1e{dec_ff:.1f}  (N={kff.shape[0]})")
+    print(f"     value-channel Kff:    cond ~ 1e{dec_ff:.1f}  (N={kff.shape[0]})")
     print(f"     grad-enhanced Kaug: cond ~ 1e{dec_aug:.1f}  (N={Kaug.shape[0]})")
     print(
         f"     deflation depth to reach cond=1e2: k_eff = {keff} "

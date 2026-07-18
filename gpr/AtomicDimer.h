@@ -14,8 +14,11 @@
 #define GPR_GPR_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -42,6 +45,36 @@ namespace atmd {
 
 [[nodiscard]] bool shouldLogDimerFinalState(
     gpr::Index_t debug_level) noexcept;
+
+enum class HssvdModeSelectionPolicy : std::uint8_t {
+    LowestCurvature = 0,
+    ReferenceConnectedNegative = 1,
+};
+
+/// Select an HS-SVD eigenmode. Reference-connected selection follows the
+/// negative-curvature mode with greatest overlap to the supplied mode; when
+/// no negative mode exists it returns the lowest-curvature mode.
+[[nodiscard]] Eigen::Index selectHssvdModeIndex(
+    const Eigen::VectorXd& eigenvalues, const Eigen::MatrixXd& eigenvectors,
+    const Eigen::VectorXd& reference,
+    HssvdModeSelectionPolicy policy) noexcept;
+
+/// Reference-connected OCI mode tracking uses the immutable path axis at each
+/// rotation phase. Other dimer policies continue from the current orientation.
+[[nodiscard]] const gpr::Coord& selectHssvdModeReference(
+    const gpr::Coord& initial_reference,
+    const gpr::Coord& current_orientation,
+    HssvdModeSelectionPolicy policy,
+    bool preserve_initial_reference) noexcept;
+
+/// Nonpositive phase limits leave termination to the dimer's convergence,
+/// cycle, curvature, trust, and alignment certificates. Positive limits are
+/// explicit caller budgets.
+[[nodiscard]] inline bool dimerPhaseBudgetAllows(
+    gpr::Index_t phase, gpr::Index_t limit) noexcept
+{
+    return limit <= 0 || phase < limit;
+}
 
 /// Kind of repeated-state terminal certificate for condition-driven dimer
 /// inner relaxation. No iteration count or fitted tolerance is involved:
@@ -104,6 +137,221 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
         return cert;
     }
     return cert;
+}
+
+/// A trusted negative-curvature MMF proposal must reduce the translated-force
+/// residual. Non-finite residuals terminate in every curvature regime. The
+/// strict comparison supplies condition-driven terminality without an
+/// iteration count or a fitted progress tolerance.
+[[nodiscard]] inline bool shouldTerminateDimerRelaxationForLostProgress(
+    double curvature, double current_residual,
+    double proposed_residual) noexcept
+{
+    if (!std::isfinite(current_residual) ||
+        !std::isfinite(proposed_residual)) {
+        return true;
+    }
+    return curvature < 0.0 && !(proposed_residual < current_residual);
+}
+
+/// A trusted negative-curvature MMF step follows a translated-force root.
+/// Backtracking keeps each surrogate proposal on a strict residual descent
+/// path; coordinate resolution bounds the search when no descent point exists.
+[[nodiscard]] inline bool
+shouldBacktrackDimerRelaxationForResidualDecrease(
+    double curvature, double current_residual) noexcept
+{
+    return curvature < 0.0 && std::isfinite(current_residual);
+}
+
+struct DimerRelaxationBacktrackResult {
+    bool accepted = false;
+    gpr::Coord positions;
+    double residual = std::numeric_limits<double>::infinity();
+    int evaluations = 0;
+};
+
+enum class DimerResidualGlobalizationAction {
+    AcceptTrial,
+    AcceptBacktrackedTrial,
+    OracleTrustedTrial,
+};
+
+enum class DimerProposalGlobalizationAction {
+    AcceptTrustedTrial,
+    SearchLocalResidualDescent,
+    OracleTrustedTrial,
+};
+
+/// Resolve a surrogate action against the larger of its live force signal and
+/// the final convergence scale. This is the denominator of the dimensionless
+/// posterior action ratio tr(Sigma_F) / max(||F||^2, tau^2).
+[[nodiscard]] inline double dimerPosteriorActionForceScale(
+    double current_residual, double force_tolerance) noexcept
+{
+    if (!(std::isfinite(current_residual) && current_residual >= 0.0) ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return std::max(current_residual, force_tolerance);
+}
+
+enum class DimerOracleProgressAction {
+    ContinueBurst,
+    RestoreBestAndHandBack,
+};
+
+enum class DimerRelaxationTerminationReason {
+    Unspecified,
+    ForceConverged,
+    MeasuredNonDescent,
+    DegenerateProbe,
+    UninformativeRotation,
+    AlignmentLoss,
+    PhaseBudget,
+};
+
+/// Categorical outcome of the first GP-surrogate relaxation action. The
+/// certificate records the branch consumed by the dimer rather than a storage
+/// revision or a dense-Hessian proxy.
+enum class DimerSurrogateActionTermination : std::uint8_t {
+    Uncertifiable = 0,
+    Continue,
+    ForceConverged,
+    GeometryCycle,
+    InteratomicTrustBoundary,
+    IterationBudget,
+};
+
+struct DimerSurrogateActionCertificate {
+    DimerSurrogateActionTermination termination =
+        DimerSurrogateActionTermination::Uncertifiable;
+    DimerProposalGlobalizationAction proposal_action =
+        DimerProposalGlobalizationAction::OracleTrustedTrial;
+    DimerResidualGlobalizationAction residual_action =
+        DimerResidualGlobalizationAction::OracleTrustedTrial;
+    gpr::Coord mode;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    double rotation_tolerance = std::numeric_limits<double>::quiet_NaN();
+    ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM;
+    bool valid = false;
+};
+
+/// A path-leashed recovery burst accepts only strict progress measured on the
+/// true PES. Standalone searches and surrogate-filled phases keep exploring.
+[[nodiscard]] DimerOracleProgressAction selectDimerOracleProgressAction(
+    bool path_leashed_recovery, bool oracle_certified,
+    double best_oracle_force, double trial_oracle_force) noexcept;
+
+/// Use posterior force resolution as the global trust certificate and reserve
+/// monotone residual line search for the local minimum-mode root basin.
+[[nodiscard]] inline DimerProposalGlobalizationAction
+selectDimerProposalGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       double force_tolerance,
+                                       double proposed_force_variance,
+                                       double posterior_action_force_scale)
+    noexcept
+{
+    if (!std::isfinite(curvature) || !std::isfinite(current_residual) ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
+        !(std::isfinite(proposed_force_variance) &&
+          proposed_force_variance >= 0.0) ||
+        !(std::isfinite(posterior_action_force_scale) &&
+          posterior_action_force_scale > 0.0)) {
+        return DimerProposalGlobalizationAction::OracleTrustedTrial;
+    }
+    const double proposed_force_std = std::sqrt(proposed_force_variance);
+    if (!std::isfinite(proposed_force_std) ||
+        proposed_force_std >= posterior_action_force_scale) {
+        return DimerProposalGlobalizationAction::OracleTrustedTrial;
+    }
+    if (curvature < 0.0 && current_residual <= force_tolerance) {
+        return DimerProposalGlobalizationAction::SearchLocalResidualDescent;
+    }
+    return DimerProposalGlobalizationAction::AcceptTrustedTrial;
+}
+
+[[nodiscard]] inline DimerProposalGlobalizationAction
+selectDimerProposalGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       double force_tolerance,
+                                       double proposed_force_variance) noexcept
+{
+    return selectDimerProposalGlobalizationAction(
+        curvature, current_residual, force_tolerance,
+        proposed_force_variance, force_tolerance);
+}
+
+/// Select how a trust-bounded dimer translation proceeds after residual
+/// globalization. A stalled negative-curvature trial is measured rather than
+/// rejected at the source geometry or followed by further surrogate steps.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+selectDimerResidualGlobalizationAction(double curvature,
+                                       double current_residual,
+                                       bool backtrack_accepted) noexcept
+{
+    if (!std::isfinite(curvature) || !std::isfinite(current_residual)) {
+        return DimerResidualGlobalizationAction::OracleTrustedTrial;
+    }
+    if (curvature >= 0.0) {
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    }
+    return backtrack_accepted
+               ? DimerResidualGlobalizationAction::AcceptBacktrackedTrial
+               : DimerResidualGlobalizationAction::OracleTrustedTrial;
+}
+
+/// Posterior resolution certifies global surrogate motion. Once the translated
+/// force enters its local convergence basin, residual globalization supplies
+/// the stronger root-finding certificate. An unresolved proposal is measured.
+[[nodiscard]] inline DimerResidualGlobalizationAction
+selectDimerPosteriorResidualGlobalizationAction(
+    DimerProposalGlobalizationAction proposal_action, double curvature,
+    double current_residual, bool backtrack_accepted) noexcept
+{
+    if (proposal_action ==
+        DimerProposalGlobalizationAction::AcceptTrustedTrial) {
+        return DimerResidualGlobalizationAction::AcceptTrial;
+    }
+    if (proposal_action ==
+        DimerProposalGlobalizationAction::OracleTrustedTrial) {
+        return DimerResidualGlobalizationAction::OracleTrustedTrial;
+    }
+    return selectDimerResidualGlobalizationAction(
+        curvature, current_residual, backtrack_accepted);
+}
+
+/// Search the trusted proposal segment for strict residual descent. Midpoint
+/// contraction ends when a decreasing point is found or the candidate
+/// coincides with the source geometry at coordinate resolution.
+[[nodiscard]] inline DimerRelaxationBacktrackResult
+backtrackDimerRelaxationForResidualDecrease(
+    const gpr::Coord& current, const gpr::Coord& proposed,
+    double current_residual,
+    const std::function<double(const gpr::Coord&)>& evaluate_residual)
+{
+    DimerRelaxationBacktrackResult result;
+    if (current.rows() != proposed.rows() ||
+        current.cols() != proposed.cols() || current.size() == 0 ||
+        !current.allFinite() || !proposed.allFinite() ||
+        !std::isfinite(current_residual) || !evaluate_residual) {
+        return result;
+    }
+
+    gpr::Coord candidate = proposed;
+    while (!dimerGeometriesCoincide(current, candidate)) {
+        result.residual = evaluate_residual(candidate);
+        ++result.evaluations;
+        if (std::isfinite(result.residual) &&
+            result.residual < current_residual) {
+            result.accepted = true;
+            result.positions = std::move(candidate);
+            return result;
+        }
+        candidate = current + 0.5 * (candidate - current);
+    }
+    return result;
 }
 
 /**
@@ -264,14 +512,21 @@ public:
      *
      * The OCI-NEB recovery mechanism (Goswami et al.) scans this
      * history for negative-curvature candidate configurations when a
-     * burst terminates without converging to the saddle (alignment
-     * failure or step-budget exhaustion).
+     * burst terminates without converging to the saddle (alignment,
+     * measured-progress, or explicit-budget handback).
      */
     struct DimerPhaseRecord {
-        gpr::Coord position;     ///< midpoint coordinates (1 x D)
-        gpr::Coord gradient;     ///< true gradient at the midpoint (1 x D)
-        double energy = 0.0;     ///< true energy, relative to E_zero_level
-        double curvature = 0.0;  ///< dimer curvature estimate this phase
+        gpr::Coord position;      ///< midpoint coordinates (1 x D)
+        gpr::Coord gradient;      ///< midpoint gradient (1 x D)
+        double energy = 0.0;      ///< energy relative to E_zero_level
+        double curvature = 0.0;   ///< dimer curvature estimate this phase
+        double reference_alignment =
+            std::numeric_limits<double>::quiet_NaN();
+        /// Energy and gradient come from the accurate potential rather than the
+        /// dimer surrogate, so downstream recovery can reuse their certificate.
+        bool oracle_certified = false;
+        /// The true-PES force strictly improves the preceding accepted center.
+        bool measured_descent_certified = false;
     };
 
     /**
@@ -281,6 +536,25 @@ public:
         const noexcept
     {
         return phase_history_;
+    }
+
+    [[nodiscard]] DimerRelaxationTerminationReason
+    getRelaxationTerminationReason() const noexcept
+    {
+        return relaxation_termination_reason_;
+    }
+
+    /// Evaluate exactly one GP-surrogate relaxation action without invoking the
+    /// accurate potential. The initialized dimer parameters, model, observation
+    /// set, force norm, and trust/globalization policy are all reused.
+    [[nodiscard]] DimerSurrogateActionCertificate previewFirstSurrogateAction(
+        const gpr::Observation& oracle_middle_point,
+        const gpr::Coord& initial_orientation);
+
+    [[nodiscard]] const DimerSurrogateActionCertificate&
+    getFirstSurrogateActionCertificate() const noexcept
+    {
+        return first_surrogate_action_;
     }
 
     /**
@@ -611,7 +885,9 @@ private:
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-        const size_t& outer_iter_idx);
+        const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+        DimerSurrogateActionCertificate* first_action = nullptr,
+        bool stop_after_first_action = false);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
@@ -727,6 +1003,7 @@ private:
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
     ConvergenceNormType convergence_force_norm = ConvergenceNormType::L2_NORM;
+    bool project_rigid_modes_for_convergence_ = false;
     double divisor_stop_criteria_gpr;
 
     /**
@@ -862,6 +1139,8 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
+        HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
     double gp_optimize_seconds_ = 0.0;
     double gp_predict_seconds_ = 0.0;
@@ -912,17 +1191,16 @@ public:
 
         /// IMSPE soft-skip threshold. When > 0, after the variance
         /// gate would have fired the oracle (var >= accept_tau), the
-        /// dimer additionally computes an IMSPE score
-        ///   S(x*)  =  sum_h K_post(x*, h)^2
-        ///                  / (K_post(x*, x*) + sigma_n^2)
-        /// over the EMD-filtered recent-query ring buffer. The oracle
+        /// dimer additionally computes the force-specific IMSPE score
+        ///   S_F(x*) = tr(Sigma_F) - tr(Sigma_F | E(x*), grad E(x*))
+        /// over the EMD-filtered recent-query ring buffer. The complete
+        /// energy-gradient oracle atom conditions the force target. The oracle
         /// is suppressed (GP-mean used in place) when S(x*) <
         /// imspe_soft_threshold: oracling at x* would not collapse
-        /// summed posterior variance over the dimer's recent novel
+        /// summed posterior force variance over the dimer's recent novel
         /// exploration neighborhood. The EMD dedup primary gate still
         /// catches genuinely redundant candidates. Default 0 leaves
-        /// the soft gate disabled and the behaviour bit-identical to
-        /// the absolute / relative variance gates alone.
+        /// the soft gate disabled.
         double imspe_soft_threshold = 0.0;
 
         /// Maximum size of the EMD-filtered query ring buffer used by
@@ -1015,6 +1293,15 @@ public:
     {
         alignment_abort_tol_ = tol;
     }
+    /// Keep the caller-supplied dimer axis as the alignment reference when
+    /// analytic HS-SVD installs a minimum mode. OCI-NEB enables this because
+    /// its supplied axis is the reaction-path tangent: a minimum mode that
+    /// rotates away from it belongs to a different channel. Standalone dimer
+    /// searches may instead track the first certified HS-SVD mode.
+    void setPreserveInitialAlignmentReference(bool enabled) noexcept
+    {
+        preserve_initial_alignment_reference_ = enabled;
+    }
     /// Likelihood noise floor (sigma_n^2, energy units squared) applied
     /// after every internal hyperparameter refit. The dimer's rows come
     /// from the same oracle as the caller's session GP, so its
@@ -1026,6 +1313,15 @@ public:
     void setLikelihoodNoiseFloorSigma2(double floor_sigma2) noexcept
     {
         likelihood_noise_floor_sigma2_ = floor_sigma2;
+    }
+    /// Model profile for the SELF-OWNED surrogate built by ~initialize~
+    /// from ~empty_obs~. An attached external GP keeps its owner's
+    /// profile; the fresh-bootstrap burst must run the same coherent
+    /// model family (classic CHEMGP/GPRD_ZBL vs EXTENDED) as the session
+    /// it rescues.
+    void setSelfOwnedModelProfile(gpr::GPModelProfile profile) noexcept
+    {
+        self_owned_model_profile_ = profile;
     }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
@@ -1060,6 +1356,10 @@ public:
     {
         convergence_force_norm = static_cast<ConvergenceNormType>(norm_type);
     }
+    void setProjectRigidModesForConvergence(bool enabled) noexcept
+    {
+        project_rigid_modes_for_convergence_ = enabled;
+    }
 
     void setProfilePhaseTiming(bool enabled) noexcept
     {
@@ -1084,6 +1384,11 @@ public:
     [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
     {
         return use_hssvd_analytic_curvature_;
+    }
+    void setHssvdModeSelectionPolicy(
+        HssvdModeSelectionPolicy policy) noexcept
+    {
+        hssvd_mode_selection_policy_ = policy;
     }
     // Active-frozen-set instrumentation accessors (CuH2-step demonstrator).
     [[nodiscard]] gpr::Index_t activeSetChangeCount() const noexcept
@@ -1120,9 +1425,14 @@ private:
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
+    DimerSurrogateActionCertificate first_surrogate_action_;
+    DimerRelaxationTerminationReason relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
+    gpr::GPModelProfile self_owned_model_profile_ = gpr::GPModelProfile::EXTENDED;
     double alignment_abort_tol_ = 0.0;
+    bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
@@ -1154,7 +1464,12 @@ private:
     [[nodiscard]] double forceNormForConvergence(
         const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
     [[nodiscard]] double forceNormForConvergence(
+        const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
+    [[nodiscard]] double forceNormForConvergence(
         const gpr::Observation& obs) const;
+    [[nodiscard]] double surrogateForceTolerance(
+        const gpr::Observation& oracle_middle_point) const;
     [[nodiscard]] double bestObservedForceNorm() const;
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids

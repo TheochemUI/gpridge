@@ -24,6 +24,7 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -60,19 +61,20 @@ enum class NEBMode {
 };
 
 /**
- * @brief Posterior variance estimator: positions -> scalar predictive
- *        variance of the energy (or any monotonic proxy for "how uncertain
- *        is my current surrogate at these positions"). Consumed by
- *        OIE acquisition strategies (MaxVariance, UCB, ThompsonSampling).
- *
- * Default binding: returns 1.0 (constant) which degrades MaxVariance/UCB/
- * ThompsonSampling to MaxForce + random noise -- the legacy behaviour.
- *
- * Production bindings wrap scalar energy variance so the posterior variance
- * drives OIE image selection without requiring force-variance channels.
+ * @brief Oracle function: positions -> (energy, gradient).
  */
-using VarianceEstimator =
-    std::function<double(const Eigen::VectorXd& positions)>;
+using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
+    const Eigen::VectorXd& positions)>;
+
+/**
+ * @brief Posterior variance estimator for one joint oracle observation.
+ *
+ * The returned record contains the energy variance and every gradient
+ * variance. OIE acquisition projects that complete record onto the quantity
+ * resolved by each strategy.
+ */
+using ObservationVarianceEstimator =
+    std::function<ObservationVariance(const Eigen::VectorXd& positions)>;
 
 struct NEBOracleEvaluationContext {
     int image_index = -1;
@@ -84,6 +86,31 @@ struct NEBOracleEvaluationContext {
     bool force_stencil = false;
 };
 
+struct NEBOracleOptimizationOutcome {
+    int image_index = -1;
+    double force_before = std::numeric_limits<double>::quiet_NaN();
+    double force_after = std::numeric_limits<double>::quiet_NaN();
+    bool comparable_true_pes_forces = false;
+    bool certified_lower_saddle = false;
+    bool converged = false;
+};
+
+class OracleForceProgressTracker {
+public:
+    explicit OracleForceProgressTracker(int n_images);
+
+    [[nodiscard]] std::optional<NEBOracleOptimizationOutcome> observe(
+        int image_index, double force_norm);
+
+private:
+    std::vector<double> previous_force_norm_;
+};
+
+struct NEBOracleSessionCheckpoint {
+    EigenMatrix positions;
+    int focal_image_index = -1;
+};
+
 [[nodiscard]] bool oracleContextRequestsAdaptiveSo3(
     const NEBOracleEvaluationContext& context);
 
@@ -93,9 +120,9 @@ public:
 
     [[nodiscard]] bool shouldUse(
         const NEBOracleEvaluationContext& context) const;
-    [[nodiscard]] bool shouldUse(
-        const NEBOracleEvaluationContext& context, double force_noise_rms,
-        double force_tolerance) const;
+    [[nodiscard]] bool shouldUse(const NEBOracleEvaluationContext& context,
+                                 double force_noise_rms,
+                                 double force_tolerance) const;
 
     [[nodiscard]] static bool endpointPathHasNearLinearBondedTriplet(
         const Eigen::VectorXd& reactant_positions,
@@ -107,10 +134,80 @@ private:
     bool path_geometry_so3_sensitive_ = false;
 };
 
+enum class AdaptiveSo3EvaluationMode {
+    Raw,
+    ScatterProbe,
+    Averaged,
+};
+
+/** Convert per-Cartesian-component force RMS to the selected force norm. */
+[[nodiscard]] double forceComponentRmsForNorm(
+    double component_rms, Eigen::Index degrees_of_freedom,
+    ConvergenceNormType norm) noexcept;
+
+/**
+ * @brief Run-scoped adaptive SO(3) state.
+ *
+ * Force-critical contexts request scatter probes while the session uses the
+ * raw oracle. A scatter sample above the requested force resolution is
+ * adjudicated against comparable exact-force progress on the same image.
+ * Raw progress leases the cheap surface; unresolved scatter requests a clean
+ * session restart on one orbit-averaged oracle surface.
+ */
+class AdaptiveSo3SessionPolicy {
+public:
+    AdaptiveSo3SessionPolicy(bool path_geometry_so3_sensitive,
+                             double component_force_tolerance,
+                             Eigen::Index degrees_of_freedom,
+                             ConvergenceNormType convergence_norm);
+
+    void setEvaluationContext(
+        const NEBOracleEvaluationContext& context) noexcept;
+    [[nodiscard]] AdaptiveSo3EvaluationMode evaluationMode() const noexcept;
+    void observeForceComponentRms(double component_rms) noexcept;
+    void observeOptimizationOutcome(
+        const NEBOracleOptimizationOutcome& outcome) noexcept;
+    [[nodiscard]] bool restartRequested() const noexcept;
+    [[nodiscard]] double triggerForceNoise() const noexcept;
+    void beginAveragedSession() noexcept;
+    [[nodiscard]] bool averagedSession() const noexcept;
+
+private:
+    enum class ProgressState {
+        Probeable,
+        AwaitingOutcome,
+        RawLease,
+    };
+
+    AdaptiveSo3Policy probe_policy_;
+    double component_force_tolerance_ = 0.0;
+    Eigen::Index degrees_of_freedom_ = 0;
+    ConvergenceNormType convergence_norm_ = ConvergenceNormType::LINF_NORM;
+    std::atomic<AdaptiveSo3EvaluationMode> evaluation_mode_{
+        AdaptiveSo3EvaluationMode::Raw};
+    std::atomic<bool> averaged_session_{false};
+    std::atomic<ProgressState> progress_state_{ProgressState::Probeable};
+    std::atomic<bool> restart_requested_{false};
+    std::atomic<double> trigger_force_noise_{0.0};
+    std::atomic<int> current_context_image_{-1};
+    std::atomic<int> trigger_image_{-1};
+};
+
+struct OracleSessionRestartRequested { };
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,
     ModelNoiseFloor = 2,
+};
+
+struct OieFixedImageLease {
+    int image_index = -1;
+    bool retain_climbing_marker = false;
+    bool model_growth_required = false;
+    /// Keep the leased geometry fixed while ordinary posterior acquisition
+    /// gathers information that can change a certified MMF action.
+    bool allow_replaceable_acquisition = false;
 };
 
 /**
@@ -120,15 +217,26 @@ struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
     double conv_tol = 0.01;  // max force convergence
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
-    // the GP likelihood after conversion to variance. Force noise raises the
-    // force convergence tolerance directly. The legacy pointer is treated as
-    // energy noise for existing callers.
+    // the GP likelihood after conversion to variance. Force noise smears the
+    // requested force tolerance in quadrature. The legacy pointer is treated
+    // as energy noise for existing callers.
     const double* oracle_energy_noise_rms = nullptr;
     const double* oracle_force_noise_rms = nullptr;
     const double* oracle_noise_rms = nullptr;
     bool* oracle_noise_updates_enabled = nullptr;
     std::function<void(const NEBOracleEvaluationContext&)>
         oracle_evaluation_context;
+    std::function<void(const NEBOracleOptimizationOutcome&)>
+        oracle_optimization_outcome;
+    // Oracle adapters request a clean training session when their physical
+    // surface changes. GPNEB checks this collectively after oracle batches
+    // and before retaining the returned observations.
+    std::function<bool()> oracle_session_restart_requested;
+    // Path checkpoint for a clean oracle-surface transition. The focal image
+    // identifies the saddle neighborhood whose force stencil conditions the
+    // replacement GP without mixing observations from two oracle surfaces.
+    std::function<void(const NEBOracleSessionCheckpoint&)>
+        oracle_session_path_checkpoint;
     int max_outer_iter = 50;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
@@ -149,9 +257,10 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
-    // CI activation controls. Standard true-force NEB follows eOn's
-    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE uses
-    // the same threshold shape with a current whole-band force certificate.
+    // CI activation controls. Standard true-force NEB and GP-OIE require the
+    // live band force to pass max(ci_activation_tol,
+    // ci_activation_factor * F0). GP-OIE additionally requires its joint
+    // force posterior and current oracle saddle certificates.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
@@ -160,9 +269,9 @@ struct GPNEBConfig {
     // Uncertainty-convergence threshold as a fraction of the GP signal
     // variance. The effective variance cap is unc_convergence * magnSigma2
     // when the fitted signal variance is available, and this raw value for
-    // model-free helper calls. CI activation uses the true-force baseline
-    // predicate, while CI-candidate variance can request an oracle before
-    // activation.
+    // model-free helper calls. GP-OIE uses the corresponding force-posterior
+    // ceiling for CI activation, while CI-candidate variance can request an
+    // oracle before activation.
     double unc_convergence = 0.05;
 
     int n_atoms = 0;  // for IDPP
@@ -177,6 +286,10 @@ struct GPNEBConfig {
     // forming reactions where the linear-distance interpolation
     // overshoots to non-bonded geometries mid-chain.
     bool sidpp_geodesic = false;
+    // Fit each image-local joint energy-force GP with a soft heat-kernel
+    // covariance derived from the live whole-band path. This is independent
+    // of SIDPP path construction and geodesic NEB step retraction.
+    bool use_geodesic_image_prior = false;
     std::vector<char> moving_atoms;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
@@ -242,16 +355,17 @@ struct GPNEBConfig {
     // oracle force) into GPNEBResult::composition_trace. Off by default; the
     // golden-trace regression harness enables it. Deterministic content only.
     bool record_composition_trace = false;
-    // Route the OCI/MMF dimer burst to the GLOBAL band GP (inherits the full
-    // distributed band dataset) instead of the CI image's per-image GP. The
-    // per-image Eigen-Cholesky surrogate is ~5x slower than the global
-    // distributed (ScaLAPACK) GP and carries unstable per-image theta on
-    // clustered burst rows; the burst's scoped parameter restore reinstalls the
-    // entry theta afterward, so the global route is safe. Default on; per-image
-    // remains available as an explicit opt-in (set false).
+    // Prefer the global band GP over an ordinary per-image Cartesian GP. An
+    // eligible CI image carrying a fixed molecular tangent chart owns MMF so
+    // the dimer and its action certificates use the constrained scalar-energy
+    // posterior. Set false to prefer an eligible per-image model generally.
     bool dimer_use_global_gp = true;
     bool has_initial_path = false;
     EigenMatrix initial_path;
+    // A fidelity transition can carry a measured saddle neighborhood into a
+    // clean session. Outer zero refines this image while its current oracle
+    // stencil remains certified, then normal CI reassignment resumes.
+    int oracle_transition_focal_image = -1;
 
     // ---- GP-OIE-specific knobs (mirror gprd CLI surface) ----------------
     //
@@ -274,6 +388,10 @@ struct GPNEBConfig {
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
+    // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
+    // independent solver/objective/normalization knobs in applyConfigToGP.
+    // EXTENDED leaves those knobs under their own controls.
+    GPModelProfile model_profile = GPModelProfile::EXTENDED;
     // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
     // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
     // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior
@@ -330,28 +448,30 @@ struct GPNEBConfig {
                // fixed point without a CI certificate and measured-force
                // recovery cannot add information.
     bool oie_hook_reparam =
-        true;  // Reparametrize after retained local OIE path motions.
-    double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
-                                     // displacement. Matches the eOn
-                                     // nebmmf reference config:
-                                     // [Optimizer] max_move = 0.1.
-                                     // eOn's general optimizer default is
-                                     // 0.2, but the NEB chain L-BFGS is
-                                     // run with a 2x tighter cap because
-                                     // single-step Cartesian jumps past
-                                     // ~0.1 flip sub-saddle tangents on
-                                     // small molecules and trigger
-                                     // angle-reset cascades.
-                                     // Values >0.2 trigger a one-shot
-                                     // construction-time warning at
-                                     // GlobalLBFGSOptimizer because the
-                                     // L-BFGS quadratic-model trust
-                                     // region rarely holds past that.
-    int lbfgs_memory = 20;           // GP-OIE band L-BFGS memory.
+        true;  // Reparametrize after retained local OIE path motions when the
+               // redistributed band already has exact oracle support.
+    double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
+                                  // displacement. Matches the eOn
+                                  // nebmmf reference config:
+                                  // [Optimizer] max_move = 0.1.
+                                  // eOn's general optimizer default is
+                                  // 0.2, but the NEB chain L-BFGS is
+                                  // run with a 2x tighter cap because
+                                  // single-step Cartesian jumps past
+                                  // ~0.1 flip sub-saddle tangents on
+                                  // small molecules and trigger
+                                  // angle-reset cascades.
+                                  // Values >0.2 trigger a one-shot
+                                  // construction-time warning at
+                                  // GlobalLBFGSOptimizer because the
+                                  // L-BFGS quadratic-model trust
+                                  // region rarely holds past that.
+    int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
+    bool lbfgs_distance_reset = true;
 
     // Sketched L-BFGS history sub-sampling. Gower-Richtarik (2015)
     // sketch-and-project view: at each two-loop call, sub-sample
@@ -510,12 +630,10 @@ struct GPNEBConfig {
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 
-    /// Optional variance estimator for OIE. If unset, variances default to
-    /// 1.0 (legacy placeholder). When wired to a GP with uncertainty_mode
-    /// set to LAPLACE, the OIE loop picks images by proper predictive
-    /// variance instead of a constant -- which is what makes MaxVariance,
-    /// UCB, and ThompsonSampling actually do their jobs.
-    VarianceEstimator variance_estimator;
+    /// Optional joint energy-and-gradient variance estimator for OIE. An
+    /// empty callback supplies zero uncertainty; force-based strategies then
+    /// reduce to their deterministic force score.
+    ObservationVarianceEstimator observation_variance_estimator;
 
     /// Per-outer-iter hook fired AFTER the climbing-image marker is
     /// (re)assigned. The hook can mutate ~path.image(ci_idx)~ (move
@@ -536,9 +654,9 @@ struct GPNEBConfig {
     /// Optional feedback fired when an outer hook reports convergence but the
     /// GP-NEB on-path certificate rejects it. OCINEB uses this to back off
     /// deterministic MMF replays until OIE adds information to the surrogate.
-    using OuterIterHookReject = std::function<void(
-        const NEBPath& path, int ci_image_idx, int outer_iter,
-        ActiveLearningSession& session)>;
+    using OuterIterHookReject =
+        std::function<void(const NEBPath& path, int ci_image_idx,
+                           int outer_iter, ActiveLearningSession& session)>;
     OuterIterHookReject outer_iter_hook_reject;
 
     /// Optional pre-oracle request for hooks that require a true climbing-image
@@ -559,9 +677,114 @@ struct GPNEBConfig {
         bool current_chain_certificate, bool planned_current_chain_or_ci,
         const ActiveLearningSession* session)>;
     OieInnerHandoffPriority oie_inner_handoff_priority;
+
+    /// Optional block-coordinate ownership for one interior image during an
+    /// OIE inner relaxation. The provider is evaluated once per outer step;
+    /// an invalid or endpoint index leaves the full band mobile.
+    using OieFixedImage = std::function<int(const NEBPath& path,
+                                            int ci_image_idx, int outer_iter)>;
+    OieFixedImage oie_fixed_image;
+
+    /// Extended fixed-image ownership for controllers that must preserve the
+    /// climbing marker while requesting one posterior-growth acquisition.
+    using OieFixedImageLeaseProvider = std::function<OieFixedImageLease(
+        const NEBPath& path, int ci_image_idx, int outer_iter)>;
+    OieFixedImageLeaseProvider oie_fixed_image_lease;
 };
 
 namespace detail {
+
+[[nodiscard]] OieFixedImageLease resolveOieFixedImageLease(
+    const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
+    int outer_iter);
+
+/// Gives a staged adjacent-MEP trial exclusive band ownership over a
+/// competing CI-local recovery lease.
+[[nodiscard]] OieFixedImageLease arbitrateOieRecoveryBandOwnership(
+    OieFixedImageLease local_recovery_lease, int ci_idx,
+    int adjacent_recovery_ci_idx, int adjacent_recovery_target_idx);
+
+/// Holds the measured local geometry required by a recovery model-growth
+/// lease across whole-band restarts and inner surrogate relaxation.
+class OieRecoveryStencilAnchor {
+public:
+    /// Returns true when the active owner or lease state changes.
+    bool update(const NEBPath& path, const OieFixedImageLease& lease);
+
+    /// Replaces the anchored triplet after an exact recovery step commits.
+    bool reanchor(const NEBPath& path, const OieFixedImageLease& lease);
+
+    [[nodiscard]] bool active() const noexcept
+    {
+        return owner_image_ >= 0;
+    }
+    [[nodiscard]] int ownerImage() const noexcept
+    {
+        return owner_image_;
+    }
+
+    /// Restores the owner triplet and invalidates geometry-dependent values.
+    bool restore(NEBPath& path);
+
+    /// Freezes the owner triplet while preserving any stricter existing mask.
+    void applyActiveImageMask(std::vector<char>& active_images,
+                              int n_images) const;
+
+private:
+    void clear();
+
+    int owner_image_ = -1;
+    std::vector<Eigen::VectorXd> positions_;
+    bool committed_handoff_pending_ = false;
+    bool release_after_restore_ = false;
+};
+
+struct OieRecoveryGrowthTrial {
+    int image_index = -1;
+    std::vector<Eigen::VectorXd> source_stencil_positions;
+    Eigen::VectorXd positions;
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;
+    Eigen::VectorXd source_force_vector;
+    Eigen::VectorXd trial_force_vector;
+    double source_force = std::numeric_limits<double>::infinity();
+    double trial_force = std::numeric_limits<double>::infinity();
+
+    [[nodiscard]] bool improvesForce() const noexcept;
+};
+
+[[nodiscard]] std::optional<OieRecoveryGrowthTrial> makeOieRecoveryGrowthTrial(
+    const NEBPath& path, int image_index, const Eigen::VectorXd& positions,
+    double energy, const Eigen::VectorXd& gradient);
+
+bool commitOieRecoveryGrowthTrial(NEBPath& path,
+                                  const OieRecoveryGrowthTrial& trial);
+
+[[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
+                                       const NEBPath& path, int ci_image_idx,
+                                       int outer_iter);
+
+[[nodiscard]] int resolveOieLocalRecoveryImage(
+    int fixed_image, int ci_candidate_idx,
+    bool ci_candidate_posterior_confident);
+
+[[nodiscard]] bool oieLocalRecoveryOwnsReplaceableWork(
+    int n_images, int local_recovery_image,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current);
+
+[[nodiscard]] bool oieLocalRecoverySuppressesReplaceableWork(
+    bool local_recovery_owns_replaceable_work,
+    bool allow_replaceable_acquisition = false);
+
+[[nodiscard]] bool shouldAcquireOieOwnerModelGrowth(bool model_growth_required);
+
+[[nodiscard]] int selectOieRecoveryCandidateCertificateImage(
+    int n_images, int recovery_owner, bool model_growth_required,
+    int candidate_image, bool candidate_handover_certified);
+
+[[nodiscard]] bool shouldDeferOieFixedPointRecovery(
+    bool local_recovery_owns_replaceable_work, bool oracle_target_selected);
 
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
@@ -577,6 +800,23 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
+struct OieChainCertificateTarget {
+    double deficit = 0.0;
+    int image_index = -1;
+};
+
+[[nodiscard]] OieChainCertificateTarget selectCurrentOieChainCertificateTarget(
+    bool saddle_handoff_needs_ci_oracle, int ci_idx,
+    bool climbing_image_converged_only, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double force_tolerance, double variance_threshold,
+    int adjacent_recovery_target_idx = -1,
+    double adjacent_recovery_deficit = 0.0);
+
+[[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+makeMolecularInternalCoordinatesForPath(const NEBPath& path,
+                                        const GPNEBConfig& config);
+
 [[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
 makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                        const GPNEBConfig& config);
@@ -585,15 +825,19 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
     double chain_certificate_deficit,
-    bool saddle_handoff_needs_ci_oracle = false);
+    bool saddle_handoff_needs_ci_oracle = false,
+    bool ci_candidate_handover_needs_oracle = false,
+    bool ci_convergence_needs_oracle = false, int chain_certificate_idx = -1,
+    bool accepted_drift_pending = false);
 
 [[nodiscard]] double oieSaddleCertificateDeficit(
     int saddle_candidate_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold);
 
-[[nodiscard]] double oieSaddleForceConfirmationDeficit(
-    int saddle_candidate_idx, const NEBPath& path, double conv_tol);
+[[nodiscard]] double oieSaddleForceConfirmationDeficit(int saddle_candidate_idx,
+                                                       const NEBPath& path,
+                                                       double conv_tol);
 
 [[nodiscard]] bool shouldRequestOieSaddleForceConfirmation(
     double predicted_force, double convergence_force_tolerance);
@@ -611,48 +855,44 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+[[nodiscard]] std::vector<int> selectOciHandoffCertificateOracleTargets(
+    int ci_idx, const NEBPath& path, const ActiveLearningSession& session);
+
 [[nodiscard]] std::vector<int> selectOieActivationTripletOracleTargets(
     int ci_candidate_idx, int n_images,
     const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current,
-    const std::vector<double>& posterior_energy_variance,
-    bool activation_force_ready = true);
+    const std::vector<double>& posterior_energy_variance);
 
 [[nodiscard]] double oieCurrentTrueForceCertificate(
     const NEBPath& path, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
-/// Force certificate used only for climbing-image activation.
-/// When ~candidate_idx~ is an interior image, the certificate is the max NEB
-/// force on the local energy-peak triplet {cand-1, cand, cand+1}. Far-band
-/// GP forces must not block CI activation: whole-band gating left Baker
-/// systems stuck in arm=activation with ci=0. Without a valid candidate the
-/// estimate falls back to the whole-band interior max.
-[[nodiscard]] double oieActivationForceEstimate(const NEBPath& path,
-                                                int candidate_idx = -1);
-
-[[nodiscard]] bool posteriorAcquisitionCandidateNeedsOracle(
-    bool has_current_observation, double trust_distance, double trust_limit,
-    double posterior_variance, double variance_limit);
-
-[[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
-                                                  const char* inner_exit,
-                                                  int accepted_inner_steps,
-                                                  double relaxed_gp_force,
-                                                  bool measured_reparam_restart_protected =
-                                                      false);
+[[nodiscard]] bool shouldRetainOieRestartSnapshot(
+    bool ci_active, const char* inner_exit, int accepted_inner_steps,
+    double relaxed_gp_force, bool measured_reparam_restart_protected = false);
 
 [[nodiscard]] bool shouldProtectMeasuredProposalRestart(
     bool candidate_applied, bool improved_before_refit,
     bool improved_after_refit) noexcept;
 
-[[nodiscard]] bool shouldScheduleOiePathMotionReparam(
-    const GPNEBConfig& config, bool path_moved);
+[[nodiscard]] bool shouldScheduleOiePathMotionReparam(const GPNEBConfig& config,
+                                                      bool path_moved);
 [[nodiscard]] bool shouldScheduleOieHookReparam(const GPNEBConfig& config,
                                                 bool hook_moved_chain);
+[[nodiscard]] bool shouldQueueOieHookReparamCandidate(
+    bool proposal_moves_band, bool all_candidate_images_observed) noexcept;
 
 [[nodiscard]] bool gpInnerIterationAllowed(int inner_iteration,
                                            int configured_limit);
+
+[[nodiscard]] bool oieAttemptWallBudgetExhausted(
+    double elapsed_seconds, double longest_outer_seconds,
+    double budget_seconds) noexcept;
+
+[[nodiscard]] bool shouldStopOieInnerAtCoordinateResolution(
+    const Eigen::VectorXd& accepted_positions,
+    const Eigen::VectorXd& proposed_positions) noexcept;
 
 struct OieInnerHandoffPrecheck {
     bool handoff_data_ready = false;
@@ -677,32 +917,48 @@ struct OieInnerHandoffPrecheck {
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force);
 
-/// True when a higher true-PES-certified climb snapshot should block accepting
-/// a collapsed lower-barrier path that has no MMF second-order certificate.
-[[nodiscard]] bool shouldBlockLowerBarrierAcceptForCertifiedBest(
+struct OieLowerBarrierEvidence {
+    bool true_pes_local_max = false;
+    bool adjacent_mep_checked = false;
+    bool adjacent_mep = false;
+    bool second_order = false;
+
+    [[nodiscard]] bool independentlyCertified() const noexcept
+    {
+        return second_order ||
+               (true_pes_local_max && adjacent_mep_checked && adjacent_mep);
+    }
+};
+
+enum class OieLowerBarrierAction {
+    KeepCurrent,
+    CompleteCurrentCertificate,
+    RestoreCertifiedBest,
+};
+
+[[nodiscard]] const char* oieLowerBarrierActionName(
+    OieLowerBarrierAction action) noexcept;
+
+/// Resolve a lower current barrier against a retained true-PES climb. A local
+/// maximum receives its adjacent MEP check before restoration; a completed MEP
+/// or second-order saddle certificate makes the lower branch authoritative.
+[[nodiscard]] OieLowerBarrierAction selectOieLowerBarrierAction(
     bool have_best_climb_positions, int best_climb_ci_idx,
     double best_climb_barrier, double best_climb_force, double current_barrier,
-    double chemistry_force_tol, bool current_has_second_order_certificate);
+    const OieLowerBarrierEvidence& current_evidence);
 
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest
 /// branch at another climbing marker also takes priority because it represents
 /// the active saddle branch.
-[[nodiscard]] bool shouldUseOieBestClimbRestart(bool ci_active,
-                                                bool have_best_climb_positions,
-                                                double best_climb_force,
-                                                double latest_restart_force =
-                                                    std::numeric_limits<
-                                                        double>::infinity(),
-                                                int best_climb_ci_idx = -1,
-                                                double best_climb_barrier =
-                                                    std::numeric_limits<
-                                                        double>::infinity(),
-                                                int latest_climb_ci_idx = -1,
-                                                double latest_climb_barrier =
-                                                    std::numeric_limits<
-                                                        double>::infinity());
+[[nodiscard]] bool shouldUseOieBestClimbRestart(
+    bool ci_active, bool have_best_climb_positions, double best_climb_force,
+    double latest_restart_force = std::numeric_limits<double>::infinity(),
+    int best_climb_ci_idx = -1,
+    double best_climb_barrier = std::numeric_limits<double>::infinity(),
+    int latest_climb_ci_idx = -1,
+    double latest_climb_barrier = std::numeric_limits<double>::infinity());
 
 [[nodiscard]] bool shouldPreferLatestOieClimbRestart(
     bool ci_active, bool have_latest_climb_positions,
@@ -710,21 +966,19 @@ struct OieInnerHandoffPrecheck {
 
 enum class OieRelaxationRestartSource {
     CurrentPath,
-    MeasuredAnchor,
     BestPath,
     LatestEqual,
     LatestClimb,
     BestClimb,
 };
 
-/// Select exactly one relaxation-start geometry. Retained climb/path
-/// snapshots carry trust-bounded outer progress; the fully measured anchor is
-/// the fallback when no retained path exists. A frozen sweep keeps its current
+/// Select exactly one relaxation-start geometry. The current accepted band is
+/// the default; retained climb/path snapshots replace it only when their
+/// explicit selection predicates hold. A frozen sweep keeps its current
 /// geometry so accumulated true-PES certificates remain valid.
 [[nodiscard]] OieRelaxationRestartSource selectOieRelaxationRestartSource(
     bool frozen_sweep, bool use_best_climb, bool use_best_path,
-    bool use_latest_climb, bool use_latest_equal, bool have_best_path,
-    bool have_measured_anchor);
+    bool use_latest_climb, bool use_latest_equal);
 
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
@@ -735,10 +989,13 @@ enum class OieRelaxationRestartSource {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
+[[nodiscard]] bool shouldPromoteOieHookRestartSnapshot(
+    bool hook_ran, bool hook_converged, bool hook_left_chain_moved);
+
 /// Restore pre-hook geometry when MMF claimed convergence but the hook did
 /// not satisfy the full on-path convergence certificate.
-[[nodiscard]] bool shouldRestoreRejectedOieHookConvergence(
-    bool hook_converged, bool hook_certified);
+[[nodiscard]] bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
+                                                           bool hook_certified);
 
 [[nodiscard]] bool shouldRetainRejectedOieHookSaddleForRethread(
     bool hook_converged, bool hook_certified, bool saddle_energy_ok,
@@ -778,30 +1035,49 @@ enum class OieRelaxationRestartSource {
 /// band-maximum counterexample when its stored true gradient norm is at
 /// or below this tolerance; a non-stationary point's energy is an upper
 /// bound on the MEP nearby and refutes nothing.
-[[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
-                                                     int saddle_index,
-                                                     double force_quiet_tol,
-                                                     bool force_quiet_adjacent =
-                                                         false);
+[[nodiscard]] bool hasTruePesSaddleEnergyCertificate(
+    const NEBPath& path, int saddle_index, double force_quiet_tol,
+    bool force_quiet_adjacent = false);
 
-/// MEP certificate: every interior CI-adjacent image must carry a current
-/// true-PES gradient whose perpendicular component is below ~conv_tol~.
-/// Missing true gradients fail the certificate (never vacuous by skip).
+/// MEP certificate over available exact CI-adjacent gradients. Callers that
+/// require an exhaustive certificate fill the adjacent stencil first;
+/// missing gradients provide no refuting evidence here.
+[[nodiscard]] double ciPerpendicularForceResidual(const NEBPath& path,
+                                                  int image_idx);
+
+[[nodiscard]] Eigen::VectorXd ciPerpendicularForceVector(const NEBPath& path,
+                                                         int image_idx);
+
+[[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
+    const NEBPath& path, int ci_idx, double force_tol);
+
+[[nodiscard]] int selectOieAdjacentMepRecoveryTarget(
+    bool ci_active, bool local_recovery_owner, const NEBPath& path, int ci_idx,
+    double energy_force_tol, double mep_force_tol);
+
 [[nodiscard]] bool ciAdjacentPerpendicularForceConverged(const NEBPath& path,
                                                          int ci_idx,
                                                          double conv_tol);
 
-[[nodiscard]] bool hasOieHookConvergenceCertificate(
-    const NEBPath& path, int saddle_index, double energy_force_tol,
-    double mep_force_tol);
+[[nodiscard]] bool hasOieHookConvergenceCertificate(const NEBPath& path,
+                                                    int saddle_index,
+                                                    double energy_force_tol,
+                                                    double mep_force_tol);
 
 [[nodiscard]] std::string oieHookConvergenceRejectionDiagnostic(
     const NEBPath& path, int saddle_index, double energy_force_tol,
     double mep_force_tol);
 
-[[nodiscard]] bool shouldAcceptOieHookConvergence(
-    bool hook_converged, const NEBPath& path, int saddle_index,
-    double energy_force_tol, double mep_force_tol);
+[[nodiscard]] bool shouldAcceptOieHookConvergence(bool hook_converged,
+                                                  const NEBPath& path,
+                                                  int saddle_index,
+                                                  double energy_force_tol,
+                                                  double mep_force_tol);
+
+[[nodiscard]] bool oieHookChemistryQuietAtTolerance(bool hook_converged,
+                                                    bool saddle_energy_ok,
+                                                    double ci_force,
+                                                    double effective_force_tol);
 
 class GlobalLBFGSOptimizer;
 
@@ -823,9 +1099,19 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling);
 
+void refreshOieClimbingImageMarkerFromPosteriorCandidate(
+    bool ci_active, NEBPath& path, int posterior_candidate_idx,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling, int previous_ci_idx = -1);
+
 [[nodiscard]] OieClimbingImageMarkerRefreshState
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
                                              GlobalLBFGSOptimizer& optimizer);
+
+[[nodiscard]] OieClimbingImageMarkerRefreshState
+refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
+                                             GlobalLBFGSOptimizer& optimizer,
+                                             int protected_ci_idx);
 
 /// Saddle-bracket eligibility for the best-path restart snapshot: evaluated
 /// interior TRUE energies must place a maximum above both endpoints (force
@@ -867,6 +1153,42 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 [[nodiscard]] bool posteriorVarianceConverged(double max_variance,
                                               double threshold);
 
+struct OieBandPosteriorReadiness {
+    bool energy_resolved = true;
+    bool force_resolved = true;
+    int acquisition_image = -1;
+    double max_energy_ratio = 0.0;
+    double max_force_ratio = 0.0;
+    std::vector<double> per_image_deficit;
+
+    [[nodiscard]] bool resolved() const noexcept
+    {
+        return energy_resolved && force_resolved;
+    }
+};
+
+/// Select the current-chain image that must be measured after a GP band step.
+/// A resolved joint posterior permits another inner step; an unresolved
+/// posterior hands its highest-deficit unobserved image to the oracle.
+[[nodiscard]] int selectOieInnerProposalAcquisitionImage(
+    const OieBandPosteriorReadiness& readiness) noexcept;
+
+/// Assess the complete energy-and-gradient posterior over an indexed band.
+/// Endpoint entries are ignored. The force ceiling is the larger of the
+/// requested L2 force tolerance squared and the D-channel likelihood floor.
+///
+/// Images already carrying a joint (E,G) training row at the current geometry
+/// do not gate energy_resolved / force_resolved and are never chosen as
+/// acquisition_image: that row has exhausted local information, so residual
+/// LOO/prior-scale variance is a model diagnostic (max_*_ratio), not a
+/// re-acquisition target. Only unobserved interiors can leave the band
+/// unresolved and select the next joint acquire.
+[[nodiscard]] OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
+    const std::vector<ObservationVariance>& per_image_variance,
+    double energy_variance_threshold, double force_tolerance,
+    double likelihood_noise_variance,
+    const std::vector<char>& image_observed_current = {});
+
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
 [[nodiscard]] double oieTerminalSweepReferenceForce(
@@ -881,11 +1203,38 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
 
 [[nodiscard]] double effectiveModelNoiseTolerance(const GPNEBConfig& config);
 
+/// Forward barrier relative to the reactant endpoint (image 0).
+[[nodiscard]] double forwardBarrierEnergy(const NEBPath& path,
+                                          int saddle_image);
+
+void throwIfOracleSessionRestartRequested(
+    const std::function<bool()>& restart_requested);
+
+[[nodiscard]] bool publishOracleSessionPathCheckpoint(
+    const GPNEBConfig& config, const NEBPath& path, int focal_image_index = -1);
+
+enum class OracleSessionBootstrapScope {
+    FocalStencil,
+    FullPath,
+};
+
+[[nodiscard]] int bootstrapOracleSessionFromCheckpoint(
+    const NEBOracleSessionCheckpoint& checkpoint, NEBOracle& oracle,
+    const std::function<void(const NEBOracleEvaluationContext&)>&
+        evaluation_context,
+    ActiveLearningSession& session,
+    OracleSessionBootstrapScope scope =
+        OracleSessionBootstrapScope::FocalStencil);
+
+[[nodiscard]] bool activateOracleTransitionFocalClimbingImage(
+    const GPNEBConfig& config, NEBPath& path,
+    const ActiveLearningSession& session, int outer_iteration);
+
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);
 
-[[nodiscard]] const double*
-oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
+[[nodiscard]] const double* oracleEnergyNoiseRmsPtr(
+    const GPNEBConfig& config) noexcept;
 
 [[nodiscard]] bool outerConvergenceCertifiedByTolerance(
     const GPNEBConfig& config, const NEBPath& path, bool ci_active,
@@ -900,8 +1249,24 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
-/// OCI-MMF burst gate. Stencil, CI-quiet/band-loud, and acquisition-idle
-/// residual legs. Idle handoff is force-certified rather than variance-tuned.
+[[nodiscard]] bool shouldUseFixedThetaRefreshAfterAcquisition(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    double selected_imspe_score, double imspe_chain_trace,
+    bool reinit_hyperparams, bool frozen_sweep, bool rejected_proposal,
+    bool oracle_updates_current_path);
+
+[[nodiscard]] bool shouldUseFixedThetaRefreshForOracleBatch(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    std::size_t oracle_batch_size, double selected_imspe_score,
+    double imspe_chain_trace, bool reinit_hyperparams, bool frozen_sweep,
+    bool rejected_proposal, bool oracle_updates_current_path,
+    bool model_boundary_evidence, bool recovery_model_growth = false);
+
+/// OCI-MMF burst gate. Explicit controller ownership, stencil,
+/// CI-quiet/band-loud, and acquisition-idle residual legs. Idle handoff is
+/// force-certified rather than variance-tuned. An exact adjacent-stencil MEP
+/// failure keeps ownership with the band optimizer because CI-only MMF cannot
+/// repair the measured neighbor residual.
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
@@ -909,19 +1274,26 @@ oracleEnergyNoiseRmsPtr(const GPNEBConfig& config) noexcept;
     double ci_force = std::numeric_limits<double>::infinity(),
     double max_band_force = 0.0, double conv_tol = 0.0,
     double max_chain_energy_variance = std::numeric_limits<double>::infinity(),
-    double posterior_variance_threshold = 0.0,
-    double inner_unc_relative = 0.0);
+    double posterior_variance_threshold = 0.0, double inner_unc_relative = 0.0,
+    bool controller_requests_handoff = false,
+    bool adjacent_mep_certificate_failed = false);
 
 [[nodiscard]] bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     bool controller_requests_handoff, bool ci_active, int ci_idx, int n_images,
     double ci_force, double conv_tol, double max_chain_energy_variance,
     double posterior_variance_threshold);
 
-[[nodiscard]] double observationEnergyVariance(
+[[nodiscard]] ObservationVariance jointObservationVariance(
     const gpr::Observation& variance);
 
+/// Preserve reported energy uncertainty while recovering the latent gradient
+/// covariance used to certify force-driven band motion.
+[[nodiscard]] ObservationVariance jointForceCertificationVariance(
+    const ObservationVariance& reported_variance,
+    double reported_variance_calibration);
+
 [[nodiscard]] double observationGradientVarianceTrace(
-    const gpr::Observation& variance);
+    const ObservationVariance& variance);
 
 [[nodiscard]] bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                                        double conv_tol, double inner_conv_tol,
@@ -962,10 +1334,102 @@ private:
 };
 
 [[nodiscard]] std::optional<double> measuredSecantBacktrackFraction(
-    const Eigen::VectorXd& source_position,
-    const Eigen::VectorXd& source_force,
-    const Eigen::VectorXd& trial_position,
-    const Eigen::VectorXd& trial_force);
+    const Eigen::VectorXd& source_position, const Eigen::VectorXd& source_force,
+    const Eigen::VectorXd& trial_position, const Eigen::VectorXd& trial_force);
+
+enum class MeasuredResidualStepAction {
+    Accept,
+    Backtrack,
+    Reject,
+};
+
+struct MeasuredResidualStepAssessment {
+    MeasuredResidualStepAction action = MeasuredResidualStepAction::Reject;
+    std::optional<double> backtrack_fraction;
+};
+
+[[nodiscard]] MeasuredResidualStepAssessment assessMeasuredResidualStep(
+    const Eigen::VectorXd& source_position, const Eigen::VectorXd& source_force,
+    double source_residual, const Eigen::VectorXd& trial_position,
+    const Eigen::VectorXd& trial_force, double trial_residual,
+    bool trial_certificate);
+
+struct AdjacentMepTrialAssessment {
+    MeasuredResidualStepAssessment step;
+    Eigen::VectorXd perpendicular_force;
+    double residual = std::numeric_limits<double>::quiet_NaN();
+    bool saddle_energy_certificate = false;
+};
+
+class AdjacentMepRecoveryState {
+public:
+    [[nodiscard]] bool arm(const NEBPath& path, int ci_idx, int target_idx,
+                           double force_tol);
+    void clear() noexcept;
+
+    [[nodiscard]] bool activeFor(const NEBPath& path, int ci_idx) const;
+    [[nodiscard]] int ciIndex() const noexcept
+    {
+        return ci_idx_;
+    }
+    [[nodiscard]] int targetImage() const noexcept
+    {
+        return target_idx_;
+    }
+    [[nodiscard]] double sourceResidual() const noexcept
+    {
+        return source_residual_;
+    }
+    [[nodiscard]] double deficit() const noexcept;
+
+    [[nodiscard]] bool stageTrial(const NEBPath& path);
+    [[nodiscard]] bool setPendingTrialPosition(Eigen::VectorXd positions);
+    [[nodiscard]] bool backtrackPendingTrial(double fraction);
+    void clearPendingTrial() noexcept
+    {
+        pending_trial_position_.resize(0);
+    }
+    [[nodiscard]] bool hasPendingTrial() const noexcept
+    {
+        return pending_trial_position_.size() > 0;
+    }
+    [[nodiscard]] const Eigen::VectorXd& pendingTrialPosition() const noexcept
+    {
+        return pending_trial_position_;
+    }
+
+    [[nodiscard]] bool restoreSource(NEBPath& path) const;
+    [[nodiscard]] AdjacentMepTrialAssessment assessPendingTrial(
+        const NEBPath& source_path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient, double energy_force_tol) const;
+    [[nodiscard]] AdjacentMepTrialAssessment observePendingTrial(
+        const NEBPath& source_path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient, double energy_force_tol);
+    [[nodiscard]] bool commitPendingTrial(
+        NEBPath& path, double trial_energy,
+        const Eigen::VectorXd& trial_gradient);
+    [[nodiscard]] std::optional<double> takeMeasuredInverseCurvature() noexcept
+    {
+        auto curvature = measured_inverse_curvature_;
+        measured_inverse_curvature_.reset();
+        return curvature;
+    }
+
+private:
+    int ci_idx_ = -1;
+    int target_idx_ = -1;
+    double force_tol_ = 0.0;
+    double source_residual_ = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd ci_position_;
+    std::vector<Image> source_path_images_;
+    Image source_image_;
+    Eigen::VectorXd source_tangent_;
+    Eigen::VectorXd source_perpendicular_force_;
+    Eigen::VectorXd pending_trial_position_;
+    std::optional<double> measured_inverse_curvature_;
+
+    void retainMeasuredInverseCurvature(const Eigen::VectorXd& trial_gradient);
+};
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
@@ -987,16 +1451,30 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
+struct OieRelaxableForceMeasure {
+    double max_force = 0.0;
+    double climbing_force = std::numeric_limits<double>::infinity();
+};
+
+[[nodiscard]] OieRelaxableForceMeasure measureOieRelaxableForces(
+    const NEBPath& path, int ci_image_idx, int fixed_image_idx);
+
 [[nodiscard]] bool isImageWithinTrainingTrust(
-    const Eigen::VectorXd& positions,
-    const gpr::Observation& training_obs,
-    const gpr::TrustRadius& trust,
-    double trust_threshold);
+    const Eigen::VectorXd& positions, const gpr::Observation& training_obs,
+    const gpr::TrustRadius& trust, double trust_threshold);
 
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
                                          const gpr::TrustRadius& trust,
                                          double trust_threshold);
+
+[[nodiscard]] bool imageWithinPredictionKernelSupport(
+    const Eigen::VectorXd& positions,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::Observation& global_observations,
+    const gpr::FieldMatrixd& global_length_scale,
+    const gpr::Observation* local_observations = nullptr,
+    const gpr::FieldMatrixd* local_length_scale = nullptr);
 
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
@@ -1020,11 +1498,27 @@ class GlobalLBFGSObjective;
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {},
     const std::function<double()>& certified_step = {});
 
+/// Keep the largest segment of a proposed band step whose joint posterior is
+/// resolved. The boundary search runs to floating-point coordinate resolution,
+/// so posterior admission has no iteration-count tuning parameter.
+[[nodiscard]] bool acceptPosteriorCertifiedProposal(
+    GlobalLBFGSObjective& objective, const Eigen::VectorXd& accepted_positions,
+    const std::function<bool()>& posterior_resolved_at_current,
+    Eigen::VectorXd* rejected_positions = nullptr);
+
 [[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
                                                        bool drift_break);
 
-[[nodiscard]] bool shouldLatchRejectedProposalAcquisition(
-    bool step_certified, bool drift_break);
+[[nodiscard]] bool shouldLatchRejectedProposalAcquisition(bool step_certified,
+                                                          bool drift_break);
+
+[[nodiscard]] int selectAcceptedDriftCurrentChainPriority(
+    bool step_certified, bool drift_break, int drift_image,
+    int n_images) noexcept;
+
+[[nodiscard]] bool isAcceptedDriftCurrentChainPriorityPending(
+    int drift_image, int n_images, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current) noexcept;
 
 [[nodiscard]] bool cumulativeTrustTravelExceeded(
     const std::vector<double>& accumulated_travel,
@@ -1051,14 +1545,84 @@ struct ProposalAcquisitionTarget {
     }
 };
 
+struct OieInnerProposalDecision {
+    bool accept = true;
+    ProposalAcquisitionTarget acquisition;
+};
+
+/// The reference OIE policy relaxes on the joint energy-gradient GP, uses
+/// geometric support to stop inner motion, and samples posterior force
+/// variance between relaxation bursts.
+[[nodiscard]] bool usesClassicOieRelaxation(
+    AcquisitionType acquisition) noexcept;
+
+/// Persistent geometry of one trust-certified whole-band action. The source
+/// remains the accepted band while joint oracle observations refine the fixed
+/// trial. A resolved trial is committed coherently instead of image by image.
+class OiePendingBandAction {
+public:
+    [[nodiscard]] bool stage(AcquisitionType acquisition,
+                             const Eigen::VectorXd& source_positions,
+                             const Eigen::VectorXd& trial_positions,
+                             Eigen::Index image_dof);
+    void clear();
+
+    [[nodiscard]] bool active() const noexcept;
+    [[nodiscard]] bool sourceMatches(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] const Eigen::VectorXd& sourcePositions() const noexcept;
+    [[nodiscard]] const Eigen::VectorXd& trialPositions() const noexcept;
+    [[nodiscard]] Eigen::Index imageDof() const noexcept;
+
+private:
+    Eigen::VectorXd source_positions_;
+    Eigen::VectorXd trial_positions_;
+    Eigen::Index image_dof_ = 0;
+};
+
+struct OieBandActionAcquisition {
+    ProposalAcquisitionTarget target;
+    double force_variance_reduction =
+        std::numeric_limits<double>::quiet_NaN();
+    double target_force_variance =
+        std::numeric_limits<double>::quiet_NaN();
+};
+
+/// Select the unobserved joint oracle atom with the largest exact reduction
+/// of force covariance over a fixed whole-band action.
+[[nodiscard]] OieBandActionAcquisition selectOieBandActionAcquisition(
+    const Eigen::VectorXd& action_positions, Eigen::Index image_dof,
+    const EigenMatrix& posterior_covariance,
+    const gpr::Observation& training_obs, double noise_variance);
+
+/// A joint-posterior deficit rejects the trial band and turns its selected
+/// image into an off-path energy-and-gradient acquisition. Only a resolved
+/// trial may become the accepted band.
+[[nodiscard]] OieInnerProposalDecision decideOieInnerProposal(
+    const OieBandPosteriorReadiness& readiness,
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const gpr::Observation& training_obs);
+
 [[nodiscard]] bool shouldSkipOieInnerForPendingAcquisition(
     const ProposalAcquisitionTarget& pending_acquisition,
-    bool candidate_applied = false);
+    bool candidate_applied = false, int current_band_acquisition_image = -1,
+    bool force_posterior_unresolved = false,
+    bool activation_stencil_pending = false);
 
-[[nodiscard]] bool shouldForceAdmitOieOracleRow(
-    bool rejected_position, bool current_chain_certificate,
-    bool force_stencil, bool updates_current_path, double gradient_norm,
-    double conv_tol);
+/// Preempt deterministic inner relaxation when an unresolved force posterior
+/// has a trust-admitted PS-BAX action target. A resolved band advances on the
+/// GP mean before PS-BAX samples an action from the updated geometry.
+[[nodiscard]] bool shouldPreemptOieInnerForPosteriorAction(
+    AcquisitionType acquisition, bool ci_active,
+    bool force_posterior_resolved,
+    const ProposalAcquisitionTarget& posterior_action) noexcept;
+
+/// True when the force posterior is unresolved and no unobserved current-chain
+/// acquisition image is available. Assess only marks force unresolved for
+/// unobserved interiors, so this is the fall-through when a deficit exists but
+/// the target index was not materialised (not residual-on-observed freeze).
+[[nodiscard]] bool shouldSkipOieInnerForUnresolvedForcePosterior(
+    bool force_resolved, int current_band_acquisition_image) noexcept;
 
 using ReparametrizationTrustDistance =
     std::function<double(int, const Eigen::VectorXd&)>;
@@ -1071,21 +1635,31 @@ struct ReparametrizationSupportMetric {
 using ReparametrizationObservationPredicate =
     std::function<bool(int, const Eigen::VectorXd&)>;
 
+/// True when the measured non-climbing band residual is dominated by the
+/// tangential spring component that redistribution can remove.
+[[nodiscard]] bool hasMeasuredReparametrizationNeed(const NEBPath& path,
+                                                    int protected_image = -1);
+
+/// Admit fixed-point redistribution only when it addresses a measured
+/// tangential defect and every proposed image remains in current GP support.
+[[nodiscard]] bool shouldLaunchFixedPointReparametrization(
+    const NEBPath& path, const std::vector<Eigen::VectorXd>& proposed_positions,
+    const std::vector<ReparametrizationSupportMetric>& support_metrics,
+    int protected_image = -1);
+
 /// Build a redistributed-band proposal without mutating the accepted path.
 /// The optional anchor remains fixed in the proposal.
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeReparametrizedBand(
     const NEBPath& accepted_path, const GPNEBConfig& config,
     int anchor_index = -1);
 
-[[nodiscard]] ProposalAcquisitionTarget
-selectUnobservedReparametrizationTarget(
+[[nodiscard]] ProposalAcquisitionTarget selectUnobservedReparametrizationTarget(
     const std::vector<Eigen::VectorXd>& proposed_positions,
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     const ReparametrizationObservationPredicate& is_observed);
 
 [[nodiscard]] ProposalAcquisitionTarget selectUnobservedBandProposalTarget(
-    const std::vector<Eigen::VectorXd>& proposed_positions,
-    int preferred_image,
+    const std::vector<Eigen::VectorXd>& proposed_positions, int preferred_image,
     const std::vector<ReparametrizationSupportMetric>& support_metrics,
     const ReparametrizationObservationPredicate& is_observed);
 
@@ -1111,12 +1685,33 @@ enum class OieOracleSelectionArm {
     ActivationPriority,
     RejectedProposal,
     CurrentChainPriority,
+    CertificateDeficit,
+    AcceptedDrift,
+    PredictionKernelDrift,
     FrozenSweep,
     CurrentClimbingImage,
     Variance,
     FirstUnobserved,
+    RecoveryModelGrowth,
     TPE,
     PSBAX,
+};
+
+enum class OieAcceptedDriftKind {
+    GeometricTrustBoundary = 0,
+    PredictionKernelBoundary,
+};
+
+struct OieAcceptedDriftTarget {
+    int image_index = -1;
+    OieAcceptedDriftKind kind = OieAcceptedDriftKind::GeometricTrustBoundary;
+
+    OieAcceptedDriftTarget(int image_index_ = -1,
+                           OieAcceptedDriftKind kind_ =
+                               OieAcceptedDriftKind::GeometricTrustBoundary)
+        : image_index(image_index_), kind(kind_)
+    {
+    }
 };
 
 [[nodiscard]] const char* oieOracleSelectionArmName(
@@ -1132,6 +1727,8 @@ struct OieOracleTargetDecision {
 
     [[nodiscard]] bool selectedByRejectedProposal() const;
     [[nodiscard]] bool selectedByPosteriorAcquisition() const;
+    [[nodiscard]] bool replaceableByPosteriorAcquisition() const;
+    [[nodiscard]] bool replaceableByPosteriorActionAcquisition() const;
 };
 
 class OieOracleTargetPlanner {
@@ -1141,23 +1738,56 @@ public:
     /// yields a row the admission gate drops, so the exploration arms
     /// skip it; certificate arms are unaffected. Non-positive
     /// disables the floor.
+    /// ~local_recovery_image~ identifies an active fixed-image MMF lease.
+    /// Replaceable posterior arms yield to an exclusive lease once it has
+    /// current true data; certificate and rejected-proposal arms retain
+    /// priority. An action-wait lease keeps the geometry fixed but allows
+    /// replaceable acquisition to alter the certified dimer action.
     OieOracleTargetPlanner(
         int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
         const std::vector<char>& image_evaluated,
         const std::vector<char>& image_observed_current,
         const std::vector<char>& image_posterior_certified_current,
         const std::vector<double>& per_image_var,
-        double acquisition_noise_floor = 0.0);
+        double acquisition_noise_floor = 0.0, int local_recovery_image = -1,
+        bool allow_replaceable_acquisition = false);
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
         bool variance_exceeded, int max_var_idx,
-        int current_chain_priority_idx = -1) const;
+        int current_chain_priority_idx = -1,
+        OieAcceptedDriftTarget accepted_drift = {},
+        bool current_chain_required = true,
+        const ProposalAcquisitionTarget& pending_band_action = {}) const;
 
     [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
         const OieOracleTargetDecision& fallback, int image_index,
-        OieOracleSelectionArm arm, bool ci_activation_needs_oracle,
-        bool saddle_handoff_needs_ci_oracle = false) const;
+        OieOracleSelectionArm arm) const;
+
+    /// Select an informative off-path geometry produced by a posterior action.
+    /// Current-chain observation flags do not apply to this distinct geometry.
+    [[nodiscard]] OieOracleTargetDecision selectPosteriorActionTarget(
+        const OieOracleTargetDecision& fallback,
+        const ProposalAcquisitionTarget& target,
+        bool target_within_training_trust, double posterior_force_variance,
+        double force_noise_floor, OieOracleSelectionArm arm) const;
+
+    /// Select exact current-chain data required by a recovery certificate.
+    /// Coarse per-image evaluation flags do not satisfy this request.
+    [[nodiscard]] OieOracleTargetDecision
+    selectRequiredCurrentChainMeasurementTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
+
+    [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
+
+    /// When true path force still exceeds problem tolerance, re-measure the
+    /// max-force current-chain image even if it already carries a training row.
+    /// Idle/rejected/off-path thrash grows ntrain without reducing residual force
+    /// (Baker campaign: arm=rejected + acq_target=-1 for ~90% of outers).
+    [[nodiscard]] OieOracleTargetDecision selectForceResidualRemeasureTarget(
+        const OieOracleTargetDecision& fallback, int max_force_image,
+        double max_band_force, double force_tolerance) const;
 
 private:
     [[nodiscard]] bool isInterior(int idx) const;
@@ -1180,8 +1810,22 @@ private:
     const std::vector<char>& image_posterior_certified_current_;
     const std::vector<double>& per_image_var_;
     double acquisition_noise_floor_ = 0.0;
+    int local_recovery_image_ = -1;
+    bool allow_replaceable_acquisition_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
+
+/// Prefer current-chain force residual remeasure over idle or rejected-proposal
+/// thrash when the true band force remains above problem tolerance.
+[[nodiscard]] bool shouldPreferForceResidualRemeasure(
+    const OieOracleTargetDecision& decision, double max_band_force,
+    double force_tolerance) noexcept;
+
+/// Skip durable training growth for off-path rejected/recovery geometries while
+/// the current-chain force residual is still above problem tolerance.
+[[nodiscard]] bool shouldSkipOffPathTrainingGrowth(
+    bool updates_current_path, bool force_quality_current_chain,
+    double max_band_force, double force_tolerance) noexcept;
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
@@ -1229,18 +1873,25 @@ struct OieClimbingImageActivationState {
     int ci_idx = -1;
 };
 
+[[nodiscard]] bool oieClimbingImageActivationCertificate(
+    bool band_force_gate_ready, bool posterior_peak_confident,
+    bool local_triplet_evaluated, bool saddle_exists,
+    bool band_posterior_resolved) noexcept;
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
+    int posterior_candidate_idx, int certified_ci_idx,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
-    std::vector<char>& image_evaluated);
+    std::vector<char>& image_evaluated,
+    bool require_true_handover_certificate = false, int protected_ci_idx = -1);
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
-    const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
-    double current_true_force, double f0, double ci_candidate_variance,
+    const GPNEBConfig& config, NEBPath& path, bool ci_active,
     const std::vector<double>& posterior_energy_variance,
-    double confidence_width, double variance_ceiling);
+    double confidence_width, double variance_ceiling,
+    int certified_ci_idx = -1, bool band_force_gate_ready = true);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
@@ -1253,6 +1904,7 @@ struct GlobalLBFGSOptions {
     double finite_difference = 1e-6;
     bool auto_scale = true;
     bool angle_reset = true;
+    bool distance_reset = true;
     // Sketched L-BFGS history sub-sampling (Gower-Richtarik 2015
     // sketch-and-project view). 0 = use full history (standard
     // L-BFGS). 1 <= k < memory selects k pairs uniformly at random
@@ -1335,7 +1987,9 @@ public:
 class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
     explicit NEBBandObjective(NEBPath& path, std::function<bool()> refresh = {},
-                              NEBBandObjectiveGeodesicOptions geodesic = {});
+                              NEBBandObjectiveGeodesicOptions geodesic = {},
+                              int fixed_image_index = -1,
+                              std::vector<char> active_images = {});
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
@@ -1350,7 +2004,11 @@ private:
     NEBPath& path_;
     std::function<bool()> refresh_;
     NEBBandObjectiveGeodesicOptions geodesic_;
+    int fixed_image_index_ = -1;
+    std::vector<char> active_images_;
     bool clean_ = false;
+
+    [[nodiscard]] bool imageIsActive(int image_idx) const;
 };
 
 class GlobalLBFGSOptimizer {
@@ -1361,7 +2019,8 @@ public:
     bool update(const GlobalLBFGSObjective& objective,
                 const Eigen::VectorXd& r1, const Eigen::VectorXd& r0,
                 const Eigen::VectorXd& f1, const Eigen::VectorXd& f0);
-    bool step(GlobalLBFGSObjective& objective, double max_move);
+    bool step(GlobalLBFGSObjective& objective, double max_move,
+              std::optional<double> initial_inverse_curvature = std::nullopt);
 
     // Rebuild the Nystrom-sketched H0 from a fresh batch of
     // Hessian-vector products at the current band position. No-op
@@ -1424,10 +2083,10 @@ public:
 private:
     void clearHistory();
     void warnIfMaxMoveExceedsTrustRegion(double max_move);
-    [[nodiscard]] Eigen::VectorXd getStep(GlobalLBFGSObjective& objective,
-                                          double max_move,
-                                          const Eigen::VectorXd& force,
-                                          const Eigen::VectorXd& positions);
+    [[nodiscard]] Eigen::VectorXd getStep(
+        GlobalLBFGSObjective& objective, double max_move,
+        const Eigen::VectorXd& force, const Eigen::VectorXd& positions,
+        std::optional<double> initial_inverse_curvature);
 
     GlobalLBFGSOptions options_;
     int iteration_ = 0;
@@ -1452,21 +2111,102 @@ private:
 /// Propose one geometry step from a fully measured NEB band. The source path
 /// remains unchanged; finite-difference curvature is disabled because forces
 /// away from the source geometry have not been observed.
+enum class MeasuredNebStepStatus {
+    NotRequested,
+    Proposed,
+    InvalidPath,
+    InvalidSelection,
+    InvalidImageState,
+    InvalidPosteriorSample,
+    MissingMeasurement,
+    NonFiniteForce,
+    Stationary,
+    OptimizerRejected,
+};
+
+[[nodiscard]] const char* measuredNebStepStatusName(
+    MeasuredNebStepStatus status) noexcept;
+
 [[nodiscard]] std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
-    const NEBPath& path, const GPNEBConfig& config);
+    const NEBPath& path, const GPNEBConfig& config, int selected_image = -1,
+    MeasuredNebStepStatus* status = nullptr);
+
+/// Materialize a joint posterior E/G sample on every interior image and run
+/// the production measured-band NEB action. The source path remains unchanged.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposePsBaxSampledNebStep(
+    const NEBPath& path, const Eigen::VectorXd& interior_observation_sample,
+    const GPNEBConfig& config, MeasuredNebStepStatus* status = nullptr);
+
+struct PsBaxActionProposal {
+    ProposalAcquisitionTarget target;
+    MeasuredNebStepStatus status = MeasuredNebStepStatus::NotRequested;
+    double force_variance = std::numeric_limits<double>::quiet_NaN();
+    bool trust_projected = false;
+    bool trust_certified = false;
+};
+
+using PsBaxTrustProjector = std::function<bool(Eigen::VectorXd&)>;
+using PsBaxTrustCertificate =
+    std::function<bool(const Eigen::VectorXd&)>;
+
+/// Draw a joint E/G band realization, execute one production NEB action, and
+/// return the trust-certified action output with largest unresolved force
+/// variance. The accepted band and GP training set remain unchanged.
+[[nodiscard]] PsBaxActionProposal proposePsBaxActionAcquisition(
+    const NEBPath& path, gpr::GaussianProcessRegression& gp,
+    const gpr::Observation& training_obs, const GPNEBConfig& config,
+    std::uint64_t posterior_seed,
+    const PsBaxTrustProjector& project_to_trust,
+    const PsBaxTrustCertificate& trust_certified);
+
+/// Materialize a selected saddle stencil from exact observations before
+/// proposing its measured NEB step. The source path remains unchanged.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const gpr::Observation& observations,
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status = nullptr);
+
+/// Materialize a selected saddle stencil from the session's durable
+/// current-chain certificates before proposing its measured NEB step.
+[[nodiscard]] std::vector<Eigen::VectorXd> proposeCertifiedMeasuredNebStep(
+    const NEBPath& path, const ActiveLearningSession& session,
+    const GPNEBConfig& config, int selected_image,
+    MeasuredNebStepStatus* status = nullptr);
+
+/// Derive distinct owner-local growth candidates from a measured NEB step and
+/// the observed local trajectory. Trust and posterior ranking remain caller
+/// policies because they depend on the active image model.
+[[nodiscard]] std::vector<Eigen::VectorXd> oieRecoveryGrowthCandidates(
+    const Eigen::VectorXd& source, const Eigen::VectorXd& measured_proposal,
+    const gpr::Observation& local_observations);
+
+[[nodiscard]] int selectOieRecoveryGrowthCandidate(
+    const std::vector<char>& admissible, const std::vector<double>& variances,
+    const std::vector<double>& trust_distances, int measured_step_index,
+    int secant_backtrack_index);
 
 /// Build a candidate band that moves only the selected interior image to its
 /// proposed position. This lets one oracle call produce a fully measured band
 /// whose true-force merit can be compared with the current anchor.
 [[nodiscard]] std::vector<Eigen::VectorXd> isolateBandProposalImage(
     const NEBPath& source,
-    const std::vector<Eigen::VectorXd>& proposed_positions,
-    int selected_image);
+    const std::vector<Eigen::VectorXd>& proposed_positions, int selected_image);
+
+struct MeasuredBandProposalAssessment {
+    bool fully_measured = false;
+    bool accept = false;
+    std::optional<double> inverse_curvature;
+};
+
+/// Compare two fully measured bands and derive a scalar inverse-Hessian seed
+/// from their exact NEB-force secant. Incomplete oracle state yields an empty
+/// assessment.
+[[nodiscard]] MeasuredBandProposalAssessment assessMeasuredBandProposal(
+    const NEBPath& source, const NEBPath& candidate);
 
 /// Return descending true NEB-force norms for a fully measured band.
 /// An empty profile denotes incomplete or non-finite oracle data.
-[[nodiscard]] std::vector<double> measuredBandForceProfile(
-    const NEBPath& path);
+[[nodiscard]] std::vector<double> measuredBandForceProfile(const NEBPath& path);
 
 /// Select the force-limiting interior image of a fully measured band.
 /// Returns -1 when any required oracle value is unavailable or non-finite.
@@ -1553,7 +2293,7 @@ struct GPNEBResult {
     // GP-predicted. NOT part of the algorithmic cost-to-convergence.
     int oracle_calls_validation = 0;
     int hyperparameter_refits = 0;
-    int imspe_fixed_theta_refreshes = 0;
+    int fixed_theta_refreshes = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
     // Forward barrier: E_saddle - E_reactant (image[0]).
@@ -1582,12 +2322,6 @@ struct GPNEBResult {
                oracle_calls_outer;
     }
 };
-
-/**
- * @brief Oracle function: positions -> (energy, gradient).
- */
-using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
-    const Eigen::VectorXd& positions)>;
 
 /**
  * @brief Run GP-accelerated NEB.

@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "../../linalg/CusolverEigh.h"
@@ -36,7 +37,62 @@ bool useGpuEigensolverForProcessCount(int process_count) noexcept
     return process_count == 1;
 }
 
+bool useRankBlockKernelAppend(bool gpu_full_eigensolver_available) noexcept
+{
+    return !gpu_full_eigensolver_available;
+}
+
 }  // namespace detail
+
+namespace {
+
+void validateJointJacobians(
+    const Eigen::MatrixXd& points,
+    const std::vector<Eigen::MatrixXd>& jacobians)
+{
+    if (points.rows() <= 0 ||
+        jacobians.size() != static_cast<std::size_t>(points.rows())) {
+        throw std::invalid_argument(
+            "joint factorization requires one Jacobian per observation");
+    }
+    Eigen::Index gradient_components = -1;
+    for (const Eigen::MatrixXd& jacobian: jacobians) {
+        if (jacobian.rows() != points.cols() || jacobian.cols() <= 0) {
+            throw std::invalid_argument(
+                "joint factorization requires complete gradient channels");
+        }
+        if (gradient_components < 0) {
+            gradient_components = jacobian.cols();
+        } else if (jacobian.cols() != gradient_components) {
+            throw std::invalid_argument(
+                "joint observations require a common gradient dimension");
+        }
+    }
+}
+
+void validateJointAffineJacobians(
+    const Eigen::MatrixXd& coordinates,
+    const std::vector<Eigen::MatrixXd>& tangent_jacobians,
+    const std::vector<Eigen::MatrixXd>& normal_jacobians)
+{
+    validateJointJacobians(coordinates, tangent_jacobians);
+    if (normal_jacobians.size() != tangent_jacobians.size()) {
+        throw std::invalid_argument(
+            "affine joint factorization requires tangent and normal "
+            "Jacobians");
+    }
+    const Eigen::Index gradient_components = tangent_jacobians[0].cols();
+    const Eigen::Index normal_dimension = normal_jacobians[0].rows();
+    for (const Eigen::MatrixXd& jacobian: normal_jacobians) {
+        if (jacobian.rows() != normal_dimension ||
+            jacobian.cols() != gradient_components) {
+            throw std::invalid_argument(
+                "affine joint Jacobians must share observation dimensions");
+        }
+    }
+}
+
+}  // namespace
 
 namespace {
 
@@ -356,6 +412,11 @@ bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
 }
 
 }  // namespace
+
+bool detail::gpuFullKernelEigensolverAvailable() noexcept
+{
+    return availableGpuEigensolver() != nullptr;
+}
 
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
 {
@@ -710,6 +771,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -1146,6 +1208,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
                                           double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    fast_kernel_eigensolver_used_ = false;
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
@@ -1221,16 +1284,25 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     projected.bottomRightCorner(n_new, n_new) = D;
     projected = 0.5 * (projected + projected.transpose()).eval();
 
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
-    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
-        rank_ = 0;
-        Psi_.resize(n_old + n_new, 0);
-        Sr_.resize(0);
-        return false;
+    Eigen::VectorXd evals_asc;
+    Eigen::MatrixXd evecs_asc;
+    // PET-MAD owns the accelerator during oracle evaluation. Keep the append
+    // eigensolve on LAPACK so covariance refreshes do not contend for the same
+    // device context while still avoiding Eigen's slower dense solver.
+    if (LapackRrrLib::instance().allEigenpairs(projected, evals_asc,
+                                               evecs_asc)) {
+        fast_kernel_eigensolver_used_ = true;
+    } else {
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
+        if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+            rank_ = 0;
+            Psi_.resize(n_old + n_new, 0);
+            Sr_.resize(0);
+            return false;
+        }
+        evals_asc = es.eigenvalues();
+        evecs_asc = es.eigenvectors();
     }
-
-    const Eigen::VectorXd evals_asc = es.eigenvalues();
-    const Eigen::MatrixXd evecs_asc = es.eigenvectors();
     Eigen::VectorXd Snew(m_small);
     Eigen::MatrixXd Z(m_small, m_small);
     for (Eigen::Index i = 0; i < m_small; ++i) {
@@ -1622,6 +1694,7 @@ void StableBasisND::factorizeGPCartesian(
     double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol,
     double sv_abs_tol)
 {
+    validateJointJacobians(X, jacobians);
     lapack_rrr_value_range_used_ = false;
     condition_number_ = 0.0;
     dim_ = static_cast<int>(X.cols());
@@ -1724,6 +1797,7 @@ void StableBasisND::factorizeGPCartesianAffine(
     double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol,
     double sv_abs_tol)
 {
+    validateJointAffineJacobians(U, jac_tangent, jac_normal);
     lapack_rrr_value_range_used_ = false;
     condition_number_ = 0.0;
     dim_ = static_cast<int>(U.cols());
@@ -1817,6 +1891,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
     double sv_rtol, double mode_prune_rtol)
 {
+    validateJointJacobians(X, jacobians);
     lapack_rrr_value_range_used_ = false;
     condition_number_ = 0.0;
     // Mercer/eigen setup is identical to factorizeGPCartesian (cheap, O(N));

@@ -33,6 +33,14 @@ test_array = [  #
     ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    [
+        'test_manifold_energy_force_kernel',
+        files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
+    ],
+    [
+        'test_geodesic_heat_energy_force_kernel',
+        files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
+    ],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],

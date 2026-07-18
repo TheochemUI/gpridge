@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <numeric>
 
 #include "../managers/io/FileManager.h"
 #include "Enums.h"
@@ -29,6 +30,7 @@
 #include "dimer/Dimer.h"
 #include "linalg/RayleighRitz.h"
 #include "ml/GaussianProcessRegression.h"
+#include "ml/ObservationAcquisition.h"
 #include "ml/TrustRadius.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -52,11 +54,6 @@ double finiteAbsOrInf(const double value)
 {
     if (!std::isfinite(value)) return std::numeric_limits<double>::infinity();
     return std::abs(value);
-}
-
-double positiveFiniteOrZero(const double value)
-{
-    return (value > 0.0 && std::isfinite(value)) ? value : 0.0;
 }
 
 double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
@@ -236,6 +233,68 @@ bool shouldLogDimerFinalState(const gpr::Index_t debug_level) noexcept
            debug_level == DEBUG_L3;
 }
 
+Eigen::Index selectHssvdModeIndex(
+    const Eigen::VectorXd& eigenvalues, const Eigen::MatrixXd& eigenvectors,
+    const Eigen::VectorXd& reference,
+    HssvdModeSelectionPolicy policy) noexcept
+{
+    if (eigenvalues.size() == 0) return 0;
+
+    Eigen::Index lowest_index = 0;
+    eigenvalues.minCoeff(&lowest_index);
+    if (policy == HssvdModeSelectionPolicy::LowestCurvature ||
+        eigenvectors.cols() != eigenvalues.size() ||
+        eigenvectors.rows() != reference.size() || !reference.allFinite() ||
+        reference.norm() == 0.0) {
+        return lowest_index;
+    }
+
+    Eigen::Index selected_index = -1;
+    double selected_overlap = -1.0;
+    for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+        if (!std::isfinite(eigenvalues(i)) || !(eigenvalues(i) < 0.0) ||
+            !eigenvectors.col(i).allFinite()) {
+            continue;
+        }
+        const double overlap =
+            std::abs(eigenvectors.col(i).dot(reference));
+        if (selected_index < 0 || overlap > selected_overlap ||
+            (overlap == selected_overlap &&
+             eigenvalues(i) < eigenvalues(selected_index))) {
+            selected_index = i;
+            selected_overlap = overlap;
+        }
+    }
+    return selected_index >= 0 ? selected_index : lowest_index;
+}
+
+const gpr::Coord& selectHssvdModeReference(
+    const gpr::Coord& initial_reference,
+    const gpr::Coord& current_orientation,
+    HssvdModeSelectionPolicy policy,
+    bool preserve_initial_reference) noexcept
+{
+    if (policy == HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
+        preserve_initial_reference) {
+        return initial_reference;
+    }
+    return current_orientation;
+}
+
+DimerOracleProgressAction selectDimerOracleProgressAction(
+    bool path_leashed_recovery, bool oracle_certified,
+    double best_oracle_force, double trial_oracle_force) noexcept
+{
+    if (!path_leashed_recovery || !oracle_certified ||
+        !std::isfinite(best_oracle_force)) {
+        return DimerOracleProgressAction::ContinueBurst;
+    }
+    return std::isfinite(trial_oracle_force) &&
+                   trial_oracle_force < best_oracle_force
+               ? DimerOracleProgressAction::ContinueBurst
+               : DimerOracleProgressAction::RestoreBestAndHandBack;
+}
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -309,6 +368,9 @@ void AtomicDimer::clear()
 
     E_zero_level.resize(0, 0);
     phase_history_.clear();
+    first_surrogate_action_ = {};
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
     stop_citeria_dimer.clear();
     stop_citeria_gpr.clear();
 
@@ -368,6 +430,11 @@ void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
 
 void AtomicDimer::optimizeGPRModel()
 {
+    if (gpr_model->getSexpAtCovarianceFunction().usesManifoldChart()) {
+        refreshGPRModelFixedTheta();
+        markGPRModelOptimizedForObservedData();
+        return;
+    }
     const auto start = std::chrono::steady_clock::now();
     gpr_model->optimize(all_obs);
     markGPRModelOptimizedForObservedData();
@@ -507,7 +574,16 @@ bool AtomicDimer::isFinalConvergenceReached(
     const double max_value = forceNormForConvergence(middle_point);
 
     if (max_value < stop_criteria) return true;
-    log_man << "Current Max is " << max_value << "\n";
+    log_man << "Current Max is " << max_value;
+    if (project_rigid_modes_for_convergence_ && middle_point.G.rows() > 0) {
+        const double raw_value =
+            forceNormForConvergence(middle_point.G.row(0));
+        if (std::isfinite(raw_value) && raw_value != max_value) {
+            log_man << " (raw including rigid gauge modes " << raw_value
+                    << ")";
+        }
+    }
+    log_man << "\n";
 
     return false;
 }
@@ -536,17 +612,54 @@ double AtomicDimer::forceNormForConvergence(
     }
 }
 
+double AtomicDimer::forceNormForConvergence(
+    const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+    const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
+{
+    if (!project_rigid_modes_for_convergence_ ||
+        is_subsystem(atoms_config) || positions.size() != gradient.size() ||
+        positions.size() == 0 || positions.size() % 3 != 0 ||
+        !positions.allFinite()) {
+        return forceNormForConvergence(gradient);
+    }
+    gpr::Coord geometry(1, positions.size());
+    geometry.row(0) = positions;
+    Eigen::VectorXd projected = gradient.transpose();
+    dimer::project_out_rot_trans_with_feedback(geometry, projected);
+    const Eigen::RowVectorXd projected_row = projected.transpose();
+    return forceNormForConvergence(projected_row);
+}
+
 double AtomicDimer::forceNormForConvergence(const gpr::Observation& obs) const
 {
-    if (obs.G.rows() < 1) return std::numeric_limits<double>::infinity();
-    return forceNormForConvergence(obs.G.row(0));
+    if (obs.R.rows() < 1 || obs.G.rows() < 1 ||
+        obs.R.cols() != obs.G.cols()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return forceNormForConvergence(obs.R.row(0), obs.G.row(0));
+}
+
+double AtomicDimer::surrogateForceTolerance(
+    const gpr::Observation& oracle_middle_point) const
+{
+    const double floor = stop_citeria_dimer.force * 0.1;
+    if (!(std::isfinite(divisor_stop_criteria_gpr) &&
+          divisor_stop_criteria_gpr > 0.0)) {
+        return floor;
+    }
+    const double force = forceNormForConvergence(oracle_middle_point);
+    if (!std::isfinite(force)) return floor;
+    return std::max(force / divisor_stop_criteria_gpr, floor);
 }
 
 double AtomicDimer::bestObservedForceNorm() const
 {
     double best = std::numeric_limits<double>::infinity();
     for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
-        best = std::min(best, forceNormForConvergence(all_obs.G.row(row)));
+        if (row < all_obs.R.rows()) {
+            best = std::min(best, forceNormForConvergence(
+                                      all_obs.R.row(row), all_obs.G.row(row)));
+        }
     }
     return best;
 }
@@ -1042,7 +1155,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
     gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
-    const size_t& outer_iter_idx)
+    const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+    DimerSurrogateActionCertificate* first_action,
+    bool stop_after_first_action)
 {
     (void)outer_iter_idx;
     (void)R_latest_conv;
@@ -1055,6 +1170,27 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
+    require_midpoint_oracle = false;
+    DimerSurrogateActionCertificate* action_sink = first_action;
+    if (action_sink == nullptr && outer_iter_idx == 0)
+        action_sink = &first_surrogate_action_;
+    if (action_sink != nullptr) *action_sink = {};
+    const auto record_first_action =
+        [&](DimerSurrogateActionTermination termination, double action_curvature,
+            DimerProposalGlobalizationAction proposal_action,
+            DimerResidualGlobalizationAction residual_action) {
+            if (action_sink == nullptr || action_sink->valid) return;
+            action_sink->termination = termination;
+            action_sink->proposal_action = proposal_action;
+            action_sink->residual_action = residual_action;
+            action_sink->mode = orient;
+            action_sink->curvature = action_curvature;
+            action_sink->rotation_tolerance =
+                stop_citeria_gpr.angle_rotation;
+            action_sink->force_norm = convergence_force_norm;
+            action_sink->valid =
+                termination != DimerSurrogateActionTermination::Uncertifiable;
+        };
 
     rot_info.clear();
     rot_info.num_cg_iter = middle_point.R.cols();
@@ -1065,8 +1201,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     trans_info.num_lbfgs_iter = middle_point.R.cols();
 
     // Preceding accepted geometry for the period-two cycle certificate.
-    // Empty until the first step is accepted; force scale is max-abs GP
-    // gradient component, matching the surrogate force stop criterion.
+    // Empty until the first step is accepted; force scale uses the configured
+    // dimer convergence norm, matching the surrogate force stop criterion.
     gpr::Coord R_cycle_preceding;
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
@@ -1083,13 +1219,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 
-        const double force_now =
-            approx_obs.G.row(0).cwiseAbs().maxCoeff();
+        const double force_now = forceNormForConvergence(
+            middle_point.R.row(0), approx_obs.G.row(0));
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
         if (force_now < stop_dimer_gp) {
+            record_first_action(
+                DimerSurrogateActionTermination::ForceConverged,
+                std::numeric_limits<double>::quiet_NaN(),
+                DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                DimerResidualGlobalizationAction::AcceptTrial);
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
@@ -1105,6 +1246,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // reached
         if (max_iter_new_pairs.inner > 0 &&
             inner_iter == max_iter_new_pairs.inner - 1) {
+            record_first_action(
+                DimerSurrogateActionTermination::IterationBudget,
+                std::numeric_limits<double>::quiet_NaN(),
+                DimerProposalGlobalizationAction::OracleTrustedTrial,
+                DimerResidualGlobalizationAction::OracleTrustedTrial);
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
@@ -1162,9 +1308,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // relaxation map returns to the current geometry (period-one) or
         // the preceding geometry (period-two) at coordinate resolution,
         // stop and hand the lower-force cycle member to the outer oracle.
-        // This is the terminal condition that was missing when
-        // nonpositive num_iter became condition-driven: without it a
-        // period-two map runs until the wall clock (Baker03 outer 31).
         {
             const gpr::Coord* preceding_ptr =
                 (R_cycle_preceding.size() != 0) ? &R_cycle_preceding
@@ -1174,6 +1317,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                             preceding_ptr, force_now,
                                             force_cycle_preceding);
             if (cycle.terminate) {
+                record_first_action(
+                    DimerSurrogateActionTermination::GeometryCycle, curvature,
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                    DimerResidualGlobalizationAction::AcceptTrial);
                 if (!cycle.retain_current) {
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
@@ -1230,9 +1377,118 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
             R_previous = middle_point.R;
             orient_previous = orient;
+            record_first_action(
+                DimerSurrogateActionTermination::InteratomicTrustBoundary,
+                curvature,
+                DimerProposalGlobalizationAction::OracleTrustedTrial,
+                DimerResidualGlobalizationAction::OracleTrustedTrial);
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
+            break;
+        }
+
+        // Posterior force resolution globalizes the saddle search away from
+        // the local root basin. Inside the live convergence tolerance,
+        // residual descent supplies the stronger local certificate. An
+        // under-resolved endpoint becomes the next oracle target.
+        const auto translated_force_residual = [&](const auto& gradient_row) {
+            gpr::Coord force(1, gradient_row.size());
+            force.row(0) = -gradient_row;
+            gpr::Coord translated_force;
+            dimer::Dimer progress_dimer(dimer_sep,
+                                         is_subsystem(atoms_config));
+            progress_dimer.translateForce(force, orient, translated_force);
+            return translated_force.norm();
+        };
+        const double current_residual =
+            approx_obs.G.rows() > 0 &&
+                    approx_obs.G.cols() == middle_point.R.cols() &&
+                    approx_obs.G.row(0).allFinite()
+                ? translated_force_residual(approx_obs.G.row(0))
+                : std::numeric_limits<double>::infinity();
+        variance_probe_scratch_.R = R_new;
+        calculateApproximateVariance(variance_probe_scratch_);
+        const double proposed_force_variance =
+            maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                       convergence_force_norm);
+        const double reported_variance_calibration =
+            gpr_model->reportedVarianceCalibrationFactor();
+        const double latent_force_variance =
+            std::isfinite(reported_variance_calibration) &&
+                    reported_variance_calibration > 1.0
+                ? proposed_force_variance / reported_variance_calibration
+                : proposed_force_variance;
+        const double posterior_action_force_scale =
+            dimerPosteriorActionForceScale(current_residual,
+                                           stop_citeria_dimer.force);
+        const DimerProposalGlobalizationAction proposal_action =
+            selectDimerProposalGlobalizationAction(
+                curvature, current_residual, stop_citeria_dimer.force,
+                proposed_force_variance, posterior_action_force_scale);
+        DimerRelaxationBacktrackResult backtrack;
+        if (proposal_action == DimerProposalGlobalizationAction::
+                                   SearchLocalResidualDescent &&
+            shouldBacktrackDimerRelaxationForResidualDecrease(
+                curvature, current_residual)) {
+            const auto evaluate_residual = [&](const gpr::Coord& positions) {
+                gpr::Observation candidate;
+                candidate.R = positions;
+                calculateApproximatePotential(candidate);
+                if (candidate.G.rows() == 0 ||
+                    candidate.G.cols() != middle_point.R.cols() ||
+                    !candidate.G.row(0).allFinite()) {
+                    return std::numeric_limits<double>::infinity();
+                }
+                return translated_force_residual(candidate.G.row(0));
+            };
+            backtrack = backtrackDimerRelaxationForResidualDecrease(
+                middle_point.R, R_new, current_residual, evaluate_residual);
+        }
+        const DimerResidualGlobalizationAction residual_action =
+            selectDimerPosteriorResidualGlobalizationAction(
+                proposal_action, curvature, current_residual,
+                backtrack.accepted);
+        record_first_action(DimerSurrogateActionTermination::Continue, curvature,
+                            proposal_action, residual_action);
+        if (residual_action ==
+            DimerResidualGlobalizationAction::AcceptBacktrackedTrial) {
+            const bool shortened =
+                !dimerGeometriesCoincide(R_new, backtrack.positions);
+            R_new = std::move(backtrack.positions);
+            if (shortened) {
+                trans_info.clear();
+                trans_info.num_cg_iter = middle_point.R.cols();
+                trans_info.num_lbfgs_iter = middle_point.R.cols();
+                log_man << "Backtracked trusted GP MMF proposal to strict "
+                           "residual descent after "
+                        << backtrack.evaluations
+                        << " evaluations (current=" << current_residual
+                        << ", accepted=" << backtrack.residual << ").\n";
+            }
+        } else if (residual_action ==
+                   DimerResidualGlobalizationAction::OracleTrustedTrial) {
+            middle_point.R = R_new;
+            R_previous = R_new;
+            orient_previous = orient;
+            require_midpoint_oracle = true;
+            log_man
+                << "Stopped the relaxation phase after " << inner_iter + 1
+                << " inner iterations: handing the trust-bounded GP MMF "
+                   "trial to the true oracle after posterior/residual "
+                   "globalization requested measurement (current="
+                << current_residual << ", last=" << backtrack.residual
+                << ", curvature=" << curvature
+                << ", force_variance=" << proposed_force_variance
+                << ", latent_force_variance=" << latent_force_variance
+                << ", variance_calibration="
+                << reported_variance_calibration
+                << ", force_variance_tolerance="
+                << posterior_action_force_scale *
+                       posterior_action_force_scale
+                << ", convergence_force_variance_tolerance="
+                << stop_citeria_dimer.force * stop_citeria_dimer.force
+                << ", evaluations=" << backtrack.evaluations << ").\n";
             break;
         }
 
@@ -1241,6 +1497,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         orient_cycle_preceding = orient;
         force_cycle_preceding = force_now;
         middle_point.R = R_new;
+
+        if (stop_after_first_action) break;
 
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
 #ifdef WITH_HDF5
@@ -1258,6 +1516,44 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
     if (std::isfinite(curvature)) latest_mode_curvature_ = curvature;
     return curvature;
+}
+
+DimerSurrogateActionCertificate AtomicDimer::previewFirstSurrogateAction(
+    const gpr::Observation& oracle_middle_point,
+    const gpr::Coord& initial_orientation)
+{
+    DimerSurrogateActionCertificate action;
+    if (gpr_model == nullptr || oracle_middle_point.R.rows() != 1 ||
+        oracle_middle_point.R.cols() == 0 ||
+        oracle_middle_point.G.rows() != 1 ||
+        oracle_middle_point.G.cols() != oracle_middle_point.R.cols() ||
+        initial_orientation.rows() != 1 ||
+        initial_orientation.cols() != oracle_middle_point.R.cols() ||
+        !oracle_middle_point.R.allFinite() ||
+        !oracle_middle_point.G.allFinite() ||
+        !initial_orientation.allFinite() ||
+        !(initial_orientation.norm() > 0.0)) {
+        return action;
+    }
+
+    gpr::Observation middle_point = oracle_middle_point;
+    gpr::Coord orient = initial_orientation / initial_orientation.norm();
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    bool require_midpoint_oracle = false;
+    const double stop_dimer_gp =
+        surrogateForceTolerance(oracle_middle_point);
+    (void)performRotationAndTranslationWithGPR(
+        stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+        /*outer_iter_idx=*/0, require_midpoint_oracle, &action,
+        /*stop_after_first_action=*/true);
+    return action;
 }
 
 #ifdef WITH_HDF5
@@ -1401,16 +1697,36 @@ double AtomicDimer::performRotationAndTranslationPure(
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
+    const gpr::Coord& hssvd_mode_reference = selectHssvdModeReference(
+        orient_init, orient, hssvd_mode_selection_policy_,
+        preserve_initial_alignment_reference_);
+
     const std::pair<gpr::Coord, double> hssvd_mode_estimate =
         finite_stencil_rotated
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
-            : estimateLowestModeAndCurvatureFromGP(middle_point.R, &orient);
+            : estimateLowestModeAndCurvatureFromGP(middle_point.R,
+                                                   &hssvd_mode_reference);
     const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
+        const double alignment_norm = orient.norm() * hssvd_mode.norm();
+        const double seed_mode_overlap =
+            alignment_norm > 0.0
+                ? std::abs(gpr::field::flatDot(orient, hssvd_mode)) /
+                      alignment_norm
+                : 0.0;
+        const double reference_alignment_norm =
+            hssvd_mode_reference.norm() * hssvd_mode.norm();
+        const double reference_mode_overlap =
+            hssvd_mode_reference.size() == hssvd_mode.size() &&
+                    reference_alignment_norm > 0.0
+                ? std::abs(gpr::field::flatDot(hssvd_mode_reference,
+                                              hssvd_mode)) /
+                      reference_alignment_norm
+                : 0.0;
         const bool have_midpoint_prediction =
             approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
             approx_obs.R.cols() == middle_point.R.cols() &&
@@ -1473,7 +1789,23 @@ double AtomicDimer::performRotationAndTranslationPure(
         hssvd_ritz_curvature = hssvd_mode_estimate.second;
         hssvd_approx_obs = approx_obs;
         hssvd_rot_info = rot_info;
-        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        if (hssvd_mode_selection_policy_ ==
+            HssvdModeSelectionPolicy::ReferenceConnectedNegative) {
+            if (std::isfinite(hssvd_ritz_curvature) &&
+                hssvd_ritz_curvature < 0.0) {
+                log_man
+                    << "Installed HS-SVD reference-connected negative mode "
+                    << "for dimer rotation";
+            } else {
+                log_man << "Installed HS-SVD lowest-curvature fallback; no "
+                           "negative reference-connected mode";
+            }
+            log_man << " (reference overlap=" << reference_mode_overlap
+                    << ", continuation overlap=" << seed_mode_overlap
+                    << ", curvature=" << hssvd_ritz_curvature << ").\n";
+        } else {
+            log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        }
     }
 
     // Rotate the dimer and re-calculate approximated energy and gradient
@@ -1579,6 +1911,24 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         return gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart);
     };
 
+    auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
+        if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
+            !seed->allFinite())
+            return Eigen::VectorXd{};
+        Eigen::VectorXd q = Q.transpose() * seed->transpose();
+        if (!q.allFinite()) return Eigen::VectorXd{};
+        return q;
+    };
+
+    Eigen::VectorXd q0 = projected_seed(seed_orient);
+    if (q0.size() != Q.cols() || !q0.allFinite() || q0.norm() == 0.0) {
+        q0 = projected_seed(&orient_init);
+        if (q0.size() != Q.cols() || !q0.allFinite() || q0.norm() == 0.0) {
+            q0 = Eigen::VectorXd::Zero(Q.cols());
+            q0(0) = 1.0;
+        }
+    }
+
     auto full_subspace_solve = [&]() -> std::pair<gpr::Coord, double> {
         Eigen::MatrixXd HQ;
         const bool have_hessian_block =
@@ -1602,12 +1952,36 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
             return empty_mode();
 
-        gpr::Coord mode = rowModeFromVector(Q * es.eigenvectors().col(0));
+        const Eigen::Index mode_index = selectHssvdModeIndex(
+            es.eigenvalues(), es.eigenvectors(), q0,
+            hssvd_mode_selection_policy_);
+        const Eigen::Index negative_mode_count =
+            (es.eigenvalues().array() < 0.0).count();
+        const double first_nonnegative_curvature =
+            negative_mode_count < es.eigenvalues().size()
+                ? es.eigenvalues()(negative_mode_count)
+                : std::numeric_limits<double>::quiet_NaN();
+        log_man << "HS-SVD projected Hessian spectrum (dimension="
+                << Hsub.rows() << ", negative_modes=" << negative_mode_count
+                << ", lowest_curvature=" << es.eigenvalues()(0)
+                << ", selected_curvature=" << es.eigenvalues()(mode_index)
+                << ", first_nonnegative_curvature="
+                << first_nonnegative_curvature << ").\n";
+        gpr::Coord mode =
+            rowModeFromVector(Q * es.eigenvectors().col(mode_index));
         if (mode.size() != dof) return empty_mode();
-        return {mode, es.eigenvalues()(0)};
+        return {mode, es.eigenvalues()(mode_index)};
     };
 
     const Eigen::Index sub_dim = Q.cols();
+    if (hssvd_mode_selection_policy_ ==
+        HssvdModeSelectionPolicy::ReferenceConnectedNegative) {
+        if (!have_prepared_hssvd) {
+            have_prepared_hssvd =
+                gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
+        }
+        return full_subspace_solve();
+    }
     if (sub_dim <= 2) return full_subspace_solve();
 
     auto apply_projected_hessian = [&](const Eigen::VectorXd& q_sub,
@@ -1647,26 +2021,6 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
             mode_angle_budget >= maximum_dimer_angle
                 ? std::numeric_limits<double>::max()
                 : std::tan(2.0 * mode_angle_budget);
-    }
-
-    auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
-        if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
-            !seed->allFinite())
-            return Eigen::VectorXd{};
-        Eigen::VectorXd q = Q.transpose() * seed->transpose();
-        if (!q.allFinite()) return Eigen::VectorXd{};
-        return q;
-    };
-
-    Eigen::VectorXd q0 = projected_seed(seed_orient);
-    if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0) {
-        q0 = projected_seed(&orient_init);
-        if (q0.size() != sub_dim) {
-            q0 = Eigen::VectorXd::Zero(sub_dim);
-            q0(0) = 1.0;
-        }
-        if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0)
-            return full_subspace_solve();
     }
 
     Eigen::Index configured_subspace = 1;
@@ -1879,32 +2233,29 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
 
     gpr::EigenMatrix K_post;
     try {
-        gpr_model->calculateChainPosteriorCovariance(chain_pos, K_post,
-                                                     allow_hssvd_local);
+        gpr_model->calculateObservationPosteriorCovariance(
+            chain_pos, K_post, allow_hssvd_local);
     } catch (...) {
         return false;
     }
-    if (K_post.rows() != chain_pos.rows() ||
-        K_post.cols() != chain_pos.rows()) {
+    const Eigen::Index observation_channels =
+        chain_pos.rows() * (chain_pos.cols() + 1);
+    if (K_post.rows() != observation_channels ||
+        K_post.cols() != observation_channels) {
         return false;
     }
 
     const Eigen::Index query_idx = chain_pos.rows() - 1;
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
-    const double denom = K_post(query_idx, query_idx) + sigma_n2;
-    if (!(denom > 0.0)) return false;
-    double sum_sq = 0.0;
-    for (Eigen::Index h = 0; h < query_idx; ++h) {
-        const double k_post_qh = K_post(query_idx, h);
-        sum_sq += k_post_qh * k_post_qh;
-    }
-    score = sum_sq / denom;
-    double chain_trace = 0.0;
-    for (Eigen::Index i = 0; i < query_idx; ++i) {
-        chain_trace += positiveFiniteOrZero(K_post(i, i));
-    }
-    if (!(chain_trace > 0.0) || !std::isfinite(score)) return false;
-    relative_gain = score / chain_trace;
+    std::vector<Eigen::Index> target_queries(
+        static_cast<std::size_t>(query_idx));
+    std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
+    const auto reduction = gpr::jointObservationForceVarianceReduction(
+        K_post, chain_pos.rows(), chain_pos.cols(), query_idx, target_queries,
+        sigma_n2);
+    if (!reduction || !(reduction->target_variance > 0.0)) return false;
+    score = reduction->variance_reduction;
+    relative_gain = score / reduction->target_variance;
     return std::isfinite(relative_gain);
 }
 
@@ -2592,10 +2943,31 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
+    const bool path_leashed_recovery =
+        hssvd_mode_selection_policy_ ==
+            HssvdModeSelectionPolicy::ReferenceConnectedNegative &&
+        preserve_initial_alignment_reference_;
+    double best_oracle_force = forceNormForConvergence(middle_point);
+    // Burst-level progress contract: the leashed-recovery handback fires
+    // when a measured trial is worse than the SEED, not worse than the
+    // running best. Per-phase best-monotonicity is stricter than the
+    // controller's own recovery acceptance (recovery_force < pre_force)
+    // and a saddle approach routinely passes through non-monotone
+    // measured forces; demanding descent on every measured phase capped
+    // real bursts at one or two phases and no burst ever converged.
+    const double seed_oracle_force = best_oracle_force;
+    gpr::Observation best_oracle_midpoint = middle_point;
+    gpr::Coord best_oracle_orientation = orient;
     bool use_first_hssvd_mode_as_alignment_reference =
-        use_hssvd_analytic_curvature_;
+        use_hssvd_analytic_curvature_ &&
+        !preserve_initial_alignment_reference_;
+    relaxation_termination_reason_ =
+        DimerRelaxationTerminationReason::Unspecified;
+    first_surrogate_action_ = {};
 
-    for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
+    for (outer_iter = 0;
+         dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
+         ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
         const bool reinitialize_hyperparameters =
@@ -2614,13 +2986,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
 
-        if (divisor_stop_criteria_gpr > 0) {
-            stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
-                                         divisor_stop_criteria_gpr,
-                                     stop_citeria_dimer.force * 0.1);
-        } else {
-            stop_dimer_gp = stop_citeria_dimer.force * 0.1;
-        }
+        stop_dimer_gp = surrogateForceTolerance(middle_point);
 
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
@@ -2629,10 +2995,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         outer_iter, R_previous, orient_previous, middle_point,
                         orient);
 
+        bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
-            outer_iter);
+            outer_iter, require_midpoint_oracle,
+            outer_iter == 0 ? &first_surrogate_action_ : nullptr);
         broadcastObservation(middle_point);
         broadcastDenseMatrix(orient);
         broadcastDenseMatrix(R_latest_conv);
@@ -2643,6 +3011,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         curvature = broadcastDouble(curvature);
         broadcastIndex(num_esmax);
         broadcastIndex(num_es1);
+        require_midpoint_oracle = broadcastBool(require_midpoint_oracle);
         if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
             orient.allFinite()) {
             alignment_reference = orient;
@@ -2655,8 +3024,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // oracle row does.
         bool midpoint_appended = false;
         bool midpoint_from_surrogate =
+            !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
+        bool midpoint_oracle_certified = !midpoint_from_surrogate;
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
@@ -2679,6 +3050,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                        "midpoint with accurate force.\n";
             const bool certificate_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
+            midpoint_oracle_certified = true;
             final_force_converged = isFinalConvergenceReached(
                 middle_point, stop_citeria_dimer.force);
             if (!final_force_converged && !certificate_appended) {
@@ -2690,10 +3062,30 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(all_obs);
         markObservedDataChanged();
 
-        // Record this phase in the dimer trajectory history. The
-        // OCI-NEB recovery mechanism scans this history for the
-        // most-negative-curvature configuration when a burst ends
-        // without converging to the saddle.
+        const double trial_oracle_force =
+            forceNormForConvergence(middle_point);
+        const bool measured_descent_certified =
+            midpoint_oracle_certified &&
+            std::isfinite(trial_oracle_force) &&
+            trial_oracle_force < best_oracle_force;
+
+        double phase_reference_alignment =
+            std::numeric_limits<double>::quiet_NaN();
+        if (orient.cols() > 0 &&
+            orient.cols() == alignment_reference.cols()) {
+            const double dot =
+                gpr::field::flatDot(orient, alignment_reference);
+            const double norm_product =
+                orient.norm() * alignment_reference.norm();
+            if (std::isfinite(dot) && std::isfinite(norm_product) &&
+                norm_product > 0.0) {
+                phase_reference_alignment = std::abs(dot) / norm_product;
+            }
+        }
+
+        // The history contains every measured phase, including a rejected
+        // non-descent trial. Recovery consumers need its curvature and oracle
+        // certificate even when the live midpoint is restored below.
         {
             DimerPhaseRecord rec;
             rec.position = middle_point.R;
@@ -2701,7 +3093,34 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             rec.energy =
                 (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
             rec.curvature = curvature;
+            rec.reference_alignment = phase_reference_alignment;
+            rec.oracle_certified = midpoint_oracle_certified;
+            rec.measured_descent_certified = measured_descent_certified;
             phase_history_.push_back(rec);
+        }
+
+        const DimerOracleProgressAction oracle_progress_action =
+            selectDimerOracleProgressAction(
+                path_leashed_recovery, midpoint_oracle_certified,
+                seed_oracle_force, trial_oracle_force);
+        if (!final_force_converged &&
+            oracle_progress_action ==
+                DimerOracleProgressAction::RestoreBestAndHandBack) {
+            log_man << "True-PES trust handback: measured force "
+                    << trial_oracle_force << " regressed past seed force "
+                    << seed_oracle_force << " after " << outer_iter + 1
+                    << " phases; restored best oracle midpoint for outer "
+                       "path refresh.\n";
+            middle_point = best_oracle_midpoint;
+            orient = best_oracle_orientation;
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::MeasuredNonDescent;
+            break;
+        }
+        if (measured_descent_certified) {
+            best_oracle_force = trial_oracle_force;
+            best_oracle_midpoint = middle_point;
+            best_oracle_orientation = orient;
         }
 
         if (final_force_converged) {
@@ -2748,6 +3167,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         : std::numeric_limits<double>::infinity();
             }
             latest_mode_curvature_ = curvature;
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::ForceConverged;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
@@ -2805,6 +3226,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
         if (shouldAbortDegenerateProbeBurst()) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::DegenerateProbe;
             log_man << "Degenerate-probe handback: "
                     << consecutive_degenerate_probes_
                     << " consecutive EMD near-duplicate probes after "
@@ -2824,6 +3247,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // criteria.
         if (consecutive_uninformative_rotations_ >=
             kMaxUninformativeRotations) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::UninformativeRotation;
             log_man << "Uninformative-rotation handback: "
                     << consecutive_uninformative_rotations_
                     << " phases with no negative-curvature GP mode after "
@@ -2835,17 +3260,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // OCI-NEB alignment-governed termination. The dimer axis stays
         // aligned with the active alignment reference; a low alignment
         // means the burst is following a different mode.
-        if (alignment_abort_tol_ > 0.0 && orient.cols() > 0 &&
-            orient.cols() == alignment_reference.cols()) {
-            double dot = 0.0, na = 0.0, nb = 0.0;
-            for (Eigen::Index j = 0; j < orient.cols(); ++j) {
-                dot += orient(0, j) * alignment_reference(0, j);
-                na += orient(0, j) * orient(0, j);
-                nb += alignment_reference(0, j) * alignment_reference(0, j);
-            }
-            const double align = (na > 0.0 && nb > 0.0)
-                                     ? std::abs(dot) / std::sqrt(na * nb)
-                                     : 1.0;
+        if (alignment_abort_tol_ > 0.0 &&
+            std::isfinite(phase_reference_alignment)) {
             // The controller suspends the band-tangent leash for this burst
             // only where the chain tangent is an unreliable saddle-mode seed:
             // the GP is over-confident-but-inaccurate at the CI, or the CI has
@@ -2855,8 +3271,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // discards a converging burst on a high-DOF system. Outside that
             // regime the leash holds, so a burst cannot wander onto a wrong
             // saddle.
-            if (align < alignment_abort_tol_ && !leash_relax_when_close_) {
-                log_man << "Alignment-governed termination: |d.tau| = " << align
+            if (phase_reference_alignment < alignment_abort_tol_ &&
+                !leash_relax_when_close_) {
+                relaxation_termination_reason_ =
+                    DimerRelaxationTerminationReason::AlignmentLoss;
+                log_man << "Alignment-governed termination: |d.tau| = "
+                        << phase_reference_alignment
                         << " < " << alignment_abort_tol_ << " after "
                         << outer_iter + 1 << " phases.\n";
                 break;
@@ -2864,7 +3284,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
     }
 
-    if (outer_iter == max_iter_new_pairs.outer) {
+    if (max_iter_new_pairs.outer > 0 &&
+        outer_iter == max_iter_new_pairs.outer) {
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::PhaseBudget;
         log_man << "Maximum number of outer iterations ("
                 << max_iter_new_pairs.outer << ") reached.\n";
     }

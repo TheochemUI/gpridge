@@ -13,13 +13,17 @@
 #ifndef GPR_SEXPAT_H_
 #define GPR_SEXPAT_H_
 
+#include <cstddef>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/Distance.h"
+#include "GeodesicHeatEnergyForceKernel.h"
+#include "ManifoldEnergyForceKernel.h"
 #include "../prior/PriorBase.h"
 
 namespace gpr {
@@ -532,6 +536,55 @@ public:
 
     inline void setLengthScale(double value);
 
+    /// Route scalar-energy and Cartesian-gradient covariance blocks through a
+    /// fixed nonredundant molecular tangent chart. The chart kernel uses one
+    /// intrinsic length scale and preserves the joint Observation layout.
+    void setManifoldChart(
+        std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+        double length_scale);
+    void clearManifoldChart();
+    [[nodiscard]] bool usesManifoldChart() const noexcept
+    {
+        return static_cast<bool>(manifold_chart_);
+    }
+    [[nodiscard]] Eigen::Index manifoldDimensions() const noexcept
+    {
+        return manifold_chart_ ? manifold_chart_->anchor().size() : 0;
+    }
+    [[nodiscard]] FieldMatrixd manifoldJointEnergyGradientCovariance(
+        const Coord& positions) const;
+    [[nodiscard]] FieldMatrixd manifoldJointEnergyGradientCrossCovariance(
+        const Coord& left_positions, const Coord& right_positions) const;
+    void resetManifoldGeometryRowsEvaluatedForTesting() const noexcept
+    {
+        manifold_geometry_rows_evaluated_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    manifoldGeometryRowsEvaluatedForTesting() const noexcept
+    {
+        return manifold_geometry_rows_evaluated_for_testing_;
+    }
+
+    /// Add a finite spectral heat-kernel component on a molecular reference
+    /// path. The path metric uses the fitted atomistic length scales. A zero
+    /// covariance weight disables the component exactly.
+    void setGeodesicHeatReferencePath(const Coord& reference_path,
+                                      double covariance_weight);
+    void clearGeodesicHeatKernel() noexcept;
+    [[nodiscard]] bool usesGeodesicHeatKernel() const noexcept
+    {
+        return static_cast<bool>(geodesic_heat_kernel_);
+    }
+    [[nodiscard]] Eigen::Index geodesicHeatDimensions() const noexcept
+    {
+        return geodesic_heat_kernel_ ? geodesic_heat_kernel_->dimensions() : 0;
+    }
+    [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCovariance(
+        const Coord& positions) const;
+    [[nodiscard]] FieldMatrixd
+    geodesicHeatJointEnergyGradientCrossCovariance(
+        const Coord& left_positions, const Coord& right_positions) const;
+
     inline void setConfInfo(const AtomsConfiguration& value);
     [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
     {
@@ -564,6 +617,12 @@ public:
     inline PriorBase getPriorParametersGaussian();
 
     inline PriorBase getPriorParametersSqrtt();
+
+    inline void setModelProfile(GPModelProfile profile);
+    [[nodiscard]] inline GPModelProfile getModelProfile() const noexcept
+    {
+        return model_profile_;
+    }
 
     /// Enable a hierarchical-Bayes Gaussian prior on the *log-space*
     /// kernel parameters: ~log(theta_i) ~ N(mu_log, s2_log * I)~ where
@@ -637,6 +696,12 @@ public:
 
 private:
     void truncateValue(double& value);
+    [[nodiscard]] FieldMatrixd manifoldCovarianceBlock(
+        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+        Eigen::Index right_channel) const;
+    [[nodiscard]] FieldMatrixd geodesicHeatCovarianceBlock(
+        const Coord& x1, const Coord& x2, Eigen::Index left_channel,
+        Eigen::Index right_channel) const;
 
 private:
     bool initialized;
@@ -644,9 +709,14 @@ private:
     FieldMatrixd lengthScale;
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
+    std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel>
+        geodesic_heat_kernel_;
+    mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
+    GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
 
     // Hierarchical-Bayes log-space Gaussian prior. Active only when
     // use_hierarchical_prior_ is true; otherwise the global-GP prior
