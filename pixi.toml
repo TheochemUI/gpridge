@@ -204,6 +204,7 @@ derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readin
 derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_coordinate_prior.py" }
 derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }
 derive-symmetry-adapted-joint-gp = { cmd = "python scripts/derive_symmetry_adapted_joint_gp.py" }
+derive-riemannian-tangent-projection = { cmd = "python scripts/derive_riemannian_tangent_projection.py" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
