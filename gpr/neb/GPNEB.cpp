@@ -5952,12 +5952,6 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
-    // The trailing-noise gradient (appendLikelihoodNoiseGradient) lives
-    // in the NLML paths; the LOO direction loop has no branch for it.
-    gp.getLikGaussian().setOptimizeSigma2(
-        config.learn_likelihood_noise &&
-        config.hyperparameter_objective ==
-            gpr::HyperparameterObjectiveMode::NLML);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setKappaMax(config.kappa_max);
@@ -5984,6 +5978,15 @@ void applyConfigToGP(const GPNEBConfig& config,
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) form an indivisible
     // bundle and override independent knobs set above.
     gp.setModelProfile(config.model_profile);
+
+    // Keyed on the EFFECTIVE objective after profile application (the
+    // classic profiles force NLML regardless of the CLI objective): the
+    // trailing-noise gradient (appendLikelihoodNoiseGradient) lives in
+    // the NLML paths, and the LOO direction loop has no branch for it.
+    gp.getLikGaussian().setOptimizeSigma2(
+        config.learn_likelihood_noise &&
+        gp.getHyperparameterObjectiveMode() ==
+            gpr::HyperparameterObjectiveMode::NLML);
 }
 
 bool isGpOieMode(NEBMode mode)
