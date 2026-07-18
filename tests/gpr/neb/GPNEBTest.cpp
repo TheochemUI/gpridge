@@ -4108,27 +4108,48 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     std::vector<char> observed(n, 1);
     std::vector<char> certified(n, 0);
     std::vector<double> vars(n, 1.0e-8);
-    const OieOracleTargetPlanner planner(n, /*frozen_sweep=*/false,
-                                         /*ci_active=*/true, /*ci_idx=*/2,
-                                         evaluated, observed, certified, vars);
-    const auto idle = planner.selectPriorityTarget(
-        {}, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
-    EXPECT_LT(idle.image_index, 0);
-    const auto residual = planner.selectForceResidualRemeasureTarget(
-        idle, /*max_force_image=*/3, /*max_band_force=*/2.0,
-        /*force_tolerance=*/0.05);
-    EXPECT_EQ(residual.image_index, 3);
-    EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
-    EXPECT_TRUE(residual.requires_force_quality);
+    // All interiors already observed: residual remeasure must NOT re-oracle
+    // forever; rejected thrash clears to idle so OCI acquisition_idle can fire.
+    {
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            evaluated, observed, certified, vars);
+        const auto idle = planner.selectPriorityTarget(
+            {}, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+        EXPECT_LT(idle.image_index, 0);
+        const auto residual = planner.selectForceResidualRemeasureTarget(
+            idle, /*max_force_image=*/3, /*max_band_force=*/2.0,
+            /*force_tolerance=*/0.05);
+        EXPECT_LT(residual.image_index, 0);
 
-    OieOracleTargetDecision rejected_fallback = idle;
-    rejected_fallback.image_index = 1;
-    rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
-    // n=5 interiors are 1..3 only (endpoints 0,4).
-    const auto override_rejected = planner.selectForceResidualRemeasureTarget(
-        rejected_fallback, /*max_force_image=*/3, /*max_band_force=*/1.5,
-        /*force_tolerance=*/0.05);
-    EXPECT_EQ(override_rejected.image_index, 3);
+        OieOracleTargetDecision rejected_fallback = idle;
+        rejected_fallback.image_index = 1;
+        rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
+        const auto clear_rejected = planner.selectForceResidualRemeasureTarget(
+            rejected_fallback, /*max_force_image=*/3, /*max_band_force=*/1.5,
+            /*force_tolerance=*/0.05);
+        EXPECT_LT(clear_rejected.image_index, 0);
+        EXPECT_EQ(clear_rejected.arm, OieOracleSelectionArm::None);
+    }
+
+    // Missing true data at max-force image: remeasure it once.
+    {
+        std::vector<char> eval_missing = evaluated;
+        std::vector<char> obs_missing = observed;
+        eval_missing[3] = 0;
+        obs_missing[3] = 0;
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            eval_missing, obs_missing, certified, vars);
+        const auto idle = planner.selectPriorityTarget(
+            {}, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+        const auto residual = planner.selectForceResidualRemeasureTarget(
+            idle, /*max_force_image=*/3, /*max_band_force=*/2.0,
+            /*force_tolerance=*/0.05);
+        EXPECT_EQ(residual.image_index, 3);
+        EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
+        EXPECT_TRUE(residual.requires_force_quality);
+    }
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
