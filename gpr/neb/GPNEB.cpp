@@ -8558,7 +8558,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                 }
-                if (kernel_support_break_image > 0 && max_drift_image <= 0) {
+                // Kernel support outranks EMD drift as the acquisition
+                // target. An image outside the prediction kernel's support
+                // has NO valid posterior there -- the model has reverted to
+                // its prior -- so it blocks the whole inner loop, while a
+                // high-drift image merely travelled furthest inside a model
+                // that still predicts. Deferring to the drift image left the
+                // blocked one unmeasured forever: on a stalled cell the
+                // nearest training row to the blocked image stayed frozen at
+                // 0.237 (30 dof) while the training set grew past 120 rows
+                // and every oracle went to the drift image.
+                if (kernel_support_break_image > 0) {
                     max_drift_image = kernel_support_break_image;
                     max_cumulative_drift = trust_threshold;
                 }
