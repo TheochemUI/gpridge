@@ -1707,8 +1707,13 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
     if (use_analytic_hssvd) {
-        parameters.initrot_nogp.value = 1;
-        parameters.num_iter_initrot.value = 0;
+        // Analytic HS-SVD curvature replaces the GP rotation phases, but
+        // the burst keeps its accurate-evaluation initial rotations: the
+        // attached band GP's analytic min-mode at the burst seed can point
+        // off the true saddle mode, and a first translation along a wrong
+        // mode lands at high force and hands back every burst identically.
+        // The rotation phase corrects the mode against accurate
+        // evaluations before the first translation commits.
         parameters.num_iter_rot_gp.value = 0;
         parameters.eval_image1.value = 0;
     } else {
