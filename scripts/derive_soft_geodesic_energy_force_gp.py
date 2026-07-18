@@ -247,6 +247,130 @@ def theorem_soft_joint_energy_force_blocks() -> None:
     print("Soft joint energy-force covariance: PASS")
 
 
+def theorem_joint_feature_factor_reconstruction() -> None:
+    """The stacked [h; grad h] factor reconstructs the joint E/F blocks."""
+    print("== Joint feature-factor reconstruction ==")
+    gamma = sp.symbols("gamma", positive=True)
+    x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
+    x = sp.Matrix([x1, x2])
+    y = sp.Matrix([y1, y2])
+
+    # Three reference nodes and their nodal heat features. Each column is one
+    # retained mode; the constant null mode is appended separately below.
+    nodal_features = sp.Matrix(
+        [
+            [sp.Rational(2, 5), -sp.Rational(1, 3)],
+            [-sp.Rational(1, 7), sp.Rational(4, 9)],
+            [sp.Rational(1, 2), sp.Rational(1, 5)],
+        ]
+    )
+    nodes = [sp.Matrix([-1, 0]), sp.Matrix([0, 1]), sp.Matrix([1, 0])]
+
+    def query_feature(point: sp.MatrixBase, features: sp.MatrixBase):
+        affinities = sp.Matrix(
+            [sp.exp(-(point - c).dot(point - c) / 2) for c in nodes]
+        )
+        probabilities = (affinities / sum(affinities)).T
+        return probabilities * features
+
+    hx = query_feature(x, nodal_features)
+    hy = query_feature(y, nodal_features)
+    mode_count = nodal_features.cols
+    kernel = gamma * (hx * hy.T)[0]
+
+    def stacked_factor(
+        point: sp.MatrixBase, query: sp.MatrixBase
+    ) -> sp.MatrixBase:
+        rows = [sp.sqrt(gamma) * query]
+        for coordinate in point:
+            rows.append(
+                sp.sqrt(gamma)
+                * query.applyfunc(lambda e: sp.diff(e, coordinate))
+            )
+        return sp.Matrix.vstack(*rows)
+
+    factor_x = stacked_factor(x, hx)
+    factor_y = stacked_factor(y, hy)
+    gram = factor_x * factor_y.T
+
+    dimensions = x.shape[0]
+    blocks = sp.zeros(dimensions + 1, dimensions + 1)
+    blocks[0, 0] = kernel
+    for d in range(dimensions):
+        blocks[0, d + 1] = sp.diff(kernel, y[d])
+        blocks[d + 1, 0] = sp.diff(kernel, x[d])
+    for c in range(dimensions):
+        for d in range(dimensions):
+            blocks[c + 1, d + 1] = sp.diff(kernel, x[c], y[d])
+
+    require_zero_matrix("stacked_gram_equals_joint_blocks", gram - blocks)
+    require_zero(
+        "feature_factor_has_one_column_per_mode",
+        sp.Integer(factor_x.cols - mode_count),
+    )
+
+    # Appending the constant null mode only adds a constant to the energy block
+    # and carries a zero force feature, so it duplicates ConstantCF and is
+    # dropped: the identifiable factor keeps exactly the nonconstant modes.
+    with_constant = nodal_features.row_join(sp.Matrix([[1], [1], [1]]))
+    hx_full = query_feature(x, with_constant)
+    hy_full = query_feature(y, with_constant)
+    energy_full = gamma * (hx_full * hy_full.T)[0]
+    require_zero(
+        "constant_mode_adds_constant_to_energy_block",
+        sp.diff(energy_full - kernel, x1),
+    )
+    require_zero(
+        "constant_mode_has_zero_force_feature",
+        sp.diff(hx_full[0, with_constant.cols - 1], x1),
+    )
+    print("Joint feature-factor reconstruction: PASS")
+
+
+def theorem_scale_free_spectral_heat_time() -> None:
+    """A Fiedler-normalized heat time is invariant to the path metric scale."""
+    print("== Scale-free spectral heat time ==")
+    c0, c1 = sp.symbols("c0 c1", positive=True)
+    m0, m1, m2 = sp.symbols("m0 m1 m2", positive=True)
+    scale = sp.symbols("scale", positive=True)
+    incidence = sp.Matrix([[-1, 1, 0], [0, -1, 1]])
+
+    def laplacian(conductances, masses) -> sp.MatrixBase:
+        conductance = sp.diag(*conductances)
+        mass_inverse_half = sp.diag(*[1 / sp.sqrt(m) for m in masses])
+        return (
+            mass_inverse_half
+            * incidence.T
+            * conductance
+            * incidence
+            * mass_inverse_half
+        )
+
+    base = laplacian([c0, c1], [m0, m1, m2])
+    # A uniform metric rescaling by ~scale~ divides every edge conductance by
+    # ~scale~ and multiplies every lumped mass by ~scale~.
+    scaled = laplacian(
+        [c0 / scale, c1 / scale], [scale * m0, scale * m1, scale * m2]
+    )
+    require_zero_matrix(
+        "uniform_scale_divides_laplacian_by_scale_squared",
+        scaled - base / scale**2,
+    )
+
+    # The eigenvalues therefore rescale by 1/scale**2, so the heat weight of any
+    # mode measured in Fiedler units exp(-lambda_k / lambda_1) is unchanged.
+    lambda1, lambda_k = sp.symbols("lambda1 lambda_k", positive=True)
+    weight = sp.exp(-lambda_k / lambda1)
+    weight_scaled = sp.exp(
+        -(lambda_k / scale**2) / (lambda1 / scale**2)
+    )
+    require_zero(
+        "fiedler_normalized_heat_weight_is_scale_invariant",
+        weight - weight_scaled,
+    )
+    print("Scale-free spectral heat time: PASS")
+
+
 def theorem_linear_geometry_descriptor_is_regular() -> None:
     """Log pair distances and their Jacobian stay finite at a linear molecule."""
     print("== Linear-geometry regularity ==")
@@ -375,6 +499,8 @@ def main() -> None:
     theorem_normalized_affinity_jacobian()
     theorem_constant_heat_mode_is_redundant()
     theorem_soft_joint_energy_force_blocks()
+    theorem_joint_feature_factor_reconstruction()
+    theorem_scale_free_spectral_heat_time()
     theorem_linear_geometry_descriptor_is_regular()
     theorem_feature_factor_whitening()
     theorem_fixed_base_evidence_weight()
