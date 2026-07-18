@@ -956,8 +956,11 @@ TEST_F(GaussianProcessRegressionTest,
 {
     const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
     const gpr::priors::ZBLPriorMean prior(cfg);
+    // Distances inside the switched-ZBL active region (H-H covalent sum
+    // 0.62 A puts the switch cutoff at 0.465 A); beyond it the mean is
+    // identically zero and the round-trip would be vacuous.
     const gpr::Observation obs =
-        makeZblPriorObservation(prior, {0.74, 1.10, 1.60});
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
 
     gpr::InputParameters params;
     this->initialize(params, cfg);
@@ -968,7 +971,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     gpr::Observation query;
     query.R.resize(1, 6);
-    query.R.row(0) = h2ZblPositions(0.52);
+    query.R.row(0) = h2ZblPositions(0.38);
     query.E.resize(1, 1);
     query.E.setZero();
     query.G.resize(1, 6);

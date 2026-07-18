@@ -9,6 +9,16 @@
 // DOI 10.1103/physreva.111.032818. The residual-learning pattern follows
 // delta-ML, DOI 10.1021/acs.jctc.5b00099, and physically inspired GP priors,
 // DOI 10.1021/acs.jctc.2c00546.
+//
+// The pair term is multiplied by a C^2 quintic switch that is exactly zero
+// for r >= 0.75 * (R_i + R_j) (Cordero single-bond covalent radii) and one
+// for r <= 0.55 * (R_i + R_j). Bare ZBL carries eV-scale energy at bonded
+// distances (2.9 eV for H-C at 1.1 A, 3.4 eV for C-C at 1.5 A), which
+// roughens the residual targets across the whole bonding manifold and
+// biases saddles at extrapolation; triple bonds sit near 0.78 of the
+// single-bond covalent sum, so the 0.75 cutoff keeps the mean inert on all
+// real bonding and active only in the Pauli-wall compression region. The
+// switched-baseline construction matches common ML-potential ZBL envelopes.
 
 #ifndef GPR_PRIOR_ZBL_PRIOR_MEAN_H_
 #define GPR_PRIOR_ZBL_PRIOR_MEAN_H_
@@ -128,6 +138,24 @@ private:
         0.1818, 0.5099, 0.2802, 0.02817};
     static constexpr std::array<double, 4> kScreeningExponents = {
         3.2, 0.9423, 0.4029, 0.2016};
+    // Quintic switch bounds as fractions of the pair covalent-radii sum.
+    static constexpr double kSwitchOnFactor = 0.55;
+    static constexpr double kSwitchOffFactor = 0.75;
+    // Cordero et al. 2008 single-bond covalent radii (Angstrom), Z = 1..36;
+    // heavier elements fall back to kDefaultCovalentRadius.
+    static constexpr std::array<double, 37> kCovalentRadius = {
+        0.0,  0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57,
+        0.58, 1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06, 2.03,
+        1.76, 1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32,
+        1.22, 1.22, 1.20, 1.19, 1.20, 1.20, 1.16};
+    static constexpr double kDefaultCovalentRadius = 1.50;
+
+    [[nodiscard]] static double covalentRadius(int Z) noexcept
+    {
+        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
+                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
+                   : kDefaultCovalentRadius;
+    }
 
     [[nodiscard]] bool hasActivePair() const noexcept
     {
@@ -178,6 +206,18 @@ private:
                     continue;
                 }
                 const double r = std::sqrt(r2);
+                const double r_cov = covalentRadius(Zi) + covalentRadius(Zj);
+                const double r_off = kSwitchOffFactor * r_cov;
+                if (r >= r_off) continue;
+                const double r_on = kSwitchOnFactor * r_cov;
+                double sw = 1.0;
+                double dsw_dr = 0.0;
+                if (r > r_on) {
+                    const double t = (r - r_on) / (r_off - r_on);
+                    const double u = 1.0 - t;
+                    sw = 1.0 - t * t * t * (10.0 - 15.0 * t + 6.0 * t * t);
+                    dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
+                }
                 const double a = screeningLength(Zi, Zj);
                 const double x = r / a;
                 double phi = 0.0;
@@ -191,11 +231,12 @@ private:
                 const double prefactor = kCoulombEvAngstrom *
                                          static_cast<double>(Zi) *
                                          static_cast<double>(Zj);
-                energy_consumer(prefactor * phi / r);
+                const double pair_energy = prefactor * phi / r;
+                energy_consumer(sw * pair_energy);
 
                 const double dV_dr =
                     prefactor * (dphi_dx / (a * r) - phi / (r * r));
-                const double scale = dV_dr / r;
+                const double scale = (sw * dV_dr + dsw_dr * pair_energy) / r;
                 const double gx = scale * dx;
                 const double gy = scale * dy;
                 const double gz = scale * dz;
