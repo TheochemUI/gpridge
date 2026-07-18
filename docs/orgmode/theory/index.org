@@ -1,0 +1,36 @@
+#+TITLE: Mathematics
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+The model layer in =gpr_optim= rests on three formal results, each
+checked by an executable SymPy script under =scripts/= without
+approximation or finite differences.
+Read them in order: the joint kernel fixes what the surrogate models,
+the geodesic prior fixes where it carries support, and the tangent
+projection fixes what the optimizer is allowed to do with the result.
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+
+   joint_energy_force_gp
+   soft_geodesic_heat_kernel
+   riemannian_tangent_projection
+#+end_export
+
+- [[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] -- why energy and every
+  Cartesian force component are differential observations of one
+  latent scalar function, why that makes the predicted force field
+  conservative without a penalty term, and how the production
+  =SexpatCF= kernel instantiates this over per-pairtype inverse
+  distances.
+- [[file:soft_geodesic_heat_kernel.org][The soft geodesic heat-kernel prior]] -- an additive spectral
+  heat-kernel term that encodes position along a reference reaction
+  path, built as an explicit finite feature map so it stays PSD by
+  construction, ending in the evidence-selected mixing weight and a
+  scale-free diffusion time.
+- [[file:riemannian_tangent_projection.org][The Riemannian tangent projection]] -- the orthogonal projector
+  onto the internal-coordinate tangent space, the excursion
+  decomposition of a Cartesian step, and the exact condition under
+  which the dimer's force-inversion step commutes with that
+  projection.
