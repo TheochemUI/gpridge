@@ -84,6 +84,7 @@ gpr_optim project).  It provides:
    theory/joint_energy_force_gp
    theory/soft_geodesic_heat_kernel
    theory/riemannian_tangent_projection
+   theory/switched_zbl_prior_mean
 #+end_export
 
 * Developer Reference

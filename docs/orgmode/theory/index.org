@@ -2,12 +2,14 @@
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:nil
 
-The model layer in =gpr_optim= rests on three formal results, each
+The model layer in =gpr_optim= rests on four formal results, each
 checked by an executable SymPy script under =scripts/= without
 approximation or finite differences.
 Read them in order: the joint kernel fixes what the surrogate models,
-the geodesic prior fixes where it carries support, and the tangent
-projection fixes what the optimizer is allowed to do with the result.
+the geodesic prior fixes where it carries support, the tangent
+projection fixes what the optimizer is allowed to do with the result,
+and the switched ZBL prior mean fixes what the surrogate reverts to
+once a query geometry leaves every training point behind.
 
 #+begin_export rst
 .. toctree::
@@ -16,6 +18,7 @@ projection fixes what the optimizer is allowed to do with the result.
    joint_energy_force_gp
    soft_geodesic_heat_kernel
    riemannian_tangent_projection
+   switched_zbl_prior_mean
 #+end_export
 
 - [[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] -- why energy and every
@@ -34,3 +37,8 @@ projection fixes what the optimizer is allowed to do with the result.
   decomposition of a Cartesian step, and the exact condition under
   which the dimer's force-inversion step commutes with that
   projection.
+- [[file:switched_zbl_prior_mean.org][The switched ZBL residual prior mean]] -- a C^2 quintic switch that
+  confines the ZBL screened-Coulomb residual mean to the
+  Pauli-repulsion compression region, leaving it exactly zero on real
+  bonding so extrapolation reverts to a compression wall rather than
+  a flat, eV-scale-biased mean.
