@@ -8081,15 +8081,37 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.acquisition, ci_active,
                     force_posterior_resolved,
                     pre_inner_psbax_action->target);
+            // True band residual force (not joint force-variance cert). When
+            // residual is open, allow GP-mean trust-only steps even if joint
+            // force cert still wants an unobserved row: Baker 03 spent 120s
+            // on joint_acquisition only (asteps=0, F min~1.3) because
+            // force_unresolved always skipped the inner loop.
+            double residual_band_force_pre_inner = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double f = path.nebForce(i).norm();
+                if (std::isfinite(f) && f > residual_band_force_pre_inner) {
+                    residual_band_force_pre_inner = f;
+                }
+            }
+            const double residual_tol_pre_inner =
+                detail::effectiveModelNoiseTolerance(config);
+            const bool residual_force_open_pre_inner =
+                residual_tol_pre_inner > 0.0 &&
+                residual_band_force_pre_inner > residual_tol_pre_inner;
             const bool skip_inner_for_force_uncertainty =
+                !residual_force_open_pre_inner &&
                 detail::shouldSkipOieInnerForUnresolvedForcePosterior(
                     force_posterior_resolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
-                    current_band_acquisition_image,
-                    force_posterior_unresolved, activation_stencil_pending) ||
+                    residual_force_open_pre_inner
+                        ? -1
+                        : current_band_acquisition_image,
+                    force_posterior_unresolved &&
+                        !residual_force_open_pre_inner,
+                    activation_stencil_pending) ||
                 pending_band_action_waiting || adjacent_mep_trial_pending ||
                 preempt_inner_for_psbax || skip_inner_for_force_uncertainty;
             // Closed-form maximal certified step for the per-step trust
