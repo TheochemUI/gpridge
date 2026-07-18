@@ -257,10 +257,14 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
-    // CI activation controls. Standard true-force NEB and GP-OIE require the
-    // live band force to pass max(ci_activation_tol,
-    // ci_activation_factor * F0). GP-OIE additionally requires its joint
-    // force posterior and current oracle saddle certificates.
+    // CI activation requires the live band to pass max(ci_activation_tol,
+    // ci_activation_factor * F0) -- the eOn force gate, with the absolute
+    // tolerance arm standing alone when F0 (the initial force baseline) is
+    // unset -- and an interior energy maximum on the current band (a
+    // mountain-pass point). Peak-confidence, triplet-at-current-geometry,
+    // and band-variance checks do not gate activation; that rigor lives on
+    // the accept path instead (force tolerance, mountain-pass, band-maximum,
+    // path ceiling, adjacent-perpendicular MEP certificate).
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
@@ -270,7 +274,8 @@ struct GPNEBConfig {
     // variance. The effective variance cap is unc_convergence * magnSigma2
     // when the fitted signal variance is available, and this raw value for
     // model-free helper calls. GP-OIE uses the corresponding force-posterior
-    // ceiling for CI activation, while CI-candidate variance can request an
+    // ceiling to select which image the climbing-image marker tracks, not to
+    // gate activation itself; CI-candidate variance can still request an
     // oracle before activation.
     double unc_convergence = 0.05;
 
