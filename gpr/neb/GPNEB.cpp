@@ -10635,8 +10635,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ++result.fixed_theta_refreshes;
                 } else {
                     if (session) {
-                        session->refitGP(reinit_hyperparams);
-                        // No MAD amplitude clamp; see cold-start refit note.
+                        if (!reinit_hyperparams &&
+                            usesClassicJointEnergyForcePrior(
+                                config.model_profile)) {
+                            // Classic profiles take the training-revision
+                            // cadence gate in refreshCovarianceCache: a
+                            // full SCG on every append random-walks the
+                            // sloppy magnitude/lengthscale valley, the
+                            // surface breathes with theta, and the band
+                            // re-equilibrates to each new surface (09/17:
+                            // mag2 swings 2-3x between consecutive outers
+                            // with the barrier tracking it).
+                            session->refreshCovarianceCache();
+                        } else {
+                            session->refitGP(reinit_hyperparams);
+                            // No MAD amplitude clamp; see cold-start refit
+                            // note.
+                        }
                     } else {
                         gp.setHyperparameters(
                             training_obs, atoms_config, reinit_hyperparams,
