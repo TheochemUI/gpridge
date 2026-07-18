@@ -1,0 +1,1 @@
+The ZBL residual prior mean is switched off outside the compression wall: a C^2 quintic switch zeroes the pair term above 0.75x the Cordero covalent-radii sum, so the mean is inert on real bonding (triple bonds included) and rises only on genuine compression.
