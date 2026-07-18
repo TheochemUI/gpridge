@@ -359,6 +359,9 @@ struct CliArgs {
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_warm_start_max_iter = 3;       // --gp-warm-start-max-iter
     double gp_opt_tol = 1e-3;             // --gp-opt-tol (SCG func+sol)
+    int gp_report_level = 0;              // --gp-report-level (0 quiet,
+                                          // 1 warnings, 2 fit summaries,
+                                          // 3 deep internals)
     std::string trust_metric = "emd";     // --trust-metric
     // Published fixed-EMD certificate by default: the adaptive trust
     // machinery strangled the inner relaxation to 1-2 GP steps per
@@ -714,6 +717,8 @@ CliArgs parseCli(int argc, char** argv)
                 std::atoi(next("--gp-warm-start-max-iter"));
         else if (std::strcmp(argv[i], "--gp-opt-tol") == 0)
             a.gp_opt_tol = std::atof(next("--gp-opt-tol"));
+        else if (std::strcmp(argv[i], "--gp-report-level") == 0)
+            a.gp_report_level = std::atoi(next("--gp-report-level"));
         else if (std::strcmp(argv[i], "--trust-metric") == 0)
             a.trust_metric = next("--trust-metric");
         else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
@@ -979,11 +984,11 @@ std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
             int scalapack_nprow, bool profile_predict_mean,
             bool profile_energy_split, bool profile_gradient_split,
-            double gp_opt_tol = 1e-3)
+            double gp_opt_tol = 1e-3, int gp_report_level = 0)
 {
     return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow,
             profile_predict_mean, profile_energy_split, profile_gradient_split,
-            gp_opt_tol](
+            gp_opt_tol, gp_report_level](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -1005,7 +1010,7 @@ makeGpSetup(const char* reactant_path, bool use_prune, int scalapack_block_size,
         readcon::free_rkr_frame(frame);
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
-        dimer_defaults.report_level = 0;
+        dimer_defaults.report_level = gp_report_level;
         dimer_defaults.use_prune = use_prune;
         gpr::applyCanonicalReadconDimerDefaults(params, dimer_defaults);
 
@@ -1886,7 +1891,7 @@ int main(int argc, char** argv)
             cli.reactant_file, cli.use_prune, cli.scalapack_block_size,
             cli.scalapack_nprow, cli.profile_predict_mean,
             cli.profile_energy_split, cli.profile_gradient_split,
-            cli.gp_opt_tol);
+            cli.gp_opt_tol, cli.gp_report_level);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every

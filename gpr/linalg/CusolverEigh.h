@@ -43,6 +43,11 @@ public:
     /// usable. When false, allEigenpairs() always returns false.
     [[nodiscard]] bool available() const noexcept;
 
+    /// Loader/step chatter on stderr. Wired from the GP report_level
+    /// (>= 3); failures print regardless of this flag. Set before the
+    /// first available()/allEigenpairs() call to cover dlopen loading.
+    static void setVerbose(bool verbose) noexcept;
+
     /// Full symmetric eigendecomposition via cusolverDnDsyevd.
     ///
     /// On success @p evals holds all eigenvalues in ASCENDING order and

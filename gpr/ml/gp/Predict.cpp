@@ -136,7 +136,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
                  hssvd_basis_.singularValues().array().square())
                     .matrix();
             refreshHssvdDualForceJacobianWeights();
-            if (std::getenv("GPR_TRACE_DUALW")) {
+            if (report_level >= 3) {
                 static int dbg_calls = 0;
                 if (dbg_calls++ < 4) {
                     int rk = 0, np = 1;
