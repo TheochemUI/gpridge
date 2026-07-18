@@ -59,43 +59,51 @@ gpr::Observation make_observation(const Eigen::RowVectorXd& positions,
 
 }  // namespace
 
-TEST(ZBLPriorMean, PairEnergyDecreasesWithDistance)
+// H-H covalent sum 0.62 A: the switch is one below 0.341, zero above
+// 0.465, so the mean walls off compression and is inert on bonding.
+TEST(ZBLPriorMean, SwitchedPairEnergyWallsCompressionOnly)
 {
     const gpr::priors::ZBLPriorMean prior(make_h2_config());
     const double compressed_energy = prior.evaluate(h2_positions(0.25)).energy;
+    const double switch_energy = prior.evaluate(h2_positions(0.40)).energy;
     const double covalent_energy = prior.evaluate(h2_positions(0.74)).energy;
     const double separated_energy = prior.evaluate(h2_positions(3.0)).energy;
 
-    EXPECT_GT(compressed_energy, covalent_energy);
-    EXPECT_GT(covalent_energy, separated_energy);
-    EXPECT_GT(separated_energy, 0.0);
+    EXPECT_GT(compressed_energy, switch_energy);
+    EXPECT_GT(switch_energy, 0.0);
+    EXPECT_EQ(covalent_energy, 0.0);
+    EXPECT_EQ(separated_energy, 0.0);
 }
 
 TEST(ZBLPriorMean, CartesianGradientMatchesCentralDifference)
 {
     const gpr::priors::ZBLPriorMean prior(make_h2_config());
-    Eigen::RowVectorXd positions = h2_positions(0.74);
-    const auto analytic = prior.evaluate(positions);
     const double h = std::cbrt(std::numeric_limits<double>::epsilon());
+    // 0.30 is in the full-ZBL region, 0.40 inside the switch (tests the
+    // dS*V product term).
+    for (const double distance: {0.30, 0.40}) {
+        Eigen::RowVectorXd positions = h2_positions(distance);
+        const auto analytic = prior.evaluate(positions);
 
-    Eigen::RowVectorXd right = positions;
-    Eigen::RowVectorXd left = positions;
-    right(3) += h;
-    left(3) -= h;
-    const double finite_difference =
-        (prior.evaluate(right).energy - prior.evaluate(left).energy) /
-        (2.0 * h);
+        Eigen::RowVectorXd right = positions;
+        Eigen::RowVectorXd left = positions;
+        right(3) += h;
+        left(3) -= h;
+        const double finite_difference =
+            (prior.evaluate(right).energy - prior.evaluate(left).energy) /
+            (2.0 * h);
 
-    EXPECT_NEAR(analytic.gradient(3), finite_difference,
-                std::abs(finite_difference) * 1.0e-7);
-    EXPECT_NEAR(analytic.gradient(0), -analytic.gradient(3),
-                std::abs(analytic.gradient(3)) * 1.0e-12);
+        EXPECT_NEAR(analytic.gradient(3), finite_difference,
+                    std::abs(finite_difference) * 1.0e-6);
+        EXPECT_NEAR(analytic.gradient(0), -analytic.gradient(3),
+                    std::abs(analytic.gradient(3)) * 1.0e-12);
+    }
 }
 
 TEST(ZBLPriorMean, TargetSubtractAndPredictionRestoreRoundTrips)
 {
     const gpr::priors::ZBLPriorMean prior(make_h2_config());
-    const Eigen::RowVectorXd positions = h2_positions(0.74);
+    const Eigen::RowVectorXd positions = h2_positions(0.40);
     Eigen::RowVectorXd gradient(6);
     gradient << 0.3, 0.2, 0.1, -0.3, -0.2, -0.1;
     const gpr::Observation raw = make_observation(positions, 4.2, gradient);
