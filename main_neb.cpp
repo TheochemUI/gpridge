@@ -902,21 +902,32 @@ LoadedFrame loadCon(const char* path)
 // assumed. Printed at the end of a writer-rank-0 run.
 double g_oracle_seconds = 0.0;
 
+// Unknown values error out instead of silently mapping to the default:
+// a misspelled mode running the wrong arm wastes an entire campaign
+// before anyone notices (the --acquisition parser has the same policy).
+[[noreturn]] void rejectFlagValue(const char* flag, const std::string& value)
+{
+    std::cerr << "Unknown value for " << flag << ": '" << value << "'\n";
+    std::exit(1);
+}
+
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {
     if (s == "standard") return gpr::neb::NEBMode::Standard;
     if (s == "oie") return gpr::neb::NEBMode::OIE;
     if (s == "aie") return gpr::neb::NEBMode::AIE;
     if (s == "gp_aie") return gpr::neb::NEBMode::GP_AIE;
-    return gpr::neb::NEBMode::GP_OIE;
+    if (s == "gp_oie") return gpr::neb::NEBMode::GP_OIE;
+    rejectFlagValue("--nebmode", s);
 }
 
 // Mirror of main.cpp's --uncertainty-mode dispatch (lines 387-441).
 // Returns the resolved enum so the caller can wire it onto the
-// GPNEBConfig + the GP. nullptr / unknown -> MAP (legacy default).
+// GPNEBConfig + the GP. nullptr -> MAP (legacy default).
 gpr::UncertaintyMode parseUncertaintyMode(const char* s)
 {
     if (s == nullptr) return gpr::UncertaintyMode::MAP;
+    if (std::strcmp(s, "map") == 0) return gpr::UncertaintyMode::MAP;
     if (std::strcmp(s, "laplace") == 0) return gpr::UncertaintyMode::LAPLACE;
     if (std::strcmp(s, "laplace-slice") == 0 ||
         std::strcmp(s, "laplace_slice") == 0)
@@ -924,34 +935,40 @@ gpr::UncertaintyMode parseUncertaintyMode(const char* s)
     if (std::strcmp(s, "eb") == 0) return gpr::UncertaintyMode::EB;
     if (std::strcmp(s, "svgd") == 0) return gpr::UncertaintyMode::SVGD;
     if (std::strcmp(s, "bma") == 0) return gpr::UncertaintyMode::BMA;
-    return gpr::UncertaintyMode::MAP;
+    rejectFlagValue("--uncertainty-mode", s);
 }
 
 gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
 {
-    if (s != nullptr &&
-        (std::strcmp(s, "map_lbfgs") == 0 || std::strcmp(s, "lbfgs") == 0 ||
-         std::strcmp(s, "bb") == 0)) {
+    if (s == nullptr) return gpr::HyperparameterOptimizationMode::INLA;
+    if (std::strcmp(s, "map_lbfgs") == 0 || std::strcmp(s, "lbfgs") == 0 ||
+        std::strcmp(s, "bb") == 0) {
         return gpr::HyperparameterOptimizationMode::MAP_LBFGS;
     }
-    if (s != nullptr && std::strcmp(s, "scg") == 0) {
+    if (std::strcmp(s, "scg") == 0) {
         return gpr::HyperparameterOptimizationMode::SCG;
     }
-    return gpr::HyperparameterOptimizationMode::INLA;
+    if (std::strcmp(s, "inla") == 0) {
+        return gpr::HyperparameterOptimizationMode::INLA;
+    }
+    rejectFlagValue("--hyperparameter-mode", s);
 }
 
 gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(const char* s)
 {
-    if (s != nullptr &&
-        (std::strcmp(s, "loo") == 0 || std::strcmp(s, "loocv") == 0 ||
-         std::strcmp(s, "loo_cv") == 0)) {
+    if (s == nullptr) return gpr::HyperparameterObjectiveMode::NLML;
+    if (std::strcmp(s, "loo") == 0 || std::strcmp(s, "loocv") == 0 ||
+        std::strcmp(s, "loo_cv") == 0) {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
-    if (s != nullptr &&
-        (std::strcmp(s, "local-loo") == 0 || std::strcmp(s, "local_loo") == 0)) {
+    if (std::strcmp(s, "local-loo") == 0 ||
+        std::strcmp(s, "local_loo") == 0) {
         return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     }
-    return gpr::HyperparameterObjectiveMode::NLML;
+    if (std::strcmp(s, "nlml") == 0) {
+        return gpr::HyperparameterObjectiveMode::NLML;
+    }
+    rejectFlagValue("--hyperparameter-objective", s);
 }
 
 DistanceMetricType parseTrustMetric(const std::string& s)
@@ -960,7 +977,8 @@ DistanceMetricType parseTrustMetric(const std::string& s)
         return DistanceMetricType::MAX_1D_LOG;
     }
     if (s == "rmsd") return DistanceMetricType::RMSD;
-    return DistanceMetricType::EMD;
+    if (s == "emd") return DistanceMetricType::EMD;
+    rejectFlagValue("--trust-metric", s);
 }
 
 gpr::GPModelProfile parseModelProfile(const std::string& s)
