@@ -4388,8 +4388,15 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
 OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
 {
-    const bool replaceable = fallback.arm == OieOracleSelectionArm::None ||
-                             isPosteriorAcquisitionReplaceableArm(fallback.arm);
+    // Recovery growth is the MMF joint-[E,F] evidence campaign. It must
+    // replace idle/replaceable arms AND rejected path-coincident thrash:
+    // rejected re-oracles already-trained geometries and freezes ntrain while
+    // recovery_proposal stays proposed (Baker 04: F stuck 0.178 after a
+    // recovery trial reject, ntrain frozen at 138, arm=rejected forever).
+    const bool replaceable =
+        fallback.arm == OieOracleSelectionArm::None ||
+        isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
+        fallback.selectedByRejectedProposal();
     if (frozen_sweep_ || !replaceable || !isInterior(image_index)) {
         return fallback;
     }
@@ -8081,11 +8088,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.acquisition, ci_active,
                     force_posterior_resolved,
                     pre_inner_psbax_action->target);
-            // True band residual force (not joint force-variance cert). When
-            // residual is open, allow GP-mean trust-only steps even if joint
-            // force cert still wants an unobserved row: Baker 03 spent 120s
-            // on joint_acquisition only (asteps=0, F min~1.3) because
-            // force_unresolved always skipped the inner loop.
+            // Joint force-variance honesty: an unresolved force posterior
+            // (joint_force_ratio >> 1 on unobserved rows) must block GP-mean
+            // band steps. Residual force open is NOT a license to ignore that
+            // cert — Baker 03 under residual-open override took asteps with
+            // joint_force_ratio ~1e3–1e5, collapsed the barrier from ~3.1 to
+            // ~0.2, and never reached F<0.05. Residual open still relaxes
+            // *pending* acquisition only when the joint force cert itself is
+            // already resolved (overconfident-but-wrong case handled by the
+            // trust-only residual gate below).
             double residual_band_force_pre_inner = 0.0;
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 const double f = path.nebForce(i).norm();
@@ -8099,18 +8110,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 residual_tol_pre_inner > 0.0 &&
                 residual_band_force_pre_inner > residual_tol_pre_inner;
             const bool skip_inner_for_force_uncertainty =
-                !residual_force_open_pre_inner &&
                 detail::shouldSkipOieInnerForUnresolvedForcePosterior(
                     force_posterior_resolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
-                    residual_force_open_pre_inner
+                    residual_force_open_pre_inner && force_posterior_resolved
                         ? -1
                         : current_band_acquisition_image,
-                    force_posterior_unresolved &&
-                        !residual_force_open_pre_inner,
+                    force_posterior_unresolved,
                     activation_stencil_pending) ||
                 pending_band_action_waiting || adjacent_mep_trial_pending ||
                 preempt_inner_for_psbax || skip_inner_for_force_uncertainty;
