@@ -4405,10 +4405,17 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarg
                                             force_tolerance)) {
         return fallback;
     }
-    // Current-chain force residual is geometry-specific certificate evidence:
-    // re-measure the max-force image even when a joint training row already
-    // exists at that geometry (variance readiness would otherwise leave
-    // acquisition_image=-1 and the picker thrash on rejected off-path rows).
+    // Residual already known on the current max-force geometry: do not
+    // re-oracle the same row every outer (that blocked acquisition_idle OCI).
+    // Clear rejected/off-path thrash to idle so shouldRunOciMmfHook can fire.
+    if (hasTrueCurrentOracleData(max_force_image)) {
+        if (fallback.selectedByRejectedProposal() ||
+            fallback.arm == OieOracleSelectionArm::RecoveryModelGrowth) {
+            return decision(-1, OieOracleSelectionArm::None);
+        }
+        return fallback;
+    }
+    // Missing current-chain true force at the residual image: measure it once.
     return selectRequiredCurrentChainMeasurementTarget(fallback,
                                                        max_force_image);
 }
