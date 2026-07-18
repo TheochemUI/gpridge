@@ -3888,9 +3888,6 @@ bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
     // range) sat unactivated for whole runs while the candidate index
     // alternated between two competing peaks and the triplet rows went
     // stale each refit.
-    (void)posterior_peak_confident;
-    (void)local_triplet_evaluated;
-    (void)band_posterior_resolved;
     return band_force_gate_ready && saddle_exists;
 }
 
