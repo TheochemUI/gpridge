@@ -3564,26 +3564,46 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.force_improving_recovery_advanced = force_improved;
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
-        soft_quiet_blocked_after_reject_ = true;
-        force_improving_recovery_active_ = force_improved;
-        trusted_recovery_active_ =
-            detail::shouldKeepTrustedRecoveryGateAfterAdvance(
-                result.trusted_recovery_advanced, force_improved);
-        recovery_owner_image_ =
-            detail::activeMmfRecoveryOwnsClimbingImage(
-                force_improving_recovery_active_, trusted_recovery_active_)
-                ? ci_image_idx
-                : -1;
         exhausted_recovery_reject_active_ = false;
         trusted_retry_reject_force_ =
             std::numeric_limits<double>::quiet_NaN();
-        if (force_improved && adaptive_threshold_seeded &&
-            std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
-            pure_reject_lock_ = true;
-            pure_reject_force_ = threshold_post_force;
+        const double problem_force_tol = forceTolerance();
+        const bool residual_at_problem_tol =
+            std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
+            std::isfinite(problem_force_tol) && problem_force_tol > 0.0 &&
+            threshold_post_force <= problem_force_tol;
+        // When residual is still above problem force criterion, do not arm
+        // pure_lock / force_improving suppress / soft_quiet. Baker 02 stopped
+        // at non-descent handback F=0.056 (above force_pass 0.05) then froze
+        // MMF on pure_lock+awaiting_action_change with no recovery growth.
+        // Leave the gate open so a Helped completion can finish under tol.
+        if (residual_at_problem_tol) {
+            soft_quiet_blocked_after_reject_ = true;
+            force_improving_recovery_active_ = force_improved;
+            trusted_recovery_active_ =
+                detail::shouldKeepTrustedRecoveryGateAfterAdvance(
+                    result.trusted_recovery_advanced, force_improved);
+            recovery_owner_image_ =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    force_improving_recovery_active_, trusted_recovery_active_)
+                    ? ci_image_idx
+                    : -1;
+            if (force_improved && adaptive_threshold_seeded) {
+                pure_reject_lock_ = true;
+                pure_reject_force_ = threshold_post_force;
+            } else {
+                pure_reject_lock_ = false;
+                pure_reject_force_ =
+                    std::numeric_limits<double>::quiet_NaN();
+            }
         } else {
+            soft_quiet_blocked_after_reject_ = false;
+            force_improving_recovery_active_ = false;
+            trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
             pure_reject_lock_ = false;
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+            mmf_info_gate_ = detail::MmfInformationGate::Open;
         }
         noteMmfRejectActionSnapshot(
             previewMmfAction(session, path, ci_image_idx, neb_config));
