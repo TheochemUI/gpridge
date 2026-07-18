@@ -1781,6 +1781,14 @@ public:
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
 
+    /// When true path force still exceeds problem tolerance, re-measure the
+    /// max-force current-chain image even if it already carries a training row.
+    /// Idle/rejected/off-path thrash grows ntrain without reducing residual force
+    /// (Baker campaign: arm=rejected + acq_target=-1 for ~90% of outers).
+    [[nodiscard]] OieOracleTargetDecision selectForceResidualRemeasureTarget(
+        const OieOracleTargetDecision& fallback, int max_force_image,
+        double max_band_force, double force_tolerance) const;
+
 private:
     [[nodiscard]] bool isInterior(int idx) const;
     [[nodiscard]] bool isEvaluated(int idx) const;
@@ -1806,6 +1814,18 @@ private:
     bool allow_replaceable_acquisition_ = false;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
+
+/// Prefer current-chain force residual remeasure over idle or rejected-proposal
+/// thrash when the true band force remains above problem tolerance.
+[[nodiscard]] bool shouldPreferForceResidualRemeasure(
+    const OieOracleTargetDecision& decision, double max_band_force,
+    double force_tolerance) noexcept;
+
+/// Skip durable training growth for off-path rejected/recovery geometries while
+/// the current-chain force residual is still above problem tolerance.
+[[nodiscard]] bool shouldSkipOffPathTrainingGrowth(
+    bool updates_current_path, bool force_quality_current_chain,
+    double max_band_force, double force_tolerance) noexcept;
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,

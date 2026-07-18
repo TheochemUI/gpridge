@@ -1444,11 +1444,12 @@ struct ActiveLearningSession {
 
 private:
     // Full SCG every this many training-set appends under classic profiles.
-    // Cadence 2 still left soft residual fails (Baker02 F=0.05105, prior Baker03
-    // best 0.05137). Cadence 1 refits on every training growth under classic
-    // NLML; wall thrash on Baker05 was a separate overconfidence pathology
-    // addressed by keeping principled-nugget under classic profiles.
-    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 1;
+    // Cadence 1 refit-on-every-growth burned 99% of Baker wall under thrash
+    // (01: 311 SCGs / 799 s GP host while acquisition was idle-rejected).
+    // Force-residual remeasure + off-path growth skip stop the thrash; cadence 5
+    // keeps NLML fresh without per-append SCG. Soft residual (F~0.051) is
+    // addressed by residual remeasure, not by cadence-1.
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;

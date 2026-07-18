@@ -4071,6 +4071,65 @@ TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
     EXPECT_GT(readiness.max_force_ratio, 1.0);
 }
 
+TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
+{
+    using gpr::neb::detail::OieOracleSelectionArm;
+    using gpr::neb::detail::OieOracleTargetDecision;
+    using gpr::neb::detail::OieOracleTargetPlanner;
+    using gpr::neb::detail::shouldPreferForceResidualRemeasure;
+    using gpr::neb::detail::shouldSkipOffPathTrainingGrowth;
+
+    EXPECT_TRUE(shouldPreferForceResidualRemeasure(
+        OieOracleTargetDecision{}, /*max_band_force=*/1.0,
+        /*force_tolerance=*/0.05));
+    OieOracleTargetDecision rejected;
+    rejected.image_index = 3;
+    rejected.arm = OieOracleSelectionArm::RejectedProposal;
+    EXPECT_TRUE(shouldPreferForceResidualRemeasure(rejected, 1.0, 0.05));
+    EXPECT_FALSE(shouldPreferForceResidualRemeasure(rejected, 0.01, 0.05));
+
+    OieOracleTargetDecision current;
+    current.image_index = 2;
+    current.arm = OieOracleSelectionArm::CurrentChainPriority;
+    EXPECT_FALSE(shouldPreferForceResidualRemeasure(current, 1.0, 0.05));
+
+    EXPECT_TRUE(shouldSkipOffPathTrainingGrowth(
+        /*updates_current_path=*/false, /*force_quality_current_chain=*/false,
+        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
+    EXPECT_FALSE(shouldSkipOffPathTrainingGrowth(
+        /*updates_current_path=*/true, /*force_quality_current_chain=*/false,
+        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
+    EXPECT_FALSE(shouldSkipOffPathTrainingGrowth(
+        /*updates_current_path=*/false, /*force_quality_current_chain=*/true,
+        /*max_band_force=*/1.0, /*force_tolerance=*/0.05));
+
+    const int n = 5;
+    std::vector<char> evaluated(n, 1);
+    std::vector<char> observed(n, 1);
+    std::vector<char> certified(n, 0);
+    std::vector<double> vars(n, 1.0e-8);
+    const OieOracleTargetPlanner planner(n, /*frozen_sweep=*/false,
+                                         /*ci_active=*/true, /*ci_idx=*/2,
+                                         evaluated, observed, certified, vars);
+    const auto idle = planner.selectPriorityTarget(
+        {}, /*variance_exceeded=*/false, /*max_var_idx=*/-1);
+    EXPECT_LT(idle.image_index, 0);
+    const auto residual = planner.selectForceResidualRemeasureTarget(
+        idle, /*max_force_image=*/3, /*max_band_force=*/2.0,
+        /*force_tolerance=*/0.05);
+    EXPECT_EQ(residual.image_index, 3);
+    EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
+    EXPECT_TRUE(residual.requires_force_quality);
+
+    OieOracleTargetDecision rejected_fallback = idle;
+    rejected_fallback.image_index = 1;
+    rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
+    const auto override_rejected = planner.selectForceResidualRemeasureTarget(
+        rejected_fallback, /*max_force_image=*/4, /*max_band_force=*/1.5,
+        /*force_tolerance=*/0.05);
+    EXPECT_EQ(override_rejected.image_index, 4);
+}
+
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
 {
     std::vector<gpr::neb::ObservationVariance> variance(3);
