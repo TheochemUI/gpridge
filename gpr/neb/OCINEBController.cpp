@@ -2887,6 +2887,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
         }
         dimer.setSelfOwnedModelProfile(neb_config.model_profile);
+        dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                          session.atoms_config);
         if (energy_noise_rms != nullptr) {
