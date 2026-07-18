@@ -10127,13 +10127,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         oracle_positions_batch[k];
                     const bool off_path_position =
                         oracle_off_path_position[k] != 0;
+                    // Geometry-based current-chain test: fixed-point /
+                    // rejected arms still target live band positions
+                    // (measured-chain sweep). The rejected flag alone must
+                    // not mark those rows off-path or skip_off_path_growth
+                    // drops durable training while residual force is high
+                    // (Baker 01: arm=rejected, oracle_calls↑, ntrain frozen).
+                    const bool geometry_is_current_path =
+                        detail::positionsCoincide(
+                            oracle_positions, path.image(image_idx).positions);
                     if (!off_path_position) {
                         path.image(image_idx).positions = oracle_positions;
                     }
-                    const bool updates_current_path =
-                        !off_path_position &&
-                        detail::positionsCoincide(
-                            oracle_positions, path.image(image_idx).positions);
+                    const bool updates_current_path = geometry_is_current_path;
                     if (k == 0) {
                         oracle_updates_current_path = updates_current_path;
                     }
