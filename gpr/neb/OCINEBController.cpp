@@ -4231,7 +4231,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     handoff_ci_is_energy_max);
             if (band_information_exhausted) {
                 controller->openInformationGateAtNoiseFloor(
-                    path.image(ci_image_idx).positions,
+                    path.image(ci_image_idx).positions, mmf_surrogate_now,
                     static_cast<long>(ci_image_idx));
             }
             // Adaptive handoff trap: GP residual under the MMF bar while the
