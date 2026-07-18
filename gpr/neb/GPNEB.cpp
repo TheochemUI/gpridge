@@ -6471,6 +6471,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             session->setLikelihoodNoiseFloorRms(
                 detail::oracleEnergyNoiseRmsPtr(config));
             session->initialise();
+            session->refreshLikelihoodNoiseFloor();
             applyConfigToGP(config, gp);
             session->min_per_image_n_train = config.per_image_min_train;
             session->per_image_knn = config.per_image_knn;
@@ -7056,6 +7057,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         auto previous_outer_wall_t0 = gpneb_wall_t0;
         double longest_outer_seconds = 0.0;
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // Reduce the rank-owned oracle noise floor here, at the one point
+            // in the iteration every rank reaches unconditionally. The
+            // materialise paths that consume it (ensureSingletonForImage,
+            // ensureSingletonForGlobal) sit behind rank-local early returns,
+            // so they cannot host the reduction themselves.
+            if (session) session->refreshLikelihoodNoiseFloor();
             const auto outer_wall_t0 = std::chrono::steady_clock::now();
             if (outer > 0) {
                 longest_outer_seconds = std::max(
