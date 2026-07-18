@@ -349,6 +349,8 @@ def run_guide_argv(
     gp_model_profile: str = "gprd_zbl",
     use_mmf: bool = False,
     zbl_prior_mean: bool = True,
+    learn_noise: bool = True,
+    seed_full_chain: bool = True,
     rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
     fixed_point_reparam: bool = False,
@@ -436,6 +438,10 @@ def run_guide_argv(
         gp_model_profile,
         "--gp-zbl-prior-mean",
         "true" if zbl_prior_mean else "false",
+        "--gp-learn-noise",
+        "true" if learn_noise else "false",
+        "--seed-full-chain",
+        "true" if seed_full_chain else "false",
         "--oie-fixed-point-measured-step",
         "true" if fixed_point_measured_step else "false",
         "--oie-fixed-point-reparam",
@@ -503,6 +509,8 @@ class GprnBakerNebTask(FiretaskBase):
         "gp_model_profile",
         "use_mmf",
         "zbl_prior_mean",
+        "learn_noise",
+        "seed_full_chain",
         "rho_trust",
         "fixed_point_measured_step",
         "fixed_point_reparam",
@@ -529,6 +537,8 @@ class GprnBakerNebTask(FiretaskBase):
         gp_model_profile = str(self.get("gp_model_profile", "gprd_zbl"))
         use_mmf = parse_bool(self.get("use_mmf", False))
         zbl_prior_mean = parse_bool(self.get("zbl_prior_mean", True))
+        learn_noise = parse_bool(self.get("learn_noise", True))
+        seed_full_chain = parse_bool(self.get("seed_full_chain", True))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
             self.get("fixed_point_measured_step", True)
@@ -594,6 +604,8 @@ class GprnBakerNebTask(FiretaskBase):
             gp_model_profile=gp_model_profile,
             use_mmf=use_mmf,
             zbl_prior_mean=zbl_prior_mean,
+            learn_noise=learn_noise,
+            seed_full_chain=seed_full_chain,
             rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
