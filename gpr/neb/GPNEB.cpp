@@ -5799,6 +5799,35 @@ struct EvalResult {
     Eigen::VectorXd gradient;
 };
 
+// DIAG(oie-mpi): a collective sized by a rank-local count truncates
+// (MPI_ERR_TRUNCATE) the instant two ranks disagree on that count. Reduce
+// the count across ranks (count-1 reductions never truncate) and report
+// the first divergence so a rank-divergent control branch surfaces as a
+// clean diagnostic instead of a raw abort deep inside MPI.
+inline void oieRankConsistencyCheck(int local, const char* label)
+{
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return;
+    int nprocs = 1, rank = 0;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if (nprocs <= 1) return;
+    int lo = local, hi = local;
+    MPI_Allreduce(MPI_IN_PLACE, &lo, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &hi, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    if (lo != hi) {
+        std::cerr << "[oie-mpi-mismatch] " << label << " rank=" << rank
+                  << " local=" << local << " min=" << lo << " max=" << hi
+                  << std::endl;
+    }
+#else
+    (void)local;
+    (void)label;
+#endif
+}
+
 class ScopedOracleEvaluationContext {
 public:
     ScopedOracleEvaluationContext(
@@ -5845,6 +5874,9 @@ std::vector<EvalResult> parallelEvaluate(
 #endif
 
     const int D = static_cast<int>(points[0].size());
+
+    oieRankConsistencyCheck(n_pts, "parallelEvaluate.n_pts");
+    oieRankConsistencyCheck(D, "parallelEvaluate.D");
 
     // 1. Local evaluations
     for (int i = 0; i < n_pts; ++i) {
@@ -6505,6 +6537,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // trend rather than running away. No regime thresholds -- the
         // inverse-variance weights are continuous in the data.
         auto localEligible = [&](int i) {
+            // Classic joint [E,F] profiles run ONE global posterior: the
+            // per-image local-expert tier dispatches predictions,
+            // variances, band gradients, and trust envelopes through
+            // per-image posteriors, and the outer decisions then compare
+            // quantities across different probability spaces (acquisition
+            // argmax over mixed local/global variances, force
+            // certification from a different model than the energy
+            // probe). The published formulation conditions every decision
+            // on the single global GP.
+            if (detail::usesClassicJointEnergyForcePrior(
+                    config.model_profile)) {
+                return false;
+            }
             return session && session->imageModelEligibleForPrediction(i);
         };
         int image_state_rank = 0;
@@ -6547,6 +6592,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             bool any_required = false;
             for (int i = 1; i < n_im - 1; ++i) {
                 any_required = any_required || required[i] != 0;
+            }
+            {
+                const int branch_code = (any_required ? 1 : 0) |
+                                        (gp.hasReusableHssvdPosterior() ? 2 : 0);
+                oieRankConsistencyCheck(branch_code,
+                                        "computeGlobalPotentials.branch");
             }
             if (!any_required) return;
             if (gp.hasReusableHssvdPosterior()) {
@@ -7479,18 +7530,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                 }
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    session->image_models[i].clearInternalCoordinateChart();
-                    if (path_is_finite) {
-                        (void)session->setImageGeodesicReferencePath(
-                            i, geodesic_reference_path);
-                    } else {
+                // Classic profiles run every decision on the single global
+                // posterior (localEligible is false); skip the per-image
+                // neighbourhood turnover and its refit cost entirely.
+                if (!detail::usesClassicJointEnergyForcePrior(
+                        config.model_profile)) {
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
                         session->image_models[i]
-                            .clearGeodesicReferencePath();
+                            .clearInternalCoordinateChart();
+                        if (path_is_finite) {
+                            (void)session->setImageGeodesicReferencePath(
+                                i, geodesic_reference_path);
+                        } else {
+                            session->image_models[i]
+                                .clearGeodesicReferencePath();
+                        }
+                        const std::vector<int> neigh = trust.kNearestIndices(
+                            path.image(i).positions, session->per_image_knn);
+                        session->setImageNeighborhood(i, neigh);
                     }
-                    const std::vector<int> neigh = trust.kNearestIndices(
-                        path.image(i).positions, session->per_image_knn);
-                    session->setImageNeighborhood(i, neigh);
                 }
             }
 
