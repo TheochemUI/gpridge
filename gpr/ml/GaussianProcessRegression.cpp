@@ -111,7 +111,6 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     inla_warm_theta_.resize(0);
     inla_warm_inverse_hessian_.resize(0, 0);
     inla_warm_valid_ = false;
-    objective_memo_valid_ = false;
     incremental_cholesky_cache_valid_ = false;
     clearHssvdBasisState();
     hssvd_objective_trace_via_cholesky_ = false;

@@ -444,22 +444,12 @@ public:
      * @param w Vector of combined parameters from covariance functions and
      * likelyhood
      */
-    // i.e. gp_eg. A one-entry memo keyed on (theta, y, x, sigma2,
-    // objective mode) returns the cached pair when the exact same point
-    // is evaluated twice in a row: the objective stationarity test and
-    // the first SCG step both evaluate at the current theta, and the
-    // memo removes that duplicated full objective pass. The key is
-    // replicated across MPI ranks, so every rank hits or misses
-    // together and the collective sequence stays aligned.
+    // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient);
-    void evaluateEnergyAndGradientUncached(
-        const Eigen::VectorXd& w, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-        EnergyAndGradient& energy_and_gradient);
 
     /**
      * @brief Optimize paramaters of a Gaussian process
@@ -2235,15 +2225,6 @@ private:
     double laplace_skip_scg_threshold_ = 0.0;
     bool objective_stationarity_skip_auto_ = false;
     bool use_training_geometry_handle_ = true;
-    // One-entry objective memo (see evaluateEnergyAndGradient).
-    Eigen::VectorXd objective_memo_theta_;
-    Eigen::VectorXd objective_memo_y_;
-    EigenMatrix objective_memo_x_;
-    Eigen::VectorXd objective_memo_gradient_;
-    double objective_memo_energy_ = 0.0;
-    double objective_memo_sigma2_ = 0.0;
-    int objective_memo_mode_ = -1;
-    bool objective_memo_valid_ = false;
     struct BaseKernelExecutionConfig {
         bool use_hssvd_backend = true;
         bool use_hssvd_objective_contractions = true;
