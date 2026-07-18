@@ -4124,10 +4124,11 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     OieOracleTargetDecision rejected_fallback = idle;
     rejected_fallback.image_index = 1;
     rejected_fallback.arm = OieOracleSelectionArm::RejectedProposal;
+    // n=5 interiors are 1..3 only (endpoints 0,4).
     const auto override_rejected = planner.selectForceResidualRemeasureTarget(
-        rejected_fallback, /*max_force_image=*/4, /*max_band_force=*/1.5,
+        rejected_fallback, /*max_force_image=*/3, /*max_band_force=*/1.5,
         /*force_tolerance=*/0.05);
-    EXPECT_EQ(override_rejected.image_index, 4);
+    EXPECT_EQ(override_rejected.image_index, 3);
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
