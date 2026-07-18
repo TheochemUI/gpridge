@@ -713,6 +713,11 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
 
     if (theta != nullptr && theta->size() > 0) {
         (*theta)(0) += 2.0 * std::log(frame.target_scale);
+        // A trailing likelihood-noise entry is a variance in frame units
+        // and un-scales exactly like the log-magnitude.
+        if (hasTrailingLikelihoodNoiseParameter(*theta)) {
+            (*theta)(theta->size() - 1) += 2.0 * std::log(frame.target_scale);
+        }
     }
 }
 
@@ -744,6 +749,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(
             opt_energy_and_gradient, opt_observation.E.size(), &parameters_cf);
+    // Learned likelihood noise: append log(sigma2) AFTER the frame entry
+    // so the entry carries frame units (the frame already rescaled the
+    // lik sigma2 by 1/target_scale^2, exactly the transform the
+    // log-magnitude entry received); leaveOptimizationObjectiveFrame
+    // un-shifts it symmetrically and the caller's setParameters applies
+    // the physical value.
+    if (lik_gaussian && lik_gaussian->getOptimizeSigma2()) {
+        const double frame_sigma2 = lik_gaussian->getSigma2();
+        if (std::isfinite(frame_sigma2) && frame_sigma2 > 0.0) {
+            const Eigen::Index n0 = parameters_cf.size();
+            parameters_cf.conservativeResize(n0 + 1);
+            parameters_cf(n0) = std::log(frame_sigma2);
+        }
+    }
     // Defensive projection of a possibly-stale warm-started magnSigma2 into
     // the SAME data-scale ceiling SCG/MapLBFGS will enforce below
     // (mapMaxLogMagnSigma2, MapObjective.h): 100*signal_variance, seeded

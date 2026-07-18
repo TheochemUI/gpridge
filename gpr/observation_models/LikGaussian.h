@@ -72,6 +72,18 @@ public:
         return sigma2;
     }
 
+    /// Include log(sigma2) in the shared optimization vector so SCG
+    /// learns the likelihood noise (Empirical Bayes on the joint [E,F]
+    /// misfit scale). Off keeps the fixed-sigma2 published behavior.
+    inline void setOptimizeSigma2(bool optimize) noexcept
+    {
+        optimize_sigma2_ = optimize;
+    }
+    [[nodiscard]] inline bool getOptimizeSigma2() const noexcept
+    {
+        return optimize_sigma2_;
+    }
+
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
     inline void setPriorParametersSqrtt(const PriorBase& prior);
@@ -86,6 +98,7 @@ public:
 
 private:
     double sigma2;
+    bool optimize_sigma2_ = false;
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 };
