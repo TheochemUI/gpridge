@@ -1423,25 +1423,38 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
-        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL) cannot keep theta frozen
-        // across long stretches the way HS-SVD LOO can, but a full SCG on every
-        // single fixed-theta refresh burns the wall budget (Baker05: 99 SCGs
-        // -> 1776 s GP host / 1800 s wall without CI activation). Refit on a
-        // training-revision cadence instead: first growth after a fit, then
-        // every kClassicRefitTrainingRevisions appends.
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): refit theta on the
+        // measured stationarity trigger, not a fixed append cadence. Keep
+        // theta while the Newton decrement ||H^-1 g|| of the objective at
+        // the current theta stays under SCG's own solution tolerance;
+        // refit the moment the optimum actually moves. A cadence is the
+        // wrong shape on both sides: per-append SCG random-walks the
+        // sloppy NLML magnitude/lengthscale valley (09/17: the barrier
+        // flips with 2-3x mag2 swings between consecutive outers), while
+        // a blunt every-N cadence starves systems whose optimum genuinely
+        // tracks a long descent (25: converged 190 s with per-append
+        // theta, timed out at 260 s under cadence 5).
         if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
             hyperparametersNeedRefit()) {
             const bool never_fitted =
                 fitted_training_revision_ ==
                 std::numeric_limits<std::uint64_t>::max();
-            const std::uint64_t growth =
-                never_fitted
-                    ? kClassicRefitTrainingRevisions
-                    : (training_revision_ - fitted_training_revision_);
-            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
+            if (never_fitted) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
+            parkActiveModelBeforeSwitch(-1);
+            (void)gp.applyLikelihoodNoiseVarianceFloor(
+                likelihoodNoiseFloorSigma2(), training_obs);
+            if (gp.refreshFullDataPosteriorIfObjectiveStationary(
+                    training_obs, nullptr)) {
+                gp_model_ready_ = true;
+                fitted_training_revision_ = training_revision_;
+                markActiveModel(-1);
+                return;
+            }
+            refitGP(/*reinit_seeds=*/false);
+            return;
         }
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
@@ -1454,14 +1467,6 @@ struct ActiveLearningSession {
     }
 
 private:
-    // Full SCG every this many training-set appends under classic profiles.
-    // Cadence 1 refit-on-every-growth burned 99% of Baker wall under thrash
-    // (01: 311 SCGs / 799 s GP host while acquisition was idle-rejected).
-    // Force-residual remeasure + off-path growth skip stop the thrash; cadence 5
-    // keeps NLML fresh without per-append SCG. Soft residual (F~0.051) is
-    // addressed by residual remeasure, not by cadence-1.
-    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
-
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
     std::uint64_t training_revision_ = 0;
