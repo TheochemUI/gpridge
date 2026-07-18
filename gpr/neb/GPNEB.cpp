@@ -10993,9 +10993,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // fails the local-max energy certificate (Baker 01 outer~28: bar
             // 1.4 with F_ci~0 while best is ~2.16). Without this, the accept
             // path never runs and OIE thrashs the shoulder.
+            //
+            // A collapse can also present NOT force-quiet: a non-picked image
+            // detonates into a GP-extrapolation valley, the barrier drops far
+            // below the retained certified climb, the CI energy certificate
+            // breaks, and the band posterior variance blows past the ceiling
+            // (exothermic Diels-Alder: bar 0.09 vs retained ~1.1 with the CI
+            // still at force ~0.4). The retained CERTIFIED bracket outranks
+            // an unconfident collapsed state, so the lower-barrier decision
+            // must also be consulted in that signature; its own logic still
+            // refuses to restore over a certified or pending true-PES local
+            // maximum.
+            const bool ci_force_quiet =
+                std::isfinite(ci_force_now) && ci_force_now < model_noise_tol;
+            const bool band_collapse_unconfident =
+                !ci_true_saddle_energy_ok &&
+                !detail::posteriorVarianceConverged(max_chain_var,
+                                                    uncertainty_threshold);
             if (ci_active && config.climbing_image_converged_only &&
-                have_best_climb_positions && std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                have_best_climb_positions &&
+                (ci_force_quiet || band_collapse_unconfident)) {
                 const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
                 detail::OieLowerBarrierEvidence current_evidence;
                 current_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
@@ -11008,7 +11025,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                     detail::restoreOiePathPositions(
                         path, best_climb_positions,
-                        /*preserve_climbing_marker=*/true)) {
+                        /*preserve_climbing_marker=*/false)) {
+                    // Re-home the climbing marker on the restored certified
+                    // climb; preserving it kept the marker frozen on the
+                    // collapsed shoulder after the geometry was restored.
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        path.image(i).is_climbing = (i == best_climb_ci_idx);
+                    }
+                    path.computeNEBForces();
                     recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                      /*from_drift=*/false);
                     band_optimizer.reset();
