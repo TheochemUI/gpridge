@@ -1323,6 +1323,13 @@ public:
     {
         self_owned_model_profile_ = profile;
     }
+    /// ZBL residual prior mean for the self-owned surrogate; keeps the
+    /// fresh-bootstrap burst on the same compression wall as the session
+    /// model that hands off to it.
+    void setSelfOwnedUseZblPriorMean(bool use) noexcept
+    {
+        self_owned_use_zbl_prior_mean_ = use;
+    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -1431,6 +1438,7 @@ private:
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     gpr::GPModelProfile self_owned_model_profile_ = gpr::GPModelProfile::EXTENDED;
+    bool self_owned_use_zbl_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
     bool preserve_initial_alignment_reference_ = false;
     bool leash_relax_when_close_ = false;
