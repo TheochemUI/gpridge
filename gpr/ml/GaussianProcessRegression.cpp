@@ -30,6 +30,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/CusolverEigh.h"
 #include "gpr/linalg/CutlassGemm.h"
 #include "gpr/linalg/KernelInverse.h"
 #include "gpr/linalg/MpiContext.h"
