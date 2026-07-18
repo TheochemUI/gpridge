@@ -17,6 +17,7 @@
 
 namespace gpr::neb {
 struct GPNEBConfig;
+struct OCINEBConfig;
 }  // namespace gpr::neb
 
 namespace gpr::io {
@@ -55,4 +56,13 @@ void loadParametersFromCapnp(const std::string& binary_filename,
  */
 void loadNebConfigFromCapnp(const std::string& binary_filename,
                             gpr::neb::GPNEBConfig& config);
+
+/**
+ * Apply the NebMmf block of a unified-schema Cap'n Proto binary onto an
+ * OCINEB config. Called after the CLI wiring so the config file is
+ * authoritative for the MMF knobs, mirroring loadNebConfigFromCapnp's
+ * precedence for the NEB knobs.
+ */
+void loadOciMmfConfigFromCapnp(const std::string& binary_filename,
+                               gpr::neb::OCINEBConfig& oci_config);
 }  // namespace gpr::io

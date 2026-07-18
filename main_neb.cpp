@@ -1928,11 +1928,14 @@ int main(int argc, char** argv)
     config.principled_nugget = cli.principled_nugget;
     config.kappa_max = cli.kappa_max;
 
-    // Unified-schema capnp override: when --config is given, the NebParams +
-    // GP-conditioning blocks in the binary are authoritative for the NEB knobs
-    // (applied after the CLI mapping so a config file is reproducible without
-    // re-specifying every flag). The endpoint/potential/model paths stay on the
-    // CLI. Guarded by USE_CAPNP; without the capnp build the flag is inert.
+    // Unified-schema capnp override: when --config is given, the NebParams
+    // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning
+    // blocks (HsSvd, length-scale prior), and the NebMmf block (applied
+    // below, after the OCINEB CLI wiring) are authoritative -- covered
+    // fields overwrite CLI flags. Run-setup paths (endpoints, potential,
+    // model, device, nimages) and the GP profile/uncertainty selections
+    // stay on the CLI. Guarded by USE_CAPNP; without the capnp build the
+    // flag is inert.
 #ifdef USE_CAPNP
     if (cli.config_file != nullptr) {
         gpr::io::loadNebConfigFromCapnp(cli.config_file, config);
@@ -2053,6 +2056,13 @@ int main(int argc, char** argv)
     if (cli.variance_accept_tau_relative >= 0.0)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
+#ifdef USE_CAPNP
+    // The config file's NebMmf block is authoritative over the CLI wiring
+    // above, mirroring loadNebConfigFromCapnp's precedence for NEB knobs.
+    if (cli.config_file != nullptr) {
+        gpr::io::loadOciMmfConfigFromCapnp(cli.config_file, oci_config);
+    }
+#endif
 
     // Same-surface wall retries are Bayesian continuations: controller state
     // is rebuilt while the session retains every oracle row. An adaptive
