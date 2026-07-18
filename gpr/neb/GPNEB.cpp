@@ -3875,10 +3875,7 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
 }
 
 bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
-                                            bool posterior_peak_confident,
-                                            bool local_triplet_evaluated,
-                                            bool saddle_exists,
-                                            bool band_posterior_resolved) noexcept
+                                            bool saddle_exists) noexcept
 {
     // Canonical activation: the band is roughly relaxed (eOn force gate)
     // and the surrogate shows an interior maximum. Activation is cheap and
@@ -3950,8 +3947,7 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool band_posterior_resolved = posteriorVarianceConverged(
         max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
-        band_force_gate_ready, posterior_peak_confident,
-        local_triplet_evaluated, saddle_exists, band_posterior_resolved);
+        band_force_gate_ready, saddle_exists);
     if (!ci_active && config.climbing_image && !activation_certified) {
         std::cout << "[oie-activation] cand=" << activation_candidate_idx
                   << " force_gate=" << band_force_gate_ready
