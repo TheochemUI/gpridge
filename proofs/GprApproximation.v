@@ -200,24 +200,24 @@ Qed.
 
 (** ** Theorem: Derivative observations improve approximation
 
-    With n energy observations, the kernel matrix is n x n.
-    With n joint (energy + gradient) observations in d dimensions,
-    the kernel matrix is n(1+d) x n(1+d).
+    The value-channel marginal at n sites has an n x n kernel matrix.
+    The production observation is always joint (energy + gradient), giving an
+    n(1+d) x n(1+d) kernel matrix in d dimensions.
 
     The additional constraints from gradient observations reduce
     the power function, improving approximation quality.
 
-    For 1D: a single joint observation at x1 provides 2 constraints
-    (E(x1), E'(x1)), equivalent to knowing both the function value
-    and slope. This constrains the interpolant much more tightly than
-    the value alone.
+    For 1D: a joint observation at x1 provides 2 constraints (E(x1), E'(x1)),
+    equivalent to knowing both the function value and slope. The marginal
+    comparison below quantifies the contribution from the derivative channel;
+    it does not define a scalar-observation training mode.
 *)
 
 (** The power function with a derivative observation is smaller
-    than with an energy-only observation. *)
+    than with an value-channel observation. *)
 Axiom derivative_improves_power :
   forall (k : R -> R -> R) (x1 x : R),
     k x1 x1 > 0 ->
     (* power function with energy + gradient at x1 *)
-    (* <= power function with energy only at x1 *)
+    (* <= power function with the energy channel alone at x1 *)
     True.  (* Formal proof requires the derivative kernel block structure *)

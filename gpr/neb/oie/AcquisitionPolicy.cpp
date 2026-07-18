@@ -22,6 +22,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace gpr {
@@ -211,6 +212,55 @@ double ucbBeta(int outer_iter, int n_candidates)
     return std::sqrt(std::max(beta, 0.0));
 }
 
+const char* tpeObjectiveName(TpeObjective objective) noexcept
+{
+    switch (objective) {
+        case TpeObjective::ForceAccuracy:
+            return "force";
+        case TpeObjective::SaddleIdentity:
+            return "saddle_identity";
+    }
+    return "unknown";
+}
+
+const char* tpeObjectiveLogName(bool evaluated,
+                                TpeObjective objective) noexcept
+{
+    return evaluated ? tpeObjectiveName(objective) : "inactive";
+}
+
+TpeObjective tpeObjectiveForSaddleState(bool ci_active,
+                                        bool candidate_confident,
+                                        bool chain_certificate_met) noexcept
+{
+    return ci_active && !candidate_confident && chain_certificate_met
+               ? TpeObjective::SaddleIdentity
+               : TpeObjective::ForceAccuracy;
+}
+
+double gaussianExceedanceProbability(double reference_mean,
+                                     double reference_variance,
+                                     double challenger_mean,
+                                     double challenger_variance)
+{
+    if (!std::isfinite(reference_mean) || !std::isfinite(challenger_mean) ||
+        !std::isfinite(reference_variance) ||
+        !std::isfinite(challenger_variance) || reference_variance < 0.0 ||
+        challenger_variance < 0.0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double difference_variance =
+        reference_variance + challenger_variance;
+    if (!(difference_variance > 0.0)) {
+        if (challenger_mean > reference_mean) return 1.0;
+        if (challenger_mean < reference_mean) return 0.0;
+        return 0.5;
+    }
+    const double z =
+        (reference_mean - challenger_mean) / std::sqrt(difference_variance);
+    return 0.5 * std::erfc(z / std::sqrt(2.0));
+}
+
 bool saddleExists(const std::vector<double>& energies)
 {
     const std::vector<double> interior = interiorOf(energies);
@@ -292,26 +342,78 @@ std::vector<double> oieUtility(
     return util;
 }
 
-int tpePick(const std::vector<double>& interior_utility)
+std::vector<double> saddleIdentityUtility(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance)
+{
+    const std::vector<double> e_int = interiorOf(energies);
+    const std::vector<double> ev_int = interiorOf(posterior_energy_variance);
+    const std::size_t m = e_int.size();
+    std::vector<double> utility(m, 0.0);
+    if (m == 0 || ev_int.size() != m) return utility;
+
+    const auto candidate_it = std::max_element(e_int.begin(), e_int.end());
+    const std::size_t candidate =
+        static_cast<std::size_t>(candidate_it - e_int.begin());
+    const double candidate_std =
+        std::sqrt(std::max(0.0, ev_int[candidate]));
+
+    for (std::size_t i = 0; i < m; ++i) {
+        if (i == candidate) continue;
+        const double probability = gaussianExceedanceProbability(
+            e_int[candidate], ev_int[candidate], e_int[i], ev_int[i]);
+        if (!std::isfinite(probability)) continue;
+        utility[candidate] += probability * candidate_std;
+        utility[i] = probability * std::sqrt(std::max(0.0, ev_int[i]));
+    }
+
+    if (energies.size() == posterior_energy_variance.size() &&
+        energies.size() >= 2) {
+        const std::size_t endpoint_indices[2] = {0, energies.size() - 1};
+        for (const std::size_t endpoint: endpoint_indices) {
+            const double probability = gaussianExceedanceProbability(
+                e_int[candidate], ev_int[candidate], energies[endpoint],
+                posterior_energy_variance[endpoint]);
+            if (std::isfinite(probability)) {
+                utility[candidate] += probability * candidate_std;
+            }
+        }
+    }
+    return utility;
+}
+
+namespace {
+
+int tpePickEligible(const std::vector<double>& interior_utility,
+                    const std::vector<char>& eligible)
 {
     const int m = static_cast<int>(interior_utility.size());
     if (m <= 0) return -1;
-    if (m == 1) return 0;
+    std::vector<int> idx;
+    idx.reserve(static_cast<std::size_t>(m));
+    for (int i = 0; i < m; ++i) {
+        if (eligible.empty() ||
+            (i < static_cast<int>(eligible.size()) && eligible[i] != 0)) {
+            idx.push_back(i);
+        }
+    }
+    if (idx.empty()) return -1;
+    if (idx.size() == 1) return idx.front();
+    const std::vector<int> candidate_indices = idx;
     const double low = 0.0;
     const double high = static_cast<double>(m - 1);
 
     // descending-utility order
-    std::vector<int> idx(m);
-    std::iota(idx.begin(), idx.end(), 0);
     std::sort(idx.begin(), idx.end(), [&](int a, int b) {
         return interior_utility[a] > interior_utility[b];
     });
-    const int n_below = std::max(defaultGamma(m), 1);
+    const int n_eligible = static_cast<int>(idx.size());
+    const int n_below = std::max(defaultGamma(n_eligible), 1);
 
     std::vector<double> good;
     std::vector<double> good_util;
     std::vector<double> bad;
-    for (int r = 0; r < m; ++r) {
+    for (int r = 0; r < n_eligible; ++r) {
         if (r < n_below) {
             good.push_back(static_cast<double>(idx[r]));
             good_util.push_back(interior_utility[idx[r]]);
@@ -330,31 +432,54 @@ int tpePick(const std::vector<double>& interior_utility)
             gw[i] = std::exp(good_util[i] - gmax);
     }
 
-    std::vector<double> candidates(m);
-    std::iota(candidates.begin(), candidates.end(), 0.0);
+    std::vector<double> candidates;
+    candidates.reserve(candidate_indices.size());
+    for (int image_index: candidate_indices)
+        candidates.push_back(static_cast<double>(image_index));
     const std::vector<double> log_l = parzenLogPdf(
         candidates, good, low, high, gw, /*consider_endpoints=*/false);
     const std::vector<double> log_g =
         parzenLogPdf(candidates, bad, low, high, /*kernel_weights=*/{},
                      /*consider_endpoints=*/true);
 
-    int best = 0;
+    int best = candidate_indices.front();
     double best_score = -std::numeric_limits<double>::infinity();
-    for (int x = 0; x < m; ++x) {
+    for (std::size_t x = 0; x < candidates.size(); ++x) {
         const double score = log_l[x] - log_g[x];
         if (score > best_score) {
             best_score = score;
-            best = x;
+            best = static_cast<int>(candidates[x]);
         }
     }
     return best;
 }
 
-TpePickResult selectTpeOracleTarget(
+}  // namespace
+
+int tpePick(const std::vector<double>& interior_utility)
+{
+    return tpePickEligible(interior_utility, {});
+}
+
+AcquisitionPolicy::AcquisitionPolicy(std::vector<char> eligible_images,
+                                     TpeObjective objective)
+    : eligible_images_(std::move(eligible_images)), objective_(objective)
+{
+}
+
+bool AcquisitionPolicy::eligible(int image_index, int n_images) const
+{
+    if (image_index <= 0 || image_index >= n_images - 1) return false;
+    if (eligible_images_.empty()) return true;
+    return static_cast<int>(eligible_images_.size()) == n_images &&
+           eligible_images_[static_cast<std::size_t>(image_index)] != 0;
+}
+
+TpePickResult AcquisitionPolicy::selectTpeOracleTarget(
     const std::vector<double>& energies,
     const std::vector<double>& posterior_energy_variance,
     const std::vector<double>& force_norm,
-    const std::vector<double>& force_variance, int outer_iter)
+    const std::vector<double>& force_variance, int outer_iter) const
 {
     TpePickResult res;
     const int n_images = static_cast<int>(energies.size());
@@ -364,10 +489,13 @@ TpePickResult selectTpeOracleTarget(
         confidenceMet(energies, posterior_energy_variance, outer_iter);
     res.saddle_exists = saddleExists(energies);
     res.interior_utility =
-        oieUtility(energies, posterior_energy_variance, force_norm,
-                   force_variance, outer_iter, res.confident);
+        objective_ == TpeObjective::SaddleIdentity
+            ? saddleIdentityUtility(energies, posterior_energy_variance)
+            : oieUtility(energies, posterior_energy_variance, force_norm,
+                         force_variance, outer_iter, res.confident);
 
-    if (res.confident && res.saddle_exists) {
+    if (objective_ == TpeObjective::ForceAccuracy && res.confident &&
+        res.saddle_exists) {
         // exploit: CI candidate must be the true interior max above endpoints
         const std::vector<double> e_int = interiorOf(energies);
         int imax = 0;
@@ -378,116 +506,75 @@ TpePickResult selectTpeOracleTarget(
                 imax = static_cast<int>(i);
             }
         }
-        res.image_index = imax + 1;
-        res.from_ci_saddle = true;
-        return res;
+        if (eligible(imax + 1, n_images)) {
+            res.image_index = imax + 1;
+            res.from_ci_saddle = true;
+            return res;
+        }
     }
 
-    const int interior_idx = tpePick(res.interior_utility);
+    std::vector<char> eligible_interior(
+        static_cast<std::size_t>(n_images - 2), 0);
+    for (int i = 1; i < n_images - 1; ++i) {
+        eligible_interior[static_cast<std::size_t>(i - 1)] =
+            eligible(i, n_images) ? 1 : 0;
+    }
+    const int interior_idx =
+        tpePickEligible(res.interior_utility, eligible_interior);
     res.image_index = interior_idx >= 0 ? interior_idx + 1 : -1;
     res.from_ci_saddle = false;
     return res;
 }
 
-PsBaxPickResult selectPsBaxOracleTarget(
-    const std::vector<double>& interior_energy_mean,
-    const Eigen::MatrixXd& K_post, int num_samples, std::uint64_t seed)
+TpePickResult selectTpeOracleTarget(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance,
+    const std::vector<double>& force_norm,
+    const std::vector<double>& force_variance, int outer_iter)
 {
-    PsBaxPickResult res;
-    const int m = static_cast<int>(interior_energy_mean.size());
-    if (m <= 0) return res;  // no interior images
-    res.saddle_prob.assign(static_cast<std::size_t>(m), 0.0);
-    res.score.assign(static_cast<std::size_t>(m), 0.0);
-    if (K_post.rows() != m || K_post.cols() != m) return res;  // shape guard
-    if (m == 1) {
-        res.image_index = 0;
-        res.modal_index = 0;
-        res.saddle_prob[0] = 1.0;
-        res.score[0] = std::sqrt(std::max(0.0, K_post(0, 0)));
-        return res;
+    return AcquisitionPolicy{}.selectTpeOracleTarget(
+        energies, posterior_energy_variance, force_norm, force_variance,
+        outer_iter);
+}
+
+Eigen::VectorXd drawPosteriorObservationSample(
+    const Eigen::VectorXd& posterior_mean,
+    const Eigen::MatrixXd& posterior_covariance, std::uint64_t seed)
+{
+    const Eigen::Index channels = posterior_mean.size();
+    if (channels <= 0 || posterior_covariance.rows() != channels ||
+        posterior_covariance.cols() != channels ||
+        !posterior_mean.allFinite() || !posterior_covariance.allFinite()) {
+        return {};
     }
 
-    // Symmetrize (FP guard) and eigendecompose. K_post = K_qq - k_*^T K^{-1}
-    // k_* is PSD in exact arithmetic but only PSD-up-to-roundoff and possibly
-    // singular (rank-deficient when the per-image variance is flat/collapsed).
-    // Cholesky would fail on a zero eigenvalue; the self-adjoint
-    // eigendecomposition is the robust square root: K_post = V diag(lam) V^T,
-    // A = V diag(sqrt(max(lam,0))), so e = mu + A z, z ~ N(0,I) has covariance
-    // A A^T = the clamped K_post.
-    const Eigen::MatrixXd Ksym = 0.5 * (K_post + K_post.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Ksym);
-    Eigen::VectorXd sqrt_lam = es.eigenvalues();
-    for (int i = 0; i < m; ++i)
-        sqrt_lam[i] = std::sqrt(std::max(0.0, sqrt_lam[i]));
-    const Eigen::MatrixXd A = es.eigenvectors() * sqrt_lam.asDiagonal();
+    const Eigen::MatrixXd symmetric_covariance =
+        0.5 * (posterior_covariance + posterior_covariance.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
+        symmetric_covariance);
+    if (solver.info() != Eigen::Success ||
+        !solver.eigenvalues().allFinite() ||
+        !solver.eigenvectors().allFinite()) {
+        return {};
+    }
 
-    Eigen::VectorXd mu(m);
-    for (int i = 0; i < m; ++i)
-        mu[i] = interior_energy_mean[i];
+    const double spectral_scale =
+        std::max(1.0, solver.eigenvalues().cwiseAbs().maxCoeff());
+    const double psd_roundoff =
+        std::sqrt(std::numeric_limits<double>::epsilon()) * spectral_scale;
+    if (solver.eigenvalues().minCoeff() < -psd_roundoff) return {};
 
-    // Deterministic RNG seeded from the caller's counter (no time, no
-    // random_device): identical (mean, K_post, seed) -> identical pick.
+    const Eigen::VectorXd sqrt_eigenvalues =
+        solver.eigenvalues().cwiseMax(0.0).cwiseSqrt();
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> gauss(0.0, 1.0);
-
-    const int S = std::max(num_samples, 1);
-    std::vector<long> counts(static_cast<std::size_t>(m), 0);
-    Eigen::VectorXd z(m);
-    for (int s = 0; s < S; ++s) {
-        for (int i = 0; i < m; ++i)
-            z[i] = gauss(rng);
-        const Eigen::VectorXd e = mu + A * z;
-        // Saddle algorithm on this posterior surface sample: the discrete
-        // saddle is the highest-energy interior image (the climbing-image
-        // candidate). The per-image acquisition needs only the index.
-        int amax = 0;
-        double vmax = e[0];
-        for (int i = 1; i < m; ++i)
-            if (e[i] > vmax) {
-                vmax = e[i];
-                amax = i;
-            }
-        counts[static_cast<std::size_t>(amax)] += 1;
+    Eigen::VectorXd standard_normal(channels);
+    for (Eigen::Index channel = 0; channel < channels; ++channel) {
+        standard_normal(channel) = gauss(rng);
     }
-
-    // Empirical saddle-location distribution p_i and modal (consensus) saddle.
-    int modal = 0;
-    long modal_count = -1;
-    for (int i = 0; i < m; ++i) {
-        res.saddle_prob[static_cast<std::size_t>(i)] =
-            static_cast<double>(counts[static_cast<std::size_t>(i)]) /
-            static_cast<double>(S);
-        if (counts[static_cast<std::size_t>(i)] > modal_count) {
-            modal_count = counts[static_cast<std::size_t>(i)];
-            modal = i;
-        }
-    }
-    res.modal_index = modal;
-
-    // PS-BAX disagreement score: the InfoBAX expected-information-gain
-    // decomposition (Neiswanger 2021) specialized to the executed saddle
-    // algorithm, score_i = p_i * sigma_i, sigma_i = sqrt(K_post(i,i)). Oracle
-    // where the executions disagree (p_i in (0,1)) AND the surface is
-    // resolvably uncertain (sigma_i large). Non-degenerate when per-image MAP
-    // variance is flat: then score_i is proportional to p_i and the modal
-    // saddle is picked, never an all-ties stall.
-    int best = -1;
-    double best_score = -1.0;
-    for (int i = 0; i < m; ++i) {
-        const double sig = std::sqrt(std::max(0.0, K_post(i, i)));
-        const double sc = res.saddle_prob[static_cast<std::size_t>(i)] * sig;
-        res.score[static_cast<std::size_t>(i)] = sc;
-        if (sc > best_score) {
-            best_score = sc;
-            best = i;
-        }
-    }
-    // Confident-delta fallback: a delta saddle-location distribution with flat
-    // variance makes every score 0; query the consensus (modal) saddle so the
-    // acquisition still advances rather than returning -1.
-    if (!(best_score > 0.0)) best = res.modal_index;
-    res.image_index = best;
-    return res;
+    return posterior_mean +
+           solver.eigenvectors() *
+               (sqrt_eigenvalues.array() * standard_normal.array()).matrix();
 }
 
 }  // namespace oie

@@ -2,6 +2,9 @@
 
 Uses [FireWorks](https://materialsproject.github.io/fireworks/) instead of ad-hoc SSH loops.
 
+The benchmark identity and pass criteria are defined in
+[`bench/BAKER24_CONTRACT.org`](../BAKER24_CONTRACT.org).
+
 ## Layout
 
 | file | role |
@@ -14,10 +17,13 @@ Uses [FireWorks](https://materialsproject.github.io/fireworks/) instead of ad-ho
 | `scripts/terra_setup.sh` | Mongo + pixi + reset LaunchPad on Terra |
 | `scripts/terra_worker.sh` | `rlaunch rapidfire` on Terra GPU |
 
-## Production RunGuide flags (per cell)
+## Baker reference controls (per cell)
 
-`--nimages 18`, `--device cuda`, force-first Helped path (adaptive threshold lease **off**),
-MAP+SCG+LOO, HS-SVD, ls-prior, metatomic PET-MAD-S, deterministic_reductions=true in build.
+`--nimages 8`, `--converged-force 0.05`, `--device cuda`, raw PET-MAD
+v1.1.0 forces, S-IDPP, and the energy-weighted spring bounds from the
+versioned Baker baseline. GP-OIE uses MAP+SCG+LOO, HS-SVD, TPE acquisition,
+and deterministic provider execution. Fixed-point and hook reparameterization
+default off because they are not part of the reference OCINEB calculation.
 
 ## Operator flow (on rg.terra)
 
@@ -34,5 +40,38 @@ pixi run -e scalapack python bench/fireworks/scripts/add_baker24_workflow.py --p
 bash bench/fireworks/scripts/terra_worker.sh
 ```
 
-Summaries land under `fw_data/launches/<fw_id>/` and are aggregated with
-`scripts/summarize_launches.py` into `TERRA_BAKER24*.txt` for the goal scratch.
+Each cell writes `run.log`, `summary.txt`, and `summary.json` under
+`$FW_LAUNCH_DIR/<pass_id>_<label>/`. The JSON record contains the exact argv,
+source and algorithm revisions, runtime-library hashes, rgpot revision, input
+hashes, timestamps, and result metrics.
+
+Aggregate a pass into both the human scoreboard and the machine-readable
+campaign manifest:
+
+```bash
+pixi run -e python python bench/fireworks/scripts/summarize_launches.py \
+  --launches "$FW_LAUNCH_DIR" \
+  --pass pass1 \
+  --output bench/fireworks/results/pass1.score.txt \
+  --json-output bench/fireworks/results/pass1.manifest.json
+```
+
+Manifest generation rejects mixed normalized argv, source/runtime provenance,
+or input contracts. The normalized argv retains every algorithm option while
+replacing only the executable, endpoint, and model paths. Versioned campaign
+records and their interpretation live in [`results/`](results/README.md).
+
+Index the complete Baker launch history, including directories where execution
+ended before `summary.json` was written:
+
+```bash
+pixi run -e python python bench/fireworks/scripts/index_campaign_runs.py \
+  --launches "$FW_LAUNCH_DIR" \
+  --output bench/fireworks/results/baker_campaign_runs.json
+```
+
+The ledger selects attempts using the canonical labels in
+`bench_data/baker/manifest.json`, independent of campaign naming. It embeds
+every available summary verbatim and records SHA-256 hashes and sizes for
+`summary.json`, `summary.txt`, and `run.log`. Use homogeneous per-pass manifests
+for acceptance scoring and the ledger for diagnostic-run provenance.

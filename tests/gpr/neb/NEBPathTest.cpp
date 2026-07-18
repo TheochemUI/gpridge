@@ -200,6 +200,28 @@ TEST(NEBPathTest, CompleteEnergyProfileUsesEnergyWeightedSpring)
     EXPECT_NEAR(path.nebForce(1)(0), 3.8, 1.0e-15);
 }
 
+TEST(NEBPathTest, ExothermicWeightedSpringUsesLowerEndpointReference)
+{
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = true;
+    }
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 0.0;
+    path.image(2).energy = 100.0;
+    path.image(3).energy = -10.0;
+
+    path.computeNEBForces();
+
+    // eOn weights the first spring from E_ref=min(E_reactant, E_product).
+    EXPECT_NEAR(path.nebForce(1)(0), 40.0 / 11.0, 1.0e-15);
+}
+
 TEST(NEBPathTest, TangentAtEndpointIsZeroAndInteriorIsNormalised)
 {
     Eigen::VectorXd init(2), fin(2);

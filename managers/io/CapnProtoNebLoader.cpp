@@ -128,6 +128,7 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.use_sidpp = neb.getSidpp();
     config.sidpp_alpha = neb.getSidppAlpha();
     config.sidpp_geodesic = neb.getSidppGeodesic();
+    config.use_geodesic_image_prior = neb.getGeodesicImagePrior();
     config.use_three_phase_picker = neb.getThreePhasePicker();
     config.seed_full_chain = neb.getSeedFullChain();
     config.evals_per_iter = neb.getOieEvals();

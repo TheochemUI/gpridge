@@ -314,8 +314,11 @@ bench-pixi-release/
 repro-debug/
 
 # Bench output trees: raw logs, summary tables, fetched model fixtures.
-# Reproducible via scripts/bench_*.sh; never committed.
-bench_data/
+# Reproducible via scripts/bench_*.sh; only immutable reference inputs belong
+# in the repository.
+bench_data/*
+!bench_data/baker/
+!bench_data/baker/**
 
 # Stray exploration artifacts.
 _apalache-out/

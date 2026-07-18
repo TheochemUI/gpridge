@@ -1,4 +1,4 @@
-# Stage Baker icFSM NEB fixtures from a sibling nebmmf_repro clone.
+# Verify or materialize the versioned Baker icFSM NEB endpoint set.
 # Use the upstream-prepared aligned endpoints at
 # {system}/initial/ipath_000.con (reactant) and
 # {system}/initial/ipath_001.con (product). These endpoints come from
@@ -45,14 +45,15 @@ _NEBMMF_ROOT = config.get(
     "nebmmf_repro_root",
     "/users/home/rog32/nebmmf_repro/eonRuns/resources/icFSM/baker",
 )
-_FIXTURES_DIR = os.path.normpath(
-    os.path.join(config["paths"]["repo"], "..", "baker_neb_fixtures")
+_FIXTURES_DIR = config.get(
+    "baker_fixtures_dir",
+    os.path.join(config["paths"]["repo"], "bench_data", "baker", "endpoints"),
 )
 
 
 rule prep_baker_one:
     """Stage one Baker system's upstream-aligned endpoints into the
-    bench/elja fixtures dir. Simple file copy -- the IRC + IRA
+    versioned benchmark dataset. Simple file copy -- the IRC + IRA
     alignment was already done upstream that produced ipath_*.con."""
     input:
         reactant_src = ancient(_NEBMMF_ROOT + "/{sysname}/initial/ipath_000.con"),

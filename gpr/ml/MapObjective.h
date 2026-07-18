@@ -212,7 +212,7 @@ inline double mapForceImpliedSignalVariance(const gpr::EigenMatrix& x,
 
 /// Force-aware signal-variance anchor for the magnSigma2 prior and ceiling.
 /// The GP trains on energies AND gradients under one shared amplitude; an
-/// energy-only robust variance is blind to the force scale the kernel must
+/// energy-channel robust variance is blind to the force scale the kernel must
 /// also represent, so the half-Cauchy prior scale and the ceiling built from
 /// it (mapMaxLogMagnSigma2) can pin magnSigma2 below what the observed force
 /// residuals need to be representable as posterior uncertainty. The anchor

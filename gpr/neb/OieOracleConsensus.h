@@ -35,7 +35,6 @@ struct OieOracleConsensus {
 struct OwnedImageState {
     std::vector<char> valid;
     std::vector<double> energy;
-    std::vector<double> variance;
     Eigen::MatrixXd gradient;
 };
 
@@ -47,9 +46,8 @@ inline int ownerRankForImage(int image_index, int nprocs)
 
 inline double allreduceFinitePositiveMaximum(double local_value) noexcept
 {
-    double consensus = std::isfinite(local_value) && local_value > 0.0
-                           ? local_value
-                           : 0.0;
+    double consensus =
+        std::isfinite(local_value) && local_value > 0.0 ? local_value : 0.0;
 #ifdef GPR_HAVE_MPI
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
@@ -74,7 +72,6 @@ inline OwnedImageState allreduceOwnedImageState(
     const Eigen::Index n_images =
         static_cast<Eigen::Index>(local_state.valid.size());
     if (static_cast<Eigen::Index>(local_state.energy.size()) != n_images ||
-        static_cast<Eigen::Index>(local_state.variance.size()) != n_images ||
         local_state.gradient.rows() != n_images) {
         throw std::invalid_argument(
             "owned image state has inconsistent image dimensions");
@@ -107,11 +104,8 @@ inline OwnedImageState allreduceOwnedImageState(
     }
 
     consensus.energy.assign(static_cast<std::size_t>(n), 0.0);
-    consensus.variance.assign(static_cast<std::size_t>(n), 0.0);
     if (n > 0) {
         MPI_Allreduce(local_state.energy.data(), consensus.energy.data(), n,
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        MPI_Allreduce(local_state.variance.data(), consensus.variance.data(), n,
                       MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     }
 

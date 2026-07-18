@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -239,6 +240,15 @@ TEST_CASE("StableBasisND: GPU eigensolver is single-process only",
     CHECK(gpr::detail::useGpuEigensolverForProcessCount(1));
     CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(2));
     CHECK_FALSE(gpr::detail::useGpuEigensolverForProcessCount(4));
+}
+
+TEST_CASE("StableBasisND: GPU full solve supersedes CPU kernel append",
+          "[hssvd][append][cusolver]")
+{
+    CHECK(gpr::detail::useRankBlockKernelAppend(
+        /*gpu_full_eigensolver_available=*/false));
+    CHECK_FALSE(gpr::detail::useRankBlockKernelAppend(
+        /*gpu_full_eigensolver_available=*/true));
 }
 
 TEST_CASE("StableBasisND: cond collapse + off-node interpolation + noisy GP",
@@ -1089,6 +1099,31 @@ TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
 }
 
 TEST_CASE(
+    "StableBasisND: latent training-row variance is eta2 - eta2^2 q_ii and "
+    "lies in (0, eta2]",
+    "[hssvd][dual][latent][force-readiness]")
+{
+    // Exact identity used by applyHssvdTrainingRowLatentVariance: under K_r,
+    // Sigma = eta2 I - eta2^2 (K_r+eta2 I)^{-1}, so every train-row channel
+    // (energy and force) is bounded by the same-frame noise eta2.
+    std::mt19937 rng(11);
+    const Eigen::MatrixXd X = jitteredGrid(4, -1.0, 1.0, 0.05, rng);
+    const Eigen::MatrixXd K = directKernelFull(X);
+    constexpr double eta2 = 1.0e-4;
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd q = sb.noisyInverseDiagonal(eta2);
+    REQUIRE(q.size() == K.rows());
+    for (Eigen::Index i = 0; i < q.size(); ++i) {
+        REQUIRE(q(i) > 0.0);
+        const double latent = eta2 - eta2 * eta2 * q(i);
+        CHECK(std::isfinite(latent));
+        CHECK(latent >= 0.0);
+        CHECK(latent <= eta2 * (1.0 + 1e-12));
+    }
+}
+
+TEST_CASE(
     "StableBasisND: variance calibration factor matches a dense LOO "
     "reference and reports c=1 on a well-specified draw vs c>>1 on an "
     "amplitude-mismatched one",
@@ -1161,7 +1196,7 @@ TEST_CASE(
 
     // "Reported variance" proxy: the LOO predictive variance 1/q_i at each
     // training row (exactly what the calibration factor multiplies at the
-    // GaussianProcessRegression call sites -- see calculateEnergyVarianceHssvd
+    // GaussianProcessRegression variance call sites use this affine result.
     // in gpr/ml/gp/Decompose.cpp). Independent of y (vanilla GP variance
     // never depends on the targets), so it is the SAME baseline in both
     // SECTIONs below.
@@ -1592,6 +1627,7 @@ TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
                      << " alpha_rel=" << alpha_rel << " gram_err=" << gram_err);
     CHECK(append_basis.numObs() == n_full);
     CHECK(append_basis.rank() == full_basis.rank());
+    CHECK(append_basis.usedFastKernelEigensolverForTesting());
     CHECK(append_basis.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
     CHECK(gram_err < 1e-10);
     CHECK(kernel_rel < 1e-10);
@@ -1847,7 +1883,8 @@ TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
     Eigen::VectorXd eps(d);
     eps << 0.6, 0.9;
     const double alpha = 1.0, scale = 1.3, h = 1e-6;
-    std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd(d, 0));  // energy-only
+    const std::vector<Eigen::MatrixXd> jac(
+        M, Eigen::MatrixXd::Identity(d, d));
 
     gpr::StableBasisND b;
     b.factorizeGPCartesian(X, eps, alpha, scale, maxdeg, jac);
@@ -1866,4 +1903,23 @@ TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
     const double err = (dPhi - (Php - Phm) / (2.0 * h)).cwiseAbs().maxCoeff();
     std::printf("[nd_eps_grad] max|dPhi/deps_j - fd| = %.3e\n", err);
     REQUIRE(err < 1e-6);
+}
+
+TEST_CASE("StableBasisND: Cartesian factorization requires gradient channels",
+          "[stable_basis_nd][joint_observation]")
+{
+    constexpr int d = 2;
+    constexpr int M = 3;
+    Eigen::MatrixXd X(M, d);
+    X << -0.5, 0.1, 0.0, 0.2, 0.5, -0.1;
+    const Eigen::VectorXd eps = Eigen::VectorXd::Ones(d);
+    const std::vector<Eigen::MatrixXd> missing_gradient(
+        M, Eigen::MatrixXd(d, 0));
+
+    gpr::StableBasisND basis;
+    REQUIRE_THROWS_AS(
+        basis.factorizeGPCartesian(
+            X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
+            /*max_degree=*/3, missing_gradient),
+        std::invalid_argument);
 }
