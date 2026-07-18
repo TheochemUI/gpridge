@@ -712,6 +712,17 @@ struct ActiveLearningSession {
         likelihood_noise_floor_rms_ = noise_rms;
     }
 
+    /// Reduce the rank-owned noise floor into the shared value the
+    /// materialise paths read. This call is collective: every rank must
+    /// reach it, so it belongs at a point in the outer loop that no
+    /// rank-local branch can skip -- after an oracle batch, never inside a
+    /// per-image or owned-image block.
+    void refreshLikelihoodNoiseFloor()
+    {
+        likelihood_noise_floor_sigma2_ = detail::allreduceFinitePositiveMaximum(
+            localLikelihoodNoiseFloorSigma2());
+    }
+
     /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
     /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
     /// holds no training data yet.
@@ -1524,17 +1535,34 @@ private:
         return !lhs_noise_valid || lhs_noise_sigma2 == rhs_noise_sigma2;
     }
 
-    [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
+    /// Rank-local view of the floor. Oracle evaluations are rank-owned, so
+    /// this differs across ranks until ~refreshLikelihoodNoiseFloor~ reduces
+    /// it; never read it directly from a materialise path.
+    [[nodiscard]] double localLikelihoodNoiseFloorSigma2() const noexcept
     {
-        double local_floor = std::numeric_limits<double>::quiet_NaN();
         if (likelihood_noise_floor_rms_ != nullptr) {
             const double rms = *likelihood_noise_floor_rms_;
-            if (std::isfinite(rms) && rms > 0.0) local_floor = rms * rms;
+            if (std::isfinite(rms) && rms > 0.0) return rms * rms;
         }
-        // Oracle evaluations are rank-owned. Refit is collective, so every
-        // rank must enter the same posterior rebuild with one shared floor.
-        return detail::allreduceFinitePositiveMaximum(local_floor);
+        return std::numeric_limits<double>::quiet_NaN();
     }
+
+    /// Consensus floor, read-only. The reduction that produces it lives in
+    /// ~refreshLikelihoodNoiseFloor~, which the caller runs where every rank
+    /// participates. Keeping this accessor collective-free is a correctness
+    /// requirement, not an optimisation: it is reached from
+    /// ~ensureSingletonForImage~ and ~ensureSingletonForGlobal~, both of which
+    /// return early on rank-local state (a missing per-image GP, an empty
+    /// local observation set). A collective behind those returns desynchronises
+    /// the rank collective sequence, and a later unrelated Allreduce then pairs
+    /// mismatched counts and aborts with MPI_ERR_TRUNCATE.
+    [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
+    {
+        return likelihood_noise_floor_sigma2_;
+    }
+
+    double likelihood_noise_floor_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
 
     int active_model_owner_ = -1;
 
