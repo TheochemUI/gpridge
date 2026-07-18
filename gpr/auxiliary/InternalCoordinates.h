@@ -7,6 +7,7 @@
 
 #include <Eigen/Dense>
 #include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -82,6 +83,62 @@ private:
     [[nodiscard]] Eigen::VectorXd residualToTarget(
         const Eigen::VectorXd& target, const Eigen::VectorXd& current) const;
     void validatePositions(const Eigen::VectorXd& positions) const;
+};
+
+/// Fixed nonredundant tangent chart for one molecular-geometry neighbourhood.
+///
+/// At the anchor x0, the thin SVD of the Wilson matrix is B0 = U S V^T. The
+/// chart maps redundant primitive-coordinate changes into orthonormal local
+/// coordinates
+///
+///     z(x) = S^-1 U^T wrap(q(x) - q(x0)).
+///
+/// Its anchor Jacobian is V^T and its Cartesian pullback metric is the
+/// projector V V^T. Rigid translations and rotations therefore lie in the
+/// null space without a bond-specific scale or penalty.
+class InternalCoordinateChart {
+public:
+    InternalCoordinateChart(
+        std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
+        Eigen::VectorXd anchor_positions);
+
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return rank() > 0;
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept
+    {
+        return tangent_basis_.cols();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept
+    {
+        return anchor_positions_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept
+    {
+        return tangent_basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept
+    {
+        return tangent_projector_;
+    }
+    [[nodiscard]] const InternalCoordinateSet& internalCoordinates() const
+    {
+        return *internal_coordinates_;
+    }
+
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const;
+
+private:
+    std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;
+    Eigen::VectorXd anchor_positions_;
+    Eigen::VectorXd anchor_internal_values_;
+    Eigen::MatrixXd normal_operator_;
+    Eigen::MatrixXd tangent_basis_;
+    Eigen::MatrixXd tangent_projector_;
 };
 
 [[nodiscard]] Eigen::MatrixXd constraintFreeBasis(

@@ -2009,9 +2009,11 @@ TEST_F(ScalapackScalingTest,
 
     gpr::EigenMatrix chain_pos = obs_.R.topRows(2);
     gpr::EigenMatrix K_post;
-    gpr_model.calculateChainPosteriorCovariance(chain_pos, K_post);
-    ASSERT_EQ(K_post.rows(), chain_pos.rows());
-    ASSERT_EQ(K_post.cols(), chain_pos.rows());
+    gpr_model.calculateObservationPosteriorCovariance(chain_pos, K_post);
+    const Eigen::Index observation_channels =
+        chain_pos.rows() * (chain_pos.cols() + 1);
+    ASSERT_EQ(K_post.rows(), observation_channels);
+    ASSERT_EQ(K_post.cols(), observation_channels);
     EXPECT_TRUE(K_post.allFinite());
     EXPECT_TRUE(st.has_cached_L());
     EXPECT_EQ(st.cached_n(), x.rows());

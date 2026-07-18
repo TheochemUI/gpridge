@@ -37,6 +37,8 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -129,10 +131,47 @@ struct ActiveLearningSession {
     struct IndexedObservation {
         int image_index = -1;
         Eigen::VectorXd positions;
-        double energy = 0.0;
+        double energy = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd gradient;
         bool certificate_row = false;
     };
+
+    struct SurrogateFingerprint {
+        int owner = -1;
+        std::uint64_t revision = 0;
+
+        [[nodiscard]] static SurrogateFingerprint global(
+            std::uint64_t revision)
+        {
+            return {-1, revision};
+        }
+
+        [[nodiscard]] static SurrogateFingerprint image(
+            int image_idx, std::uint64_t revision)
+        {
+            return {image_idx, revision};
+        }
+
+        [[nodiscard]] bool operator==(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return owner == other.owner && revision == other.revision;
+        }
+
+        [[nodiscard]] bool operator!=(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return !(*this == other);
+        }
+    };
+
+    [[nodiscard]] static int selectMmfModelOwner(
+        bool dimer_use_global_gp, bool image_model_eligible, int image_idx)
+    {
+        return !dimer_use_global_gp && image_model_eligible && image_idx >= 0
+                   ? image_idx
+                   : -1;
+    }
 
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
@@ -154,10 +193,10 @@ struct ActiveLearningSession {
     double last_max_chain_energy_variance =
         std::numeric_limits<double>::quiet_NaN();
 
-    /// Per-image chain geometry confirmed by a true-PES certificate row.
-    /// A certificate is valid only for the same image and coincident
-    /// geometry; a different geometry requires its own oracle row.
-    std::vector<Eigen::VectorXd> current_chain_certificate_positions;
+    /// Per-image true-PES evidence at a live chain geometry. Certificates own
+    /// their exact energy and gradient independently of the GP training
+    /// transaction, so model rollback cannot erase convergence evidence.
+    std::vector<IndexedObservation> current_chain_certificates;
 
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
@@ -171,6 +210,7 @@ struct ActiveLearningSession {
         void setGP(std::unique_ptr<gpr::GaussianProcessRegression> next_gp)
         {
             gp_ = std::move(next_gp);
+            ++surrogate_revision_;
             invalidateMaterialization();
         }
 
@@ -187,6 +227,145 @@ struct ActiveLearningSession {
         [[nodiscard]] const gpr::Observation& observations() const
         {
             return observations_;
+        }
+
+        void setInternalCoordinateChart(
+            std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+                chart,
+            double length_scale)
+        {
+            if (!chart || !chart->valid() || !(length_scale > 0.0) ||
+                !std::isfinite(length_scale)) {
+                throw std::invalid_argument(
+                    "image GP requires a valid internal-coordinate chart");
+            }
+            if (hasGeodesicReferencePath()) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
+            if (internal_coordinate_chart_ == chart &&
+                internal_coordinate_length_scale_ == length_scale) {
+                return;
+            }
+            internal_coordinate_chart_ = std::move(chart);
+            internal_coordinate_length_scale_ = length_scale;
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearInternalCoordinateChart()
+        {
+            if (!internal_coordinate_chart_) return;
+            internal_coordinate_chart_.reset();
+            internal_coordinate_length_scale_ =
+                std::numeric_limits<double>::quiet_NaN();
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction().clearManifoldChart();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] const std::shared_ptr<
+            const gpr::geometry::InternalCoordinateChart>&
+        internalCoordinateChart() const noexcept
+        {
+            return internal_coordinate_chart_;
+        }
+
+        [[nodiscard]] double internalCoordinateLengthScale() const noexcept
+        {
+            return internal_coordinate_length_scale_;
+        }
+
+        void setGeodesicReferencePath(gpr::Coord reference_path)
+        {
+            if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+                !reference_path.allFinite()) {
+                throw std::invalid_argument(
+                    "image GP requires a finite geodesic reference path");
+            }
+            if (internal_coordinate_chart_) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
+            if (geodesic_reference_path_.rows() == reference_path.rows() &&
+                geodesic_reference_path_.cols() == reference_path.cols() &&
+                (geodesic_reference_path_.array() ==
+                 reference_path.array())
+                    .all()) {
+                return;
+            }
+            geodesic_reference_path_ = std::move(reference_path);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearGeodesicReferencePath()
+        {
+            if (!hasGeodesicReferencePath()) return;
+            geodesic_reference_path_.resize(0, 0);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] bool hasGeodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_.size() > 0;
+        }
+
+        [[nodiscard]] const gpr::Coord& geodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_;
+        }
+
+        /// Monotonic version of the local conditioning data. It advances
+        /// only when the observations available to this image change, so
+        /// callers can distinguish a genuinely refreshed local model from
+        /// unrelated growth of the global training set.
+        [[nodiscard]] std::uint64_t observationRevision() const noexcept
+        {
+            return observation_revision_;
+        }
+
+        /// Monotonic version of every input that defines this image's GP.
+        /// Local observations, inherited global hyperparameters, and the
+        /// live likelihood-noise floor all affect predictions consumed by
+        /// MMF, even when the local row set itself is unchanged.
+        [[nodiscard]] std::uint64_t surrogateRevision() const noexcept
+        {
+            return surrogate_revision_;
+        }
+
+        std::uint64_t synchronizeSurrogateRevision(
+            const Eigen::VectorXd& theta_global,
+            double likelihood_noise_floor_sigma2) const
+        {
+            if (!surrogate_inputs_initialized_ ||
+                !surrogateInputsMatch(
+                    surrogate_theta_, surrogate_noise_floor_sigma2_,
+                    theta_global, likelihood_noise_floor_sigma2)) {
+                ++surrogate_revision_;
+                surrogate_theta_ = theta_global;
+                surrogate_noise_floor_sigma2_ =
+                    likelihood_noise_floor_sigma2;
+                surrogate_inputs_initialized_ = true;
+            }
+            return surrogate_revision_;
         }
 
         /// Rows of the global ~training_obs~ currently selected into
@@ -246,16 +425,19 @@ struct ActiveLearningSession {
                 direct_indices_.push_back(global_row_index);
             }
             ++direct_observation_count_;
-            invalidateMaterialization();
+            recordObservationMutation();
         }
 
         /// A global training row was removed: drop references to it and
         /// shift every index above it down by one, in the same order the
-        /// removals happened. The materialized local factor is stale
-        /// afterwards regardless of membership, so it is invalidated.
+        /// removals happened. Removing a selected row changes the local
+        /// conditioning data; shifting unrelated global indices does not.
         void compactAfterRowRemoval(int removed_row)
         {
-            if (observations_.R.rows() > 0 &&
+            const bool selected_observation_removed =
+                std::find(selected_indices_.begin(), selected_indices_.end(),
+                          removed_row) != selected_indices_.end();
+            if (selected_observation_removed && observations_.R.rows() > 0 &&
                 selected_indices_.size() ==
                     static_cast<std::size_t>(observations_.R.rows())) {
                 const Eigen::Index D = observations_.R.cols();
@@ -296,7 +478,9 @@ struct ActiveLearningSession {
                 direct_observation_count_ > 0) {
                 --direct_observation_count_;
             }
-            invalidateMaterialization();
+            if (selected_observation_removed) {
+                recordObservationMutation();
+            }
         }
 
         void replaceNeighborhood(gpr::Observation observations,
@@ -304,7 +488,7 @@ struct ActiveLearningSession {
         {
             observations_ = std::move(observations);
             selected_indices_ = std::move(selected_indices);
-            invalidateMaterialization();
+            recordObservationMutation();
         }
 
         [[nodiscard]] bool materializedFor(
@@ -312,39 +496,62 @@ struct ActiveLearningSession {
             double likelihood_noise_floor_sigma2) const
         {
             if (materialized_revision_ != observation_revision_) return false;
-            if (materialized_theta_.size() != theta_global.size()) return false;
-            const bool materialized_floor_enabled =
-                std::isfinite(materialized_noise_floor_sigma2_) &&
-                materialized_noise_floor_sigma2_ > 0.0;
-            const bool requested_floor_enabled =
-                std::isfinite(likelihood_noise_floor_sigma2) &&
-                likelihood_noise_floor_sigma2 > 0.0;
-            if (materialized_floor_enabled != requested_floor_enabled) {
+            if (materialized_geometry_prior_revision_ !=
+                geometry_prior_revision_) {
                 return false;
             }
-            if (materialized_floor_enabled &&
-                materialized_noise_floor_sigma2_ !=
-                    likelihood_noise_floor_sigma2) {
-                return false;
-            }
-            return theta_global.size() == 0 ||
-                   materialized_theta_.isApprox(theta_global);
+            return surrogateInputsMatch(
+                materialized_theta_, materialized_noise_floor_sigma2_,
+                theta_global, likelihood_noise_floor_sigma2);
         }
 
         void recordMaterialized(const Eigen::VectorXd& theta_global,
                                 double likelihood_noise_floor_sigma2)
         {
+            const double effective_noise_sigma2 =
+                gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
+            (void)synchronizeSurrogateRevision(
+                theta_global, effective_noise_sigma2);
             materialized_revision_ = observation_revision_;
+            materialized_geometry_prior_revision_ =
+                geometry_prior_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ =
                 likelihood_noise_floor_sigma2;
         }
 
     private:
-        void invalidateMaterialization()
+        [[nodiscard]] static bool surrogateInputsMatch(
+            const Eigen::VectorXd& lhs_theta, double lhs_noise_floor_sigma2,
+            const Eigen::VectorXd& rhs_theta, double rhs_noise_floor_sigma2)
+        {
+            if (lhs_theta.size() != rhs_theta.size()) return false;
+            if (lhs_theta.size() > 0 && !lhs_theta.isApprox(rhs_theta)) {
+                return false;
+            }
+            const bool lhs_floor_enabled =
+                std::isfinite(lhs_noise_floor_sigma2) &&
+                lhs_noise_floor_sigma2 > 0.0;
+            const bool rhs_floor_enabled =
+                std::isfinite(rhs_noise_floor_sigma2) &&
+                rhs_noise_floor_sigma2 > 0.0;
+            if (lhs_floor_enabled != rhs_floor_enabled) return false;
+            return !lhs_floor_enabled ||
+                   lhs_noise_floor_sigma2 == rhs_noise_floor_sigma2;
+        }
+
+        void recordObservationMutation()
         {
             ++observation_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void invalidateMaterialization()
+        {
             materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
+            materialized_geometry_prior_revision_ =
+                std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
             materialized_noise_floor_sigma2_ =
                 std::numeric_limits<double>::quiet_NaN();
@@ -352,11 +559,24 @@ struct ActiveLearningSession {
 
         gpr::Observation observations_;
         std::unique_ptr<gpr::GaussianProcessRegression> gp_;
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+            internal_coordinate_chart_;
+        double internal_coordinate_length_scale_ =
+            std::numeric_limits<double>::quiet_NaN();
+        gpr::Coord geodesic_reference_path_;
         std::vector<int> selected_indices_;
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
+        mutable std::uint64_t surrogate_revision_ = 0;
+        std::uint64_t geometry_prior_revision_ = 0;
+        mutable bool surrogate_inputs_initialized_ = false;
+        mutable Eigen::VectorXd surrogate_theta_;
+        mutable double surrogate_noise_floor_sigma2_ =
+            std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        std::uint64_t materialized_geometry_prior_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
         double materialized_noise_floor_sigma2_ =
@@ -367,6 +587,67 @@ struct ActiveLearningSession {
     /// present for index alignment but are only used when explicitly
     /// sampled.
     std::vector<ImageModel> image_models;
+
+    [[nodiscard]] std::uint64_t imageModelSurrogateRevision(
+        int image_idx) const
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_models.size())) {
+            return 0;
+        }
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            image_models[image_idx].gp(), likelihoodNoiseFloorSigma2());
+        return image_models[image_idx].synchronizeSurrogateRevision(
+            gp.packInlaHyperparameters(), effective_noise_sigma2);
+    }
+
+    [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
+    {
+        const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            &gp, likelihoodNoiseFloorSigma2());
+        if (!global_surrogate_inputs_initialized_ ||
+            global_surrogate_training_revision_ != training_revision_ ||
+            !surrogateInputsMatch(
+                global_surrogate_theta_, global_surrogate_noise_sigma2_,
+                theta, effective_noise_sigma2)) {
+            ++global_surrogate_revision_;
+            global_surrogate_training_revision_ = training_revision_;
+            global_surrogate_theta_ = theta;
+            global_surrogate_noise_sigma2_ = effective_noise_sigma2;
+            global_surrogate_inputs_initialized_ = true;
+        }
+        return global_surrogate_revision_;
+    }
+
+    [[nodiscard]] SurrogateFingerprint surrogateFingerprint(int owner) const
+    {
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            return SurrogateFingerprint::image(
+                owner, imageModelSurrogateRevision(owner));
+        }
+        return SurrogateFingerprint::global(globalModelSurrogateRevision());
+    }
+
+    [[nodiscard]] int mmfModelOwner(int image_idx,
+                                    bool dimer_use_global_gp) const
+    {
+        const bool image_model_eligible =
+            imageModelEligibleForPrediction(image_idx);
+        if (image_model_eligible &&
+            image_models[image_idx].internalCoordinateChart()) {
+            return image_idx;
+        }
+        return selectMmfModelOwner(
+            dimer_use_global_gp, image_model_eligible, image_idx);
+    }
+
+    [[nodiscard]] SurrogateFingerprint mmfSurrogateFingerprint(
+        int image_idx, bool dimer_use_global_gp) const
+    {
+        return surrogateFingerprint(
+            mmfModelOwner(image_idx, dimer_use_global_gp));
+    }
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i's geometric neighbourhood has this
@@ -473,63 +754,17 @@ struct ActiveLearningSession {
         markActiveModel(-1);
     }
 
-    /// Bayesian admission gate. A candidate row is informative when
-    /// the current posterior is either uncertain at its position
-    /// (predictive energy variance above the likelihood noise floor
-    /// sigma_n^2) or surprised by its energy (squared residual beyond
-    /// one predictive standard deviation, variance plus noise). A row
-    /// failing both tests is data the model already predicts within
-    /// noise: it carries under half a bit of information, drives the
-    /// covariance toward singularity (near-duplicate rows against a
-    /// tiny noise floor), and a near-singular covariance makes the
-    /// SCG refit objective non-finite so the hyperparameters freeze.
-    /// Both comparison scales come from the model itself; every
-    /// probe failure admits the row (fail-open).
-    [[nodiscard]] bool rowInformative(const Eigen::VectorXd& positions,
-                                      double energy)
-    {
-        if (!initialised) return true;
-        if (training_obs.R.rows() == 0) return true;
-        // The global gp only holds a usable predictive model after the
-        // first refit or covariance refresh; the active-owner marker
-        // alone does not imply materialized training state, and a
-        // variance probe through a data-less gp reads empty internal
-        // matrices. Admit unconditionally until a model exists.
-        if (!gp_model_ready_) return true;
-        const double sigma2 = gp.getSigma2();
-        if (!std::isfinite(sigma2) || !(sigma2 > 0.0)) return true;
-        gpr::Observation mean_probe;
-        mean_probe.R.resize(1, positions.size());
-        mean_probe.R.row(0) = positions.transpose();
-        gpr::Observation var_probe = mean_probe;
-        {
-            auto model = acquireGlobalModel();
-            model.gp().calculateEnergyVarianceDispatched(var_probe);
-            model.gp().calculatePotentialDispatched(mean_probe);
-        }
-        const double variance =
-            var_probe.E.size() > 0
-                ? var_probe.E(0, 0)
-                : std::numeric_limits<double>::quiet_NaN();
-        const double mean = mean_probe.E.size() > 0
-                                ? mean_probe.E(0, 0)
-                                : std::numeric_limits<double>::quiet_NaN();
-        if (!std::isfinite(variance) || !std::isfinite(mean)) return true;
-        if (variance > sigma2) return true;
-        const double residual = energy - mean;
-        return residual * residual > std::max(variance, 0.0) + sigma2;
-    }
-
     /// Append one observation row to ~training_obs~. Mirrors the
     /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
     /// so the controller can use it directly without leaking that
-    /// helper. Rows failing the ~rowInformative~ gate are dropped.
+    /// helper. Every distinct oracle acquisition is a joint energy-and-force
+    /// observation and is retained in full.
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
         if (detail::hasPosition(training_obs, positions)) return;
-        if (!rowInformative(positions, energy)) return;
         detail::appendObservationRow(training_obs, positions, energy, gradient);
+        recordTrainingMutation();
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
@@ -540,23 +775,16 @@ struct ActiveLearningSession {
     /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
     /// just degenerates to a global-only append, matching the
     /// single-argument overload.
-    /// ~certificate_row~: the row confirms a chain position for the
-    /// convergence certificate (image_observed_current is derived from
-    /// training_obs membership), so it is admitted regardless of its
-    /// information content; at most one such row exists per distinct
-    /// geometry (position dedup above), so the conditioning exposure
-    /// is bounded by the image count.
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
-                           double energy, const Eigen::VectorXd& gradient,
-                           bool certificate_row = false)
+                           double energy, const Eigen::VectorXd& gradient)
     {
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
         if (global_row_index < 0) {
-            if (!certificate_row && !rowInformative(positions, energy)) return;
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+            recordTrainingMutation();
         }
         if (image_idx >= 0 &&
             image_idx < static_cast<int>(image_models.size())) {
@@ -573,10 +801,10 @@ struct ActiveLearningSession {
                                        double energy,
                                        const Eigen::VectorXd& gradient)
     {
-        appendObservation(image_idx, positions, energy, gradient,
-                          /*certificate_row=*/true);
+        appendObservation(image_idx, positions, energy, gradient);
         if (detail::hasPosition(training_obs, positions)) {
-            recordCurrentChainCertificate(image_idx, positions);
+            recordCurrentChainCertificate(image_idx, positions, energy,
+                                          gradient);
         }
     }
 
@@ -585,21 +813,77 @@ struct ActiveLearningSession {
     {
         if (image_idx < 0) return;
         const auto slot = static_cast<std::size_t>(image_idx);
-        if (current_chain_certificate_positions.size() <= slot) {
-            current_chain_certificate_positions.resize(slot + 1);
+        if (current_chain_certificates.size() <= slot) {
+            current_chain_certificates.resize(slot + 1);
         }
-        current_chain_certificate_positions[slot] = positions;
+        auto& certificate = current_chain_certificates[slot];
+        if (certificate.image_index == image_idx &&
+            detail::positionsCoincide(certificate.positions, positions)) {
+            return;
+        }
+        certificate = IndexedObservation{};
+        certificate.image_index = image_idx;
+        certificate.positions = positions;
+        certificate.certificate_row = true;
+    }
+
+    void recordCurrentChainCertificate(int image_idx,
+                                       const Eigen::VectorXd& positions,
+                                       double energy,
+                                       const Eigen::VectorXd& gradient)
+    {
+        recordCurrentChainCertificate(image_idx, positions);
+        if (image_idx < 0 || !std::isfinite(energy) ||
+            gradient.size() != positions.size() || !gradient.allFinite()) {
+            return;
+        }
+        auto& certificate = current_chain_certificates[static_cast<std::size_t>(
+            image_idx)];
+        certificate.energy = energy;
+        certificate.gradient = gradient;
+    }
+
+    [[nodiscard]] bool currentChainCertificateMatchesGeometry(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (image_idx < 0) return false;
+        const auto slot = static_cast<std::size_t>(image_idx);
+        if (slot >= current_chain_certificates.size()) return false;
+        const auto& certificate = current_chain_certificates[slot];
+        return certificate.image_index == image_idx &&
+               detail::positionsCoincide(certificate.positions, positions);
+    }
+
+    [[nodiscard]] std::optional<IndexedObservation> currentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (!currentChainCertificateMatchesGeometry(image_idx, positions)) {
+            return std::nullopt;
+        }
+        const auto& certificate = current_chain_certificates[
+            static_cast<std::size_t>(image_idx)];
+        if (std::isfinite(certificate.energy) &&
+            certificate.gradient.size() == positions.size() &&
+            certificate.gradient.allFinite()) {
+            return certificate;
+        }
+        const int row = detail::findPositionIndex(training_obs, positions);
+        if (row < 0 || row >= training_obs.E.rows() ||
+            row >= training_obs.G.rows() || training_obs.E.cols() <= 0 ||
+            training_obs.G.cols() != positions.size() ||
+            !std::isfinite(training_obs.E(row, 0)) ||
+            !training_obs.G.row(row).allFinite()) {
+            return std::nullopt;
+        }
+        return IndexedObservation{image_idx, positions,
+                                  training_obs.E(row, 0),
+                                  training_obs.G.row(row).transpose(), true};
     }
 
     [[nodiscard]] bool hasCurrentChainCertificate(
         int image_idx, const Eigen::VectorXd& positions) const
     {
-        if (image_idx < 0) return false;
-        const auto slot = static_cast<std::size_t>(image_idx);
-        if (slot >= current_chain_certificate_positions.size()) return false;
-        const auto& certified = current_chain_certificate_positions[slot];
-        if (certified.size() == 0) return false;
-        return detail::positionsCoincide(certified, positions);
+        return currentChainObservation(image_idx, positions).has_value();
     }
 
     /// Rebuild image ~i~'s local training set as the trajectory-aware
@@ -675,20 +959,62 @@ struct ActiveLearningSession {
         model.replaceNeighborhood(std::move(neigh), std::move(kept));
     }
 
+    /// Anchor image ~i~'s local GP to a nonredundant molecular tangent chart.
+    /// The intrinsic scalar length is inherited by matching the fitted global
+    /// GP's tangent force variance. An unavailable global metric clears a
+    /// stale chart and leaves prediction on the ordinary global fallback.
+    bool setImageInternalCoordinateChart(
+        int i,
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) || !chart) {
+            return false;
+        }
+        const std::optional<double> length_scale =
+            gp.inferInternalCoordinateLengthScale(*chart);
+        if (!length_scale) {
+            image_models[i].clearInternalCoordinateChart();
+            return false;
+        }
+        image_models[i].setInternalCoordinateChart(std::move(chart),
+                                                   *length_scale);
+        return true;
+    }
+
+    /// Supply image ~i~'s local GP with the live whole-band geometry used to
+    /// construct its soft geodesic heat covariance. The path amplitude is
+    /// fitted from this image's joint energy-gradient observations at refit.
+    bool setImageGeodesicReferencePath(int i,
+                                       const gpr::Coord& reference_path)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) ||
+            reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+            !reference_path.allFinite()) {
+            return false;
+        }
+        if (atoms_config.positions.cols() > 0 &&
+            reference_path.cols() != atoms_config.positions.cols()) {
+            return false;
+        }
+        setGlobalGeodesicReferencePath(reference_path);
+        image_models[i].setGeodesicReferencePath(reference_path);
+        return true;
+    }
+
     /// Refit image ~i~'s local GP on its current training data, with
     /// theta inherited from the global ~gp~ (no per-image SCG: the
     /// local data is too sparse to give a meaningful hyperparameter
     /// fit, and the shared theta makes the local + global predictions
-    /// consistent at the per-image data boundary). No-op if the local
-    /// training set is empty.
-    void refitImageGP(int i)
+    /// consistent at the per-image data boundary). Returns false when no
+    /// valid local posterior can be materialized.
+    bool refitImageGP(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
-        if (!local_gp) return;
+        if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
-        if (local_obs.R.rows() == 0) return;
+        if (local_obs.R.rows() == 0) return false;
         // No per-image SCG. The local set is a geometric
         // neighbourhood of an image that may have been oracled many
         // times at nearly the same geometry, so it carries
@@ -702,17 +1028,37 @@ struct ActiveLearningSession {
         // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        parkActiveModelBeforeSwitch(i);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
+        local_gp->synchronizeOutputTransformFrom(gp);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
-        materializeWithNoiseFloor(*local_gp, local_obs, noise_floor_sigma2);
+        if (model.internalCoordinateChart()) {
+            local_gp->setInternalCoordinateChart(
+                model.internalCoordinateChart(),
+                model.internalCoordinateLengthScale());
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
+        } else if (model.hasGeodesicReferencePath()) {
+            (void)local_gp->applyLikelihoodNoiseVarianceFloor(
+                noise_floor_sigma2, local_obs);
+            (void)local_gp->fitGeodesicHeatPrior(
+                model.geodesicReferencePath(), local_obs);
+        } else {
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
+        }
+        local_gp->claimActiveTrainingCholeskyFactor();
+        if (!local_gp->activateMaterializedPosterior()) return false;
         model.recordMaterialized(theta_global, noise_floor_sigma2);
         markActiveModel(i);
+        return true;
     }
 
-    /// Ensure the global ~gp~ owns the singleton. Cheap when already
-    /// active (returns immediately); refactorises the global K when
-    /// switching from a per-image owner. Call before any ~gp.calculate*~
-    /// or any ~gp~ predict that needs the cached factor.
+    /// Ensure the global ~gp~ owns the singleton. Cheap when already active
+    /// with a usable posterior; refactorises the global K when the recorded
+    /// owner has lost the process-wide factor or when switching from a
+    /// per-image owner. Call before any ~gp.calculate*~ or any ~gp~ predict
+    /// that needs the cached factor.
     void ensureSingletonForGlobal()
     {
         if (training_obs.R.rows() == 0) return;
@@ -720,6 +1066,18 @@ struct ActiveLearningSession {
         if (activeModelIs(-1)) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
+            if (!gp.activateMaterializedPosterior()) {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          noise_floor_sigma2);
+            }
+            markActiveModel(-1);
+            return;
+        }
+        parkActiveModelBeforeSwitch(-1);
+        if (!gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                  training_obs) &&
+            gp.activateMaterializedPosterior()) {
+            markActiveModel(-1);
             return;
         }
         materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
@@ -730,27 +1088,40 @@ struct ActiveLearningSession {
     /// demand. Cheap when already active; otherwise re-syncs theta
     /// from the global and refactorises the per-image K. Call before
     /// any ~image_models[i].gp()->calculate*~ predict.
-    void ensureSingletonForImage(int i)
+    [[nodiscard]] bool ensureSingletonForImage(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
         ImageModel& model = image_models[i];
         gpr::GaussianProcessRegression* local_gp = model.gp();
-        if (!local_gp) return;
+        if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
-        if (local_obs.R.rows() == 0) return;
+        if (local_obs.R.rows() == 0) return false;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (model.materializedFor(theta_global, noise_floor_sigma2)) {
-            if (activeModelIs(i)) return;
-            if (local_gp->hasReusableHssvdPosterior()) {
+            if (activeModelIs(i)) {
+                if (!local_gp->activateMaterializedPosterior()) {
+                    local_gp->updateModelWithFullData(local_obs);
+                    local_gp->claimActiveTrainingCholeskyFactor();
+                    if (!local_gp->activateMaterializedPosterior()) {
+                        return false;
+                    }
+                    markActiveModel(i);
+                }
+                return true;
+            }
+            parkActiveModelBeforeSwitch(i);
+            if (local_gp->activateMaterializedPosterior()) {
                 markActiveModel(i);
-                return;
+                return true;
             }
             local_gp->updateModelWithFullData(local_obs);
+            local_gp->claimActiveTrainingCholeskyFactor();
+            if (!local_gp->activateMaterializedPosterior()) return false;
             markActiveModel(i);
-            return;
+            return true;
         }
-        refitImageGP(i);
+        return refitImageGP(i);
     }
 
     void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
@@ -784,7 +1155,13 @@ struct ActiveLearningSession {
                 observations_ = &session_->training_obs;
                 return;
             }
-            session_->ensureSingletonForImage(owner_);
+            if (!session_->ensureSingletonForImage(owner_)) {
+                owner_ = -1;
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
             ImageModel& model = session_->image_models[owner_];
             gp_ = model.gp();
             observations_ = &model.observations();
@@ -896,17 +1273,16 @@ struct ActiveLearningSession {
         }
     }
 
-    /// Per-image scalar energy variance probe with global fallback. Same
-    /// fallback rule as ~predictAtImage~; lives separately because variance
-    /// acquisition uses its own dispatcher.
-    void varianceAtImage(int i, gpr::Observation& probe)
+    /// Per-image joint energy-and-gradient variance with global fallback.
+    /// The returned Observation carries every channel used by acquisition.
+    void observationVarianceAtImage(int i, gpr::Observation& probe)
     {
         if (imageModelEligibleForPrediction(i)) {
             auto model = acquireImageModel(i);
-            model.gp().calculateEnergyVarianceDispatched(probe);
+            model.gp().calculateVarianceDispatched(probe);
         } else {
             auto model = acquireGlobalModel();
-            model.gp().calculateEnergyVarianceDispatched(probe);
+            model.gp().calculateVarianceDispatched(probe);
         }
     }
 
@@ -917,6 +1293,16 @@ struct ActiveLearningSession {
         for (auto& model: image_models) {
             model.compactAfterRowRemoval(removed_row);
         }
+    }
+
+    /// Record rows removed directly from ~training_obs~ by the NEB pruning
+    /// policy and compact every per-image index view in the same order.
+    void recordPrunedTrainingRows(const std::vector<int>& removed_rows)
+    {
+        for (const int removed_row: removed_rows) {
+            compactAfterRowRemoval(removed_row);
+        }
+        if (!removed_rows.empty()) recordTrainingMutation();
     }
 
     /// Remove speculative suffix rows from the global training buffer
@@ -933,6 +1319,7 @@ struct ActiveLearningSession {
         training_obs.E.conservativeResize(row_count, training_obs.E.cols());
         training_obs.G.conservativeResize(row_count, training_obs.G.cols());
         gp_model_ready_ = false;
+        recordTrainingMutation();
         markActiveModel(-1);
         return true;
     }
@@ -943,8 +1330,7 @@ struct ActiveLearningSession {
         for (const auto& observation: observations) {
             appendObservation(
                 observation.image_index, observation.positions,
-                observation.energy, observation.gradient,
-                observation.certificate_row);
+                observation.energy, observation.gradient);
         }
         if (!observations.empty()) refreshCovarianceCache();
     }
@@ -969,6 +1355,8 @@ struct ActiveLearningSession {
     void refitGP(bool reinit_seeds)
     {
         if (!initialised) initialise();
+        parkActiveModelBeforeSwitch(-1);
+        gp.clearGeodesicHeatPrior();
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
@@ -977,8 +1365,33 @@ struct ActiveLearningSession {
         gp.optimize(training_obs);
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
+        if (global_geodesic_reference_path_.size() > 0) {
+            (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
+                                          training_obs);
+        }
         gp_model_ready_ = true;
+        fitted_training_revision_ = training_revision_;
         markActiveModel(-1);
+    }
+
+    /// A covariance refresh can condition the current theta on new rows, but
+    /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
+    /// the two states distinct for phases that append data between outer-loop
+    /// refits.
+    [[nodiscard]] bool hyperparametersNeedRefit() const noexcept
+    {
+        return training_obs.R.rows() > 0 &&
+               (!gp_model_ready_ ||
+                fitted_training_revision_ != training_revision_);
+    }
+
+    /// Warm-refit only when the training set changed since the fitted theta.
+    /// Returns true when a refit was performed.
+    bool refitGPIfTrainingChanged(bool reinit_seeds)
+    {
+        if (!hyperparametersNeedRefit()) return false;
+        refitGP(reinit_seeds);
+        return true;
     }
 
     /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
@@ -999,9 +1412,30 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL) cannot keep theta frozen
+        // across long stretches the way HS-SVD LOO can, but a full SCG on every
+        // single fixed-theta refresh burns the wall budget (Baker05: 99 SCGs
+        // -> 1776 s GP host / 1800 s wall without CI activation). Refit on a
+        // training-revision cadence instead: first growth after a fit, then
+        // every kClassicRefitTrainingRevisions appends.
+        if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
+            hyperparametersNeedRefit()) {
+            const bool never_fitted =
+                fitted_training_revision_ ==
+                std::numeric_limits<std::uint64_t>::max();
+            const std::uint64_t growth =
+                never_fitted
+                    ? kClassicRefitTrainingRevisions
+                    : (training_revision_ - fitted_training_revision_);
+            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
+        }
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
+        parkActiveModelBeforeSwitch(-1);
         materializeWithNoiseFloor(gp, training_obs,
                                   likelihoodNoiseFloorSigma2());
         gp_model_ready_ = true;
@@ -1009,8 +1443,44 @@ struct ActiveLearningSession {
     }
 
 private:
+    // Full SCG every this many training-set appends under classic profiles.
+    // Cadence 1 refit-on-every-growth burned 99% of Baker wall under thrash
+    // (01: 311 SCGs / 799 s GP host while acquisition was idle-rejected).
+    // Force-residual remeasure + off-path growth skip stop the thrash; cadence 5
+    // keeps NLML fresh without per-append SCG. Soft residual (F~0.051) is
+    // addressed by residual remeasure, not by cadence-1.
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
+    std::uint64_t training_revision_ = 0;
+    std::uint64_t fitted_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    mutable std::uint64_t global_surrogate_revision_ = 0;
+    mutable std::uint64_t global_surrogate_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    mutable bool global_surrogate_inputs_initialized_ = false;
+    mutable Eigen::VectorXd global_surrogate_theta_;
+    mutable double global_surrogate_noise_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    gpr::Coord global_geodesic_reference_path_;
+
+    void setGlobalGeodesicReferencePath(const gpr::Coord& reference_path)
+    {
+        if (global_geodesic_reference_path_.rows() == reference_path.rows() &&
+            global_geodesic_reference_path_.cols() == reference_path.cols() &&
+            (global_geodesic_reference_path_.array() ==
+             reference_path.array())
+                .all()) {
+            return;
+        }
+        global_geodesic_reference_path_ = reference_path;
+    }
+
+    void recordTrainingMutation() noexcept
+    {
+        ++training_revision_;
+    }
 
     static void materializeWithNoiseFloor(
         gpr::GaussianProcessRegression& model,
@@ -1020,6 +1490,38 @@ private:
                                                      observations)) {
             model.updateModelWithFullData(observations);
         }
+    }
+
+    [[nodiscard]] static double effectiveModelNoiseVariance(
+        const gpr::GaussianProcessRegression* model, double floor_sigma2)
+    {
+        const double fitted_sigma2 =
+            model != nullptr ? model->getSigma2()
+                             : std::numeric_limits<double>::quiet_NaN();
+        const bool fitted_valid =
+            std::isfinite(fitted_sigma2) && fitted_sigma2 > 0.0;
+        const bool floor_valid =
+            std::isfinite(floor_sigma2) && floor_sigma2 > 0.0;
+        if (!floor_valid) return fitted_sigma2;
+        if (!fitted_valid) return floor_sigma2;
+        return std::max(fitted_sigma2, floor_sigma2);
+    }
+
+    [[nodiscard]] static bool surrogateInputsMatch(
+        const Eigen::VectorXd& lhs_theta, double lhs_noise_sigma2,
+        const Eigen::VectorXd& rhs_theta, double rhs_noise_sigma2)
+    {
+        if (lhs_theta.size() != rhs_theta.size()) return false;
+        if (lhs_theta.size() > 0 &&
+            !(lhs_theta.array() == rhs_theta.array()).all()) {
+            return false;
+        }
+        const bool lhs_noise_valid =
+            std::isfinite(lhs_noise_sigma2) && lhs_noise_sigma2 > 0.0;
+        const bool rhs_noise_valid =
+            std::isfinite(rhs_noise_sigma2) && rhs_noise_sigma2 > 0.0;
+        if (lhs_noise_valid != rhs_noise_valid) return false;
+        return !lhs_noise_valid || lhs_noise_sigma2 == rhs_noise_sigma2;
     }
 
     [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
@@ -1044,6 +1546,28 @@ private:
     void markActiveModel(int owner) noexcept
     {
         active_model_owner_ = owner;
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            if (image_models[owner].gp()) {
+                image_models[owner].gp()->claimActiveTrainingCholeskyFactor();
+            }
+        } else if (owner < 0) {
+            gp.claimActiveTrainingCholeskyFactor();
+        }
+    }
+
+    void parkActiveModelBeforeSwitch(int next_owner)
+    {
+        if (active_model_owner_ == next_owner) return;
+        if (active_model_owner_ >= 0 &&
+            active_model_owner_ < static_cast<int>(image_models.size())) {
+            if (auto* active_gp = image_models[active_model_owner_].gp()) {
+                (void)active_gp->parkTrainingCholeskyFactor();
+            }
+            return;
+        }
+        if (active_model_owner_ < 0) {
+            (void)gp.parkTrainingCholeskyFactor();
+        }
     }
 };
 

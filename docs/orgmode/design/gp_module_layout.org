@@ -141,6 +141,11 @@ Each .cpp owns one concern. The header
 class shape; out-of-class definitions across the carved .cpps share
 private members through ordinary C++ rules.
 
+The canonical C++ source root is =gpr/=. Tests live under =tests/gpr/=.
+Root-level =ml/=, =neb/=, and dimer/controller copies are not permitted:
+parallel trees bypass the build graph, retain dead APIs, and make source
+searches disagree with the code that is compiled.
+
 * Cross-TU primitives
 
 The two TU-private headers are not part of the public API and live next

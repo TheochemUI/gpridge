@@ -38,6 +38,9 @@ namespace gpr {
 namespace detail {
 
 [[nodiscard]] bool useGpuEigensolverForProcessCount(int process_count) noexcept;
+[[nodiscard]] bool useRankBlockKernelAppend(
+    bool gpu_full_eigensolver_available) noexcept;
+[[nodiscard]] bool gpuFullKernelEigensolverAvailable() noexcept;
 
 }  // namespace detail
 
@@ -140,7 +143,9 @@ public:
     // c) is the descriptor-gradient feature contracted with the descriptor
     // Jacobian column:
     //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
-    // X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    // X = descriptor matrix (M x d); jacobians[i] = (d x C). Every
+    // observation must provide the same positive number C of complete
+    // gradient channels.
     //
     // Gradient-row order:
     //   component_major=false (default): M energy rows, then per config its
@@ -281,7 +286,8 @@ public:
 
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
     // orthonormality shortcut loses the threshold mode in float64 -- see
-    // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
+    // StableBasis1D::solve). y length matches the complete joint design:
+    // M energy rows followed by every gradient row.
     Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
 
     // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d)
@@ -465,6 +471,10 @@ public:
     {
         return usedLapackRrrValueRange();
     }
+    bool usedFastKernelEigensolverForTesting() const noexcept
+    {
+        return fast_kernel_eigensolver_used_;
+    }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
@@ -598,6 +608,7 @@ private:
     Eigen::Index affine_full_dim_ = 0;
     double overall_scale_ = 1.0;
     bool lapack_rrr_value_range_used_ = false;
+    bool fast_kernel_eigensolver_used_ = false;
     double condition_number_ = 0.0;
 };
 

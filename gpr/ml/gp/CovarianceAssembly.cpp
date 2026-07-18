@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <stdexcept>
 #include <unordered_set>
 #include <vector>
 
@@ -134,7 +135,82 @@ namespace {
     return true;
 }
 
+[[nodiscard]] Coord extractJointPositions(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    Eigen::Index dimensions)
+{
+    if (rows.rows() != indices.rows() || dimensions <= 0 ||
+        rows.cols() < dimensions || indices.size() == 0 || indices(0) != 0.0) {
+        throw std::invalid_argument(
+            "composite covariance requires complete joint observation rows");
+    }
+
+    Eigen::Index geometry_count = 0;
+    while (geometry_count < indices.size() &&
+           indices(geometry_count) == 0.0) {
+        ++geometry_count;
+    }
+    if (geometry_count <= 0 ||
+        indices.size() != geometry_count * (dimensions + 1)) {
+        throw std::invalid_argument(
+            "composite covariance requires complete joint observation rows");
+    }
+
+    const Coord positions = rows.topRows(geometry_count).leftCols(dimensions);
+    if (!positions.allFinite()) {
+        throw std::invalid_argument(
+            "composite covariance geometry contains non-finite values");
+    }
+    for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
+        const Eigen::Index offset = channel * geometry_count;
+        if (!(indices.segment(offset, geometry_count).array() ==
+              static_cast<double>(channel))
+                 .all() ||
+            !(rows.block(offset, 0, geometry_count, dimensions).array() ==
+              positions.array())
+                 .all()) {
+            throw std::invalid_argument(
+                "composite covariance rows do not share one joint geometry "
+                "record");
+        }
+    }
+    return positions;
+}
+
 }  // namespace
+
+bool GaussianProcessRegression::assembleCompositeJointCovariance(
+    const EigenMatrix& x, const Eigen::VectorXd& indices,
+    SexpatCF& covariance, EigenMatrix& result) const
+{
+    if (covariance.usesManifoldChart()) {
+        const Coord positions = extractJointPositions(
+            x, indices, covariance.manifoldDimensions());
+        result = covariance.manifoldJointEnergyGradientCovariance(positions);
+        return true;
+    }
+    // The geodesic heat kernel is additive to SExpAt. Its ordinary block
+    // methods assemble K_sexpat + K_geodesic, so they remain the single source
+    // of truth for the complete joint covariance.
+    return false;
+}
+
+bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
+    const EigenMatrix& left, const EigenMatrix& right,
+    const Eigen::VectorXd& left_indices,
+    const Eigen::VectorXd& right_indices, SexpatCF& covariance,
+    EigenMatrix& result) const
+{
+    if (!covariance.usesManifoldChart()) return false;
+    const Eigen::Index dimensions = covariance.manifoldDimensions();
+    const Coord left_positions =
+        extractJointPositions(left, left_indices, dimensions);
+    const Coord right_positions =
+        extractJointPositions(right, right_indices, dimensions);
+    result = covariance.manifoldJointEnergyGradientCrossCovariance(
+        left_positions, right_positions);
+    return true;
+}
 
 bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,

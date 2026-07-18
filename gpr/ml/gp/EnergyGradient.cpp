@@ -831,26 +831,12 @@ void GaussianProcessRegression::
             }
         }
     }
-    // Per-geometry block-LOO (leave out a geometry's energy AND all its
-    // gradient rows together) is the correct derivative-GP LOO -- a per-row LOO
-    // is blind to length-scale collapse because same-geometry rows pin the
-    // held-out row, letting ls->0 and blowing up the dimer Hessian ~1/ls^4. It
-    // fixes the wrong-channel holdout 10 and (with the PC prior) 19. But the
-    // block-LOO objective landscape still drives the SCG to a pathological
-    // theta for some ill-conditioned systems (19/24 standalone) and the dense
-    // block inverse is O(n^3); a condition-floor ridge stabilizes the inverse
-    // but not the landscape. OPT-IN (GPR_BLOCK_LOO) pending the
-    // landscape/PC-coupling and speed work; the stable per-row score remains
-    // the default. Needs >=8 blocks (early outers have too few geometries to
-    // calibrate).
-    const bool use_block_loo =
-        std::getenv("GPR_BLOCK_LOO") != nullptr && loo_groups.size() >= 8;
+    // A geometry is one indivisible energy-and-gradient observation. Holding
+    // out individual channels lets the retained channels at the same geometry
+    // reveal the target and makes the score blind to length-scale collapse.
     const double loo_data =
-        use_block_loo
-            ? loo_basis.leaveOneOutNegativeLogPredictiveDensityGrouped(
-                  y_factor, total_sigma2, loo_groups)
-            : loo_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
-                                                                total_sigma2);
+        loo_basis.leaveOneOutNegativeLogPredictiveDensityGrouped(
+            y_factor, total_sigma2, loo_groups);
     if (!std::isfinite(loo_data)) {
         fail();
         return;
@@ -888,13 +874,9 @@ void GaussianProcessRegression::
         dK = 0.5 * (dK + dK.transpose().eval());
 
         const double derivative =
-            use_block_loo
-                ? loo_basis
-                      .leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
-                          y_factor, total_sigma2, dK, loo_groups)
-                : loo_basis
-                      .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
-                          y_factor, total_sigma2, dK);
+            loo_basis
+                .leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+                    y_factor, total_sigma2, dK, loo_groups);
         if (!std::isfinite(derivative)) {
             fail();
             return;

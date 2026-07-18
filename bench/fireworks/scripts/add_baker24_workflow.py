@@ -26,21 +26,26 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pass", dest="pass_id", required=True, type=validate_run_id)
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--nimages", type=int, default=18)
+    ap.add_argument("--nimages", type=int, default=8)
     ap.add_argument("--np", type=int, default=1)
     ap.add_argument("--wall-seconds", type=int, default=3600)
     ap.add_argument("--labels", nargs="+")
+    ap.add_argument("--metatomic-rotations", type=int, default=1)
     ap.add_argument(
         "--metatomic-so3-policy",
         choices=METATOMIC_SO3_POLICIES,
-        default="adaptive",
+        default="raw",
     )
+    ap.add_argument("--metatomic-uncertainty", type=float, default=1.0)
+    ap.add_argument("--metatomic-deterministic", type=parse_bool, default=True)
     ap.add_argument("--acquisition", choices=BAKER_ACQUISITIONS, default="tpe")
+    ap.add_argument("--rho-trust", type=parse_bool, default=True)
     ap.add_argument(
         "--oie-fixed-point-measured-step", type=parse_bool, default=True
     )
-    ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=True)
-    ap.add_argument("--oie-hook-reparam", type=parse_bool, default=True)
+    ap.add_argument("--oie-fixed-point-reparam", type=parse_bool, default=False)
+    ap.add_argument("--oie-hook-reparam", type=parse_bool, default=False)
+    ap.add_argument("--mmf-perturb", type=float, default=0.05)
     ap.add_argument("--launchpad", type=Path, default=None)
     args = ap.parse_args()
 
@@ -62,17 +67,25 @@ def main() -> int:
         np=args.np,
         wall_seconds=args.wall_seconds,
         labels=args.labels,
+        metatomic_rotations=args.metatomic_rotations,
         metatomic_so3_policy=args.metatomic_so3_policy,
+        metatomic_uncertainty=args.metatomic_uncertainty,
+        metatomic_deterministic=args.metatomic_deterministic,
         acquisition=args.acquisition,
+        rho_trust=args.rho_trust,
         fixed_point_measured_step=args.oie_fixed_point_measured_step,
         fixed_point_reparam=args.oie_fixed_point_reparam,
         hook_reparam=args.oie_hook_reparam,
+        mmf_perturb=args.mmf_perturb,
     )
     lp.add_wf(wf)
     print(
         f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} "
-        f"nimages={args.nimages} so3={args.metatomic_so3_policy} "
-        f"acquisition={args.acquisition}"
+        f"nimages={args.nimages} rotations={args.metatomic_rotations} "
+        f"so3={args.metatomic_so3_policy} "
+        f"uncertainty={args.metatomic_uncertainty} "
+        f"deterministic={args.metatomic_deterministic} "
+        f"acquisition={args.acquisition} rho_trust={args.rho_trust}"
     )
     return 0
 

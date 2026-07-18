@@ -191,8 +191,8 @@ struct NonFiniteProbeEnergyHolder {
     }
 };
 
-struct LineSearchEnergyOnlyHolder {
-    int energy_only_calls = 0;
+struct LineSearchObjectiveValueHolder {
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
@@ -214,7 +214,7 @@ struct LineSearchEnergyOnlyHolder {
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -232,24 +232,24 @@ struct LineSearchEnergyOnlyHolder {
 };
 
 struct LineSearchGradientAfterEnergyHolder {
-    int energy_only_calls = 0;
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
     int gradient_after_energy_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
     {
-        return LineSearchEnergyOnlyHolder::objective(w);
+        return LineSearchObjectiveValueHolder::objective(w);
     }
 
     static double gradientValue(const Eigen::VectorXd& w)
     {
-        return LineSearchEnergyOnlyHolder::gradientValue(w);
+        return LineSearchObjectiveValueHolder::gradientValue(w);
     }
 
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -279,7 +279,7 @@ struct LineSearchGradientAfterEnergyHolder {
 };
 
 struct CurvatureSeededLineSearchHolder {
-    int energy_only_calls = 0;
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
     int curvature_calls = 0;
 
@@ -292,7 +292,7 @@ struct CurvatureSeededLineSearchHolder {
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -321,7 +321,7 @@ struct CurvatureSeededLineSearchHolder {
 };
 
 struct StationaryInitialMapHolder {
-    int energy_only_calls = 0;
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
     int curvature_calls = 0;
 
@@ -339,7 +339,7 @@ struct StationaryInitialMapHolder {
     double evaluateEnergy(const Eigen::VectorXd&, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return 1.0;
     }
 
@@ -385,8 +385,8 @@ struct BarrierInteriorMapHolder {
     }
 };
 
-struct FirstTrialAcceptedEnergyOnlyHolder {
-    int energy_only_calls = 0;
+struct FirstTrialAcceptedObjectiveValueHolder {
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
@@ -405,7 +405,7 @@ struct FirstTrialAcceptedEnergyOnlyHolder {
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -423,24 +423,24 @@ struct FirstTrialAcceptedEnergyOnlyHolder {
 };
 
 struct FirstTrialAcceptedGradientAfterEnergyHolder {
-    int energy_only_calls = 0;
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
     int gradient_after_energy_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
     {
-        return FirstTrialAcceptedEnergyOnlyHolder::objective(w);
+        return FirstTrialAcceptedObjectiveValueHolder::objective(w);
     }
 
     static double gradientValue(const Eigen::VectorXd& w)
     {
-        return FirstTrialAcceptedEnergyOnlyHolder::gradientValue(w);
+        return FirstTrialAcceptedObjectiveValueHolder::gradientValue(w);
     }
 
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -470,7 +470,7 @@ struct FirstTrialAcceptedGradientAfterEnergyHolder {
 };
 
 struct NonmonotoneLineSearchHolder {
-    int energy_only_calls = 0;
+    int objective_value_calls = 0;
     int energy_gradient_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
@@ -491,7 +491,7 @@ struct NonmonotoneLineSearchHolder {
     double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
                           const Eigen::VectorXd&, const Eigen::VectorXd&)
     {
-        ++energy_only_calls;
+        ++objective_value_calls;
         return objective(w);
     }
 
@@ -508,7 +508,7 @@ struct NonmonotoneLineSearchHolder {
     }
 };
 
-struct LineSearchNoEnergyOnlyHolder {
+struct LineSearchNoObjectiveValueHolder {
     int energy_gradient_calls = 0;
 
     static double objective(const Eigen::VectorXd& w)
@@ -778,9 +778,9 @@ TEST_F(SCGTest, mapLbfgsSufficientDecreaseUsesMachineScaleAllowance)
         std::numeric_limits<double>::infinity(), reference, linear_term));
 }
 
-TEST_F(SCGTest, mapLbfgsLineSearchUsesEnergyOnlyAfterFirstRejectedTrial)
+TEST_F(SCGTest, mapLbfgsLineSearchUsesObjectiveValueAfterFirstRejectedTrial)
 {
-    LineSearchEnergyOnlyHolder holder;
+    LineSearchObjectiveValueHolder holder;
     Eigen::VectorXd w(1);
     w << 0.0;
     const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
@@ -795,12 +795,13 @@ TEST_F(SCGTest, mapLbfgsLineSearchUsesEnergyOnlyAfterFirstRejectedTrial)
 
     funcmin::MapLBFGS map_lbfgs;
     map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &LineSearchEnergyOnlyHolder::evaluateEnergyAndGradient,
-                       holder, /*current barrier strength*/ 0.0);
+    map_lbfgs.optimize(
+        x, x_ind, y, w,
+        &LineSearchObjectiveValueHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_only_calls, 2);
+    EXPECT_EQ(holder.objective_value_calls, 2);
     EXPECT_EQ(holder.energy_gradient_calls, 3);
     EXPECT_NEAR(w(0), 0.25, 1.0e-12);
 }
@@ -828,7 +829,7 @@ TEST_F(SCGTest, mapLbfgsReusesAcceptedEnergyProbeForGradient)
         /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_only_calls, 3);
+    EXPECT_EQ(holder.objective_value_calls, 3);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
     EXPECT_EQ(holder.gradient_after_energy_calls, 1);
     EXPECT_NEAR(w(0), 0.25, 1.0e-12);
@@ -858,7 +859,7 @@ TEST_F(SCGTest, mapLbfgsSeedsLineSearchFromDirectionalCurvature)
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.curvature_calls, 1);
-    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
     EXPECT_NEAR(w(0), 1.0, 1.0e-12);
 }
@@ -887,7 +888,7 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.curvature_calls, 0);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
 }
@@ -970,7 +971,7 @@ TEST_F(SCGTest, mapLbfgsTreatsPositiveLogBarrierGapAsInterior)
 
 TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
 {
-    FirstTrialAcceptedEnergyOnlyHolder holder;
+    FirstTrialAcceptedObjectiveValueHolder holder;
     Eigen::VectorXd w(1);
     w << 0.0;
     const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
@@ -987,16 +988,17 @@ TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
     map_lbfgs.setAlgorithmSettings(settings);
     map_lbfgs.optimize(
         x, x_ind, y, w,
-        &FirstTrialAcceptedEnergyOnlyHolder::evaluateEnergyAndGradient, holder,
+        &FirstTrialAcceptedObjectiveValueHolder::evaluateEnergyAndGradient,
+        holder,
         /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
 }
 
-TEST_F(SCGTest, mapLbfgsFirstTrialUsesEnergyOnlyWhenGradientHookExists)
+TEST_F(SCGTest, mapLbfgsFirstTrialUsesObjectiveValueWhenGradientHookExists)
 {
     FirstTrialAcceptedGradientAfterEnergyHolder holder;
     Eigen::VectorXd w(1);
@@ -1019,7 +1021,7 @@ TEST_F(SCGTest, mapLbfgsFirstTrialUsesEnergyOnlyWhenGradientHookExists)
         holder, /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_only_calls, 1);
+    EXPECT_EQ(holder.objective_value_calls, 1);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
     EXPECT_EQ(holder.gradient_after_energy_calls, 1);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
@@ -1048,14 +1050,14 @@ TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
                        /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 3);
     EXPECT_NEAR(w(0), 2.0, 1.0e-12);
 }
 
-TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
+TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutObjectiveValue)
 {
-    LineSearchNoEnergyOnlyHolder holder;
+    LineSearchNoObjectiveValueHolder holder;
     Eigen::VectorXd w(1);
     w << 0.0;
     const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
@@ -1070,10 +1072,10 @@ TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
 
     funcmin::MapLBFGS map_lbfgs;
     map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &LineSearchNoEnergyOnlyHolder::evaluateEnergyAndGradient,
-                       holder,
-                       /*current barrier strength*/ 0.0);
+    map_lbfgs.optimize(
+        x, x_ind, y, w,
+        &LineSearchNoObjectiveValueHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 2);

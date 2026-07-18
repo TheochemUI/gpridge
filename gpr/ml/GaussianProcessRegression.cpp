@@ -20,8 +20,11 @@
 
 #include "BayesianModelAveraging.h"
 #include "FactorizedLikelihood.h"
+#include "JointObservation.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
+#include "../covariance_functions/GeodesicCovarianceEvidence.h"
+#include "../covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "gp/Helpers.h"
 #include "gp/LaplacePosteriorTypes.h"
 #include "gpr/Enums.h"
@@ -122,9 +125,12 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& distributed_state = linalg::DistributedState::instance();
-    distributed_state.invalidate_L();
+    if (distributed_state.cached_L_owned_by(this)) {
+        distributed_state.invalidate_L();
+    }
     distributed_state.invalidate_inv();
     training_cholesky_is_distributed_ = false;
+    parked_training_cholesky_.clear();
 #endif
 }
 
@@ -553,6 +559,44 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     laplace_posterior_.reset();
 }
 
+void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
+{
+    model_profile_ = profile;
+    scg_opt_settings.model_profile = profile;
+
+    if (sexpat_cov_func) {
+        sexpat_cov_func->setModelProfile(profile);
+    }
+
+    if (!usesClassicJointEnergyForcePrior(profile)) {
+        // EXTENDED: leave solver, objective, normalization, and prior
+        // knobs under their existing independent controls.
+        return;
+    }
+
+    // Classic joint [E, F] profiles (CHEMGP, GPRD_ZBL): published Sexpat prior
+    // density on raw targets with NLML/SCG. Clear experimental local/geodesic/
+    // RFF/PC overlays. Keep HS-SVD dual factor if the caller enabled it.
+    // Caller retains principled-nugget / ls-prior: forcing both off left the
+    // classic posterior overconfident (Baker05 chain_var~1e-7 while true force
+    // rose 1.3->2.1 under rejected recovery). 01-03 force_pass used NLML;
+    // nugget defaults on in main_neb and is needed on larger Baker cells.
+    setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
+    setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
+    setHssvdLocalActiveSetSize(0);
+    setHssvdLocalPosteriorActiveSetSize(0);
+    setDisableOutputNormalization(true);
+    setRFFFeaturesRequested(0);
+    clearHierarchicalPrior();
+    clearGeodesicHeatPrior();
+
+    // Residual ZBL prior mean stays an independent CLI/config flag: the
+    // frozen gprd_zbl input.dat defaults leave it off; enabling it is a
+    // deliberate residual-mean choice on top of the classic kernel.
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
 // Per-pairtype descriptor spread (see the declaration in
 // GaussianProcessRegression.h for the physical meaning). Shared by
 // setHyperparameters (length-scale seeding) and
@@ -604,8 +648,15 @@ void GaussianProcessRegression::setHyperparameters(
     const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {
-    if (update_sexpat_cf_param || update_const_cf_param ||
-        update_sqrt_prior_param) {
+    detail::requireJointTrainingObservation(
+        all_obs, "GaussianProcessRegression::setHyperparameters",
+        /*allow_empty=*/true);
+    const bool fixed_chart =
+        sexpat_cov_func != nullptr && sexpat_cov_func->usesManifoldChart();
+    const bool update_sexpat = update_sexpat_cf_param && !fixed_chart;
+    const bool update_constant = update_const_cf_param && !fixed_chart;
+    const bool update_sqrt_prior = update_sqrt_prior_param && !fixed_chart;
+    if (update_sexpat || update_constant || update_sqrt_prior) {
         invalidateObjectiveStationarityHessian();
     }
     configureZBLPriorMean(conf_info);
@@ -619,7 +670,8 @@ void GaussianProcessRegression::setHyperparameters(
     // toward 0 eV absolute and inflates the signal-variance seed to
     // mean(y^2) ~ E_abs^2.
     const bool needs_output_statistics = true;
-    const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
+    const bool needs_prior_scale_update =
+        sexpat_cov_func != nullptr && !fixed_chart;
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -674,14 +726,14 @@ void GaussianProcessRegression::setHyperparameters(
         y_scale_ = have_scale ? sigma_E : 1.0;
     }
 
-    if (update_const_cf_param) {
+    if (update_constant) {
         // Energy is mean-centred by the y_mean_ transform, so the GP models a
         // zero-mean residual; the constant-offset kernel contributes nothing.
         const_cov_fun->setConstSigma2(0.0);
     }
 
-    if (update_sexpat_cf_param) {
-        if (update_const_cf_param) {
+    if (update_sexpat) {
+        if (update_constant) {
             // Standardized output -> unit signal variance.
             sexpat_cov_func->setMagnSigma2(1.0);
         }
@@ -899,7 +951,7 @@ void GaussianProcessRegression::setHyperparameters(
         }
     }
 
-    if (update_sqrt_prior_param && std::isfinite(target_variance) &&
+    if (update_sqrt_prior && std::isfinite(target_variance) &&
         target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(target_variance);
@@ -1065,18 +1117,6 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     }
 }
 
-void GaussianProcessRegression::calculateEnergyVarianceDispatched(
-    Observation& image1)
-{
-    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
-        (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
-        hssvd_basis_.rank() > 0) {
-        calculateEnergyVarianceHssvd(image1);
-        return;
-    }
-    calculateVarianceDispatched(image1);
-}
-
 void GaussianProcessRegression::setHierarchicalPrior(
     const Eigen::VectorXd& mu_log, double s2_log)
 {
@@ -1090,6 +1130,25 @@ void GaussianProcessRegression::clearHierarchicalPrior()
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->clearHierarchicalPrior();
     }
+}
+
+void GaussianProcessRegression::synchronizeOutputTransformFrom(
+    const GaussianProcessRegression& source)
+{
+    if (!std::isfinite(source.y_mean_) || !std::isfinite(source.y_scale_) ||
+        !(source.y_scale_ > 0.0)) {
+        throw std::invalid_argument(
+            "GP output transform requires a finite mean and positive scale");
+    }
+    if (y_mean_ == source.y_mean_ && y_scale_ == source.y_scale_ &&
+        y_mean_frozen_ == source.y_mean_frozen_) {
+        return;
+    }
+
+    y_mean_ = source.y_mean_;
+    y_scale_ = source.y_scale_;
+    y_mean_frozen_ = source.y_mean_frozen_;
+    invalidateLikelihoodNoiseDependentState();
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -1114,6 +1173,182 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
         sigma2 = trainingToPhysicalNoiseVariance(noise);
         lik_gaussian->setSigma2(noise);
     }
+}
+
+void GaussianProcessRegression::setInternalCoordinateChart(
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    double length_scale)
+{
+    if (!sexpat_cov_func) {
+        throw std::logic_error(
+            "internal coordinate chart requires an initialized GP");
+    }
+    sexpat_cov_func->setManifoldChart(std::move(chart), length_scale);
+    configureExactCompositeKernel();
+}
+
+void GaussianProcessRegression::configureExactCompositeKernel()
+{
+    if (!base_kernel_execution_config_.has_value()) {
+        base_kernel_execution_config_ = BaseKernelExecutionConfig{
+            use_hssvd_backend_,
+            use_hssvd_objective_contractions_,
+            use_alpha_k_predict_mean_,
+            use_alpha_k_laplace_mean_,
+            use_training_geometry_handle_,
+            rff_features_requested_,
+            uncertainty_mode_,
+        };
+    }
+    use_hssvd_backend_ = false;
+    use_hssvd_objective_contractions_ = false;
+    use_alpha_k_predict_mean_ = false;
+    use_alpha_k_laplace_mean_ = false;
+    use_training_geometry_handle_ = false;
+    rff_features_requested_ = 0;
+    rff_features_ = 0;
+    rff_replaces_exact_ = false;
+    uncertainty_mode_ = UncertaintyMode::MAP;
+    active_training_geom_ = nullptr;
+    clearHssvdBasisState();
+    is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
+void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
+{
+    if (!base_kernel_execution_config_.has_value()) return;
+    const BaseKernelExecutionConfig config = *base_kernel_execution_config_;
+    base_kernel_execution_config_.reset();
+    use_hssvd_backend_ = config.use_hssvd_backend;
+    use_hssvd_objective_contractions_ =
+        config.use_hssvd_objective_contractions;
+    use_alpha_k_predict_mean_ = config.use_alpha_k_predict_mean;
+    use_alpha_k_laplace_mean_ = config.use_alpha_k_laplace_mean;
+    use_training_geometry_handle_ = config.use_training_geometry_handle;
+    rff_features_requested_ = config.rff_features_requested;
+    rff_features_ = 0;
+    rff_replaces_exact_ = false;
+    uncertainty_mode_ = config.uncertainty_mode;
+    active_training_geom_ = nullptr;
+    clearHssvdBasisState();
+    is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
+void GaussianProcessRegression::clearGeodesicHeatPrior()
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->clearGeodesicHeatKernel();
+    }
+    restoreBaseKernelExecutionConfig();
+}
+
+double GaussianProcessRegression::fitGeodesicHeatPrior(
+    const Coord& reference_path, const Observation& training_data)
+{
+    detail::requireJointTrainingObservation(
+        training_data,
+        "GaussianProcessRegression::fitGeodesicHeatPrior");
+    if (!sexpat_cov_func) {
+        throw std::logic_error(
+            "geodesic heat prior requires an initialized GP");
+    }
+    if (sexpat_cov_func->usesManifoldChart()) {
+        throw std::logic_error(
+            "fixed manifold and soft geodesic kernels are mutually exclusive");
+    }
+
+    clearGeodesicHeatPrior();
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix training_rows;
+    Eigen::VectorXd training_indices;
+    Eigen::VectorXd targets;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(
+        training_data.R, training_rows, training_indices);
+    auxiliary.assembleVectorFromEnergyAndGradient(training_data, targets);
+    subtractPriorMeanFromTargets(training_data.R, training_data.E.size(),
+                                 targets);
+    standardizeTargets(targets, training_data.E.size());
+
+    EigenMatrix base_covariance;
+    evaluateTrainingCovarianceMatrix(training_rows, training_indices,
+                                     base_covariance,
+                                     /*serial_per_rank=*/true);
+    const GeodesicHeatEnergyForceKernel unit_geodesic(
+        reference_path, atoms_config, sexpat_cov_func->getLengthScaleRef(),
+        /*covariance_weight=*/1.0);
+    const EigenMatrix unit_geodesic_features =
+        unit_geodesic.jointEnergyGradientFeatures(training_data.R);
+    const double weight =
+        GeodesicCovarianceEvidence::selectWeightFromFeatures(
+            base_covariance, unit_geodesic_features, targets);
+    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+        std::fprintf(stderr,
+                     "[GPR_TRACE_GEODESIC] rows=%lld path=%lld weight=%.17g "
+                     "mean=%.17g scale=%.17g\n",
+                     static_cast<long long>(training_data.R.rows()),
+                     static_cast<long long>(reference_path.rows()), weight,
+                     y_mean_, y_scale_);
+    }
+
+    if (weight > 0.0) {
+        sexpat_cov_func->setGeodesicHeatReferencePath(reference_path, weight);
+        configureExactCompositeKernel();
+    }
+    updateModelWithFullData(training_data);
+    return weight;
+}
+
+std::optional<double>
+GaussianProcessRegression::inferInternalCoordinateLengthScale(
+    const geometry::InternalCoordinateChart& chart) const
+{
+    if (!sexpat_cov_func || !chart.valid() ||
+        sexpat_cov_func->getLengthScaleRef().size() <= 0) {
+        return std::nullopt;
+    }
+    const Eigen::Index dimensions = chart.anchor().size();
+    const Eigen::Index rank = chart.rank();
+    if (dimensions <= 0 || rank <= 0 ||
+        chart.tangentBasis().rows() != dimensions) {
+        return std::nullopt;
+    }
+
+    EigenMatrix positions(1, dimensions);
+    positions.row(0) = chart.anchor().transpose();
+    EigenMatrix observation_rows;
+    Eigen::VectorXd observation_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, observation_rows, observation_indices);
+    EigenMatrix prior;
+    evaluateCovarianceMatrix(observation_rows, observation_rows,
+                             observation_indices, observation_indices, prior,
+                             /*serial_per_rank=*/true);
+    if (prior.rows() != dimensions + 1 ||
+        prior.cols() != dimensions + 1 || !prior.allFinite()) {
+        return std::nullopt;
+    }
+
+    const EigenMatrix force_covariance =
+        prior.block(1, 1, dimensions, dimensions);
+    const EigenMatrix tangent_covariance =
+        chart.tangentBasis().transpose() * force_covariance *
+        chart.tangentBasis();
+    const double tangent_trace = tangent_covariance.trace();
+    const double signal_variance = sexpat_cov_func->getMagnSigma2();
+    if (!(tangent_trace > 0.0) || !std::isfinite(tangent_trace) ||
+        !(signal_variance > 0.0) || !std::isfinite(signal_variance)) {
+        return std::nullopt;
+    }
+    const double length_squared =
+        signal_variance * static_cast<double>(rank) / tangent_trace;
+    if (!(length_squared > 0.0) || !std::isfinite(length_squared)) {
+        return std::nullopt;
+    }
+    return std::sqrt(length_squared);
 }
 
 double GaussianProcessRegression::evaluateEnergyLocalOnly(

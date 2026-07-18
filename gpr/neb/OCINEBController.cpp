@@ -17,6 +17,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
+#include "gpr/neb/oie/AcquisitionPolicy.h"
 
 namespace gpr {
 namespace neb {
@@ -50,33 +51,98 @@ bool isLowerValidSaddleEnergy(double reference_saddle_energy,
                                           reactant_energy, product_energy);
 }
 
+MmfRecoveryPhaseEvidence recordedMmfRecoveryPhaseEvidence(
+    const atmd::AtomicDimer::DimerPhaseRecord& phase, double energy_zero,
+    Eigen::Index expected_dimension)
+{
+    MmfRecoveryPhaseEvidence evidence;
+    if (!phase.oracle_certified || phase.gradient.rows() != 1 ||
+        phase.gradient.cols() != expected_dimension ||
+        !phase.gradient.allFinite() || !std::isfinite(phase.energy) ||
+        !std::isfinite(energy_zero)) {
+        return evidence;
+    }
+    evidence.energy = phase.energy + energy_zero;
+    if (!std::isfinite(evidence.energy)) return evidence;
+    evidence.gradient = phase.gradient.row(0).transpose();
+    evidence.oracle_certified = true;
+    return evidence;
+}
+
+void appendAcceptedMmfRecoveryObservation(ActiveLearningSession& session,
+                                          int image_idx,
+                                          const Image& accepted)
+{
+    if (image_idx < 0 || !accepted.evaluated ||
+        accepted.positions.size() == 0 || accepted.gradient.size() == 0 ||
+        accepted.positions.size() != accepted.gradient.size() ||
+        !accepted.positions.allFinite() || !accepted.gradient.allFinite() ||
+        !std::isfinite(accepted.energy)) {
+        return;
+    }
+    session.appendCurrentChainObservation(
+        image_idx, accepted.positions, accepted.energy, accepted.gradient);
+}
+
 MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     double pre_force, double recovery_force, double recovery_displacement,
     double max_displacement, double acceptance_force_threshold,
     bool keep_force_improving_burst, double reference_saddle_energy,
     double candidate_saddle_energy, double reactant_energy,
-    double product_energy, bool candidate_saddle_certified)
+    double product_energy, bool candidate_saddle_certified,
+    bool candidate_path_mode_certified,
+    bool candidate_measured_descent_certified)
 {
     MmfRecoveryAcceptanceDecision decision;
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force)) {
         return decision;
     }
     decision.finite_input = true;
-    // Recovery handbacks move the chain geometry, so they obey the same EMD
-    // trust ball used for committing dimer observations.
-    decision.has_displacement_trust =
-        std::isfinite(max_displacement) && max_displacement > 0.0;
     decision.force_improves = recovery_force < pre_force;
     decision.threshold_limited = acceptance_force_threshold > 0.0 &&
                                  std::isfinite(acceptance_force_threshold);
     decision.threshold_passed =
         decision.threshold_limited &&
         recovery_force < acceptance_force_threshold;
+    // Recovery handbacks move the chain geometry, so they obey the same EMD
+    // trust ball used for committing dimer observations.
+    decision.has_displacement_trust =
+        std::isfinite(max_displacement) && max_displacement > 0.0;
     if (decision.has_displacement_trust) {
         decision.within_displacement_trust =
             std::isfinite(recovery_displacement) &&
             recovery_displacement <= max_displacement;
-        if (!decision.within_displacement_trust) {
+    }
+    decision.uncertified_energy_descent =
+        !candidate_saddle_certified &&
+        std::isfinite(reference_saddle_energy) &&
+        std::isfinite(candidate_saddle_energy) &&
+        candidate_saddle_energy < reference_saddle_energy;
+    decision.measured_path_continuation =
+        decision.force_improves && candidate_path_mode_certified &&
+        candidate_measured_descent_certified;
+    decision.measured_trust_bounded_progress =
+        decision.force_improves && candidate_measured_descent_certified &&
+        decision.has_displacement_trust &&
+        decision.within_displacement_trust;
+    // A lower-energy nonstationary phase is usable only as local continuation
+    // evidence: its true force improves, the dimer mode remains aligned with
+    // the path tangent, and either the geometry stays in the original EMD
+    // trust ball or every accepted measured descent renews the trust center.
+    // The outer path refreshes before another MMF lease consumes this shoulder.
+    const bool trusted_path_aligned_progress =
+        decision.force_improves && candidate_path_mode_certified &&
+        ((decision.has_displacement_trust &&
+          decision.within_displacement_trust) ||
+         decision.measured_path_continuation);
+    if (decision.uncertified_energy_descent &&
+        !trusted_path_aligned_progress &&
+        !decision.measured_trust_bounded_progress) {
+        return decision;
+    }
+    if (decision.has_displacement_trust) {
+        if (!decision.within_displacement_trust &&
+            !decision.measured_path_continuation) {
             return decision;
         }
         decision.lower_valid_saddle_energy =
@@ -146,14 +212,18 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double candidate_saddle_energy,
                              double reactant_energy,
                              double product_energy,
-                             bool candidate_saddle_certified)
+                             bool candidate_saddle_certified,
+                             bool candidate_path_mode_certified,
+                             bool candidate_measured_descent_certified)
 {
     return classifyMmfRecovery(
                pre_force, recovery_force, recovery_displacement,
                max_displacement, acceptance_force_threshold,
                keep_force_improving_burst, reference_saddle_energy,
                candidate_saddle_energy, reactant_energy, product_energy,
-               candidate_saddle_certified)
+               candidate_saddle_certified,
+               candidate_path_mode_certified,
+               candidate_measured_descent_certified)
         .accepted;
 }
 
@@ -250,20 +320,43 @@ std::string forceOnlyHelpedBelowEndpointDiagnostic(double dimer_final_energy,
 }
 
 std::string trustedRecoveryAdvanceDiagnostic(
-    bool step_budget_termination, int recovery_phase, std::size_t phase_count,
-    double curvature, double recovery_baseline, double recovery_force,
-    double raw_pre_force, double raw_force, double reference_energy,
-    double candidate_energy, double reactant_energy, double product_energy,
-    bool saddle_certified)
+    atmd::DimerRelaxationTerminationReason termination_reason,
+    int recovery_phase, std::size_t phase_count, double curvature,
+    double recovery_baseline, double recovery_force, double raw_pre_force,
+    double raw_force, double reference_energy, double candidate_energy,
+    double reactant_energy, double product_energy, bool saddle_certified)
 {
     const bool lower_valid_energy =
         std::isfinite(reference_energy) && std::isfinite(candidate_energy) &&
         candidate_energy < reference_energy &&
         isTruePesSaddleEnergyCandidate(candidate_energy, reactant_energy,
                                        product_energy);
+    const char* termination = "relaxation handback";
+    switch (termination_reason) {
+        case atmd::DimerRelaxationTerminationReason::ForceConverged:
+            termination = "force-converged termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::MeasuredNonDescent:
+            termination = "true-PES non-descent handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::DegenerateProbe:
+            termination = "degenerate-probe handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::UninformativeRotation:
+            termination = "uninformative-rotation handback";
+            break;
+        case atmd::DimerRelaxationTerminationReason::AlignmentLoss:
+            termination = "alignment termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::PhaseBudget:
+            termination = "step-budget termination";
+            break;
+        case atmd::DimerRelaxationTerminationReason::Unspecified:
+            break;
+    }
     std::ostringstream os;
-    os << (step_budget_termination ? "step-budget" : "alignment")
-       << " termination, advanced CI to trusted negative-curvature phase "
+    os << termination
+       << ", advanced CI to trusted negative-curvature phase "
        << recovery_phase << "/" << phase_count << " (curv = " << curvature
        << ", recovery force " << recovery_baseline << " -> "
        << recovery_force << ", raw force " << raw_pre_force << " -> "
@@ -305,6 +398,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
 {
     int best_phase = -1;
     int best_acceptance_rank = std::numeric_limits<int>::max();
+    int best_certificate_rank = std::numeric_limits<int>::max();
     double best_energy = std::numeric_limits<double>::infinity();
     double best_force = std::numeric_limits<double>::infinity();
     double best_curvature = std::numeric_limits<double>::infinity();
@@ -318,7 +412,8 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             max_displacement, acceptance_force_threshold,
             keep_force_improving_burst, reference_saddle_energy,
             candidate.saddle_energy, reactant_energy, product_energy,
-            candidate.saddle_certified);
+            candidate.saddle_certified, candidate.path_mode_certified,
+            candidate.measured_descent_certified);
         if (stats) {
             ++stats->negative_curvature_candidates;
             if (!decision.finite_input) {
@@ -336,6 +431,9 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
                     ++stats->uncertified_lower_energy_candidates;
                 }
             }
+            if (decision.uncertified_energy_descent) {
+                ++stats->uncertified_energy_descent_candidates;
+            }
             if (decision.has_displacement_trust &&
                 !decision.within_displacement_trust) {
                 ++stats->out_of_trust_candidates;
@@ -344,6 +442,7 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
         const bool directional_out_of_trust =
             allow_directional_out_of_trust_recovery &&
             !decision.accepted && decision.force_improves &&
+            !decision.uncertified_energy_descent &&
             decision.has_displacement_trust &&
             !decision.within_displacement_trust;
         if (stats && directional_out_of_trust) {
@@ -367,27 +466,43 @@ int chooseMmfRecoveryPhase(const std::vector<MmfRecoveryCandidate>& candidates,
             continue;
         }
         if (stats) ++stats->accepted_candidates;
+        const int certificate_rank = candidate.saddle_certified ? 0 : 1;
         const bool candidate_has_energy =
             std::isfinite(candidate.saddle_energy);
         const bool best_has_energy = std::isfinite(best_energy);
         bool prefer_candidate = false;
         if (acceptance_rank != best_acceptance_rank) {
             prefer_candidate = acceptance_rank < best_acceptance_rank;
+        } else if (certificate_rank != best_certificate_rank) {
+            prefer_candidate = certificate_rank < best_certificate_rank;
+        } else if (candidate.saddle_certified) {
+            if (candidate_has_energy != best_has_energy) {
+                prefer_candidate = candidate_has_energy;
+            } else if (candidate_has_energy &&
+                       candidate.saddle_energy != best_energy) {
+                prefer_candidate = candidate.saddle_energy < best_energy;
+            } else if (candidate.recovery_force != best_force) {
+                prefer_candidate = candidate.recovery_force < best_force;
+            } else {
+                prefer_candidate = candidate.curvature < best_curvature;
+            }
+        } else if (candidate.recovery_force != best_force) {
+            prefer_candidate = candidate.recovery_force < best_force;
         } else if (candidate_has_energy != best_has_energy) {
             prefer_candidate = candidate_has_energy;
         } else if (candidate_has_energy &&
                    candidate.saddle_energy != best_energy) {
             prefer_candidate = candidate.saddle_energy < best_energy;
-        } else if (candidate.recovery_force != best_force) {
-            prefer_candidate = candidate.recovery_force < best_force;
         } else {
             prefer_candidate = candidate.curvature < best_curvature;
         }
-        // The force/adaptive gates decide whether a phase is usable. Rank
-        // force-safe handbacks by saddle energy first so a lower valid branch
-        // is preserved; residual and curvature refine same-energy candidates.
+        // Trust gates decide whether a phase is usable. Within one trust tier,
+        // a certified saddle outranks an uncertified shoulder. Certified
+        // saddles retain the lower-energy branch; trajectory shoulders rank by
+        // true residual because their energies are not saddle energies.
         if (prefer_candidate) {
             best_acceptance_rank = acceptance_rank;
+            best_certificate_rank = certificate_rank;
             best_phase = candidate.phase;
             best_energy = candidate.saddle_energy;
             best_force = candidate.recovery_force;
@@ -431,21 +546,88 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
-MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
-    MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
+MmfInformationGate advanceMmfInformationGateOnSurrogateChange(
+    MmfInformationGate gate,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject,
+    bool* refresh_snapshot)
 {
     if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
-    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
-    // One OIE growth past pre-burst snapshot re-opens the lease. Two-step
-    // was reject-tax on 15_hocl but starves 05_cyclopropyl MMF under 120s
-    // with force-first Helped alone. AwaitingSecond opens on any growth.
+    if (gate == MmfInformationGate::AwaitingActionChange) return gate;
+    if (!mmfSurrogateChanged(surrogate_now, surrogate_at_last_reject)) {
+        return gate;
+    }
+    // One subsequent surrogate change reopens the lease. Both
+    // waiting states share this transition so persisted states remain
+    // compatible with the single-growth policy.
     if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
         gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
         return MmfInformationGate::Open;
     }
     return gate;
+}
+
+bool mmfSurrogateChanged(
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_last_reject)
+{
+    return surrogate_now != surrogate_at_last_reject;
+}
+
+bool mmfPosteriorActionChanged(
+    const MmfPosteriorActionFingerprint& action_now,
+    const MmfPosteriorActionFingerprint& action_at_last_reject)
+{
+    if (action_now.surrogate.owner !=
+        action_at_last_reject.surrogate.owner) {
+        return true;
+    }
+    const auto& current = action_now.action;
+    const auto& rejected = action_at_last_reject.action;
+    if (!current.valid || !rejected.valid) return false;
+
+    if (current.termination != rejected.termination ||
+        current.proposal_action != rejected.proposal_action ||
+        current.residual_action != rejected.residual_action ||
+        current.force_norm != rejected.force_norm) {
+        return true;
+    }
+
+    if (std::isfinite(current.curvature) &&
+        std::isfinite(rejected.curvature) &&
+        std::signbit(current.curvature) !=
+            std::signbit(rejected.curvature)) {
+        return true;
+    }
+    if (current.termination ==
+        atmd::DimerSurrogateActionTermination::ForceConverged) {
+        return false;
+    }
+
+    if (current.mode.size() == 0 ||
+        current.mode.size() != rejected.mode.size() ||
+        !current.mode.allFinite() || !rejected.mode.allFinite()) {
+        return false;
+    }
+    const double current_norm = current.mode.norm();
+    const double rejected_norm = rejected.mode.norm();
+    if (!(std::isfinite(current_norm) && current_norm > 0.0 &&
+          std::isfinite(rejected_norm) && rejected_norm > 0.0 &&
+          std::isfinite(current.rotation_tolerance) &&
+          current.rotation_tolerance > 0.0 &&
+          std::isfinite(rejected.rotation_tolerance) &&
+          rejected.rotation_tolerance > 0.0)) {
+        return false;
+    }
+    const double alignment = std::clamp(
+        std::abs(gpr::field::flatDot(current.mode, rejected.mode) /
+                 (current_norm * rejected_norm)),
+        0.0, 1.0);
+    const double angle = std::acos(alignment);
+    const double rotation_tolerance =
+        std::min(current.rotation_tolerance, rejected.rotation_tolerance);
+    return angle > rotation_tolerance;
 }
 
 bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
@@ -471,22 +653,6 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
     // certificate. The decision is invariant to energy zero shifts and
     // positive energy-unit rescaling.
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
-    const auto challenger_probability =
-        [](double mean_i, double var_i, double mean_j, double var_j) -> double {
-        if (!std::isfinite(mean_i) || !std::isfinite(mean_j) ||
-            !std::isfinite(var_i) || !std::isfinite(var_j) || var_i < 0.0 ||
-            var_j < 0.0) {
-            return std::numeric_limits<double>::infinity();
-        }
-        const double var_diff = var_i + var_j;
-        if (!(var_diff > 0.0)) {
-            if (mean_j > mean_i) return 1.0;
-            if (mean_j < mean_i) return 0.0;
-            return 0.5;
-        }
-        const double z = (mean_i - mean_j) / std::sqrt(var_diff);
-        return 0.5 * std::erfc(z / std::sqrt(2.0));
-    };
     const auto posterior_risk = [&](int idx) -> double {
         if (idx <= 0 || idx >= path.numImages() - 1) {
             return std::numeric_limits<double>::infinity();
@@ -501,8 +667,8 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
         for (int j = 1; j < path.numImages() - 1; ++j) {
             if (j == idx) continue;
             const auto& image_j = path.image(j);
-            const double p = challenger_probability(e_i, v_i, image_j.energy,
-                                                    image_j.posterior_variance);
+            const double p = oie::gaussianExceedanceProbability(
+                e_i, v_i, image_j.energy, image_j.posterior_variance);
             if (!std::isfinite(p)) return p;
             risk += p;
         }
@@ -549,7 +715,21 @@ bool forceOnlyHelpedPathCertified(bool helped_angle_certified, double alignment,
     if (a > 1.0 || alignment_cos_tol < 0.0 || alignment_cos_tol > 1.0) {
         return false;
     }
-    return a * a >= alignment_cos_tol;
+    // Cosine gate: |v_min · tau| >= cos_tol (paper 0.85-0.9; surrogate 0.3).
+    // Squared power would require |a| >= sqrt(0.3)≈0.55 at cos_tol=0.3 and
+    // rejected force-only Helped with |a|~0.40 that still tracks the band
+    // (Baker 02 path-cert thrash on a wrong high barrier).
+    return a >= alignment_cos_tol;
+}
+
+bool shouldSearchMmfRecoveryPortfolio(bool dimer_converged,
+                                      bool helped_ran_away,
+                                      bool helped_path_certified,
+                                      bool found_saddle_mode)
+{
+    if (!found_saddle_mode) return false;
+    if (!dimer_converged) return true;
+    return !helped_ran_away && !helped_path_certified;
 }
 
 bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
@@ -618,8 +798,52 @@ bool shouldPureLockAfterMmfReject(MMFStatus status, bool force_improved,
     if (status == MMFStatus::Helped) return false;
     if (trusted_recovery_advanced) return false;
     if (reject_kind == MMFRejectKind::ForceOnlyBelowEndpoint) return false;
+    // Path-certificate rejects restore the band CI without changing residual.
+    // Pure-locking them freezes MMF after a single orthogonal min-mode (Baker
+    // 02: alignment~0 under thr, then pure_lock+rejected_seed for 100 outers).
+    // Keep the rejected-seed geometry guard; do not hard-lock the lease.
+    if (reject_kind == MMFRejectKind::UncertifiedPath) return false;
+    // Recovery portfolio exhausted after true-PES scoring: soft-block + seed
+    // geometry + exhausted_recovery gate; pure-lock freezes re-lease above thr
+    // (Baker 05: 4 uncertified phases → pure_lock forever).
+    if (reject_kind == MMFRejectKind::RecoveryPortfolioExhausted) return false;
     // Pure restore-reject cycles without force progress enter the hard lock.
     return !force_improved;
+}
+
+bool isRecoveryPortfolioExhaustedReject(bool recovery_selection_exhausted,
+                                        int accepted_candidates)
+{
+    return recovery_selection_exhausted && accepted_candidates == 0;
+}
+
+bool isMmfRecoveryPortfolioExhausted(bool found_saddle_mode,
+                                     int selected_phase,
+                                     int accepted_candidates)
+{
+    return !found_saddle_mode ||
+           (selected_phase < 0 && accepted_candidates == 0);
+}
+
+bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
+                                            double reactant_energy,
+                                            double product_energy)
+{
+    return isTruePesSaddleEnergyCandidate(true_energy, reactant_energy,
+                                          product_energy);
+}
+
+bool isTruePesRecoverySaddleCertified(double true_energy,
+                                      double recovery_force,
+                                      double force_tolerance,
+                                      double reactant_energy,
+                                      double product_energy)
+{
+    return std::isfinite(recovery_force) && recovery_force >= 0.0 &&
+           std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+           recovery_force < force_tolerance &&
+           isTruePesRecoverySaddleEnergyCertified(
+               true_energy, reactant_energy, product_energy);
 }
 
 bool isMmfAdaptiveThresholdSeeded(double current_threshold)
@@ -639,6 +863,37 @@ bool shouldLeaseAfterPureRejectProgress(bool pure_reject_lock,
            (improved_under_backoff || improved_since_pure_reject);
 }
 
+bool shouldLeaseAfterExhaustedQuietStall(bool pure_reject_lock,
+                                         bool exhausted_recovery_reject_applies,
+                                         bool oie_quiet_handoff_stalled,
+                                         bool oie_acquisition_quiet,
+                                         bool current_chain_certificate,
+                                         bool current_saddle_stencil_certificate,
+                                         bool ci_posterior_confident,
+                                         bool ci_is_energy_maximum)
+{
+    // Exhausted recovery hard-blocks ordinary certified handoff so a failed
+    // recovery portfolio does not immediately re-fire. Quiet-stall after that
+    // block is a different certificate: OIE has already spent a quiet budget
+    // without residual progress, so MMF is the only remaining action.
+    // pure_reject_lock is optional: RecoveryPortfolioExhausted deliberately
+    // skips pure-lock, and quiet-stall must still re-open the lease.
+    (void)pure_reject_lock;
+    return exhausted_recovery_reject_applies && oie_quiet_handoff_stalled &&
+           oie_acquisition_quiet && current_chain_certificate &&
+           current_saddle_stencil_certificate && ci_posterior_confident &&
+           ci_is_energy_maximum;
+}
+
+bool shouldBlockRejectedSeedReplay(bool rejected_seed_replay,
+                                   bool trap_detected,
+                                   bool improved_since_pure_reject,
+                                   bool exhausted_quiet_stall_lease)
+{
+    return rejected_seed_replay && !trap_detected &&
+           !improved_since_pure_reject && !exhausted_quiet_stall_lease;
+}
+
 PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
 {
     if (!state.force_improving_recovery_active) {
@@ -650,6 +905,17 @@ PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
     state.pure_reject_force = std::numeric_limits<double>::quiet_NaN();
     state.force_improving_recovery_active = false;
     return state;
+}
+
+double resolveMmfSeedDisplacement(double configured_displacement,
+                                  bool force_improving_recovery_active,
+                                  bool trusted_recovery_active)
+{
+    if (!std::isfinite(configured_displacement) ||
+        force_improving_recovery_active || trusted_recovery_active) {
+        return 0.0;
+    }
+    return configured_displacement;
 }
 
 bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
@@ -669,22 +935,60 @@ bool shouldImmediateRereleaseAfterFi(bool force_improving_recovery_active,
 
 bool shouldImmediateRereleaseAfterOciRecovery(
     bool force_improving_recovery_active, bool trusted_recovery_active,
-    double post_force, double current_threshold, double force_tolerance)
+    double post_force, double current_threshold, double force_tolerance,
+    bool current_saddle_stencil_certificate)
 {
+    // A true-PES saddle certificate renews an existing recovery lease by
+    // measured residual descent. The adaptive threshold admits new leases; it
+    // does not revoke a certified local recovery while that recovery is making
+    // progress above the convergence tolerance.
+    if (force_improving_recovery_active && trusted_recovery_active &&
+        current_saddle_stencil_certificate && std::isfinite(post_force) &&
+        std::isfinite(force_tolerance) && force_tolerance > 0.0) {
+        return post_force > force_tolerance;
+    }
     if (!shouldImmediateRereleaseAfterFi(force_improving_recovery_active,
                                          post_force, current_threshold,
                                          force_tolerance)) {
         return false;
     }
     if (!trusted_recovery_active) return true;
-    return isConvergenceScaleForce(post_force, force_tolerance);
+    return current_saddle_stencil_certificate ||
+           isConvergenceScaleForce(post_force, force_tolerance);
+}
+
+bool shouldImmediateRereleaseAfterOciRecovery(
+    const MMFRunResult& burst, double current_threshold,
+    double force_tolerance, bool current_saddle_stencil_certificate)
+{
+    if (burst.requires_outer_path_refresh) return false;
+    // A lower-energy saddle remains an accepted outer-loop observation, but
+    // only measured force progress supports another local MMF step without a
+    // GP refit.
+    return shouldImmediateRereleaseAfterOciRecovery(
+        burst.force_improving_recovery_advanced,
+        burst.trusted_recovery_advanced, burst.newForce, current_threshold,
+        force_tolerance, current_saddle_stencil_certificate ||
+                             burst.recovery_saddle_certified);
+}
+
+bool mmfAttemptConsumedAfterRecovery(bool mmf_attempted,
+                                     bool trusted_recovery_advanced,
+                                     bool requires_outer_path_refresh)
+{
+    return mmf_attempted &&
+           !(trusted_recovery_advanced && requires_outer_path_refresh);
 }
 
 bool shouldPreserveFiRecoveryGateAfterRetry(
     bool force_improving_recovery_active, double pre_force,
-    double current_threshold, double force_tolerance)
+    double current_threshold, double force_tolerance,
+    bool recovery_selection_exhausted)
 {
     if (!force_improving_recovery_active) return false;
+    // An exhausted scored portfolio needs new OIE information before another
+    // local recovery lease can evaluate a different proposal.
+    if (recovery_selection_exhausted) return false;
     if (!isMmfAdaptiveThresholdSeeded(current_threshold)) return false;
     if (!std::isfinite(pre_force) || !(pre_force > 0.0)) return false;
     if (!std::isfinite(force_tolerance) || !(force_tolerance > 0.0)) {
@@ -752,6 +1056,13 @@ bool shouldPromoteCurrentCiHandoffMismatchToTrap(int handoff_outer_iter,
                                     handoff_threshold);
 }
 
+bool shouldRefreshCurrentCiHandoffPrediction(
+    bool pending_request, int pending_ci, bool current_request,
+    int current_ci) noexcept
+{
+    return !current_request || !pending_request || pending_ci != current_ci;
+}
+
 bool isBandInformationExhaustedForMmf(double max_chain_energy_variance,
                                       double likelihood_noise_variance,
                                       double posterior_variance_threshold,
@@ -784,35 +1095,34 @@ bool isOieAcquisitionQuietForMmf(double max_chain_energy_variance,
 bool hasCurrentOciSaddleStencilCertificate(
     const ActiveLearningSession& session, const NEBPath& path, int ci_idx)
 {
-    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
-    const int first = std::max(1, ci_idx - 1);
-    const int last = std::min(path.numImages() - 2, ci_idx + 1);
-    for (int image_idx = first; image_idx <= last; ++image_idx) {
-        if (!session.hasCurrentChainCertificate(
-                image_idx, path.image(image_idx).positions)) {
-            return false;
-        }
-    }
-    return true;
+    return ci_idx > 0 && ci_idx < path.numImages() - 1 &&
+           selectOciHandoffCertificateOracleTargets(ci_idx, path, session)
+               .empty();
+}
+
+bool isOracleTransitionFocalHandoff(
+    int configured_focal_image, int ci_image_idx,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate)
+{
+    return configured_focal_image > 0 &&
+           configured_focal_image == ci_image_idx &&
+           current_chain_certificate && current_saddle_stencil_certificate;
 }
 
 bool isOciMmfHandoffDataReady(
     bool band_acquisition_quiet, bool current_saddle_stencil_certificate,
     bool ci_posterior_confident, bool ci_is_energy_maximum)
 {
-    return band_acquisition_quiet ||
-           (current_saddle_stencil_certificate && ci_posterior_confident &&
-            ci_is_energy_maximum);
-}
-
-bool isForceImprovingRecoveryStalledHandoff(
-    bool force_improving_recovery_active, bool ci_posterior_confident,
-    bool oie_acquisition_quiet, bool oie_quiet_handoff_stalled)
-{
-    return isForceImprovingRecoveryStalledHandoff(
-        force_improving_recovery_active, ci_posterior_confident,
-        /*current_chain_certificate=*/false, oie_acquisition_quiet,
-        oie_quiet_handoff_stalled);
+    // A quiet band certifies the handoff through its measured local
+    // stencil. A posterior-confident energy maximum fires WITHOUT the
+    // stencil pre-condition: a band that keeps taking drift-bounded
+    // steps re-stales the stencil every outer, so demanding it starves
+    // the finisher exactly when the CI grinds just above tolerance; the
+    // burst measures its own seed first thing and the accept path
+    // carries the saddle certificates.
+    return (band_acquisition_quiet && current_saddle_stencil_certificate) ||
+           (ci_posterior_confident && ci_is_energy_maximum);
 }
 
 bool isForceImprovingRecoveryStalledHandoff(
@@ -820,8 +1130,8 @@ bool isForceImprovingRecoveryStalledHandoff(
     bool current_chain_certificate, bool oie_acquisition_quiet,
     bool oie_quiet_handoff_stalled)
 {
-    return force_improving_recovery_active &&
-           (ci_posterior_confident || current_chain_certificate) &&
+    (void)ci_posterior_confident;
+    return force_improving_recovery_active && current_chain_certificate &&
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
@@ -832,8 +1142,9 @@ bool isTrustedRecoveryStalledHandoff(bool trusted_recovery_active,
                                      bool oie_acquisition_quiet,
                                      bool oie_quiet_handoff_stalled)
 {
-    return trusted_recovery_active && ci_is_energy_maximum &&
-           (ci_posterior_confident || current_chain_certificate) &&
+    (void)ci_posterior_confident;
+    return trusted_recovery_active && current_chain_certificate &&
+           ci_is_energy_maximum &&
            oie_acquisition_quiet && oie_quiet_handoff_stalled;
 }
 
@@ -890,6 +1201,224 @@ bool exhaustedRecoveryRejectAppliesToCi(
            reject_climbing_image == climbing_image;
 }
 
+bool shouldRequestCurrentCiOracleForExhaustedRecovery(
+    bool exhausted_recovery_reject_active, long reject_climbing_image,
+    long climbing_image)
+{
+    return exhaustedRecoveryRejectAppliesToCi(
+        exhausted_recovery_reject_active, reject_climbing_image,
+        climbing_image);
+}
+
+bool isRefreshedExhaustedRecoveryHandoff(
+    bool exhausted_recovery_reject_applies,
+    bool current_chain_certificate,
+    bool current_saddle_stencil_certificate, bool rejected_seed_replay,
+    bool rejected_seed_position_matches,
+    bool ci_posterior_confident, bool ci_is_energy_maximum)
+{
+    return exhausted_recovery_reject_applies &&
+           current_chain_certificate &&
+           current_saddle_stencil_certificate && !rejected_seed_replay &&
+           !rejected_seed_position_matches &&
+           ci_posterior_confident && ci_is_energy_maximum;
+}
+
+bool activeMmfRecoveryOwnsClimbingImage(
+    bool force_improving_recovery_active, bool trusted_recovery_active)
+{
+    return force_improving_recovery_active || trusted_recovery_active;
+}
+
+int activeOieRecoveryOwnerImage(int recorded_owner_image,
+                                int current_ci_image,
+                                bool force_improving_recovery_active,
+                                bool trusted_recovery_active)
+{
+    if (!activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active, trusted_recovery_active)) {
+        return -1;
+    }
+    if (recorded_owner_image > 0) return recorded_owner_image;
+    return current_ci_image > 0 ? current_ci_image : -1;
+}
+
+bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
+                             bool trusted_recovery_active)
+{
+    return shouldHoldOieFixedImage(force_improving_recovery_active,
+                                   trusted_recovery_active,
+                                   /*rejected_recovery_seed=*/false);
+}
+
+bool shouldHoldOieFixedImage(bool force_improving_recovery_active,
+                             bool trusted_recovery_active,
+                             bool rejected_recovery_seed)
+{
+    return force_improving_recovery_active ||
+           (trusted_recovery_active && !rejected_recovery_seed);
+}
+
+bool shouldRequestOieRecoveryModelGrowth(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    bool rejected_recovery_seed, MmfInformationGate info_gate)
+{
+    const bool action_uncertifiable =
+        info_gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
+        info_gate == MmfInformationGate::AwaitingSecondTrainingGrowth;
+    return shouldHoldOieFixedImage(force_improving_recovery_active,
+                                   trusted_recovery_active,
+                                   rejected_recovery_seed) &&
+           action_uncertifiable;
+}
+
+bool shouldSuppressMmfRecoveryRetry(
+    bool force_improving_recovery_active, bool trusted_recovery_active,
+    MmfInformationGate info_gate)
+{
+    return activeMmfRecoveryOwnsClimbingImage(
+               force_improving_recovery_active, trusted_recovery_active) &&
+           shouldSuppressMmfUntilTrainingGrows(info_gate);
+}
+
+bool shouldReleaseOieRecoveryForCertifiedHandover(
+    bool active_recovery, int recovery_owner_image, int candidate_image,
+    bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate)
+{
+    return active_recovery && recovery_owner_image > 0 &&
+           candidate_image > 0 && candidate_image != recovery_owner_image &&
+           candidate_posterior_confident && candidate_chain_certificate &&
+           candidate_saddle_stencil_certificate;
+}
+
+bool shouldReleaseOieExhaustedRecoveryForCertifiedHandover(
+    bool exhausted_recovery_reject_active, int rejected_image,
+    int candidate_image, bool candidate_posterior_confident,
+    bool candidate_chain_certificate,
+    bool candidate_saddle_stencil_certificate)
+{
+    return exhausted_recovery_reject_active && rejected_image > 0 &&
+           candidate_image > 0 && candidate_image != rejected_image &&
+           candidate_posterior_confident && candidate_chain_certificate &&
+           candidate_saddle_stencil_certificate;
+}
+
+bool shouldReleaseOieRecoveryForInvalidatedOwner(
+    bool active_recovery, int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool band_force_converged,
+    bool owner_chain_certificate,
+    bool owner_saddle_stencil_certificate,
+    bool owner_posterior_confident, bool owner_is_energy_maximum)
+{
+    const bool owner_identity_matches = recovery_owner_image > 0 &&
+                                        recovery_owner_image == retry_image;
+    const bool owner_certificate = owner_chain_certificate &&
+                                   owner_saddle_stencil_certificate &&
+                                   owner_posterior_confident &&
+                                   owner_is_energy_maximum;
+    return active_recovery && owner_identity_matches &&
+           recovery_model_growth_ready && band_force_converged &&
+           !owner_certificate;
+}
+
+bool shouldAdvanceOieRecoveryInformationGate(bool active_recovery,
+                                             int recovery_owner_image,
+                                             int retry_image)
+{
+    return !active_recovery ||
+           (recovery_owner_image > 0 &&
+            recovery_owner_image == retry_image);
+}
+
+OieFixedImageLease makeOieRecoveryFixedImageLease(
+    int ci_image_idx, bool force_improving_recovery_active,
+    bool trusted_recovery_active, bool rejected_recovery_seed,
+    MmfInformationGate info_gate, bool recovery_retry_blocked)
+{
+    if (ci_image_idx <= 0 ||
+        !shouldHoldOieFixedImage(force_improving_recovery_active,
+                                 trusted_recovery_active,
+                                 rejected_recovery_seed)) {
+        return {};
+    }
+    const bool model_growth_required = shouldRequestOieRecoveryModelGrowth(
+        force_improving_recovery_active, trusted_recovery_active,
+        rejected_recovery_seed, info_gate);
+    const bool allow_replaceable_acquisition =
+        !model_growth_required &&
+        (info_gate == MmfInformationGate::AwaitingActionChange ||
+         recovery_retry_blocked);
+    return {ci_image_idx, model_growth_required, model_growth_required,
+            allow_replaceable_acquisition};
+}
+
+OieFixedImageLease makeOieExhaustedRecoveryFixedImageLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image)
+{
+    if (ci_image_idx <= 0 ||
+        !exhaustedRecoveryRejectAppliesToCi(
+            exhausted_recovery_reject_active, reject_climbing_image,
+            ci_image_idx)) {
+        return {};
+    }
+    return {ci_image_idx,
+            /*retain_climbing_marker=*/true,
+            /*model_growth_required=*/false,
+            /*allow_replaceable_acquisition=*/true};
+}
+
+OieFixedImageLease makeOieExhaustedRecoveryEvidenceLease(
+    int ci_image_idx, bool exhausted_recovery_reject_active,
+    long reject_climbing_image, int candidate_image)
+{
+    OieFixedImageLease lease = makeOieExhaustedRecoveryFixedImageLease(
+        ci_image_idx, exhausted_recovery_reject_active,
+        reject_climbing_image);
+    if (lease.image_index > 0 && candidate_image == lease.image_index) {
+        lease.model_growth_required = true;
+        lease.allow_replaceable_acquisition = false;
+    }
+    return lease;
+}
+
+bool isOieRecoveryOwnerModelGrowthReady(
+    bool model_growth_requested,
+    const MmfSurrogateFingerprint& surrogate_now,
+    const MmfSurrogateFingerprint& surrogate_at_request)
+{
+    return model_growth_requested &&
+           mmfSurrogateChanged(surrogate_now, surrogate_at_request);
+}
+
+bool isOieRecoveryModelGrowthCertified(
+    int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum)
+{
+    return recovery_owner_image > 0 && recovery_owner_image == retry_image &&
+           recovery_model_growth_ready && current_chain_certificate &&
+           current_saddle_stencil_certificate &&
+           recovery_owner_is_energy_maximum;
+}
+
+bool isOieExhaustedRecoveryModelGrowthCertified(
+    int recovery_owner_image, int retry_image,
+    bool recovery_model_growth_ready, bool current_chain_certificate,
+    bool current_saddle_stencil_certificate,
+    bool recovery_owner_is_energy_maximum, bool rejected_seed_replay)
+{
+    return !rejected_seed_replay && isOieRecoveryModelGrowthCertified(
+                                        recovery_owner_image, retry_image,
+                                        recovery_model_growth_ready,
+                                        current_chain_certificate,
+                                        current_saddle_stencil_certificate,
+                                        recovery_owner_is_energy_maximum);
+}
+
 bool shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
     bool trap_surface_updated, bool trusted_recovery_active,
     double trusted_retry_reject_force, double conv_force,
@@ -927,16 +1456,19 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
                       bool ci_is_energy_maximum, bool band_information_exhausted,
                       bool oie_acquisition_quiet,
                       bool oie_acquisition_stalled,
-                      bool force_improving_recovery_active,
+                      bool certified_recovery_stalled_handoff,
                       bool certified_handoff)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    const double force_tolerance = resolveOciForceTolerance(cfg);
-    // Problem not converged on the CI: residual strictly above the configured
-    // force tolerance. Model-noise convergence is resolved by GP-NEB's
-    // effective tolerance before the controller is asked to lease MMF.
+    // Lease floor is the NEB force criterion only. Model-noise-raised
+    // resolveOciForceTolerance governs dimer acceptance / outer NEB
+    // convergence, not whether MMF may still refine a CI whose residual
+    // sits in (conv_tol, noise_rms]. Raising the lease floor with oracle
+    // force/energy noise freezes MMF while the band stays hot (Baker 02:
+    // F_CI~0.135 under thr with handoff_ready, 100+ gate-skips, bar~2.25).
+    const double force_tolerance = mmfLeaseForceTolerance(cfg);
     if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
           convForce > force_tolerance)) {
         return false;
@@ -952,14 +1484,10 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
-    const bool force_recovery_stalled_handoff =
-        isForceImprovingRecoveryStalledHandoff(
-            force_improving_recovery_active, ci_posterior_confident,
-            oie_acquisition_quiet, oie_acquisition_stalled);
     // Exhaustion, recovery-stall, and certified handoff states void the
     // adaptive bar.
     if (band_information_exhausted) return true;
-    if (force_recovery_stalled_handoff) return true;
+    if (certified_recovery_stalled_handoff) return true;
     if (certified_handoff) return true;
     // Confidence lease requires a seeded near-saddle threshold, so
     // wall-scale residuals cannot enter MMF only by posterior confidence.
@@ -977,6 +1505,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce, bool ci_active,
     (void)ci_is_energy_maximum;
     (void)trap_backoff_active;
     (void)oie_acquisition_quiet;
+    (void)oie_acquisition_stalled;
     return false;
 }
 
@@ -1004,6 +1533,16 @@ bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
     return true;
 }
 
+MmfHandoffPolicy resolveMmfHandoffPolicy(MmfHandoffPolicy configured,
+                                         NEBMode mode)
+{
+    if (configured != MmfHandoffPolicy::Auto) return configured;
+    if (mode == NEBMode::GP_OIE || mode == NEBMode::GP_AIE) {
+        return MmfHandoffPolicy::GpBandFallback;
+    }
+    return MmfHandoffPolicy::ClassicalAdaptive;
+}
+
 bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
 {
     return neb_config.use_hssvd_solver ||
@@ -1024,6 +1563,17 @@ double resolveOciForceTolerance(const OCINEBConfig& oci_config)
         }
     }
     return tol;
+}
+
+double mmfLeaseForceTolerance(const OCINEBConfig& oci_config)
+{
+    // Base NEB / OCI force criterion only. Does not follow the live
+    // model-noise provider used by resolveOciForceTolerance.
+    if (std::isfinite(oci_config.force_tolerance) &&
+        oci_config.force_tolerance > 0.0) {
+        return oci_config.force_tolerance;
+    }
+    return resolveOciForceTolerance(oci_config);
 }
 
 class ScopedImageState {
@@ -1124,7 +1674,8 @@ namespace detail {
 /// burst-level convergence tolerance and iteration budget.
 gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           const OCINEBConfig& oci_config,
-                                          gpr::AtomsConfiguration& tmp)
+                                          gpr::AtomsConfiguration& tmp,
+                                          bool use_analytic_hssvd)
 {
     gpr::InputParameters parameters;
     if (neb_config.gp_setup) {
@@ -1159,15 +1710,86 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
-    if (shouldUseHssvdAnalyticDimerCurvature(neb_config)) {
-        parameters.initrot_nogp.value = 1;
-        parameters.num_iter_initrot.value = 0;
+    if (use_analytic_hssvd) {
+        // Analytic HS-SVD curvature replaces the GP rotation phases, but
+        // the burst keeps its accurate-evaluation initial rotations: the
+        // attached band GP's analytic min-mode at the burst seed can point
+        // off the true saddle mode, and a first translation along a wrong
+        // mode lands at high force and hands back every burst identically.
+        // The rotation phase corrects the mode against accurate
+        // evaluations before the first translation commits.
         parameters.num_iter_rot_gp.value = 0;
         parameters.eval_image1.value = 0;
     } else {
         parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
     }
     return parameters;
+}
+
+gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
+                                          const OCINEBConfig& oci_config,
+                                          gpr::AtomsConfiguration& tmp)
+{
+    return buildDimerParameters(
+        neb_config, oci_config, tmp,
+        shouldUseHssvdAnalyticDimerCurvature(neb_config));
+}
+
+MmfPosteriorActionFingerprint probeMmfPosteriorAction(
+    ActiveLearningSession& session, int image_idx, bool dimer_use_global_gp,
+    const Eigen::VectorXd& seed, const Eigen::VectorXd& seed_gradient,
+    const Eigen::VectorXd& initial_mode, const GPNEBConfig& neb_config,
+    const OCINEBConfig& oci_config)
+{
+    MmfPosteriorActionFingerprint result;
+    const int owner = session.mmfModelOwner(image_idx, dimer_use_global_gp);
+    result.surrogate = session.surrogateFingerprint(owner);
+    if (seed.size() == 0 || seed.size() != seed_gradient.size() ||
+        seed.size() != initial_mode.size() || !seed.allFinite() ||
+        !seed_gradient.allFinite() || !initial_mode.allFinite() ||
+        !(initial_mode.norm() > 0.0)) {
+        return result;
+    }
+
+    ActiveLearningSession::ModelLease model =
+        owner >= 0 ? session.acquireImageModel(owner)
+                   : session.acquireGlobalModel();
+    gpr::Observation middle_point;
+    middle_point.R = flatToCoord1xD(seed);
+    middle_point.G = flatToCoord1xD(seed_gradient);
+    gpr::Coord orientation = flatToCoord1xD(initial_mode.normalized());
+
+    gpr::AtomsConfiguration parameter_atoms;
+    const bool use_analytic_hssvd =
+        shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+        model.gp().hasReusableHssvdPosterior();
+    gpr::InputParameters parameters = buildDimerParameters(
+        neb_config, oci_config, parameter_atoms, use_analytic_hssvd);
+    atmd::AtomicDimer dimer;
+    dimer.setProjectRigidModesForConvergence(true);
+    dimer.attachExternalGP(&model.gp());
+    dimer.initialize(parameters, model.observations(), middle_point,
+                     orientation, session.atoms_config);
+    dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    dimer.setAlignmentAbortTol(oci_config.alignment_cos_tol);
+    dimer.setPreserveInitialAlignmentReference(true);
+    atmd::AtomicDimer::VarianceGateConfig variance_gate =
+        dimer.getVarianceGateConfig();
+    variance_gate.accept_tau = oci_config.dimer_variance_tau_abs;
+    variance_gate.accept_tau_relative =
+        resolveDimerVarianceTauRelative(neb_config, oci_config);
+    variance_gate.imspe_soft_threshold =
+        oci_config.dimer_imspe_soft_threshold;
+    variance_gate.imspe_history_size =
+        std::max(1, oci_config.dimer_imspe_history_size);
+    dimer.setVarianceGateConfig(variance_gate);
+
+    result.action =
+        dimer.previewFirstSurrogateAction(middle_point, orientation);
+    result.surrogate = session.surrogateFingerprint(owner);
+    return result;
 }
 
 }  // namespace detail
@@ -1197,8 +1819,16 @@ const char* mmfInformationGateName(detail::MmfInformationGate gate)
             return "awaiting_first_growth";
         case detail::MmfInformationGate::AwaitingSecondTrainingGrowth:
             return "awaiting_second_growth";
+        case detail::MmfInformationGate::AwaitingActionChange:
+            return "awaiting_action_change";
     }
     return "unknown";
+}
+
+const char* mmfSurrogateOwnerName(
+    const detail::MmfSurrogateFingerprint& surrogate)
+{
+    return surrogate.owner >= 0 ? "image" : "global";
 }
 
 }  // namespace
@@ -1246,6 +1876,29 @@ double OCINEBController::forceTolerance() const
     return detail::resolveOciForceTolerance(cfg_);
 }
 
+std::optional<Eigen::VectorXd> OCINEBController::initialModeForPath(
+    const NEBPath& path, int ci_image_idx) const
+{
+    if (ci_image_idx <= 0 || ci_image_idx >= path.numImages() - 1) {
+        return std::nullopt;
+    }
+    Eigen::VectorXd mode;
+    if (cfg_.initial_orient.size() > 0) {
+        mode = cfg_.initial_orient;
+    } else if (has_cached_mode_ && cached_mode_.size() > 0) {
+        mode = cached_mode_;
+    } else {
+        mode = path.tangentAt(ci_image_idx);
+    }
+    const double norm = mode.norm();
+    if (mode.size() != path.image(ci_image_idx).positions.size() ||
+        !mode.allFinite() || !(std::isfinite(norm) && norm >= 1e-8)) {
+        return std::nullopt;
+    }
+    mode /= norm;
+    return mode;
+}
+
 bool OCINEBController::rejectedMmfSeedPositionMatches(
     const Eigen::VectorXd& ci_position,
     const gpr::AtomsConfiguration* atoms_config, long climbingImage) const
@@ -1271,6 +1924,32 @@ bool OCINEBController::rejectedMmfSeedPositionMatches(
     return detail::shouldRetainMmfObservation(
         ci_position, mmf_reject_ci_position_, *atoms_config,
         cfg_.max_burst_displacement);
+}
+
+bool OCINEBController::rejectedMmfSeedReplay(
+    const Eigen::VectorXd& ci_position,
+    detail::MmfSurrogateFingerprint surrogate,
+    long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
+{
+    if (!rejectedMmfSeedPositionMatches(ci_position, atoms_config,
+                                        climbingImage)) {
+        return false;
+    }
+    return !detail::mmfSurrogateChanged(
+        surrogate, mmf_surrogate_at_last_reject_);
+}
+
+bool OCINEBController::rejectedMmfSeedReplay(
+    const Eigen::VectorXd& ci_position,
+    const detail::MmfPosteriorActionFingerprint& action,
+    long climbingImage, const gpr::AtomsConfiguration* atoms_config) const
+{
+    if (!rejectedMmfSeedPositionMatches(ci_position, atoms_config,
+                                        climbingImage)) {
+        return false;
+    }
+    return !detail::mmfPosteriorActionChanged(
+        action, mmf_action_at_last_reject_);
 }
 
 void OCINEBController::saveAdaptiveState(long climbingImage)
@@ -1400,6 +2079,19 @@ void OCINEBController::retireTrustedRetryIfProgressed(double handoff_force)
     trap_surface_updated_ = false;
 }
 
+bool OCINEBController::shouldPrepareMmfHandoff(
+    bool trap_detected, bool band_information_exhausted,
+    bool current_chain_certificate) const
+{
+    const bool trap_retry_ready =
+        trap_detected && (!trap_backoff_active_ || trap_surface_updated_);
+    const bool certified_band_information_exhausted =
+        band_information_exhausted && current_chain_certificate;
+    return cfg_.handoff_policy != MmfHandoffPolicy::GpBandFallback ||
+           mmf_attempted_ || trap_retry_ready ||
+           certified_band_information_exhausted;
+}
+
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool ci_posterior_confident,
@@ -1408,9 +2100,19 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool band_information_exhausted,
                                      bool oie_acquisition_quiet,
                                      bool rejected_seed_replay,
-                                     bool current_chain_certificate) const
+                                     bool current_chain_certificate,
+                                     bool current_saddle_stencil_certificate,
+                                     bool rejected_seed_position_matches)
+    const
 {
-    (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    (void)ntrain_now;  // gate advances from the leased-model fingerprint
+    if (detail::shouldSuppressMmfRecoveryRetry(
+            force_improving_recovery_active_, trusted_recovery_active_,
+            mmf_info_gate_)) {
+        return false;
+    }
+    const bool certified_band_information_exhausted =
+        band_information_exhausted && current_chain_certificate;
     const bool reject_gate_applies_to_ci =
         mmf_reject_climbing_image_ < 0 ||
         climbingImage == mmf_reject_climbing_image_;
@@ -1432,10 +2134,21 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         detail::shouldLeaseAfterPureRejectProgress(
             pure_reject_lock_, improved_under_backoff,
             improved_since_pure_reject);
-    // Rejected-seed replay blocks wall-scale re-fire of the identical geometry.
-    // Residuals inside thr or below pure-reject force can re-lease after OIE.
-    if (rejected_seed_replay && !trap_detected && !improved_under_backoff &&
-        !improved_since_pure_reject) {
+    const bool exhausted_quiet_stall_lease =
+        detail::shouldLeaseAfterExhaustedQuietStall(
+            pure_reject_lock_, exhausted_recovery_reject_applies,
+            oie_quiet_handoff_stalled_, oie_acquisition_quiet,
+            current_chain_certificate, current_saddle_stencil_certificate,
+            ci_posterior_confident, ci_is_energy_maximum);
+    // Rejected-seed replay blocks re-fire of the identical geometry. Under-thr
+    // residual alone is not enough to re-lease the same seed: Baker 02 burned
+    // ~30 Helped path-cert rejects at F_CI~0.135 on one geometry. Progress
+    // below pure_reject_force, or a trap, is the only reopen without a move.
+    const bool rejected_seed_geometry_replay =
+        rejected_seed_replay || rejected_seed_position_matches;
+    if (detail::shouldBlockRejectedSeedReplay(
+            rejected_seed_geometry_replay, trap_detected,
+            improved_since_pure_reject, exhausted_quiet_stall_lease)) {
         return false;
     }
     const bool trusted_retry_progress_pending =
@@ -1463,10 +2176,17 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
             current_threshold_, ci_posterior_confident, ci_is_energy_maximum,
             rejected_seed_replay, current_chain_certificate,
             oie_quiet_handoff_stalled_, oie_acquisition_quiet);
+    const bool refreshed_exhausted_recovery_handoff =
+        detail::isRefreshedExhaustedRecoveryHandoff(
+            exhausted_recovery_reject_applies, current_chain_certificate,
+            current_saddle_stencil_certificate, rejected_seed_replay,
+            rejected_seed_replay || rejected_seed_position_matches,
+            ci_posterior_confident, ci_is_energy_maximum);
     const bool stale_rejected_seed_handoff =
         !exhausted_recovery_reject_applies &&
         !trusted_retry_progress_pending && soft_quiet_blocked_after_reject_ &&
-        !rejected_seed_replay && ci_posterior_confident &&
+        !rejected_seed_replay && current_chain_certificate &&
+        ci_posterior_confident &&
         ci_is_energy_maximum && oie_acquisition_quiet &&
         oie_quiet_handoff_stalled_;
     // A first exact CI row seeds the adaptive scale but does not void it.
@@ -1489,11 +2209,20 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         std::isfinite(convForce) && convForce > 0.0 &&
         std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
         convForce <= current_threshold_;
-    const bool certified_handoff = stale_rejected_seed_handoff ||
-                                   current_chain_certified_handoff ||
-                                   current_chain_under_threshold_handoff ||
-                                   recovery_stalled_handoff ||
-                                   trusted_recovery_progress_handoff;
+    // An unattempted exact true-PES saddle stencil gives MMF every local row
+    // it consumes. Bayes confidence and the energy-maximum certificate bind
+    // that stencil to the active saddle, so the band-scale force bar does not
+    // withhold the local second-order refinement.
+    const bool exact_saddle_stencil_handoff =
+        !mmf_attempted_ && current_saddle_stencil_certificate &&
+        current_chain_certificate && !rejected_seed_replay &&
+        ci_posterior_confident && ci_is_energy_maximum;
+    const bool certified_handoff =
+        stale_rejected_seed_handoff || current_chain_certified_handoff ||
+        current_chain_under_threshold_handoff ||
+        exact_saddle_stencil_handoff ||
+        refreshed_exhausted_recovery_handoff || recovery_stalled_handoff ||
+        trusted_recovery_progress_handoff;
     bool soft_quiet = oie_acquisition_quiet;
     if (soft_quiet && soft_quiet_blocked_after_reject_ &&
         reject_gate_applies_to_ci) {
@@ -1505,39 +2234,60 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     const bool trap_retry_ready = trap_detected &&
                                   (!trap_backoff_active_ ||
                                    trap_surface_updated_);
+    // An exact local stencil proves that MMF has current data, but it does not
+    // prove that the GP band has settled onto the connecting path. GP-assisted
+    // modes retain the first lease while TPE can still improve the band. A
+    // measured trap or likelihood-floor exhaustion transfers ownership
+    // without a system-specific force threshold. Repeated stored CI forces do
+    // not certify a fixed band while TPE can still move other images.
+    if (!shouldPrepareMmfHandoff(trap_detected, band_information_exhausted,
+                                 current_chain_certificate)) {
+        return false;
+    }
     // Pure restore-reject lock is global until residual progress,
-    // recovery-stall handoff, or noise-floor exhaustion. Soft-quiet and
-    // rejected-seed state remain CI-scoped below.
+    // recovery-stall handoff, quiet-stall after exhausted recovery, or
+    // certified noise-floor exhaustion. Soft-quiet and rejected-seed state
+    // remain CI-scoped below.
     // Recovery-stall still leases: force-improving recovery locks at the post
     // force, so quiet-stall is the intended re-entry when OIE stops dropping.
     if (pure_reject_lock_ && !pure_reject_residual_progress &&
-        !band_information_exhausted &&
+        !certified_band_information_exhausted &&
         !recovery_stalled_handoff &&
         !certified_handoff &&
+        !exhausted_quiet_stall_lease &&
         !trap_retry_ready) {
         return false;
     }
     // After a non-Helped burst, soft quiet and confidence reopen under the
-    // adaptive threshold only. Pure-lock residual progress only unblocks the
-    // restore/reject lock; it does not void the near-saddle force gate.
+    // adaptive threshold, after pure-reject residual progress, or via a
+    // certified/exhausted handoff.
     if (soft_quiet_blocked_after_reject_ && reject_gate_applies_to_ci &&
         !improved_under_backoff && !trap_detected &&
-        !band_information_exhausted && !recovery_stalled_handoff &&
-        !certified_handoff) {
+        !certified_band_information_exhausted && !recovery_stalled_handoff &&
+        !certified_handoff && !exhausted_quiet_stall_lease &&
+        !pure_reject_residual_progress) {
         return false;
     }
+    // Pure-lock residual progress voids the adaptive thr when the CI is also
+    // the Bayes peak (confidence required). thr often ratchets below the live
+    // CI residual after recovery backoff (Baker 05: F~1.17, thr~0.77 after
+    // pure-lock at 1.55). Exhausted quiet-stall is a certified handoff: voids
+    // the bar so MMF can fire while residual sits above thr (Baker 03).
     const double trigger_threshold =
         (!baselineSet() && ci_posterior_confident) ? 0.0 : current_threshold_;
-    // Pure-lock residual progress unblocks the lock above; the adaptive
-    // threshold remains the lease bar for non-trap handoffs.
+    const bool pure_reject_residual_handoff =
+        pure_reject_residual_progress && ci_posterior_confident;
+    const bool certified_or_exhausted_stall =
+        certified_handoff || exhausted_quiet_stall_lease ||
+        pure_reject_residual_handoff;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
         trigger_threshold, trap_detected, trap_backoff_active_,
         trap_surface_updated_, mmf_info_gate_, ci_is_energy_maximum,
-        band_information_exhausted, soft_quiet, soft_quiet_stalled,
-        force_improving_recovery_active_ || trusted_recovery_active_,
-        certified_handoff);
+        certified_band_information_exhausted, soft_quiet, soft_quiet_stalled,
+        recovery_stalled_handoff,
+        certified_or_exhausted_stall);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -1545,27 +2295,57 @@ void OCINEBController::recordMmfPosteriorUpdate()
     trap_surface_updated_ = true;
 }
 
-void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
+void OCINEBController::noteMmfRejectSurrogateSnapshot(
+    detail::MmfSurrogateFingerprint surrogate)
 {
-    mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
-    ntrain_at_last_mmf_reject_ = ntrain;
+    detail::MmfPosteriorActionFingerprint action;
+    action.surrogate = surrogate;
+    noteMmfRejectActionSnapshot(std::move(action));
 }
 
-void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
+void OCINEBController::noteMmfRejectActionSnapshot(
+    detail::MmfPosteriorActionFingerprint action)
 {
-    const bool grew_past_reject =
-        ntrain_at_last_mmf_reject_ > 0 &&
-        ntrain_now > ntrain_at_last_mmf_reject_;
+    using Gate = detail::MmfInformationGate;
+    mmf_info_gate_ = action.action.valid ? Gate::AwaitingActionChange
+                                         : Gate::AwaitingFirstTrainingGrowth;
+    mmf_surrogate_at_last_reject_ = action.surrogate;
+    mmf_action_at_last_reject_ = std::move(action);
+}
+
+void OCINEBController::noteMmfSurrogateChange(
+    detail::MmfSurrogateFingerprint surrogate)
+{
+    const bool changed_since_reject = detail::mmfSurrogateChanged(
+        surrogate, mmf_surrogate_at_last_reject_);
     const bool was_waiting =
         mmf_info_gate_ != detail::MmfInformationGate::Open;
-    bool refresh = false;
-    mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
-        mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
-    if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
+    if (was_waiting && changed_since_reject) {
+        mmf_info_gate_ = detail::MmfInformationGate::Open;
+        uncertified_hook_reject_active_ = false;
+        trap_surface_updated_ = true;
+        for (auto& [_, state] : ci_adaptive_state_) {
+            if (state.trap_backoff_active) {
+                state.trap_surface_updated = true;
+            }
+        }
+    }
+}
+
+void OCINEBController::noteMmfActionChange(
+    detail::MmfPosteriorActionFingerprint action)
+{
+    const bool changed_since_reject = detail::mmfPosteriorActionChanged(
+        action, mmf_action_at_last_reject_);
+    const bool was_waiting =
+        mmf_info_gate_ != detail::MmfInformationGate::Open;
+    if (was_waiting && changed_since_reject) {
+        mmf_info_gate_ = detail::MmfInformationGate::Open;
+    }
     if (mmf_info_gate_ == detail::MmfInformationGate::Open) {
         uncertified_hook_reject_active_ = false;
     }
-    if (was_waiting && grew_past_reject &&
+    if (was_waiting && changed_since_reject &&
         mmf_info_gate_ == detail::MmfInformationGate::Open) {
         trap_surface_updated_ = true;
         for (auto& [_, state] : ci_adaptive_state_) {
@@ -1576,9 +2356,118 @@ void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
     }
 }
 
+detail::MmfPosteriorActionFingerprint OCINEBController::previewMmfAction(
+    ActiveLearningSession& session, const NEBPath& path, int ci_image_idx,
+    const GPNEBConfig& neb_config) const
+{
+    detail::MmfPosteriorActionFingerprint result;
+    const int owner =
+        session.mmfModelOwner(ci_image_idx, neb_config.dimer_use_global_gp);
+    result.surrogate = session.surrogateFingerprint(owner);
+    if (!neb_config.gp_setup) return result;
+
+    const std::optional<Eigen::VectorXd> initial_mode =
+        initialModeForPath(path, ci_image_idx);
+    if (!initial_mode) return result;
+    Eigen::VectorXd seed = path.image(ci_image_idx).positions;
+    const double seed_displacement = detail::resolveMmfSeedDisplacement(
+        cfg_.perturb_along_tangent, force_improving_recovery_active_,
+        trusted_recovery_active_);
+    if (seed_displacement != 0.0) {
+        seed += seed_displacement * *initial_mode;
+    }
+
+    Eigen::VectorXd seed_gradient;
+    const int observation_index =
+        detail::findPositionIndex(session.training_obs, seed);
+    if (observation_index >= 0 &&
+        observation_index < session.training_obs.G.rows() &&
+        session.training_obs.G.cols() == seed.size() &&
+        session.training_obs.G.row(observation_index).allFinite()) {
+        seed_gradient =
+            session.training_obs.G.row(observation_index).transpose();
+    } else if (detail::positionsCoincide(
+                   seed, path.image(ci_image_idx).positions) &&
+               path.image(ci_image_idx).gradient.size() == seed.size() &&
+               path.image(ci_image_idx).gradient.allFinite()) {
+        seed_gradient = path.image(ci_image_idx).gradient;
+    } else {
+        ActiveLearningSession::ModelLease model =
+            owner >= 0 ? session.acquireImageModel(owner)
+                       : session.acquireGlobalModel();
+        gpr::Observation predicted;
+        predicted.R = flatToCoord1xD(seed);
+        model.gp().calculatePotentialDispatched(predicted);
+        if (predicted.G.rows() != 1 || predicted.G.cols() != seed.size() ||
+            !predicted.G.allFinite()) {
+            result.surrogate = session.surrogateFingerprint(owner);
+            return result;
+        }
+        seed_gradient = predicted.G.row(0).transpose();
+    }
+
+    return detail::probeMmfPosteriorAction(
+        session, ci_image_idx, neb_config.dimer_use_global_gp, seed,
+        seed_gradient, *initial_mode, neb_config, cfg_);
+}
+
+void OCINEBController::releaseRecoveryOwnerForCertifiedHandover(
+    const Eigen::VectorXd& owner_position, long owner_image)
+{
+    if (!detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_)) {
+        return;
+    }
+    if (force_improving_recovery_active_) {
+        pure_reject_lock_ = false;
+        pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+    }
+    force_improving_recovery_active_ = false;
+    trusted_recovery_active_ = false;
+    recovery_owner_image_ = -1;
+    trusted_retry_reject_force_ =
+        std::numeric_limits<double>::quiet_NaN();
+    trap_surface_updated_ = false;
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
+    exhausted_recovery_reject_active_ = true;
+    noteMmfRejectCiPosition(owner_position, owner_image);
+}
+
+void OCINEBController::releaseExhaustedRecoveryForCertifiedHandover()
+{
+    if (!exhausted_recovery_reject_active_) return;
+    exhausted_recovery_reject_active_ = false;
+    soft_quiet_blocked_after_reject_ = false;
+    pure_reject_lock_ = false;
+    pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+    trap_backoff_active_ = false;
+    trap_surface_updated_ = false;
+    uncertified_hook_reject_active_ = false;
+    oie_quiet_handoff_stalled_ = false;
+    best_oie_quiet_handoff_force_ =
+        std::numeric_limits<double>::quiet_NaN();
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
+    mmf_reject_ci_position_.resize(0);
+    mmf_reject_climbing_image_ = -1;
+}
+
 void OCINEBController::recordUncertifiedMmfHookReject(
-    double convForce, const Eigen::VectorXd& ci_position, std::size_t ntrain,
-    long climbingImage)
+    double convForce, const Eigen::VectorXd& ci_position,
+    detail::MmfSurrogateFingerprint surrogate, long climbingImage)
+{
+    detail::MmfPosteriorActionFingerprint action;
+    action.surrogate = surrogate;
+    recordUncertifiedMmfHookReject(convForce, ci_position, std::move(action),
+                                   climbingImage);
+}
+
+void OCINEBController::recordUncertifiedMmfHookReject(
+    double convForce, const Eigen::VectorXd& ci_position,
+    detail::MmfPosteriorActionFingerprint action, long climbingImage)
 {
     if (baselineSet()) {
         updateThresholdBackoff(convForce);
@@ -1589,7 +2478,8 @@ void OCINEBController::recordUncertifiedMmfHookReject(
     }
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
-    noteMmfRejectTrainingSnapshot(ntrain);
+    recovery_owner_image_ = -1;
+    noteMmfRejectActionSnapshot(std::move(action));
     noteMmfRejectCiPosition(ci_position, climbingImage);
     uncertified_hook_reject_active_ = true;
     // Hook-rejected Helped restores the CI (side saddle / below-endpoint): a
@@ -1609,6 +2499,25 @@ bool OCINEBController::wantsCurrentCiOracle(
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
+    const bool valid_climbing_image =
+        climbingImage > 0 && climbingImage <= numImages;
+    const bool active_recovery_needs_oracle =
+        detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_);
+    const bool exhausted_recovery_needs_oracle =
+        detail::shouldRequestCurrentCiOracleForExhaustedRecovery(
+            exhausted_recovery_reject_active_, mmf_reject_climbing_image_,
+            climbingImage);
+    if (valid_climbing_image &&
+        (active_recovery_needs_oracle || exhausted_recovery_needs_oracle)) {
+        return true;
+    }
+    const bool trap_retry_needs_oracle =
+        detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
+            trap_surface_updated_, trusted_recovery_active_,
+            trusted_retry_reject_force_, convForce, current_threshold_);
+    const bool effective_trap = trap_detected || trap_retry_needs_oracle;
+    if (!shouldPrepareMmfHandoff(effective_trap)) return false;
     // An unseeded confident saddle requests the exact local data needed to
     // decide whether the dimer can consume this geometry. The request builds
     // a certificate; it does not itself lease an MMF burst.
@@ -1620,14 +2529,9 @@ bool OCINEBController::wantsCurrentCiOracle(
                std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
                convForce > force_tolerance;
     }
-    const bool trap_retry_needs_oracle =
-        detail::shouldUseSurfaceUpdatedTrapRetryForCurrentCiOracle(
-            trap_surface_updated_, trusted_recovery_active_,
-            trusted_retry_reject_force_, convForce, current_threshold_);
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
-                         trap_detected || trap_retry_needs_oracle, ntrain_now,
-                         ci_is_energy_maximum);
+                         effective_trap, ntrain_now, ci_is_energy_maximum);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -1651,6 +2555,10 @@ void OCINEBController::updateStability(long climbingImage)
     pure_reject_force_ = hop.pure_reject_force;
     force_improving_recovery_active_ = hop.force_improving_recovery_active;
     trusted_recovery_active_ = hop.trusted_recovery_active;
+    if (!detail::activeMmfRecoveryOwnsClimbingImage(
+            force_improving_recovery_active_, trusted_recovery_active_)) {
+        recovery_owner_image_ = -1;
+    }
 }
 
 void OCINEBController::updateStabilityForOuter(long climbingImage,
@@ -1677,12 +2585,14 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     pure_reject_lock_ = false;
     force_improving_recovery_active_ = false;
     trusted_recovery_active_ = false;
+    recovery_owner_image_ = -1;
     exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
     mmf_info_gate_ = detail::MmfInformationGate::Open;
-    ntrain_at_last_mmf_reject_ = 0;
+    mmf_surrogate_at_last_reject_ = {};
+    mmf_action_at_last_reject_ = {};
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
@@ -1696,12 +2606,13 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     uncertified_hook_reject_active_ = false;
     soft_quiet_blocked_after_reject_ = true;
     force_improving_recovery_active_ = false;
+    recovery_owner_image_ = -1;
     exhausted_recovery_reject_active_ = false;
     oie_quiet_handoff_stalled_ = false;
     best_oie_quiet_handoff_force_ =
         std::numeric_limits<double>::quiet_NaN();
-    // Training snapshot is set by the caller (run / outer hook) via
-    // noteMmfRejectTrainingSnapshot — gate transitions there.
+    // The surrogate snapshot is set by the caller; gate transitions compare
+    // the exact model lease MMF would consume.
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
@@ -1759,29 +2670,26 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double pre_force = path.image(ci_image_idx).gradient.size() > 0
                                  ? path.image(ci_image_idx).gradient.norm()
                                  : 0.0;
+    result.previousForce = pre_force;
 
-    // ---- Build initial mode (cached_mode_ -> path tangent) ----
-    Eigen::VectorXd initialMode;
-    if (cfg_.initial_orient.size() > 0) {
-        initialMode = cfg_.initial_orient;
-    } else if (has_cached_mode_ && cached_mode_.size() > 0) {
-        initialMode = cached_mode_;
-    } else {
-        initialMode = path.tangentAt(ci_image_idx);
-    }
-    const double init_norm = initialMode.norm();
-    if (init_norm < 1e-8) {
+    // ---- Build initial mode (configured -> cached -> path tangent) ----
+    const std::optional<Eigen::VectorXd> initial_mode =
+        initialModeForPath(path, ci_image_idx);
+    if (!initial_mode) {
         result.status = MMFStatus::Skipped;
         result.newForce = pre_force;
         result.alignment = 0.0;
         return result;
     }
-    initialMode /= init_norm;
+    const Eigen::VectorXd initialMode = *initial_mode;
 
     // ---- Kick CI position along the mode ----
     Eigen::VectorXd ci_pos = savedPositions;
-    if (cfg_.perturb_along_tangent != 0.0) {
-        ci_pos += cfg_.perturb_along_tangent * initialMode;
+    const double seed_displacement = detail::resolveMmfSeedDisplacement(
+        cfg_.perturb_along_tangent, force_improving_recovery_active_,
+        trusted_recovery_active_);
+    if (seed_displacement != 0.0) {
+        ci_pos += seed_displacement * initialMode;
     }
 
     // ---- Construct dimer ----
@@ -1815,11 +2723,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // theta afterward, so the only stated reason for the per-image route
     // (re-anchoring the global theta on burst rows) is already protected. Route
     // to the global GP by default; per-image stays an explicit opt-in.
-    const bool per_image_ready =
-        !neb_config.dimer_use_global_gp &&
-        session.imageModelEligibleForPrediction(ci_image_idx);
+    const int dimer_model_owner =
+        session.mmfModelOwner(ci_image_idx, neb_config.dimer_use_global_gp);
+    const bool per_image_ready = dimer_model_owner >= 0;
 
     atmd::AtomicDimer dimer;
+    dimer.setProjectRigidModesForConvergence(true);
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
     // The burst leases the SESSION GP by default: it is warm on the band's
     // accumulated rows around the CI, so the dimer runs on the surrogate and
@@ -1829,18 +2738,25 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // bursts, 70 percent of the budget, versus the ~35-call budget of a
     // whole standalone GP-dimer search). Escalate to the fresh fit on
     // EVIDENCE, not prediction: (a) trap_detected marks the session GP as
-    // over-confident-but-inaccurate at the CI, and (b) a rejected burst
-    // latched at this CI (rejectedMmfSeedPositionMatches) means the leased
-    // surrogate's local curvature already sent the dimer down a wrong or
-    // unproductive mode once -- the retry pays the fresh bootstrap because
-    // the cheap path demonstrably failed here. Boards with lease-always
+    // over-confident-but-inaccurate at the CI, and (b) a rejected burst with
+    // the same seed and unchanged surrogate information means the leased
+    // curvature already sent the dimer down a wrong or unproductive mode --
+    // that retry pays the fresh bootstrap. Boards with lease-always
     // lost the systems whose rescue WAS the sharp from-scratch curvature
     // (eboard3: 23/25 flipped to failure) while fresh-always burned 70
     // percent of the call budget; the failure-triggered escalation takes
     // each regime where the evidence points.
-    const bool reject_latched_here = rejectedMmfSeedPositionMatches(
-        savedPositions, &session.atoms_config,
-        static_cast<long>(ci_image_idx));
+    detail::MmfPosteriorActionFingerprint dimer_action;
+    dimer_action.surrogate = session.surrogateFingerprint(dimer_model_owner);
+    if (rejectedMmfSeedPositionMatches(
+            savedPositions, &session.atoms_config,
+            static_cast<long>(ci_image_idx))) {
+        dimer_action =
+            previewMmfAction(session, path, ci_image_idx, neb_config);
+    }
+    const bool reject_latched_here = rejectedMmfSeedReplay(
+        savedPositions, dimer_action,
+        static_cast<long>(ci_image_idx), &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
     if (lease_session_gp) {
@@ -1858,8 +2774,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
         gpr::AtomsConfiguration tmp;
-        gpr::InputParameters parameters =
-            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        const bool use_analytic_hssvd =
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+            model.gp().hasReusableHssvdPosterior();
+        gpr::InputParameters parameters = detail::buildDimerParameters(
+            neb_config, cfg_, tmp, use_analytic_hssvd);
 
         // The lease owns the attached GP handle for the full dimer
         // execution. AtomicDimer may refit theta against its burst
@@ -1868,14 +2787,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         dimer.attachExternalGP(&model.gp());
         dimer.initialize(parameters, init_observations, middle_point,
                          init_orient_coord, session.atoms_config);
-        dimer.setUseHssvdAnalyticCurvature(
-            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
-        // OCI-NEB alignment-governed termination. The dimer axis stays
-        // aligned with the tangent that seeds the burst; the phase budget
-        // is a safety cap.
+        // OCI-NEB uses certificate-governed termination. The dimer axis stays
+        // aligned with the tangent that seeds the burst; a positive explicit
+        // phase budget remains an operator override.
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        dimer.setPreserveInitialAlignmentReference(true);
         // Posterior-variance acceptance gate + IMSPE soft-skip. The
         // variance gate is the primary control on dimer oracle traffic:
         // a dimer outer phase only queries the true potential where the
@@ -1965,6 +2886,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     std::max(parameters.gp_sigma2.value, rms * rms);
             }
         }
+        dimer.setSelfOwnedModelProfile(neb_config.model_profile);
         dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                          session.atoms_config);
         if (energy_noise_rms != nullptr) {
@@ -1975,9 +2897,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
         dimer.setUseHssvdAnalyticCurvature(
             detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        dimer.setPreserveInitialAlignmentReference(true);
         // Relax the band-tangent leash near the saddle ONLY where the chain
         // tangent is an unreliable saddle-mode seed: the GP is over-confident-
         // but-inaccurate at the CI (trap_detected), or the CI has reached the
@@ -2073,6 +2998,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const bool found_saddle_mode = (best_phase >= 0 && best_curv < 0.0);
     const bool hit_step_budget =
+        cfg_.max_steps > 0 &&
         dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps);
 
     const double helped_emd_disp =
@@ -2095,7 +3021,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
     // NEB force at the dimer endpoint (chain objective), same metric as
-    // force-improving recovery. Used to override the energy-only basin guard.
+    // force-improving recovery. Used to override the energy-basin guard.
     const double helped_neb_force = [&]() -> double {
         if (!(dimer.getConverged() &&
               dimer_final_pos.size() == savedPositions.size() &&
@@ -2156,8 +3082,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (!dimerAngleCertified &&
          (helped_below_endpoints ||
           (helped_descended_below_seed && !helped_force_improves)));
-    // The basin guard handles uncertified path modes while the EMD angle-cert
-    // override handles false-TS excursions.
+    const bool search_recovery_portfolio =
+        detail::shouldSearchMmfRecoveryPortfolio(
+            dimer.getConverged(), helped_ran_away, helpedPathCertified,
+            found_saddle_mode);
+    // The recovery portfolio retains measured evidence from uncertified path
+    // modes; the basin and displacement guards reject invalid handbacks.
 
     if (dimer.getConverged() && !helped_ran_away &&
         !helped_wrong_mode) {
@@ -2193,7 +3123,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << (result.min_mode_angle_certified ? 1 : 0) << ")"
                       << std::endl;
         }
-    } else if (dimer.getConverged() && !helped_ran_away && helped_wrong_mode) {
+    } else if (dimer.getConverged() && !helped_ran_away &&
+               helped_wrong_mode && !search_recovery_portfolio) {
         // Force-converged on a poorly-aligned min-mode: side saddle below an
         // endpoint, or seed-relative descent without force progress. Reject
         // and restore the band-placed CI; do not certify convergence or
@@ -2262,50 +3193,97 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     } else if (!found_saddle_mode) {
         // PositiveCurvature: no negative-curvature mode anywhere along
-        // the trajectory -- the CI never approached a saddle. Restore.
+        // the trajectory -- the CI never approached a saddle. The scan has
+        // no phase that can support another local recovery retry.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
         result.status = MMFStatus::PositiveCurvature;
         result.newForce = pre_force;
+        result.recovery_selection_exhausted =
+            detail::isMmfRecoveryPortfolioExhausted(
+                /*found_saddle_mode=*/false, /*selected_phase=*/-1,
+                /*accepted_candidates=*/0);
+        result.reject_kind = MMFRejectKind::RecoveryPortfolioExhausted;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
                       << "(no negative mode along trajectory, min curv = "
                       << best_curv << "), restored CI position" << std::endl;
         }
     } else {
-        // Alignment failure or step-budget exhaustion: recover through the
-        // negative-curvature phase that gives the largest accepted NEB-force
-        // improvement. Curvature is the saddle-mode filter; the handback
-        // objective is force progress on the chain.
+        // Alignment failure, path-uncertified force convergence, or
+        // step-budget exhaustion recovers through the negative-curvature
+        // phase with the strongest accepted true-PES evidence. A recovery
+        // handback advances the chain without declaring terminal convergence.
         std::vector<detail::MmfRecoveryCandidate> recovery_candidates;
         recovery_candidates.reserve(history.size());
+        // Cache true-oracle (E, G) per accepted phase for handback commit.
+        std::vector<Eigen::VectorXd> true_phase_grad(history.size());
+        std::vector<double> true_phase_energy(
+            static_cast<std::size_t>(history.size()),
+            std::numeric_limits<double>::quiet_NaN());
+        int reused_oracle_phases = 0;
+        int oracle_phase_queries = 0;
+        const double reactant_E = path.image(0).energy;
+        const double product_E = path.image(path.numImages() - 1).energy;
         for (int h = 0; h < static_cast<int>(history.size()); ++h) {
             const auto& phase = history[h];
             if (!std::isfinite(phase.curvature) || !(phase.curvature < 0.0)) {
                 continue;
             }
             const Eigen::VectorXd phase_pos = coordToFlat(phase.position);
-            const Eigen::VectorXd phase_grad = coordToFlat(phase.gradient);
             if (phase_pos.size() != savedPositions.size() ||
                 phase_pos.size() == 0) {
                 continue;
             }
             const double phase_disp =
                 emdDistance(phase_pos, savedPositions, session.atoms_config);
+            // True-PES evaluation: proposal from dimer trajectory, certificate
+            // from the oracle. Replaces dimer-internal phase energy/gradient
+            // for recovery scoring and optional handback.
+            const detail::MmfRecoveryPhaseEvidence recorded_evidence =
+                detail::recordedMmfRecoveryPhaseEvidence(
+                    phase, e0, phase_pos.size());
+            double true_E = recorded_evidence.energy;
+            Eigen::VectorXd true_G = recorded_evidence.gradient;
+            bool true_pes_evidence_certified =
+                recorded_evidence.oracle_certified;
+            if (recorded_evidence.oracle_certified) {
+                ++reused_oracle_phases;
+            } else {
+                try {
+                    const auto true_eval = oracle(phase_pos);
+                    true_E = true_eval.first;
+                    true_G = true_eval.second;
+                    true_pes_evidence_certified = true;
+                    ++result.oracle_calls;
+                    ++oracle_phase_queries;
+                } catch (...) {
+                    // Preserve the phase as an uncertified fallback when the
+                    // recovery oracle cannot provide its true-PES evidence.
+                    true_E = phase.energy + e0;
+                    true_G = coordToFlat(phase.gradient);
+                }
+            }
+            if (!std::isfinite(true_E) || true_G.size() != phase_pos.size()) {
+                true_E = phase.energy + e0;
+                true_G = coordToFlat(phase.gradient);
+                true_pes_evidence_certified = false;
+            }
+            true_phase_energy[static_cast<std::size_t>(h)] = true_E;
+            true_phase_grad[static_cast<std::size_t>(h)] = true_G;
             const double phase_neb_force = [&]() {
                 detail::ScopedImageState restore(path, ci_image_idx);
                 path.image(ci_image_idx).positions = phase_pos;
-                path.image(ci_image_idx).energy = phase.energy + e0;
-                path.image(ci_image_idx).gradient = phase_grad;
+                path.image(ci_image_idx).energy = true_E;
+                path.image(ci_image_idx).gradient = true_G;
                 path.image(ci_image_idx).evaluated = true;
                 path.computeNEBForces();
                 return path.nebForce(ci_image_idx).norm();
             }();
             const double phase_raw_force =
-                phase_grad.size() > 0
-                    ? phase_grad.norm()
-                    : std::numeric_limits<double>::infinity();
+                true_G.size() > 0 ? true_G.norm()
+                                  : std::numeric_limits<double>::infinity();
             // Best residual at the phase (min of NEB and raw). Baseline is
             // max(pre_neb, pre_raw); a phase that improves either metric can
             // beat that bar. NEB-only scoring rejected Baker 05 recoveries
@@ -2321,12 +3299,25 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                         ? std::min(phase_recovery_force, phase_raw_force)
                         : phase_raw_force;
             }
-            recovery_candidates.push_back({/*phase=*/h,
-                                           /*curvature=*/phase.curvature,
-                                           /*recovery_force=*/phase_recovery_force,
-                                           /*displacement=*/phase_disp,
-                                           /*saddle_energy=*/phase.energy + e0,
-                                           /*saddle_certified=*/false});
+            const bool phase_saddle_certified =
+                true_pes_evidence_certified &&
+                detail::isTruePesRecoverySaddleCertified(
+                    true_E, phase_raw_force, forceTolerance(), reactant_E,
+                    product_E);
+            const bool phase_path_mode_certified =
+                detail::forceOnlyHelpedPathCertified(
+                    /*helped_angle_certified=*/false,
+                    phase.reference_alignment, cfg_.alignment_cos_tol);
+            recovery_candidates.push_back(
+                {/*phase=*/h,
+                 /*curvature=*/phase.curvature,
+                 /*recovery_force=*/phase_recovery_force,
+                 /*displacement=*/phase_disp,
+                 /*saddle_energy=*/true_E,
+                 /*saddle_certified=*/phase_saddle_certified,
+                 /*path_mode_certified=*/phase_path_mode_certified,
+                 /*measured_descent_certified=*/
+                     phase.measured_descent_certified});
         }
         const double recovery_baseline =
             detail::mmfRecoveryForceBaseline(pre_neb_force, pre_force);
@@ -2337,8 +3328,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
             recovery_candidates, recovery_baseline, recovery_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst,
-            recovery_reference_energy, path.image(0).energy,
-            path.image(path.numImages() - 1).energy,
+            recovery_reference_energy, reactant_E, product_E,
             &recovery_selection_stats,
             /*allow_directional_out_of_trust_recovery=*/true);
         has_cached_mode_ = false;
@@ -2346,7 +3336,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
         if (recovery_phase < 0) {
             result.recovery_selection_exhausted =
-                recovery_selection_stats.accepted_candidates == 0;
+                detail::isMmfRecoveryPortfolioExhausted(
+                    /*found_saddle_mode=*/true, recovery_phase,
+                    recovery_selection_stats.accepted_candidates);
+            if (result.recovery_selection_exhausted) {
+                result.reject_kind =
+                    MMFRejectKind::RecoveryPortfolioExhausted;
+            }
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
@@ -2376,8 +3372,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << ", uncertified_lower_energy="
                           << recovery_selection_stats
                                  .uncertified_lower_energy_candidates
+                          << ", uncertified_energy_descent="
+                          << recovery_selection_stats
+                                 .uncertified_energy_descent_candidates
                           << ", accepted="
                           << recovery_selection_stats.accepted_candidates
+                          << ", oracle_phase_queries=" << oracle_phase_queries
+                          << ", reused_oracle_phases=" << reused_oracle_phases
                           << "), restored "
                           << "CI position" << std::endl;
             }
@@ -2385,7 +3386,21 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const atmd::AtomicDimer::DimerPhaseRecord& best =
                 history[recovery_phase];
             const Eigen::VectorXd best_pos = coordToFlat(best.position);
-            const Eigen::VectorXd best_grad = coordToFlat(best.gradient);
+            // Prefer true-oracle gradient when available for the selected phase.
+            Eigen::VectorXd best_grad =
+                (recovery_phase >= 0 &&
+                 recovery_phase < static_cast<int>(true_phase_grad.size()) &&
+                 true_phase_grad[static_cast<std::size_t>(recovery_phase)]
+                         .size() == best_pos.size())
+                    ? true_phase_grad[static_cast<std::size_t>(recovery_phase)]
+                    : coordToFlat(best.gradient);
+            const double best_true_E =
+                (recovery_phase >= 0 &&
+                 recovery_phase < static_cast<int>(true_phase_energy.size()) &&
+                 std::isfinite(
+                     true_phase_energy[static_cast<std::size_t>(recovery_phase)]))
+                    ? true_phase_energy[static_cast<std::size_t>(recovery_phase)]
+                    : best.energy + e0;
             const auto selected_candidate = std::find_if(
                 recovery_candidates.begin(), recovery_candidates.end(),
                 [recovery_phase](const detail::MmfRecoveryCandidate& c) {
@@ -2408,6 +3423,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     ? best_grad.norm()
                     : std::numeric_limits<double>::infinity();
             const bool reject_uncertified_handback =
+                !(selected_candidate != recovery_candidates.end() &&
+                  selected_candidate->path_mode_certified &&
+                  selected_candidate->measured_descent_certified) &&
                 detail::shouldRejectUncertifiedMmfRecoveryHandback(
                     best_force, recovery_displacement, recovery_disp_cap,
                     forceTolerance());
@@ -2425,7 +3443,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 }
             } else {
                 path.image(ci_image_idx).positions = best_pos;
-                path.image(ci_image_idx).energy = best.energy + e0;
+                path.image(ci_image_idx).energy = best_true_E;
                 path.image(ci_image_idx).gradient = best_grad;
                 path.image(ci_image_idx).evaluated = true;
                 result.newForce = best_force;
@@ -2445,18 +3463,29 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 // (isMinModeAngleCertified).
                 result.min_mode_angle_certified = false;
                 result.final_mode_curvature = best.curvature;
+                const bool recovery_saddle_certified =
+                    selected_candidate != recovery_candidates.end() &&
+                    selected_candidate->saddle_certified;
+                result.recovery_saddle_certified =
+                    recovery_saddle_certified;
+                result.requires_outer_path_refresh =
+                    !recovery_saddle_certified;
+                result.certified_lower_saddle_advanced =
+                    recovery_saddle_certified &&
+                    detail::isLowerValidSaddleEnergy(
+                        recovery_reference_energy, recovery_saddle_energy,
+                        reactant_E, product_E);
                 if (isRank0()) {
                     std::cout << "[ocineb] burst @ outer hook: "
                               << detail::trustedRecoveryAdvanceDiagnostic(
-                                     hit_step_budget, recovery_phase,
-                                     history.size(), best.curvature,
+                                     dimer.getRelaxationTerminationReason(),
+                                     recovery_phase, history.size(),
+                                     best.curvature,
                                      recovery_baseline, recovery_neb_force,
                                      pre_force, best_force,
                                      recovery_reference_energy,
-                                     recovery_saddle_energy,
-                                     path.image(0).energy,
-                                     path.image(path.numImages() - 1).energy,
-                                     result.min_mode_angle_certified)
+                                     recovery_saddle_energy, reactant_E,
+                                     product_E, recovery_saddle_certified)
                               << std::endl;
                 }
             }
@@ -2467,7 +3496,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // Accurate dimer rows remain useful even when their geometry is rejected.
     // Helped commits its trajectory, trusted recovery certifies the accepted
     // chain row, and restore-reject commits only rows inside the local-spacing
-    // trust ball as non-certificate observations.
+    // trust ball.
     const bool harvest_helped_trajectory = result.status == MMFStatus::Helped;
     if (harvest_helped_trajectory) {
         for (std::size_t si = 0; si < staged_dimer_observations.size(); ++si) {
@@ -2481,19 +3510,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 continue;
             }
             session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient,
-                                      /*certificate_row=*/is_final);
+                                      staged.energy, staged.gradient);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
         const auto& accepted = path.image(ci_image_idx);
-        if (accepted.positions.size() > 0 && accepted.gradient.size() > 0 &&
-            accepted.positions.size() == accepted.gradient.size() &&
-            std::isfinite(accepted.energy)) {
-            session.appendObservation(ci_image_idx, accepted.positions,
-                                      accepted.energy, accepted.gradient,
-                                      /*certificate_row=*/true);
-        }
+        detail::appendAcceptedMmfRecoveryObservation(session, ci_image_idx,
+                                                     accepted);
     } else {
         for (const StagedDimerObservation& staged:
              staged_dimer_observations) {
@@ -2505,12 +3528,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 continue;
             }
             session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient,
-                                      /*certificate_row=*/false);
+                                      staged.energy, staged.gradient);
         }
     }
     if (session.training_obs.R.rows() > observation_count_before) {
-        session.refreshCovarianceCache();
+        (void)session.refitGPIfTrainingChanged(/*reinit_seeds=*/false);
         recordMmfPosteriorUpdate();
     }
 
@@ -2549,31 +3571,58 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // Accepted recovery without Helped advances the chain but does not
         // certify the saddle. Keep the adaptive bar fixed and avoid recording
         // the saved CI as a restore-reject seed.
-        noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(observation_count_before));
+        result.force_improving_recovery_advanced = force_improved;
         mmf_reject_ci_position_.resize(0);
         mmf_reject_climbing_image_ = -1;
-        soft_quiet_blocked_after_reject_ = true;
-        force_improving_recovery_active_ = force_improved;
-        trusted_recovery_active_ =
-            detail::shouldKeepTrustedRecoveryGateAfterAdvance(
-                result.trusted_recovery_advanced, force_improved);
         exhausted_recovery_reject_active_ = false;
         trusted_retry_reject_force_ =
             std::numeric_limits<double>::quiet_NaN();
-        if (force_improved && adaptive_threshold_seeded &&
-            std::isfinite(threshold_post_force) && threshold_post_force > 0.0) {
-            pure_reject_lock_ = true;
-            pure_reject_force_ = threshold_post_force;
+        const double problem_force_tol = forceTolerance();
+        const bool residual_at_problem_tol =
+            std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
+            std::isfinite(problem_force_tol) && problem_force_tol > 0.0 &&
+            threshold_post_force <= problem_force_tol;
+        // When residual is still above problem force criterion, do not arm
+        // pure_lock / force_improving suppress / soft_quiet. Baker 02 stopped
+        // at non-descent handback F=0.056 (above force_pass 0.05) then froze
+        // MMF on pure_lock+awaiting_action_change with no recovery growth.
+        // Leave the gate open so a Helped completion can finish under tol.
+        if (residual_at_problem_tol) {
+            soft_quiet_blocked_after_reject_ = true;
+            force_improving_recovery_active_ = force_improved;
+            trusted_recovery_active_ =
+                detail::shouldKeepTrustedRecoveryGateAfterAdvance(
+                    result.trusted_recovery_advanced, force_improved);
+            recovery_owner_image_ =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    force_improving_recovery_active_, trusted_recovery_active_)
+                    ? ci_image_idx
+                    : -1;
+            if (force_improved && adaptive_threshold_seeded) {
+                pure_reject_lock_ = true;
+                pure_reject_force_ = threshold_post_force;
+            } else {
+                pure_reject_lock_ = false;
+                pure_reject_force_ =
+                    std::numeric_limits<double>::quiet_NaN();
+            }
         } else {
+            soft_quiet_blocked_after_reject_ = false;
+            force_improving_recovery_active_ = false;
+            trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
             pure_reject_lock_ = false;
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+            mmf_info_gate_ = detail::MmfInformationGate::Open;
         }
+        noteMmfRejectActionSnapshot(
+            previewMmfAction(session, path, ci_image_idx, neb_config));
     } else {
         const bool preserve_fi_recovery_gate =
             detail::shouldPreserveFiRecoveryGateAfterRetry(
                 force_improving_recovery_active_, threshold_pre_force,
-                current_threshold_, forceTolerance());
+                current_threshold_, forceTolerance(),
+                result.recovery_selection_exhausted);
         const bool preserve_trusted_recovery_gate =
             detail::shouldPreserveTrustedRecoveryGateAfterRetry(
                 trusted_recovery_active_, result.status, force_improved,
@@ -2585,12 +3634,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             exhausted_recovery_reject_active_ =
                 result.recovery_selection_exhausted;
         }
-        // Snapshot PRE-burst training size: rejected bursts may still stage
-        // dimer rows; the information gate must wait for OIE (or a later
-        // successful lease) to grow the set beyond that baseline, not for
-        // the failed lease's own staged rows.
-        noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(observation_count_before));
         if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
             if (detail::shouldRecordRejectedSeedForRecoveryGate(
                     preserve_fi_recovery_gate,
@@ -2603,6 +3646,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             soft_quiet_blocked_after_reject_ = true;
             force_improving_recovery_active_ = preserve_fi_recovery_gate;
             trusted_recovery_active_ = preserve_trusted_recovery_gate;
+            if (recovery_owner_image_ < 1) {
+                recovery_owner_image_ = ci_image_idx;
+            }
             exhausted_recovery_reject_active_ = false;
             pure_reject_lock_ = preserve_fi_recovery_gate;
             trusted_retry_reject_force_ =
@@ -2612,6 +3658,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         } else {
             noteMmfRejectCiPosition(savedPositions, ci_image_idx);
             trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
             exhausted_recovery_reject_active_ =
                 result.recovery_selection_exhausted;
             trusted_retry_reject_force_ =
@@ -2635,7 +3682,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         } else {
             pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
         }
+        // The retry baseline includes every retained row from this burst.
+        // Only a changed first dimer action reopens the information gate.
+        noteMmfRejectActionSnapshot(
+            previewMmfAction(session, path, ci_image_idx, neb_config));
     }
+
+    mmf_attempted_ = detail::mmfAttemptConsumedAfterRecovery(
+        mmf_attempted_, result.trusted_recovery_advanced,
+        result.requires_outer_path_refresh);
 
     // ---- Final convergence + reset-optimizer decision ----
     // Second-order evidence is required: a low force holds at ANY stationary
@@ -2698,6 +3753,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // it. Mirrors eOn: force_tolerance is the NEB's convergence
     // criterion, NOT a separate MMF setting.
     OCINEBConfig oci_config = oci_config_in;
+    oci_config.handoff_policy = detail::resolveMmfHandoffPolicy(
+        oci_config.handoff_policy, neb_config.mode);
     // Unified convergence: the dimer-refined climbing image is accepted under
     // the SAME force criterion as the NEB band, so the OCI dimer always
     // inherits the NEB conv_tol rather than carrying a separate MMF tolerance.
@@ -2738,15 +3795,22 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 static_cast<long>(path.numImages() - 2), outer_iter,
                 detail::ciPosteriorConfident(path, ci_image_idx, kappa),
                 /*trap_detected=*/false, /*ntrain_now=*/0, ci_is_energy_max);
-            handoff_trap_state->outer_iter = outer_iter;
-            handoff_trap_state->ci_image_idx = ci_image_idx;
-            handoff_trap_state->gp_force = ci_force;
-            handoff_trap_state->threshold = controller->threshold();
-            handoff_trap_state->requested_current_ci = wants_current_ci;
+            if (detail::shouldRefreshCurrentCiHandoffPrediction(
+                    handoff_trap_state->requested_current_ci,
+                    handoff_trap_state->ci_image_idx, wants_current_ci,
+                    ci_image_idx)) {
+                handoff_trap_state->outer_iter = outer_iter;
+                handoff_trap_state->ci_image_idx = ci_image_idx;
+                handoff_trap_state->gp_force = ci_force;
+                handoff_trap_state->threshold = controller->threshold();
+                handoff_trap_state->requested_current_ci = wants_current_ci;
+            }
             return wants_current_ci;
         };
     neb_cfg_with_hook.oie_inner_handoff_priority =
-        [controller, kappa = neb_config.ucb_kappa](
+        [controller, kappa = neb_config.ucb_kappa,
+         dimer_use_global_gp = neb_config.dimer_use_global_gp,
+         inner_unc_relative = neb_config.inner_unc_relative](
             const NEBPath& path, int ci_image_idx, int outer_iter,
             double ci_force, double max_chain_energy_variance,
             double posterior_variance_threshold, bool current_chain_certificate,
@@ -2758,12 +3822,29 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   ci_image_idx < path.numImages() - 1)) {
                 return false;
             }
+            const bool band_information_exhausted =
+                sess != nullptr &&
+                detail::isBandInformationExhaustedForMmf(
+                    max_chain_energy_variance, sess->gp.getSigma2(),
+                    posterior_variance_threshold, inner_unc_relative);
+            if (!controller->shouldPrepareMmfHandoff(
+                    /*trap_detected=*/false, band_information_exhausted,
+                    current_chain_certificate)) {
+                return false;
+            }
             const auto diagnostics = controller->diagnostics();
+            const detail::MmfSurrogateFingerprint surrogate =
+                sess != nullptr
+                    ? sess->mmfSurrogateFingerprint(ci_image_idx,
+                                                    dimer_use_global_gp)
+                    : detail::MmfSurrogateFingerprint::global(0);
+            detail::MmfPosteriorActionFingerprint action;
+            action.surrogate = surrogate;
             const bool rejected_seed_replay =
-                controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions,
-                    sess != nullptr ? &sess->atoms_config : nullptr,
-                    static_cast<long>(ci_image_idx));
+                controller->rejectedMmfSeedReplay(
+                    path.image(ci_image_idx).positions, action,
+                    static_cast<long>(ci_image_idx),
+                    sess != nullptr ? &sess->atoms_config : nullptr);
             const bool trusted_retry_progress_pending =
                 diagnostics.trusted_recovery_active &&
                 std::isfinite(diagnostics.trusted_retry_reject_force) &&
@@ -2803,11 +3884,70 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return detail::shouldBypassOieInnerForHandoff(
                 state, /*accepted_inner_steps=*/0);
         };
+    auto caller_oie_fixed_image = neb_config.oie_fixed_image;
+    auto caller_oie_fixed_image_lease = neb_config.oie_fixed_image_lease;
+    neb_cfg_with_hook.oie_fixed_image_lease =
+        [controller, caller_oie_fixed_image,
+         caller_oie_fixed_image_lease](const NEBPath& path, int ci_image_idx,
+                                       int outer_iter) {
+            const auto diagnostics_before_stability =
+                controller->diagnostics();
+            const int owner_before_stability =
+                detail::activeOieRecoveryOwnerImage(
+                    diagnostics_before_stability.recovery_owner_image,
+                    ci_image_idx,
+                    diagnostics_before_stability
+                        .force_improving_recovery_active,
+                    diagnostics_before_stability.trusted_recovery_active);
+            controller->updateStabilityForOuter(
+                static_cast<long>(owner_before_stability > 0
+                                      ? owner_before_stability
+                                      : ci_image_idx),
+                outer_iter);
+            const auto diagnostics = controller->diagnostics();
+            const int recovery_owner = detail::activeOieRecoveryOwnerImage(
+                diagnostics.recovery_owner_image, ci_image_idx,
+                diagnostics.force_improving_recovery_active,
+                diagnostics.trusted_recovery_active);
+            const bool rejected_recovery_seed =
+                diagnostics.trusted_recovery_active &&
+                diagnostics.mmf_reject_climbing_image == recovery_owner;
+            const OieFixedImageLease recovery_lease =
+                detail::makeOieRecoveryFixedImageLease(
+                    recovery_owner,
+                    diagnostics.force_improving_recovery_active,
+                    diagnostics.trusted_recovery_active,
+                    rejected_recovery_seed, diagnostics.info_gate,
+                    diagnostics.pure_reject_lock ||
+                        diagnostics.soft_quiet_blocked_after_reject);
+            if (recovery_lease.image_index > 0) {
+                return recovery_lease;
+            }
+            const OieFixedImageLease exhausted_recovery_lease =
+                detail::makeOieExhaustedRecoveryEvidenceLease(
+                    ci_image_idx,
+                    diagnostics.exhausted_recovery_reject_active,
+                    diagnostics.mmf_reject_climbing_image,
+                    path.highestEnergyImageIndexPreferring(ci_image_idx));
+            if (exhausted_recovery_lease.image_index > 0) {
+                return exhausted_recovery_lease;
+            }
+            if (caller_oie_fixed_image_lease) {
+                return caller_oie_fixed_image_lease(path, ci_image_idx,
+                                                    outer_iter);
+            }
+            OieFixedImageLease caller_lease;
+            if (caller_oie_fixed_image) {
+                caller_lease.image_index =
+                    caller_oie_fixed_image(path, ci_image_idx, outer_iter);
+            }
+            return caller_lease;
+        };
     auto caller_hook_reject = neb_config.outer_iter_hook_reject;
     neb_cfg_with_hook.outer_iter_hook_reject =
-        [controller, caller_hook_reject](const NEBPath& path,
-                                         int ci_image_idx, int outer_iter,
-                                         ActiveLearningSession& sess) {
+        [controller, caller_hook_reject, &neb_config](
+            const NEBPath& path, int ci_image_idx, int outer_iter,
+            ActiveLearningSession& sess) {
             if (caller_hook_reject) {
                 caller_hook_reject(path, ci_image_idx, outer_iter, sess);
             }
@@ -2815,9 +3955,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return;
             }
             const double ci_force = path.nebForce(ci_image_idx).norm();
+            detail::MmfPosteriorActionFingerprint action =
+                controller->previewMmfAction(sess, path, ci_image_idx,
+                                             neb_config);
             controller->recordUncertifiedMmfHookReject(
                 ci_force, path.image(ci_image_idx).positions,
-                static_cast<std::size_t>(sess.training_obs.R.rows()),
+                std::move(action),
                 static_cast<long>(ci_image_idx));
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
@@ -2850,8 +3993,68 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             const std::size_t ntrain_now =
                 static_cast<std::size_t>(sess.training_obs.R.rows());
-            // OIE already ran this outer: advance two-step information gate.
-            controller->noteMmfTrainingGrowth(ntrain_now);
+            const auto diagnostics_before_growth = controller->diagnostics();
+            const bool active_recovery =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active);
+            const bool exhausted_recovery_applies =
+                detail::exhaustedRecoveryRejectAppliesToCi(
+                    diagnostics_before_growth
+                        .exhausted_recovery_reject_active,
+                    diagnostics_before_growth.mmf_reject_climbing_image,
+                    ci_image_idx);
+            const int active_recovery_owner =
+                detail::activeOieRecoveryOwnerImage(
+                diagnostics_before_growth.recovery_owner_image,
+                ci_image_idx,
+                diagnostics_before_growth.force_improving_recovery_active,
+                diagnostics_before_growth.trusted_recovery_active);
+            const int recovery_owner =
+                active_recovery_owner > 0
+                    ? active_recovery_owner
+                    : exhausted_recovery_applies ? ci_image_idx : -1;
+            const int candidate_image =
+                path.highestEnergyImageIndexPreferring(ci_image_idx);
+            const int recovery_model_image =
+                recovery_owner > 0 ? recovery_owner : ci_image_idx;
+            const detail::MmfSurrogateFingerprint mmf_surrogate_now =
+                sess.mmfSurrogateFingerprint(
+                    recovery_model_image, neb_config.dimer_use_global_gp);
+            detail::MmfPosteriorActionFingerprint mmf_action_now;
+            mmf_action_now.surrogate = mmf_surrogate_now;
+            const bool rejected_position_matches =
+                controller->rejectedMmfSeedPositionMatches(
+                    path.image(ci_image_idx).positions, &sess.atoms_config,
+                    static_cast<long>(ci_image_idx));
+            if (diagnostics_before_growth.info_gate !=
+                    detail::MmfInformationGate::Open ||
+                rejected_position_matches) {
+                mmf_action_now = controller->previewMmfAction(
+                    sess, path, ci_image_idx, neb_config);
+            }
+            const bool rejected_seed_replay =
+                controller->rejectedMmfSeedReplay(
+                    path.image(ci_image_idx).positions,
+                    mmf_action_now,
+                    static_cast<long>(ci_image_idx), &sess.atoms_config);
+            const bool exhausted_owner_model_growth_requested =
+                exhausted_recovery_applies &&
+                candidate_image == recovery_owner;
+            const bool recovery_model_growth_requested =
+                detail::shouldRequestOieRecoveryModelGrowth(
+                    diagnostics_before_growth
+                        .force_improving_recovery_active,
+                    diagnostics_before_growth.trusted_recovery_active,
+                    rejected_seed_replay,
+                    diagnostics_before_growth.info_gate) ||
+                exhausted_owner_model_growth_requested;
+            const bool recovery_model_growth_ready =
+                detail::isOieRecoveryOwnerModelGrowthReady(
+                    recovery_model_growth_requested,
+                    mmf_surrogate_now,
+                    diagnostics_before_growth.mmf_surrogate_at_last_reject);
             // Noise-floor exhaustion voids adaptive threshold; soft OIE-quiet
             // (chain var under the active OIE posterior scale) leases MMF
             // while keeping the near-saddle force bound.
@@ -2879,22 +4082,167 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool current_saddle_stencil_certificate =
                 detail::hasCurrentOciSaddleStencilCertificate(
                     sess, path, ci_image_idx);
+            const bool candidate_posterior_confident =
+                candidate_image > 0 &&
+                detail::ciPosteriorConfident(path, candidate_image,
+                                             neb_config.ucb_kappa);
+            const bool candidate_chain_certificate =
+                candidate_image > 0 &&
+                sess.hasCurrentChainCertificate(
+                    candidate_image, path.image(candidate_image).positions);
+            const bool candidate_saddle_stencil_certificate =
+                candidate_image > 0 &&
+                detail::hasCurrentOciSaddleStencilCertificate(
+                    sess, path, candidate_image);
+            const bool band_force_converged =
+                std::isfinite(band_conv_force) &&
+                band_conv_force <
+                    detail::effectiveModelNoiseTolerance(neb_config);
+            const bool release_exhausted_recovery =
+                detail::
+                    shouldReleaseOieExhaustedRecoveryForCertifiedHandover(
+                        diagnostics_before_growth
+                            .exhausted_recovery_reject_active,
+                        diagnostics_before_growth.mmf_reject_climbing_image,
+                        candidate_image, candidate_posterior_confident,
+                        candidate_chain_certificate,
+                        candidate_saddle_stencil_certificate);
+            if (release_exhausted_recovery) {
+                controller->releaseExhaustedRecoveryForCertifiedHandover();
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] exhausted-recovery-handover outer="
+                        << outer_iter
+                        << " owner="
+                        << diagnostics_before_growth.mmf_reject_climbing_image
+                        << " candidate=" << candidate_image
+                        << " candidate_confident="
+                        << candidate_posterior_confident
+                        << " candidate_chain_cert="
+                        << candidate_chain_certificate
+                        << " candidate_stencil_cert="
+                        << candidate_saddle_stencil_certificate << std::endl;
+                }
+                return;
+            }
+            const bool release_recovery_owner =
+                detail::shouldReleaseOieRecoveryForCertifiedHandover(
+                    active_recovery, recovery_owner, candidate_image,
+                    candidate_posterior_confident,
+                    candidate_chain_certificate,
+                    candidate_saddle_stencil_certificate);
+            if (release_recovery_owner) {
+                controller->releaseRecoveryOwnerForCertifiedHandover(
+                    path.image(recovery_owner).positions,
+                    static_cast<long>(recovery_owner));
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] recovery-handover outer=" << outer_iter
+                        << " owner=" << recovery_owner
+                        << " candidate=" << candidate_image
+                        << " candidate_confident="
+                        << candidate_posterior_confident
+                        << " band_force_cert=" << band_force_converged
+                        << " candidate_chain_cert="
+                        << candidate_chain_certificate
+                        << " candidate_stencil_cert="
+                        << candidate_saddle_stencil_certificate
+                        << " mmf_surrogate_owner="
+                        << mmf_surrogate_now.owner
+                        << " mmf_surrogate_revision="
+                        << mmf_surrogate_now.revision << std::endl;
+                }
+                return;
+            }
+            const bool release_invalidated_owner =
+                detail::shouldReleaseOieRecoveryForInvalidatedOwner(
+                    active_recovery, recovery_owner, ci_image_idx,
+                    recovery_model_growth_ready, band_force_converged,
+                    current_chain_certificate,
+                    current_saddle_stencil_certificate,
+                    ci_posterior_confident, ci_is_energy_max);
+            if (release_invalidated_owner) {
+                controller->releaseRecoveryOwnerForCertifiedHandover(
+                    path.image(recovery_owner).positions,
+                    static_cast<long>(recovery_owner));
+                if (neb_config.verbose && isRank0()) {
+                    std::cout
+                        << "[ocineb] recovery-owner-invalidated outer="
+                        << outer_iter << " owner=" << recovery_owner
+                        << " retry=" << ci_image_idx
+                        << " band_force_cert=" << band_force_converged
+                        << " owner_chain_cert="
+                        << current_chain_certificate
+                        << " owner_stencil_cert="
+                        << current_saddle_stencil_certificate
+                        << " owner_confident=" << ci_posterior_confident
+                        << " owner_energy_max=" << ci_is_energy_max
+                        << " mmf_surrogate_owner="
+                        << mmf_surrogate_now.owner
+                        << " mmf_surrogate_revision="
+                        << mmf_surrogate_now.revision << std::endl;
+                }
+                return;
+            }
+            const bool retry_matches_recovery_owner =
+                detail::shouldAdvanceOieRecoveryInformationGate(
+                    active_recovery, recovery_owner, ci_image_idx);
+            if (!retry_matches_recovery_owner) {
+                if (neb_config.verbose && isRank0()) {
+                    std::cout << "[ocineb] recovery-owner-wait outer="
+                              << outer_iter << " owner=" << recovery_owner
+                              << " retry=" << ci_image_idx
+                              << " candidate=" << candidate_image
+                              << " candidate_confident="
+                              << candidate_posterior_confident
+                              << " candidate_chain_cert="
+                              << candidate_chain_certificate
+                              << " candidate_stencil_cert="
+                              << candidate_saddle_stencil_certificate
+                              << std::endl;
+                }
+                return;
+            }
+            controller->noteMmfActionChange(std::move(mmf_action_now));
+            const bool certified_active_recovery_model_growth =
+                active_recovery && detail::isOieRecoveryModelGrowthCertified(
+                                       recovery_owner, ci_image_idx,
+                                       recovery_model_growth_ready,
+                                       current_chain_certificate,
+                                       current_saddle_stencil_certificate,
+                                       ci_is_energy_max);
+            const bool certified_exhausted_recovery_model_growth =
+                exhausted_owner_model_growth_requested &&
+                detail::isOieExhaustedRecoveryModelGrowthCertified(
+                    recovery_owner, ci_image_idx,
+                    recovery_model_growth_ready, current_chain_certificate,
+                    current_saddle_stencil_certificate, ci_is_energy_max,
+                    rejected_seed_replay);
+            const bool certified_recovery_model_growth =
+                certified_active_recovery_model_growth ||
+                certified_exhausted_recovery_model_growth;
+            const bool transition_focal_handoff =
+                detail::isOracleTransitionFocalHandoff(
+                    neb_config.oracle_transition_focal_image, ci_image_idx,
+                    current_chain_certificate,
+                    current_saddle_stencil_certificate);
+            const bool handoff_ci_posterior_confident =
+                ci_posterior_confident || transition_focal_handoff ||
+                certified_recovery_model_growth;
+            const bool handoff_ci_is_energy_max =
+                ci_is_energy_max || transition_focal_handoff ||
+                certified_recovery_model_growth;
             const bool handoff_data_ready =
                 detail::isOciMmfHandoffDataReady(
                     band_acquisition_quiet,
                     current_saddle_stencil_certificate,
-                    ci_posterior_confident, ci_is_energy_max);
+                    handoff_ci_posterior_confident,
+                    handoff_ci_is_energy_max);
             if (band_information_exhausted) {
                 controller->openInformationGateAtNoiseFloor(
-                    path.image(ci_image_idx).positions,
+                    path.image(ci_image_idx).positions, mmf_surrogate_now,
                     static_cast<long>(ci_image_idx));
             }
-            controller->recordMmfHandoffForce(band_conv_force,
-                                              handoff_data_ready);
-            const bool rejected_seed_replay =
-                controller->rejectedMmfSeedPositionMatches(
-                    path.image(ci_image_idx).positions, &sess.atoms_config,
-                    static_cast<long>(ci_image_idx));
             // Adaptive handoff trap: GP residual under the MMF bar while the
             // true CI force remains above it (same predicate as
             // GPNEB::detail::shouldFlagMmfHandoffTrap). The pick callback and
@@ -2902,22 +4250,46 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // outer bookkeeping, so CI identity is the stable match key.
             const bool adaptive_handoff_trap =
                 handoff_trap_state &&
+                handoff_trap_state->requested_current_ci &&
                 handoff_trap_state->ci_image_idx == ci_image_idx &&
                 detail::shouldPromoteCurrentCiHandoffMismatchToTrap(
                     handoff_trap_state->outer_iter, outer_iter,
                     handoff_trap_state->gp_force, conv_force,
                     handoff_trap_state->threshold);
             const bool effective_trap =
-                trap_detected || adaptive_handoff_trap;
+                trap_detected || adaptive_handoff_trap ||
+                certified_recovery_model_growth;
 
-            const bool trigger = controller->shouldTrigger(
-                band_conv_force, /*ci_active=*/true,
-                static_cast<long>(ci_image_idx),
-                static_cast<long>(path.numImages() - 2),
-                ci_posterior_confident, effective_trap, ntrain_now,
-                ci_is_energy_max, band_information_exhausted,
-                band_acquisition_quiet, rejected_seed_replay,
-                current_chain_certificate);
+            // Lease residual: when handoff data is ready (quiet band or exact
+            // saddle stencil + confident energy-max CI), use the CI force —
+            // that is the residual the dimer acts on. Otherwise keep the
+            // band-max force so early non-ready bands do not fire MMF on a
+            // soft CI while the rest of the path is still hot (Baker 01).
+            // Baker 05 needed the CI residual under thr with handoff_ready
+            // while band F stayed ~6 and starved every lease.
+            const double lease_force =
+                handoff_data_ready ? conv_force : band_conv_force;
+            // Quiet-stall tracks the residual MMF would lease on. Band-max
+            // thrash can keep "improving" while the CI residual is flat above
+            // thr (Baker 05), so stall must not use band_force once handoff is
+            // ready. Threshold seed still uses band scale when unset so thr is
+            // not pinned to a soft CI on first contact.
+            const double quiet_track_force =
+                controller->baselineSet() ? lease_force : band_conv_force;
+            controller->recordMmfHandoffForce(quiet_track_force,
+                                              handoff_data_ready);
+            const bool trigger =
+                handoff_data_ready &&
+                controller->shouldTrigger(
+                    lease_force, /*ci_active=*/true,
+                    static_cast<long>(ci_image_idx),
+                    static_cast<long>(path.numImages() - 2),
+                    handoff_ci_posterior_confident, effective_trap, ntrain_now,
+                    handoff_ci_is_energy_max, band_information_exhausted,
+                    band_acquisition_quiet, rejected_seed_replay,
+                    current_chain_certificate,
+                    current_saddle_stencil_certificate,
+                    rejected_position_matches);
             if (!trigger) {
                 if (neb_config.verbose && isRank0()) {
                     const auto diagnostics = controller->diagnostics();
@@ -2943,6 +4315,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << diagnostics.force_improving_recovery_active
                               << " trusted_recovery="
                               << diagnostics.trusted_recovery_active
+                              << " recovery_owner="
+                              << diagnostics.recovery_owner_image
                               << " exhausted_recovery_reject="
                               << diagnostics
                                      .exhausted_recovery_reject_active
@@ -2955,10 +4329,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " info_gate="
                               << mmfInformationGateName(
                                      diagnostics.info_gate)
+                              << " mmf_surrogate="
+                              << mmfSurrogateOwnerName(mmf_surrogate_now)
                               << " reject_ci="
                               << diagnostics.mmf_reject_climbing_image
                               << " rejected_seed="
                               << rejected_seed_replay
+                              << " rejected_position="
+                              << rejected_position_matches
                               << " current_cert="
                               << current_chain_certificate
                               << " local_stencil="
@@ -2968,6 +4346,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " band_quiet=" << band_acquisition_quiet
                               << " exhausted=" << band_information_exhausted
                               << " confident=" << ci_posterior_confident
+                              << " transition_focal="
+                              << transition_focal_handoff
+                              << " recovery_growth_requested="
+                              << recovery_model_growth_requested
+                              << " recovery_growth_ready="
+                              << recovery_model_growth_ready
+                              << " recovery_growth_certified="
+                              << certified_recovery_model_growth
                               << " trap=" << effective_trap
                               << " adaptive_trap=" << adaptive_handoff_trap
                               << " gp_handoff_force="
@@ -2980,8 +4366,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                       : std::numeric_limits<double>::quiet_NaN())
                               << " energy_max=" << ci_is_energy_max
                               << " ntrain=" << ntrain_now
-                              << " reject_ntrain="
-                              << diagnostics.ntrain_at_last_mmf_reject
+                              << " mmf_surrogate_owner="
+                              << mmf_surrogate_now.owner
+                              << " mmf_surrogate_revision="
+                              << mmf_surrogate_now.revision
+                              << " reject_mmf_surrogate_owner="
+                              << diagnostics.mmf_surrogate_at_last_reject.owner
+                              << " reject_mmf_surrogate_revision="
+                              << diagnostics.mmf_surrogate_at_last_reject
+                                     .revision
                               << " chain_var=" << chain_var
                               << " noise_floor=" << noise_floor
                               << " posterior_threshold="
@@ -3011,6 +4404,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.force_improving_recovery_active
                           << " trusted_recovery="
                           << diagnostics.trusted_recovery_active
+                          << " recovery_owner="
+                          << diagnostics.recovery_owner_image
                           << " exhausted_recovery_reject="
                           << diagnostics.exhausted_recovery_reject_active
                           << " exhausted_recovery_gate="
@@ -3021,9 +4416,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << diagnostics.uncertified_hook_reject_active
                           << " info_gate="
                           << mmfInformationGateName(diagnostics.info_gate)
+                          << " mmf_surrogate="
+                          << mmfSurrogateOwnerName(mmf_surrogate_now)
                           << " reject_ci="
                           << diagnostics.mmf_reject_climbing_image
                           << " rejected_seed=" << rejected_seed_replay
+                          << " rejected_position="
+                          << rejected_position_matches
                           << " current_cert=" << current_chain_certificate
                           << " local_stencil="
                           << current_saddle_stencil_certificate
@@ -3032,6 +4431,14 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " band_quiet=" << band_acquisition_quiet
                           << " exhausted=" << band_information_exhausted
                           << " confident=" << ci_posterior_confident
+                          << " transition_focal="
+                          << transition_focal_handoff
+                          << " recovery_growth_requested="
+                          << recovery_model_growth_requested
+                          << " recovery_growth_ready="
+                          << recovery_model_growth_ready
+                          << " recovery_growth_certified="
+                          << certified_recovery_model_growth
                           << " trap=" << effective_trap
                           << " adaptive_trap=" << adaptive_handoff_trap
                           << " gp_handoff_force="
@@ -3044,49 +4451,92 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   : std::numeric_limits<double>::quiet_NaN())
                           << " energy_max=" << ci_is_energy_max
                           << " ntrain=" << ntrain_now
-                          << " reject_ntrain="
-                          << diagnostics.ntrain_at_last_mmf_reject
+                          << " mmf_surrogate_owner="
+                          << mmf_surrogate_now.owner
+                          << " mmf_surrogate_revision="
+                          << mmf_surrogate_now.revision
+                          << " reject_mmf_surrogate_owner="
+                          << diagnostics.mmf_surrogate_at_last_reject.owner
+                          << " reject_mmf_surrogate_revision="
+                          << diagnostics.mmf_surrogate_at_last_reject.revision
                           << " chain_var=" << chain_var
                           << " noise_floor=" << noise_floor
                           << " posterior_threshold=" << posterior_threshold
                           << std::endl;
             }
 
+            if (handoff_trap_state) {
+                handoff_trap_state->requested_current_ci = false;
+            }
             detail::OracleNoiseUpdatePause noise_pause(
                 neb_config.oracle_noise_updates_enabled);
             auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
                                          sess, effective_trap);
             total_oracle_calls += burst.oracle_calls;
             ++bursts_fired;
+            (void)detail::publishOracleSessionPathCheckpoint(neb_config,
+                                                             path,
+                                                             ci_image_idx);
+            const auto observe_oracle_outcome =
+                [&neb_config, ci_image_idx](const MMFRunResult& current) {
+                    if (!neb_config.oracle_optimization_outcome) return;
+                    NEBOracleOptimizationOutcome outcome;
+                    outcome.image_index = ci_image_idx;
+                    outcome.force_before = current.previousForce;
+                    outcome.force_after = current.newForce;
+                    outcome.comparable_true_pes_forces =
+                        std::isfinite(current.previousForce) &&
+                        std::isfinite(current.newForce);
+                    outcome.certified_lower_saddle =
+                        current.certified_lower_saddle_advanced;
+                    outcome.converged = current.convergedAfterMMF;
+                    neb_config.oracle_optimization_outcome(outcome);
+                };
+            observe_oracle_outcome(burst);
             // FI recovery can land under thr without Helped. Non-trusted FI
-            // re-leases once on the same CI before marker hopping rebounds
-            // the residual. Trusted recovery re-leases only at convergence
-            // scale; a wall-scale trusted handback is directional evidence
-            // for OIE, not a force-only saddle certificate.
-            if (!burst.convergedAfterMMF) {
-                const auto d = controller->diagnostics();
-                const double rerelease_force_tolerance =
-                    detail::effectiveModelNoiseTolerance(neb_config);
-                if (detail::shouldImmediateRereleaseAfterOciRecovery(
-                        d.force_improving_recovery_active,
-                        d.trusted_recovery_active, burst.newForce,
-                        d.current_threshold, rerelease_force_tolerance)) {
+            // retains the same CI while each burst makes measured progress.
+            // Trusted recovery additionally requires a fresh exact saddle
+            // stencil, which each accepted true-PES row can renew.
+            const double rerelease_force_tolerance =
+                detail::effectiveModelNoiseTolerance(neb_config);
+            burst = detail::continueImmediateOciRecovery(
+                burst, rerelease_force_tolerance,
+                [controller] {
+                    return controller->diagnostics().current_threshold;
+                },
+                [&sess, &path, ci_image_idx] {
+                    return detail::hasCurrentOciSaddleStencilCertificate(
+                        sess, path, ci_image_idx);
+                },
+                neb_config.oracle_session_restart_requested,
+                [&](const MMFRunResult& accepted, double threshold) {
                     if (neb_config.verbose && isRank0()) {
                         std::cout
-                            << "[ocineb] immediate FI re-lease outer="
+                            << "[ocineb] immediate recovery re-lease outer="
                             << outer_iter << " ci=" << ci_image_idx
-                            << " force=" << burst.newForce
-                            << " thr=" << d.current_threshold
+                            << " force=" << accepted.newForce
+                            << " thr=" << threshold
                             << " tol=" << rerelease_force_tolerance
-                            << " trusted=" << d.trusted_recovery_active
+                            << " trusted="
+                            << accepted.trusted_recovery_advanced
+                            << " force_progress="
+                            << accepted.force_improving_recovery_advanced
+                            << " lower_saddle_progress="
+                            << accepted.certified_lower_saddle_advanced
+                            << " saddle_cert="
+                            << accepted.recovery_saddle_certified
                             << std::endl;
                     }
-                    burst = controller->run(path, ci_image_idx, oracle,
-                                            neb_config, sess, effective_trap);
-                    total_oracle_calls += burst.oracle_calls;
+                    auto next = controller->run(path, ci_image_idx, oracle,
+                                                neb_config, sess,
+                                                effective_trap);
+                    total_oracle_calls += next.oracle_calls;
                     ++bursts_fired;
-                }
-            }
+                    (void)detail::publishOracleSessionPathCheckpoint(
+                        neb_config, path, ci_image_idx);
+                    observe_oracle_outcome(next);
+                    return next;
+                });
             if (burst.convergedAfterMMF) {
                 dimer_saddle_image_idx = ci_image_idx;
                 converged = true;

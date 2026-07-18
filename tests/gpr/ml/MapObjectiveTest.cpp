@@ -328,13 +328,13 @@ TEST(MapObjectiveTest, DirectionalCurvatureMatchesDefaultPriorFormulas)
 }
 
 TEST(MapObjectiveTest,
-     ForceAwareAnchorEscapesEnergyOnlyCollapseOnFlatEnergySurface)
+     ForceAwareAnchorEscapesEnergyChannelCollapseOnFlatEnergySurface)
 {
     // Rotation-like fixture: the energy is essentially flat (spread ~1e-4)
     // but the gradients carry a large, physical force scale (order
-    // 1.3-1.5 eV/Angstrom, matching the Baker 21 residuals that motivated
-    // this fix). An energy-only anchor collapses to ~1e-8; the force-implied
-    // floor must keep the anchor near the force scale instead.
+    // 1.3-1.5 eV/Angstrom, matching the Baker 21 residual scale). An
+    // energy-channel anchor collapses to ~1e-8; the force-implied floor must
+    // keep the anchor near the force scale instead.
     const std::vector<double> bond_lengths = {1.00, 1.01, 0.99,
                                               1.02, 0.98, 1.005};
     const std::vector<double> energies = {-76.0000, -76.0001, -75.9999,
@@ -350,18 +350,18 @@ TEST(MapObjectiveTest,
     Eigen::VectorXd w(2);
     w << 0.0, std::log(1.0);  // magnSigma2 unused here; lengthscale l = 1 A
 
-    const double energy_only_var = mapRobustMadVariance(fx.y.head(fx.n_e));
+    const double energy_channel_var = mapRobustMadVariance(fx.y.head(fx.n_e));
     const double force_var =
         mapForceImpliedSignalVariance(fx.x, fx.n_e, fx.y, w);
     const double anchor = mapRobustSignalVarianceAnchor(fx.x, fx.n_e, fx.y, w);
 
-    EXPECT_LT(energy_only_var, 1e-3)
+    EXPECT_LT(energy_channel_var, 1e-3)
         << "fixture must have a near-flat energy surface";
     EXPECT_GT(force_var, 1.0)
         << "the SExpAt Hessian identity must recover an O(1) force-implied "
            "amplitude from eV/Angstrom-scale gradients";
     EXPECT_DOUBLE_EQ(anchor, force_var)
-        << "anchor must not collapse to the energy-only MAD variance when "
+        << "anchor must not collapse to the energy-channel MAD variance when "
            "the force-implied floor dominates";
 }
 
@@ -416,7 +416,7 @@ TEST(MapObjectiveTest, ForceImpliedSignalVarianceIsMedianRobustToClashRows)
                            << " anchor_clash=" << anchor_clash;
 }
 
-TEST(MapObjectiveTest, AnchorPreservesEnergyOnlyBehaviorWhenForcesAreNegligible)
+TEST(MapObjectiveTest, AnchorUsesEnergyChannelWhenForcesAreNegligible)
 {
     // Same energy-block spread as the clash-robustness fixture but with
     // gradients too small to move the amplitude floor: the force-aware
@@ -437,12 +437,12 @@ TEST(MapObjectiveTest, AnchorPreservesEnergyOnlyBehaviorWhenForcesAreNegligible)
     Eigen::VectorXd w(2);
     w << 0.0, std::log(1.0);
 
-    const double energy_only_var = mapRobustMadVariance(fx.y.head(fx.n_e));
+    const double energy_channel_var = mapRobustMadVariance(fx.y.head(fx.n_e));
     const double anchor = mapRobustSignalVarianceAnchor(fx.x, fx.n_e, fx.y, w);
 
-    ASSERT_GT(energy_only_var, 1e-6)
+    ASSERT_GT(energy_channel_var, 1e-6)
         << "fixture must clear the anchor floor so the comparison is exact";
-    EXPECT_DOUBLE_EQ(anchor, energy_only_var);
+    EXPECT_DOUBLE_EQ(anchor, energy_channel_var);
 }
 
 // --- rho0-anchored lengthscale prior (scale-free MAP objective) ---

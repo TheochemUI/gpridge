@@ -152,6 +152,43 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def resolve_baker_fixtures(root: Path, fw_env: dict[str, Any]) -> Path:
+    """Resolve the endpoint set, preferring an explicit campaign override."""
+    return Path(
+        fw_env.get("BAKER_FIXTURES")
+        or os.environ.get("BAKER_FIXTURES")
+        or (root / "bench_data/baker/endpoints")
+    )
+
+
+def resolve_petmad_model(root: Path, fw_env: dict[str, Any]) -> Path:
+    """Resolve the PET-MAD model associated with the Baker barrier table."""
+    return Path(
+        fw_env.get("PETMAD_MODEL")
+        or os.environ.get("PETMAD_MODEL")
+        or (root / "bench_data/petmad/pet-mad-v1.1.0.pt")
+    )
+
+
+def collect_input_provenance(
+    reactant: Path, product: Path, model: Path
+) -> dict[str, dict[str, int | str]]:
+    """Hash the coordinates and PES model that define a campaign cell."""
+    artifacts: dict[str, dict[str, int | str]] = {}
+    for name, path in (
+        ("reactant", reactant),
+        ("product", product),
+        ("model", model),
+    ):
+        resolved = path.resolve()
+        artifacts[name] = {
+            "path": str(resolved),
+            "sha256": _sha256(resolved),
+            "size": resolved.stat().st_size,
+        }
+    return artifacts
+
+
 def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]]:
     build = gprn.parent
     candidates = {
@@ -223,15 +260,21 @@ def run_guide_argv(
     product: Path,
     model: Path,
     device: str = "cuda",
-    nimages: int = 18,
+    nimages: int = 8,
     np: int = 1,
-    metatomic_so3_policy: str = "adaptive",
+    metatomic_rotations: int = 1,
+    metatomic_so3_policy: str = "raw",
+    metatomic_uncertainty: float = 1.0,
+    metatomic_deterministic: bool = True,
     acquisition: str = "tpe",
+    rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
-    fixed_point_reparam: bool = True,
-    hook_reparam: bool = True,
+    fixed_point_reparam: bool = False,
+    hook_reparam: bool = False,
+    mmf_perturb: float = 0.05,
+    max_wall_seconds: int | float = 0,
 ) -> list[str]:
-    """Canonical RunGuide production argv (nimages=18, GPU metatomic)."""
+    """Canonical PET-MAD v1.1.0 Baker benchmark argv."""
     cmd = [
         str(gprn),
         "--reactant",
@@ -241,7 +284,7 @@ def run_guide_argv(
         "--nimages",
         str(nimages),
         "--converged-force",
-        "0.0514221",
+        "0.05",
         "--max-iterations",
         "1000",
         "--climbing-image",
@@ -256,6 +299,8 @@ def run_guide_argv(
         "false",
         "--use-mmf",
         "true",
+        "--mmf-perturb",
+        str(mmf_perturb),
         "--potential",
         "metatomic",
         "--model",
@@ -263,9 +308,13 @@ def run_guide_argv(
         "--device",
         device,
         "--metatomic-rotations",
-        "8",
+        str(metatomic_rotations),
         "--metatomic-so3-policy",
         metatomic_so3_policy,
+        "--metatomic-uncertainty",
+        str(metatomic_uncertainty),
+        "--metatomic-deterministic",
+        "true" if metatomic_deterministic else "false",
         "--spring-constant",
         "9.72",
         "--spring-constant-min",
@@ -289,6 +338,8 @@ def run_guide_argv(
         "false",
         "--ls-prior",
         "true",
+        "--rho-trust",
+        "true" if rho_trust else "false",
         # The Baker campaign pins the acquisition instead of relying on the
         # driver default so FireWorks records carry the selected policy.
         "--acquisition",
@@ -299,7 +350,17 @@ def run_guide_argv(
         "true" if fixed_point_reparam else "false",
         "--oie-hook-reparam",
         "true" if hook_reparam else "false",
+        "--trace-band-history",
+        "true",
+        "--trace-con",
+        "band_trace.con",
+        "--write-con",
+        "final_band.con",
+        "--output",
+        "band_trace.h5",
     ]
+    if max_wall_seconds > 0:
+        cmd.extend(["--max-wall-seconds", str(max_wall_seconds)])
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
         cmd = ["mpirun", "-np", str(np), *cmd, "--scalapack-nprow", "1"]
@@ -310,10 +371,24 @@ def parse_gprn_log(text: str) -> dict[str, Any]:
     conv_m = re.findall(r"Converged:\s*(yes|no)", text)
     bar_m = re.findall(r"Barrier energy \(eV\):\s*([-\d.eE+]+)", text)
     orc_m = re.findall(r"Oracle calls \(to convergence\):\s*(\d+)", text)
+    outer_bar_m = re.findall(
+        r"^\[gp_oie\] outer=\d+ inner=.*?\bbar=([-\d.eE+]+)",
+        text,
+        re.MULTILINE,
+    )
+    outer_orc_m = re.findall(
+        r"^\[gp_oie\] outer=\d+ inner=.*?\boracle_calls=(\d+)",
+        text,
+        re.MULTILINE,
+    )
     return {
         "conv": conv_m[-1] if conv_m else "TO",
-        "bar": float(bar_m[-1]) if bar_m else None,
-        "oracle": int(orc_m[-1]) if orc_m else None,
+        "bar": float(bar_m[-1] if bar_m else outer_bar_m[-1])
+        if bar_m or outer_bar_m
+        else None,
+        "oracle": int(orc_m[-1] if orc_m else outer_orc_m[-1])
+        if orc_m or outer_orc_m
+        else None,
     }
 
 
@@ -328,29 +403,41 @@ class GprnBakerNebTask(FiretaskBase):
         "nimages",
         "np",
         "wall_seconds",
+        "metatomic_rotations",
         "metatomic_so3_policy",
+        "metatomic_uncertainty",
+        "metatomic_deterministic",
         "acquisition",
+        "rho_trust",
         "fixed_point_measured_step",
         "fixed_point_reparam",
         "hook_reparam",
+        "mmf_perturb",
     ]
 
     def run_task(self, fw_spec: dict) -> FWAction:
         label: str = self["label"]
         pass_id = validate_run_id(str(self["pass_id"]))
         device = self.get("device", "cuda")
-        nimages = int(self.get("nimages", 18))
+        nimages = int(self.get("nimages", 8))
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
+        metatomic_rotations = int(self.get("metatomic_rotations", 1))
         metatomic_so3_policy = str(
-            self.get("metatomic_so3_policy", "adaptive")
+            self.get("metatomic_so3_policy", "raw")
+        )
+        metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
+        metatomic_deterministic = parse_bool(
+            self.get("metatomic_deterministic", True)
         )
         acquisition = str(self.get("acquisition", "tpe"))
+        rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
             self.get("fixed_point_measured_step", True)
         )
-        fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", True))
-        hook_reparam = parse_bool(self.get("hook_reparam", True))
+        fixed_point_reparam = parse_bool(self.get("fixed_point_reparam", False))
+        hook_reparam = parse_bool(self.get("hook_reparam", False))
+        mmf_perturb = float(self.get("mmf_perturb", 0.05))
 
         fw_env = dict(fw_spec.get("_fw_env") or {})
         # Fallbacks when FWorker.env was not injected (manual rlaunch tests).
@@ -360,16 +447,8 @@ class GprnBakerNebTask(FiretaskBase):
             or os.environ.get("GPR_OPTIM_ROOT")
             or (home / "Git/Github/TheochemUI/gpr_optim")
         )
-        fixtures = Path(
-            fw_env.get("BAKER_FIXTURES")
-            or os.environ.get("BAKER_FIXTURES")
-            or (home / "Git/Github/TheochemUI/baker_neb_fixtures")
-        )
-        model = Path(
-            fw_env.get("PETMAD_MODEL")
-            or os.environ.get("PETMAD_MODEL")
-            or (root / "bench_data/petmad/pet-mad-s-v1.5.0.pt")
-        )
+        fixtures = resolve_baker_fixtures(root, fw_env)
+        model = resolve_petmad_model(root, fw_env)
         gprn = Path(
             fw_env.get("GPRN_BIN")
             or os.environ.get("GPRN_BIN")
@@ -391,6 +470,9 @@ class GprnBakerNebTask(FiretaskBase):
                 raise FileNotFoundError(p)
 
         provenance = collect_run_provenance(root, gprn)
+        provenance["input_artifacts"] = collect_input_provenance(
+            reactant, product, model
+        )
 
         argv = run_guide_argv(
             gprn=gprn,
@@ -400,11 +482,17 @@ class GprnBakerNebTask(FiretaskBase):
             device=device,
             nimages=nimages,
             np=np_ranks,
+            metatomic_rotations=metatomic_rotations,
             metatomic_so3_policy=metatomic_so3_policy,
+            metatomic_uncertainty=metatomic_uncertainty,
+            metatomic_deterministic=metatomic_deterministic,
             acquisition=acquisition,
+            rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
             hook_reparam=hook_reparam,
+            mmf_perturb=mmf_perturb,
+            max_wall_seconds=wall,
         )
         env = os.environ.copy()
         for k, v in fw_env.items():
@@ -465,11 +553,16 @@ class GprnBakerNebTask(FiretaskBase):
             "np": np_ranks,
             "device": device,
             "nimages": nimages,
+            "metatomic_rotations": metatomic_rotations,
             "metatomic_so3_policy": metatomic_so3_policy,
+            "metatomic_uncertainty": metatomic_uncertainty,
+            "metatomic_deterministic": metatomic_deterministic,
             "acquisition": acquisition,
+            "rho_trust": rho_trust,
             "fixed_point_measured_step": fixed_point_measured_step,
             "fixed_point_reparam": fixed_point_reparam,
             "hook_reparam": hook_reparam,
+            "mmf_perturb": mmf_perturb,
             "returncode": proc.returncode,
             "work": str(work),
             "argv": argv,
