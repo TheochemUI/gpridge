@@ -345,7 +345,10 @@ def run_guide_argv(
     metatomic_so3_policy: str = "raw",
     metatomic_uncertainty: float = 1.0,
     metatomic_deterministic: bool = True,
-    acquisition: str = "tpe",
+    acquisition: str = "max_variance",
+    gp_model_profile: str = "gprd_zbl",
+    use_mmf: bool = False,
+    zbl_prior_mean: bool = True,
     rho_trust: bool = True,
     fixed_point_measured_step: bool = True,
     fixed_point_reparam: bool = False,
@@ -353,7 +356,12 @@ def run_guide_argv(
     mmf_perturb: float = 0.05,
     max_wall_seconds: int | float = 0,
 ) -> list[str]:
-    """Canonical PET-MAD v1.1.0 Baker benchmark argv."""
+    """Canonical PET-MAD v1.1.0 Baker benchmark argv.
+
+    Defaults follow the production classic GP-OIE stack: the gprd_zbl
+    joint [E, F] profile with the switched ZBL residual prior mean,
+    max-variance acquisition, and no MMF handoff.
+    """
     cmd = [
         str(gprn),
         "--reactant",
@@ -377,7 +385,7 @@ def run_guide_argv(
         "--geometric-spring",
         "false",
         "--use-mmf",
-        "true",
+        "true" if use_mmf else "false",
         "--mmf-perturb",
         str(mmf_perturb),
         "--potential",
@@ -419,10 +427,15 @@ def run_guide_argv(
         "true",
         "--rho-trust",
         "true" if rho_trust else "false",
-        # The Baker campaign pins the acquisition instead of relying on the
-        # driver default so FireWorks records carry the selected policy.
+        # The Baker campaign pins the acquisition and model profile instead
+        # of relying on the driver defaults so FireWorks records carry the
+        # selected policy.
         "--acquisition",
         acquisition,
+        "--gp-model-profile",
+        gp_model_profile,
+        "--gp-zbl-prior-mean",
+        "true" if zbl_prior_mean else "false",
         "--oie-fixed-point-measured-step",
         "true" if fixed_point_measured_step else "false",
         "--oie-fixed-point-reparam",
@@ -487,6 +500,9 @@ class GprnBakerNebTask(FiretaskBase):
         "metatomic_uncertainty",
         "metatomic_deterministic",
         "acquisition",
+        "gp_model_profile",
+        "use_mmf",
+        "zbl_prior_mean",
         "rho_trust",
         "fixed_point_measured_step",
         "fixed_point_reparam",
@@ -509,7 +525,10 @@ class GprnBakerNebTask(FiretaskBase):
         metatomic_deterministic = parse_bool(
             self.get("metatomic_deterministic", True)
         )
-        acquisition = str(self.get("acquisition", "tpe"))
+        acquisition = str(self.get("acquisition", "max_variance"))
+        gp_model_profile = str(self.get("gp_model_profile", "gprd_zbl"))
+        use_mmf = parse_bool(self.get("use_mmf", False))
+        zbl_prior_mean = parse_bool(self.get("zbl_prior_mean", True))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(
             self.get("fixed_point_measured_step", True)
@@ -572,6 +591,9 @@ class GprnBakerNebTask(FiretaskBase):
             metatomic_uncertainty=metatomic_uncertainty,
             metatomic_deterministic=metatomic_deterministic,
             acquisition=acquisition,
+            gp_model_profile=gp_model_profile,
+            use_mmf=use_mmf,
+            zbl_prior_mean=zbl_prior_mean,
             rho_trust=rho_trust,
             fixed_point_measured_step=fixed_point_measured_step,
             fixed_point_reparam=fixed_point_reparam,
