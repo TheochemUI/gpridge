@@ -47,9 +47,12 @@ public:
     {
         return dimensions_;
     }
+    /// Number of retained heat feature modes, i.e. the column count of the
+    /// joint feature factor. The constant null mode is dropped, so this is one
+    /// less than the retained reference-path size for a connected path.
     [[nodiscard]] Eigen::Index referenceSize() const noexcept
     {
-        return reference_positions_.rows();
+        return reference_heat_features_.cols();
     }
 
     /// Channel -1 denotes energy; channel d in [0, D) denotes Cartesian

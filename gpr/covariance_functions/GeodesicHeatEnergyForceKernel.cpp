@@ -133,14 +133,26 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
     // derivative is identically zero. The base GP already carries that
     // covariance through ConstantCF, so the geodesic component contains only
     // identifiable path-varying modes.
+    //
+    // The diffusion time is one relaxation time of the fundamental (Fiedler)
+    // mode, t = 1/lambda_1. The mass-normalized path Laplacian eigenvalues
+    // carry units of inverse squared metric arc length, so a fixed heat time
+    // underflows every mode weight to zero on a finely spaced path. Measuring
+    // the time in Fiedler units leaves the weights depending only on the
+    // eigenvalue ratios lambda_k/lambda_1, invariant to the path metric scale.
+    // Half-features carry exp(-t*lambda/2) = exp(-lambda/(2*lambda_1)).
+    const double fiedler_eigenvalue =
+        std::max(0.0, eigensolver.eigenvalues()(1));
+    if (!(fiedler_eigenvalue > 0.0)) {
+        // A degenerate path exposes no fundamental diffusion scale.
+        reference_heat_features_ = Eigen::MatrixXd::Zero(n, 0);
+        return;
+    }
     Eigen::VectorXd heat_half(n - 1);
     for (Eigen::Index mode = 0; mode < heat_half.size(); ++mode) {
         const double lambda =
             std::max(0.0, eigensolver.eigenvalues()(mode + 1));
-        // The atomistic affinity is exp(-d^2/2). Heat time t=1/2 gives the
-        // same local geodesic exponent exp(-d_g^2/(4t)); half-features carry
-        // exp(-t*lambda/2).
-        heat_half(mode) = std::exp(-0.25 * lambda);
+        heat_half(mode) = std::exp(-0.5 * lambda / fiedler_eigenvalue);
     }
     reference_heat_features_ =
         inverse_sqrt_mass.asDiagonal() *
