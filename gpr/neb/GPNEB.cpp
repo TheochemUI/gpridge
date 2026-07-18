@@ -4396,6 +4396,53 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     return decision(image_index, OieOracleSelectionArm::RecoveryModelGrowth);
 }
 
+OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarget(
+    const OieOracleTargetDecision& fallback, int max_force_image,
+    double max_band_force, double force_tolerance) const
+{
+    if (frozen_sweep_ || !isInterior(max_force_image)) return fallback;
+    if (!shouldPreferForceResidualRemeasure(fallback, max_band_force,
+                                            force_tolerance)) {
+        return fallback;
+    }
+    // Current-chain force residual is geometry-specific certificate evidence:
+    // re-measure the max-force image even when a joint training row already
+    // exists at that geometry (variance readiness would otherwise leave
+    // acquisition_image=-1 and the picker thrash on rejected off-path rows).
+    return selectRequiredCurrentChainMeasurementTarget(fallback,
+                                                       max_force_image);
+}
+
+bool shouldPreferForceResidualRemeasure(const OieOracleTargetDecision& decision,
+                                        double max_band_force,
+                                        double force_tolerance) noexcept
+{
+    if (!(force_tolerance > 0.0) || !std::isfinite(force_tolerance) ||
+        !std::isfinite(max_band_force) || !(max_band_force > force_tolerance)) {
+        return false;
+    }
+    // Idle picker, rejected-proposal thrash, or recovery-growth off-path rows
+    // while true force is still above problem tolerance.
+    if (decision.image_index < 0) return true;
+    return decision.selectedByRejectedProposal() ||
+           decision.arm == OieOracleSelectionArm::RecoveryModelGrowth;
+}
+
+bool shouldSkipOffPathTrainingGrowth(bool updates_current_path,
+                                     bool force_quality_current_chain,
+                                     double max_band_force,
+                                     double force_tolerance) noexcept
+{
+    if (updates_current_path || force_quality_current_chain) return false;
+    if (!(force_tolerance > 0.0) || !std::isfinite(force_tolerance) ||
+        !std::isfinite(max_band_force)) {
+        return false;
+    }
+    // Off-path rejected/recovery geometries must not bloat the global training
+    // set while the band force residual is still the binding constraint.
+    return max_band_force > force_tolerance;
+}
+
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -9523,6 +9570,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         local_oracle_decision,
                         recovery_model_growth_target.image_index);
             }
+            // True force residual on the live band (not GP variance): when the
+            // picker is idle or thrashing rejected/off-path rows while
+            // max_oracle_F still exceeds problem tolerance, re-measure the
+            // max-force current-chain image.
+            const double force_residual_tol =
+                detail::effectiveModelNoiseTolerance(config);
+            int residual_max_force_image = -1;
+            double residual_max_band_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double f = path.nebForce(i).norm();
+                if (std::isfinite(f) && f > residual_max_band_force) {
+                    residual_max_band_force = f;
+                    residual_max_force_image = i;
+                }
+            }
+            const bool force_residual_unresolved =
+                residual_max_force_image > 0 &&
+                std::isfinite(force_residual_tol) && force_residual_tol > 0.0 &&
+                residual_max_band_force > force_residual_tol;
+            local_oracle_decision =
+                oracle_target_planner.selectForceResidualRemeasureTarget(
+                    local_oracle_decision, residual_max_force_image,
+                    residual_max_band_force, force_residual_tol);
             int tpe_candidate_idx = -1;
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective = oie::TpeObjective::ForceAccuracy;
@@ -9538,9 +9608,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the standardized information-gain utility supplies the spatial
             // choice and the GP-UCB beta_t schedule supplies the
             // explore/exploit balance (no kappa, no magic thresholds).
+            // When true force residual is unresolved, keep TPE eligible even
+            // under rejected thrash: observed high-force images must remain
+            // candidates (Baker logs: tpe_eligible=0 for entire thrash).
+            const bool tpe_force_residual_open =
+                force_residual_unresolved &&
+                (local_oracle_decision.replaceableByPosteriorAcquisition() ||
+                 local_oracle_decision.selectedByRejectedProposal() ||
+                 local_oracle_decision.image_index < 0 ||
+                 local_oracle_decision.arm ==
+                     detail::OieOracleSelectionArm::CurrentChainPriority);
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
-                !local_recovery_acquisition_hold &&
-                local_oracle_decision.replaceableByPosteriorAcquisition()) {
+                (!local_recovery_acquisition_hold ||
+                 force_residual_unresolved) &&
+                (local_oracle_decision.replaceableByPosteriorAcquisition() ||
+                 tpe_force_residual_open)) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
                 std::vector<double> tpe_force(n_im_tpe, 0.0);
@@ -9565,10 +9647,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         !(tpe_noise_floor > 0.0) ||
                         detail::sanitizePosteriorVariance(per_image_var[i]) >
                             tpe_noise_floor;
-                    const bool informative =
+                    const bool unobserved_informative =
                         !image_evaluated[static_cast<std::size_t>(i)] &&
                         !image_observed_current[static_cast<std::size_t>(i)] &&
                         clears_noise_floor;
+                    const bool residual_force_informative =
+                        force_residual_unresolved &&
+                        tpe_force[static_cast<std::size_t>(i)] >
+                            force_residual_tol;
+                    const bool informative =
+                        unobserved_informative || residual_force_informative;
                     tpe_eligible[static_cast<std::size_t>(i)] =
                         informative ? 1 : 0;
                     if (informative) ++tpe_eligible_count;
@@ -9587,10 +9675,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 tpe_candidate_idx = tpe.image_index;
                 if (tpe.image_index >= 1 &&
                     tpe.image_index < path.numImages() - 1) {
-                    local_oracle_decision =
-                        oracle_target_planner.selectPosteriorAcquisitionTarget(
-                            local_oracle_decision, tpe.image_index,
-                            detail::OieOracleSelectionArm::TPE);
+                    if (force_residual_unresolved &&
+                        (local_oracle_decision.selectedByRejectedProposal() ||
+                         local_oracle_decision.image_index < 0)) {
+                        // Force residual open under thrash: TPE may replace
+                        // idle/rejected with a force-ranked current-chain image.
+                        local_oracle_decision =
+                            oracle_target_planner
+                                .selectRequiredCurrentChainMeasurementTarget(
+                                    local_oracle_decision, tpe.image_index);
+                        local_oracle_decision.arm =
+                            detail::OieOracleSelectionArm::TPE;
+                    } else {
+                        local_oracle_decision =
+                            oracle_target_planner
+                                .selectPosteriorAcquisitionTarget(
+                                    local_oracle_decision, tpe.image_index,
+                                    detail::OieOracleSelectionArm::TPE);
+                    }
                 }
             }
             // Action-level PS-BAX draws one joint posterior E/G realization,
@@ -10113,22 +10215,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // neighbourhood across outer iters. Without a session
                     // there is no per-image storage; fall back to a
                     // global-only append.
-                    if (session) {
-                        const bool force_quality_current_chain =
-                            updates_current_path &&
-                            oracle_context_batch[k].force_quality;
-                        if (force_quality_current_chain) {
-                            session->appendCurrentChainObservation(
-                                image_idx, oracle_positions, e_oracle,
-                                g_oracle);
+                    //
+                    // Skip durable off-path growth while the current-chain
+                    // force residual is still above problem tolerance: rejected
+                    // thrash otherwise balloons ntrain and classic SCG cadence.
+                    const bool force_quality_current_chain =
+                        updates_current_path &&
+                        oracle_context_batch[k].force_quality;
+                    const bool skip_off_path_growth =
+                        detail::shouldSkipOffPathTrainingGrowth(
+                            updates_current_path, force_quality_current_chain,
+                            residual_max_band_force, force_residual_tol);
+                    if (!skip_off_path_growth) {
+                        if (session) {
+                            if (force_quality_current_chain) {
+                                session->appendCurrentChainObservation(
+                                    image_idx, oracle_positions, e_oracle,
+                                    g_oracle);
+                            } else {
+                                session->appendObservation(image_idx,
+                                                           oracle_positions,
+                                                           e_oracle, g_oracle);
+                            }
                         } else {
-                            session->appendObservation(image_idx,
-                                                       oracle_positions,
-                                                       e_oracle, g_oracle);
+                            appendObservation(training_obs, oracle_positions,
+                                              e_oracle, g_oracle);
                         }
-                    } else {
-                        appendObservation(training_obs, oracle_positions,
-                                          e_oracle, g_oracle);
                     }
                     // Oracle progress requires durable evidence across the
                     // outer-top restore and re-derivation.
