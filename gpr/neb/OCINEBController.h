@@ -1012,12 +1012,15 @@ public:
     /// supply, so waiting for training growth is vacuous and the
     /// burst's own fresh oracle rows are the only remaining
     /// information source. Opens the gate -- unless the climbing image
-    /// still sits bitwise at the position of the last REJECTED burst:
-    /// the fresh dimer is a deterministic function of its seed
-    /// geometry, so re-firing there replays the identical rejected
-    /// trajectory every outer.
-    void openInformationGateAtNoiseFloor(const Eigen::VectorXd& ci_position,
-                                         long climbingImage = -1)
+    /// still sits bitwise at the position of the last REJECTED burst
+    /// AND the surrogate is unchanged since that reject: the fresh
+    /// dimer is a deterministic function of its seed geometry and the
+    /// surrogate it consumes, so re-firing there replays the identical
+    /// rejected trajectory every outer.
+    void openInformationGateAtNoiseFloor(
+        const Eigen::VectorXd& ci_position,
+        detail::MmfSurrogateFingerprint surrogate_now,
+        long climbingImage = -1)
     {
         if (uncertified_hook_reject_active_) return;
         if (detail::shouldSuppressMmfRecoveryRetry(
@@ -1025,8 +1028,15 @@ public:
                 mmf_info_gate_)) {
             return;
         }
-        if (rejectedMmfSeedPositionMatches(ci_position, nullptr,
-                                           climbingImage)) {
+        // A fresh dimer replays the rejected trajectory only when its seed
+        // geometry AND the surrogate it consumes are both unchanged. Once
+        // the surrogate has grown since the reject (the burst's own oracle
+        // rows or recovery-growth evidence), re-firing acts on new
+        // information; vetoing on position alone pins a converged-quiet CI
+        // on the rejected seed forever while its true force sits above
+        // tolerance.
+        if (rejectedMmfSeedReplay(ci_position, surrogate_now,
+                                  climbingImage)) {
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
