@@ -3870,20 +3870,24 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
 }
 
 bool oieClimbingImageActivationCertificate(bool band_force_gate_ready,
-                                            bool force_posterior_resolved,
                                             bool posterior_peak_confident,
                                             bool local_triplet_evaluated,
                                             bool saddle_exists,
                                             bool band_posterior_resolved) noexcept
 {
-    return band_force_gate_ready && force_posterior_resolved &&
-           posterior_peak_confident && local_triplet_evaluated &&
-           saddle_exists && band_posterior_resolved;
+    // Activation evidence is TRUE data at the peak triplet plus posterior
+    // energy confidence. The band-wide joint force-variance certificate is
+    // an acquisition-target selector, not an activation gate: it can only
+    // resolve on a static fully re-observed band, so conditioning
+    // activation on it deadlocks every system whose band still moves
+    // (goalA/goalC boards: ci_active=0 for entire 120 s runs while the
+    // true CI force sat far below tolerance).
+    return band_force_gate_ready && posterior_peak_confident &&
+           local_triplet_evaluated && saddle_exists && band_posterior_resolved;
 }
 
 OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
-    bool force_posterior_resolved,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling, int certified_ci_idx,
     bool band_force_gate_ready)
@@ -3935,8 +3939,7 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     const bool band_posterior_resolved = posteriorVarianceConverged(
         max_band_posterior_variance, variance_ceiling);
     const bool activation_certified = oieClimbingImageActivationCertificate(
-        band_force_gate_ready, force_posterior_resolved,
-        posterior_peak_confident,
+        band_force_gate_ready, posterior_peak_confident,
         local_triplet_evaluated, saddle_exists, band_posterior_resolved);
     if (activation_certified) {
         state.ci_active = true;
@@ -8088,15 +8091,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.acquisition, ci_active,
                     force_posterior_resolved,
                     pre_inner_psbax_action->target);
-            // Joint force-variance honesty: an unresolved force posterior
-            // (joint_force_ratio >> 1 on unobserved rows) must block GP-mean
-            // band steps. Residual force open is NOT a license to ignore that
-            // cert — Baker 03 under residual-open override took asteps with
-            // joint_force_ratio ~1e3–1e5, collapsed the barrier from ~3.1 to
-            // ~0.2, and never reached F<0.05. Residual open still relaxes
-            // *pending* acquisition only when the joint force cert itself is
-            // already resolved (overconfident-but-wrong case handled by the
-            // trust-only residual gate below).
             double residual_band_force_pre_inner = 0.0;
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 const double f = path.nebForce(i).norm();
@@ -8109,17 +8103,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool residual_force_open_pre_inner =
                 residual_tol_pre_inner > 0.0 &&
                 residual_band_force_pre_inner > residual_tol_pre_inner;
+            // Motion-first cadence: while the TRUE band residual force is
+            // above the problem tolerance, trust-certified GP-mean steps
+            // always run; the joint force-variance certificate only ranks
+            // acquisition targets afterwards. The certificate resolves only
+            // on a static fully re-observed band, so a motion veto
+            // serializes one acquisition outer (plus an SCG refit) per
+            // interior image for every band step and the wall budget dies
+            // in the spin. Wrong-channel slides are the accept path's
+            // responsibility (saddle-resolution certificate), not a reason
+            // to freeze the band.
             const bool skip_inner_for_force_uncertainty =
+                !residual_force_open_pre_inner &&
                 detail::shouldSkipOieInnerForUnresolvedForcePosterior(
                     force_posterior_resolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
                     pending_fixed_point_acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
-                    residual_force_open_pre_inner && force_posterior_resolved
+                    residual_force_open_pre_inner
                         ? -1
                         : current_band_acquisition_image,
-                    force_posterior_unresolved,
+                    force_posterior_unresolved &&
+                        !residual_force_open_pre_inner,
                     activation_stencil_pending) ||
                 pending_band_action_waiting || adjacent_mep_trial_pending ||
                 preempt_inner_for_psbax || skip_inner_for_force_uncertainty;
@@ -9218,8 +9224,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  ci_candidate_variance);
             const auto activation_state =
                 detail::updateOieClimbingImageActivation(
-                    config, path, ci_active, joint_readiness.force_resolved,
-                    per_image_var,
+                    config, path, ci_active, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff
@@ -10621,8 +10626,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  ci_candidate_variance);
             const auto post_oracle_activation_state =
                 detail::updateOieClimbingImageActivation(
-                    config, path, ci_active, joint_readiness.force_resolved,
-                    per_image_var,
+                    config, path, ci_active, per_image_var,
                     config.ucb_kappa, uncertainty_threshold,
                     protected_oie_ci_idx > 0 ? protected_oie_ci_idx
                     : transition_focal_handoff

@@ -1874,9 +1874,9 @@ struct OieClimbingImageActivationState {
 };
 
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
-    bool band_force_gate_ready, bool force_posterior_resolved,
-    bool posterior_peak_confident, bool local_triplet_evaluated,
-    bool saddle_exists, bool band_posterior_resolved) noexcept;
+    bool band_force_gate_ready, bool posterior_peak_confident,
+    bool local_triplet_evaluated, bool saddle_exists,
+    bool band_posterior_resolved) noexcept;
 
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
@@ -1889,7 +1889,6 @@ struct OieClimbingImageActivationState {
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
-    bool force_posterior_resolved,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     int certified_ci_idx = -1, bool band_force_gate_ready = true);
