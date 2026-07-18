@@ -66,10 +66,13 @@ what would otherwise be a smooth residual and makes the covariance
 structure harder to fit. Second, at extrapolation, where the learned
 correction is smallest and the posterior mean leans most heavily on
 \(m\) itself, that eV-scale bias pulls predicted energies and forces
-away from the true surface even on ordinary bonded geometries, which
-is the mechanism behind the barrier-height regression noted in the
-commit that introduced the switch (01_hcn converged to a 2.92 eV bar
-instead of 2.16 eV under the bare mean). The ZBL term itself stays:
+away from the true surface even on ordinary bonded geometries. On the
+Baker set the bias shows up in the fit conditioning rather than the
+converged barriers: under the bare mean the joint force-residual
+ratio at training rows runs in the hundreds, while the switched mean
+brings it to a few tens and converts systems (03_h2co reaches the
+reference barrier that the bare mean misses by 0.25 eV). The ZBL term
+itself stays:
 its divergence at bond collapse is exactly the signal that keeps a
 GP-NEB band from stepping into an unphysical compressed geometry, as
 =scripts/derive_zbl_prior_mean_divergence.py= establishes. The switch
