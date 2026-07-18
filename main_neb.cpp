@@ -1623,19 +1623,13 @@ int main(int argc, char** argv)
                     double* force_noise_rms, const double* box) mutable {
                     if (energy_noise_rms) *energy_noise_rms = 0.0;
                     if (force_noise_rms) *force_noise_rms = 0.0;
-                    // Floor zero force-noise from deterministic raw PET-MAD so
-                    // Session::likelihoodNoiseFloorRms raises the GP noise
-                    // floor to the same 0.01 eV/Angstrom band as gp_sigma2.
-                    // Without this the oracle reports force_noise=0 forever
-                    // and the fixed 1e-5 likelihood collapses posterior
-                    // variance under NEB-scale training.
-                    auto floor_zero_force_noise = [&]() {
-                        if (force_noise_rms &&
-                            (!(std::isfinite(*force_noise_rms)) ||
-                             *force_noise_rms <= 0.0)) {
-                            *force_noise_rms = 1e-2;
-                        }
-                    };
+                    // Do NOT floor force_noise_rms for deterministic PET-MAD.
+                    // Likelihood regularization is already carried by
+                    // gp_sigma2=1e-4 in setModelProfile(GPRD_ZBL). Flooring
+                    // the oracle report to 0.01 made joint force certificates
+                    // resolve early (joint_ready=1 at max_gp_F~7) and stopped
+                    // current_chain acquisition; classic force_noise=0 keeps
+                    // joint_ready=0 until F is actually small.
                     const bool rotations_available = metatomic_rotations > 0;
                     const auto adaptive_mode =
                         adaptive_so3_session->evaluationMode();
@@ -1685,7 +1679,6 @@ int main(int argc, char** argv)
                         probe_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_out, box);
-                        floor_zero_force_noise();
                         if (adaptive_so3_transition_enabled) {
                             adaptive_so3_session->observeForceComponentRms(
                                 *force_noise_out);
@@ -1698,7 +1691,6 @@ int main(int argc, char** argv)
                         averaged_potential->forceWithUncertainty(
                             N, R, atomicNrs, F, U, energy_noise_rms,
                             force_noise_rms, box);
-                        floor_zero_force_noise();
                         return;
                     }
                     if (!raw_potential) {
@@ -1707,7 +1699,6 @@ int main(int argc, char** argv)
                     raw_potential->forceWithUncertainty(
                         N, R, atomicNrs, F, U, energy_noise_rms,
                         force_noise_rms, box);
-                    floor_zero_force_noise();
                 });
         }
 #endif
