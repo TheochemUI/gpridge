@@ -375,7 +375,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 << "."
                 << "\n";
     }
-    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+    if (settings.common.report_level >= 2) {
         std::fprintf(stderr,
                      "[GPR_TRACE_SCG] iter=%lld max_iter=%d failed=%d "
                      "exit=%u f=%.17g grad_inf=%.17g\n",
