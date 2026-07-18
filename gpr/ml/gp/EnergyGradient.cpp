@@ -51,6 +51,45 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    const double memo_sigma2 =
+        lik_gaussian != nullptr
+            ? lik_gaussian->getSigma2()
+            : std::numeric_limits<double>::quiet_NaN();
+    const int memo_mode = static_cast<int>(hyperparameter_objective_mode_);
+    if (objective_memo_valid_ && memo_mode == objective_memo_mode_ &&
+        memo_sigma2 == objective_memo_sigma2_ &&
+        w.size() == objective_memo_theta_.size() &&
+        (w.array() == objective_memo_theta_.array()).all() &&
+        y.size() == objective_memo_y_.size() &&
+        (y.array() == objective_memo_y_.array()).all() &&
+        x.rows() == objective_memo_x_.rows() &&
+        x.cols() == objective_memo_x_.cols() &&
+        (x.array() == objective_memo_x_.array()).all()) {
+        energy_and_gradient.energy = objective_memo_energy_;
+        energy_and_gradient.gradient = objective_memo_gradient_;
+        return;
+    }
+    evaluateEnergyAndGradientUncached(w, x, x_ind, y, energy_and_gradient);
+    if (std::isfinite(energy_and_gradient.energy) &&
+        energy_and_gradient.gradient.size() == w.size()) {
+        objective_memo_theta_ = w;
+        objective_memo_y_ = y;
+        objective_memo_x_ = x;
+        objective_memo_gradient_ = energy_and_gradient.gradient;
+        objective_memo_energy_ = energy_and_gradient.energy;
+        objective_memo_sigma2_ = memo_sigma2;
+        objective_memo_mode_ = memo_mode;
+        objective_memo_valid_ = true;
+    } else {
+        objective_memo_valid_ = false;
+    }
+}
+
+void GaussianProcessRegression::evaluateEnergyAndGradientUncached(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    EnergyAndGradient& energy_and_gradient)
+{
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         // Neighborhood LOO needs neither the full-training geometry cache
