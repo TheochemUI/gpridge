@@ -4407,15 +4407,17 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarg
     }
     // Residual already known on the current max-force geometry: do not
     // re-oracle the same row every outer (that blocked acquisition_idle OCI).
-    // Clear rejected/off-path thrash to idle so shouldRunOciMmfHook can fire
-    // — but only when the thrash target itself is already a current true row
-    // (or is the residual image). Fixed-point / rejected targets that still
-    // need measurement (Baker 01: pending image 2 while max-force was already
-    // observed) must be preserved; clearing them left arm=none + sticky
-    // pending_fixed_point and burned the wall on empty outers.
+    // Clear rejected thrash only when the thrash target itself is already a
+    // current true row (or is the residual image). Fixed-point / rejected
+    // targets that still need measurement must be preserved.
+    //
+    // Never clear RecoveryModelGrowth here: that arm is the MMF recovery
+    // off-path growth campaign. Clearing it while residual force is open
+    // freezes exhausted-recovery OCI (Baker 01 under trust-only residual:
+    // 952 identical outers at F=1.78, recovery_proposal=proposed but
+    // arm=none, final extractable F stuck at dimer handback 0.109718).
     if (hasTrueCurrentOracleData(max_force_image)) {
-        if (fallback.selectedByRejectedProposal() ||
-            fallback.arm == OieOracleSelectionArm::RecoveryModelGrowth) {
+        if (fallback.selectedByRejectedProposal()) {
             const int thrash_idx = fallback.image_index;
             if (thrash_idx < 0 || thrash_idx == max_force_image ||
                 hasTrueCurrentOracleData(thrash_idx)) {
@@ -10241,10 +10243,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // Skip durable off-path growth while the current-chain
                     // force residual is still above problem tolerance: rejected
                     // thrash otherwise balloons ntrain and classic SCG cadence.
+                    // RecoveryModelGrowth is the MMF recovery evidence campaign
+                    // — it must train even when residual force is open, or
+                    // recovery_growth never becomes ready and exhausted OCI
+                    // freezes (Baker 01: ntrain stuck, arm=none for 952 outers).
                     const bool force_quality_current_chain =
                         updates_current_path &&
                         oracle_context_batch[k].force_quality;
                     const bool skip_off_path_growth =
+                        !oracle_uses_recovery_growth_proposal &&
                         detail::shouldSkipOffPathTrainingGrowth(
                             updates_current_path, force_quality_current_chain,
                             residual_max_band_force, force_residual_tol);
