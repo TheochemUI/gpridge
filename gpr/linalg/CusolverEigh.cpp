@@ -79,6 +79,9 @@ struct CusolverEighLib::Impl {
 
     void load()
     {
+        const bool verbose =
+            std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr;
+
         // RTLD_LAZY (not RTLD_NOW): inside a host process that has already
         // loaded another CUDA runtime (e.g. the metatomic/torch oracle's
         // bundled libs), eager resolution of libcusolver against an
@@ -111,6 +114,11 @@ struct CusolverEighLib::Impl {
             if (cusolver_handle != nullptr) break;
         }
         if (cudart_handle == nullptr || cusolver_handle == nullptr) {
+            if (verbose)
+                std::fprintf(stderr,
+                             "[CusolverEigh] dlopen failed (cudart=%p "
+                             "cusolver=%p): %s -> CPU fallback\n",
+                             cudart_handle, cusolver_handle, dlerror());
             return;
         }
 
@@ -137,12 +145,23 @@ struct CusolverEighLib::Impl {
                          cusolverDnCreate && cusolverDnDestroy &&
                          cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
         if (!symbols_loaded) {
+            if (verbose)
+                std::fprintf(stderr,
+                             "[CusolverEigh] symbols_loaded=0 "
+                             "(cudart=%p cusolver=%p) -> CPU fallback\n",
+                             cudart_handle, cusolver_handle);
             return;
         }
 
         int count = 0;
         const cudaError_t cnt_rc = cudaGetDeviceCount(&count);
         device_present = (cnt_rc == kCudaSuccess) && count > 0;
+        if (verbose)
+            std::fprintf(stderr,
+                         "[CusolverEigh] symbols_loaded=1 "
+                         "cudaGetDeviceCount rc=%d count=%d -> %s\n",
+                         cnt_rc, count,
+                         device_present ? "GPU path armed" : "CPU fallback");
     }
 };
 
@@ -210,8 +229,15 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         if (handle != nullptr) d.cusolverDnDestroy(handle);
     };
 
-    auto chk = [&](const char*, int rc, int ok_code) -> bool {
-        return rc == ok_code;
+    // Per-step rc capture so a verbose run names the exact failing call (CUDA
+    // and cuSOLVER status codes share no enum, hence the labelled step).
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
     };
 
     do {
@@ -249,6 +275,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
                  kCusolverStatusSuccess))
             break;
         if (lwork < 0) {
+            fail_step = "lwork<0";
+            fail_rc = lwork;
             break;
         }
         if (!chk("cudaMalloc(work)",
@@ -274,6 +302,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
                  kCudaSuccess))
             break;
         if (info != 0) {  // syevd failed to converge
+            fail_step = "syevd_info";
+            fail_rc = info;
             break;
         }
 
@@ -291,6 +321,13 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
             break;
         ok = true;
     } while (false);
+
+    if (!ok && std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr) {
+        std::fprintf(stderr,
+                     "[CusolverEigh] GPU eigensolve FAILED at %s rc=%d (n=%d) "
+                     "-> CPU fallback\n",
+                     fail_step ? fail_step : "?", fail_rc, n);
+    }
 
     // One-time confirmation that the GPU eigensolve actually ran. Printed
     // unconditionally (once per process) so every GPU run -- campaign cell or
