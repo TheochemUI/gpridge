@@ -11617,8 +11617,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // scale.
                 const bool hook_below_path_ceiling =
                     belowPathCeiling(hook_ci_idx);
+                // The chemistry-quiet CI accept must still run THROUGH the
+                // saddle: an off-MEP soft saddle certifies on CI force
+                // alone while a CI-adjacent image carries perpendicular
+                // true force far above tolerance (the path bends beside
+                // the accepted point instead of crossing it). The
+                // adjacent-perpendicular certificate is the CI-only chain
+                // certificate; require it for the quiet accept too.
+                const bool hook_mep_converged =
+                    detail::ciAdjacentPerpendicularForceConverged(
+                        path, hook_ci_idx, hook_effective_force_tol);
                 const bool hook_would_certify =
-                    hook_chemistry_quiet ||
+                    (hook_chemistry_quiet && hook_mep_converged) ||
                     detail::shouldAcceptOieHookConvergence(
                         hook_converged, path, hook_ci_idx, config.conv_tol,
                         hook_effective_force_tol);
