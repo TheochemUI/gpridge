@@ -8544,9 +8544,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // TPE). Classic MaxVariance already skips this gate.
                 const double residual_tol_for_inner =
                     detail::effectiveModelNoiseTolerance(config);
+                // max_inner excludes an active fixed-image lease (the CI a
+                // recovery lease pins), so a quiet band around an OPEN pinned
+                // CI reads as residual-closed and the posterior gate
+                // hard-stalls the inner loop. Fold the pinned image's own
+                // force back into the residual probe; without a lease the
+                // probe is unchanged.
+                const double fixed_image_force =
+                    (fixed_image > 0 && fixed_image < path.numImages() - 1)
+                        ? path.nebForce(fixed_image).norm()
+                        : 0.0;
+                const double residual_probe =
+                    std::max(max_inner, fixed_image_force);
                 const bool residual_force_open =
-                    std::isfinite(max_inner) && residual_tol_for_inner > 0.0 &&
-                    max_inner > residual_tol_for_inner;
+                    std::isfinite(residual_probe) &&
+                    residual_tol_for_inner > 0.0 &&
+                    residual_probe > residual_tol_for_inner;
                 if (certified && !drift_break && !classic_oie_relaxation &&
                     !residual_force_open) {
                     const Eigen::VectorXd trial_positions =
