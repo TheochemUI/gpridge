@@ -4261,16 +4261,26 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
 
+    // Certificate arms are subject to the same noise-floor information
+    // gate as the exploration arms: a target whose predictive variance
+    // sits at the likelihood floor has a determined outcome and cannot
+    // change any certificate, so re-measuring it is informationless. A
+    // quasi-periodic outer map (band alternating between two geometries
+    // that drift below exact-match resolution) otherwise re-fires the
+    // current-chain arm every outer forever while the variance arm
+    // starves.
     const bool activation_priority =
         !ci_active_ && isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx);
+        !hasTrueCurrentOracleData(current_chain_priority_idx) &&
+        clearsNoiseFloor(current_chain_priority_idx);
     if (activation_priority) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::ActivationPriority);
     }
 
     if (current_chain_required && isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        !hasTrueCurrentOracleData(current_chain_priority_idx) &&
+        clearsNoiseFloor(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CurrentChainPriority);
     }
@@ -4338,7 +4348,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     }
 
     if (isInterior(accepted_drift.image_index) &&
-        !hasTrueCurrentOracleData(accepted_drift.image_index)) {
+        !hasTrueCurrentOracleData(accepted_drift.image_index) &&
+        clearsNoiseFloor(accepted_drift.image_index)) {
         const OieOracleSelectionArm arm =
             accepted_drift.kind ==
                     OieAcceptedDriftKind::PredictionKernelBoundary
@@ -4351,7 +4362,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // do not certify an action that consumes the row immediately. Posterior
     // policies may replace this target with a higher-value information query.
     if (isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        !hasTrueCurrentOracleData(current_chain_priority_idx) &&
+        clearsNoiseFloor(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::CertificateDeficit);
     }
