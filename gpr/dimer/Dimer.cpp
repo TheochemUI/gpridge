@@ -133,31 +133,17 @@ void Dimer::translateDimerForNegCurv(
     }
 
     lbfgs.execute(F_trans, transinfo, r_raw);
-    Eigen::VectorXd r_projected = r_raw;
     Eigen::VectorXd r_final;
 
     if (this->is_subsystem) {
         r_final = r_raw;
     } else {
-        Eigen::VectorXd r_projected = r_raw;
-        double removed_magnitude =
-            project_out_rot_trans_with_feedback(R, r_projected);
-
-        if (removed_magnitude > param_trans.rotrem_thresh) {
-            // The rotational component is large. So the GPR model is likely
-            // producing a large, unphysical torque. Use the original,
-            // unprojected step. This large rotation will be caught by the
-            // existing step length checks, triggering the original resampling
-            // mechanism.
-            // NOTE(rg): In practice this should never happen, just remove all
-            // rotations with a gaint threshold
-            r_final = r_raw;
-        } else {
-            // The rotational component is small. The GPR is behaving.
-            // We use the cleaned-up, projected step for a more precise
-            // movement.
-            r_final = r_projected;
-        }
+        // Always project rigid rotation/translation out of the GPR step:
+        // a raw-step fallback feeds torqued s/y pairs into the L-BFGS
+        // memory, and nothing catches steps under max_step_length
+        // (updateLBFGSInfoStructTrans only rescales overlong steps).
+        r_final = r_raw;
+        (void)project_out_rot_trans_with_feedback(R, r_final);
     }
 
     updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);

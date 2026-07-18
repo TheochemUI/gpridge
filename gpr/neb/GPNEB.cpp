@@ -4357,12 +4357,11 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     if (isInterior(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index) &&
         clearsNoiseFloor(accepted_drift.image_index)) {
-        const OieOracleSelectionArm arm =
-            accepted_drift.kind ==
-                    OieAcceptedDriftKind::PredictionKernelBoundary
-                ? OieOracleSelectionArm::PredictionKernelDrift
-                : OieOracleSelectionArm::AcceptedDrift;
-        return decision(accepted_drift.image_index, arm);
+        // Kernel-boundary drift targets are consumed at the dedicated
+        // top-ranked kernel arm; any drift reaching here takes the
+        // fallback arm.
+        return decision(accepted_drift.image_index,
+                        OieOracleSelectionArm::AcceptedDrift);
     }
 
     // Ordinary force/variance deficits are useful fallback evidence, but they
@@ -11097,6 +11096,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::restoreOiePathPositions(
                         path, best_climb_positions,
                         /*preserve_climbing_marker=*/false)) {
+                    // The recovery stencil anchor holds the pre-restore
+                    // triplet; left active, the next outer's restore()
+                    // stamps collapsed-channel geometry back into the
+                    // restored certified band. Drop it so a live lease
+                    // re-snapshots from the restored geometry.
+                    recovery_stencil_anchor.clear();
+                    recovery_growth_backtrack_target.clear();
                     // Re-home the climbing marker on the restored certified
                     // climb; preserving it kept the marker frozen on the
                     // collapsed shoulder after the geometry was restored.
@@ -11111,14 +11117,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (best_climb_oracle_force < model_noise_tol &&
                         best_climb_ci_idx > 0 &&
                         best_climb_ci_idx < path.numImages() - 1) {
-                        std::vector<char> rest_eval(
-                            static_cast<std::size_t>(path.numImages()), 0);
-                        std::vector<char> rest_obs(
-                            static_cast<std::size_t>(path.numImages()), 0);
-                        const auto rest_targets =
-                            detail::selectOciHandoffStencilOracleTargets(
-                                best_climb_ci_idx, path.numImages(), rest_eval,
-                                rest_obs);
+                        // The accept certificate below builds tangents at
+                        // ci+-1, which read energies at ci+-2; refresh the
+                        // full +-2 stencil so no stale pre-restore energy
+                        // feeds the terminal certificate.
+                        std::vector<int> rest_targets;
+                        for (int ti = best_climb_ci_idx - 2;
+                             ti <= best_climb_ci_idx + 2; ++ti) {
+                            if (ti > 0 && ti < path.numImages() - 1) {
+                                rest_targets.push_back(ti);
+                            }
+                        }
                         if (!rest_targets.empty()) {
                             std::vector<Eigen::VectorXd> rest_pos;
                             rest_pos.reserve(rest_targets.size());
