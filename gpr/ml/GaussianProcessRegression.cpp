@@ -1248,6 +1248,15 @@ double GaussianProcessRegression::fitGeodesicHeatPrior(
     const double weight =
         GeodesicCovarianceEvidence::selectWeightFromFeatures(
             base_covariance, unit_geodesic_features, targets);
+    if (std::getenv("GPR_TRACE_GP") != nullptr) {
+        std::fprintf(stderr,
+                     "[GPR_TRACE_GEODESIC] rows=%lld path=%lld weight=%.17g "
+                     "mean=%.17g scale=%.17g\n",
+                     static_cast<long long>(training_data.R.rows()),
+                     static_cast<long long>(reference_path.rows()), weight,
+                     y_mean_, y_scale_);
+    }
+
     if (weight > 0.0) {
         sexpat_cov_func->setGeodesicHeatReferencePath(reference_path, weight);
         configureExactCompositeKernel();
