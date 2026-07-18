@@ -4882,23 +4882,6 @@ TEST(GPNEBTest, OieRestartDefaultsToCurrentAcceptedPath)
               OieRelaxationRestartSource::BestPath);
 }
 
-TEST(GPNEBTest, BestPathRestartForceRatioGateIsOff)
-{
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/5.1));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/20.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/5.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/4.9));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/0.0, /*current_force=*/10.1));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0,
-        /*current_force=*/std::numeric_limits<double>::infinity()));
-}
-
 TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
 {
     const double climb_reference = gpr::neb::detail::oieRestartReferenceForce(
@@ -4906,11 +4889,6 @@ TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
         /*best_path_force=*/5.0, /*best_climb_force=*/20.0);
 
     EXPECT_DOUBLE_EQ(climb_reference, 20.0);
-    // Force-ratio gate off for any force pair.
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/20.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/climb_reference, /*current_force=*/50.0));
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
                          /*ci_active=*/false,

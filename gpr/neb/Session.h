@@ -1297,23 +1297,13 @@ struct ActiveLearningSession {
         }
     }
 
-    /// A row was removed from ~training_obs~ (high-gradient prune):
-    /// compact every per-image model's index views in step.
+    /// A row was removed from ~training_obs~ (rollback of speculative
+    /// rows): compact every per-image model's index views in step.
     void compactAfterRowRemoval(int removed_row)
     {
         for (auto& model: image_models) {
             model.compactAfterRowRemoval(removed_row);
         }
-    }
-
-    /// Record rows removed directly from ~training_obs~ by the NEB pruning
-    /// policy and compact every per-image index view in the same order.
-    void recordPrunedTrainingRows(const std::vector<int>& removed_rows)
-    {
-        for (const int removed_row: removed_rows) {
-            compactAfterRowRemoval(removed_row);
-        }
-        if (!removed_rows.empty()) recordTrainingMutation();
     }
 
     /// Remove speculative suffix rows from the global training buffer

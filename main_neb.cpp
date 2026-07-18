@@ -238,7 +238,6 @@ struct CliArgs {
     double mmf_trigger_force = 0.0;     // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;   // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 0;             // --mmf-max-steps (0 = condition)
-    long mmf_ci_stability = 5;          // --mmf-ci-stability-count
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol
     int mmf_max_phases = 0;             // --mmf-max-phases (0 = condition)
     int mmf_max_inner_iter = 0;         // --mmf-max-inner-iter (dimer inner)
@@ -262,7 +261,10 @@ struct CliArgs {
                                         // eOn relies on pre-aligned inputs
                                         // instead.
     double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
-                                        // (libira_match km_factor)
+                                        // (libira km_factor; feeds only
+                                        // the --midrun-realign hook;
+                                        // endpoint assignment itself is
+                                        // pure Kabsch+Hungarian)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
                                         // each image onto its
                                         // predecessor at the reparam
@@ -379,6 +381,15 @@ struct CliArgs {
     // (245 calls, dimer-refined) without it; the trust certificate
     // and the absolute variance gate carry the extrapolation guard.
     double inner_unc_relative = 0.0;    // --inner-unc-relative
+    double unc_convergence = -1.0;      // --unc-convergence (<0 keeps
+                                        // the engine default)
+    double ucb_kappa = -1.0;            // --ucb-kappa (<0 default)
+    int use_triplet = -1;               // --use-triplet (-1 default)
+    int dimer_use_global_gp = -1;       // --dimer-use-global-gp
+    int hutch_num_probes = -1;          // --gp-hutch-probes (<0 default)
+    double inner_conv_tol = -1.0;       // --inner-conv-tol (<0 default)
+    double gp_tol_divisor = -1.0;       // --gp-tol-divisor (<0 default)
+    int num_bigiter_initparam = -1;     // --num-bigiter-initparam
     double trust_delta_explore = 0.35;  // --trust-delta-explore
     int trust_half_life = 50;           // --trust-half-life
     double trust_ratio_at_limit = 0.4;  // --trust-ratio-at-limit
@@ -556,8 +567,6 @@ CliArgs parseCli(int argc, char** argv)
             a.mmf_trigger_factor = std::atof(next("--mmf-trigger-factor"));
         else if (std::strcmp(argv[i], "--mmf-max-steps") == 0)
             a.mmf_max_steps = std::atol(next("--mmf-max-steps"));
-        else if (std::strcmp(argv[i], "--mmf-ci-stability-count") == 0)
-            a.mmf_ci_stability = std::atol(next("--mmf-ci-stability-count"));
         else if (std::strcmp(argv[i], "--mmf-angle-tol") == 0)
             a.mmf_angle_tol = std::atof(next("--mmf-angle-tol"));
         else if (std::strcmp(argv[i], "--mmf-max-phases") == 0)
@@ -735,6 +744,24 @@ CliArgs parseCli(int argc, char** argv)
             a.trust_t_min = std::atof(next("--trust-t-min"));
         else if (std::strcmp(argv[i], "--inner-unc-relative") == 0)
             a.inner_unc_relative = std::atof(next("--inner-unc-relative"));
+        else if (std::strcmp(argv[i], "--unc-convergence") == 0)
+            a.unc_convergence = std::atof(next("--unc-convergence"));
+        else if (std::strcmp(argv[i], "--ucb-kappa") == 0)
+            a.ucb_kappa = std::atof(next("--ucb-kappa"));
+        else if (std::strcmp(argv[i], "--use-triplet") == 0)
+            a.use_triplet = bopt(next("--use-triplet")) ? 1 : 0;
+        else if (std::strcmp(argv[i], "--dimer-use-global-gp") == 0)
+            a.dimer_use_global_gp =
+                bopt(next("--dimer-use-global-gp")) ? 1 : 0;
+        else if (std::strcmp(argv[i], "--gp-hutch-probes") == 0)
+            a.hutch_num_probes = std::atoi(next("--gp-hutch-probes"));
+        else if (std::strcmp(argv[i], "--inner-conv-tol") == 0)
+            a.inner_conv_tol = std::atof(next("--inner-conv-tol"));
+        else if (std::strcmp(argv[i], "--gp-tol-divisor") == 0)
+            a.gp_tol_divisor = std::atof(next("--gp-tol-divisor"));
+        else if (std::strcmp(argv[i], "--num-bigiter-initparam") == 0)
+            a.num_bigiter_initparam =
+                std::atoi(next("--num-bigiter-initparam"));
         else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
             a.trust_delta_explore = std::atof(next("--trust-delta-explore"));
         else if (std::strcmp(argv[i], "--trust-half-life") == 0)
@@ -1840,6 +1867,23 @@ int main(int argc, char** argv)
     // 387-441). All forwarded onto the freshly built GP inside
     // gpr::neb::gpNEB's GP-OIE branch via applyConfigToGP.
     config.uncertainty_mode = parseUncertaintyMode(cli.uncertainty_mode);
+    // Sentinel-guarded overrides: each flag defaults to "keep the
+    // GPNEBConfig engine default" so the CLI surface is complete
+    // without duplicating the defaults here.
+    if (cli.unc_convergence >= 0.0)
+        config.unc_convergence = cli.unc_convergence;
+    if (cli.ucb_kappa >= 0.0) config.ucb_kappa = cli.ucb_kappa;
+    if (cli.use_triplet >= 0) config.use_triplet = cli.use_triplet != 0;
+    if (cli.dimer_use_global_gp >= 0)
+        config.dimer_use_global_gp = cli.dimer_use_global_gp != 0;
+    if (cli.hutch_num_probes >= 0)
+        config.hutch_num_probes = cli.hutch_num_probes;
+    if (cli.inner_conv_tol >= 0.0)
+        config.inner_conv_tol = cli.inner_conv_tol;
+    if (cli.gp_tol_divisor >= 0.0)
+        config.gp_tol_divisor = cli.gp_tol_divisor;
+    if (cli.num_bigiter_initparam >= 0)
+        config.num_bigiter_initparam = cli.num_bigiter_initparam;
     config.use_psis_laplace = cli.use_psis_laplace;
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
