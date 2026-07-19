@@ -1539,7 +1539,20 @@ struct ActiveLearningSession {
         }
         if (pruned > 0) {
             recordTrainingMutation();
-            refitGP(/*reinit_seeds=*/false);
+            // Row removal changes the design, not the evidence for theta:
+            // rebuild the posterior on the surviving rows at the CURRENT
+            // hyperparameters. Running SCG here would also break the
+            // acquisition bootstrap, which relies on the outer-0
+            // activation seeing the unfitted prior variance.
+            parkActiveModelBeforeSwitch(-1);
+            if (virtual_obs.R.rows() > 0) {
+                materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                          likelihoodNoiseFloorSigma2());
+            } else {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          likelihoodNoiseFloorSigma2());
+            }
+            markActiveModel(-1);
         }
         return pruned;
     }
