@@ -416,32 +416,13 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     return ok;
 }
 
-namespace {
-constexpr int kCublasOpT = 1;  // CUBLAS_OP_T
-}
-
 bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
                              Eigen::MatrixXd& C) const
 {
-    return gemmDispatch(A, B, C, /*transpose_a=*/false);
-}
-
-bool CusolverEighLib::gemmTN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
-                             Eigen::MatrixXd& C) const
-{
-    return gemmDispatch(A, B, C, /*transpose_a=*/true);
-}
-
-bool CusolverEighLib::gemmDispatch(const Eigen::MatrixXd& A,
-                                   const Eigen::MatrixXd& B, Eigen::MatrixXd& C,
-                                   bool transpose_a) const
-{
     if (!available() || !impl_->cublas_symbols_loaded) return false;
-    const Eigen::Index opa_rows = transpose_a ? A.cols() : A.rows();
-    const Eigen::Index opa_cols = transpose_a ? A.rows() : A.cols();
-    if (opa_cols != B.rows()) return false;
-    const Eigen::Index m64 = opa_rows;
-    const Eigen::Index k64 = opa_cols;
+    if (A.cols() != B.rows()) return false;
+    const Eigen::Index m64 = A.rows();
+    const Eigen::Index k64 = A.cols();
     const Eigen::Index n64 = B.cols();
     constexpr Eigen::Index kIntMax =
         static_cast<Eigen::Index>(std::numeric_limits<int>::max());
@@ -522,12 +503,9 @@ bool CusolverEighLib::gemmDispatch(const Eigen::MatrixXd& A,
 
         const double alpha = 1.0;
         const double beta = 0.0;
-        const int lda = static_cast<int>(A.rows());
         if (!chk("cublasDgemm",
-                 d.cublasDgemm(d.cublas_ctx,
-                               transpose_a ? kCublasOpT : kCublasOpN,
-                               kCublasOpN, m, n, k, &alpha, d_a, lda, d_b, k,
-                               &beta, d_c, m),
+                 d.cublasDgemm(d.cublas_ctx, kCublasOpN, kCublasOpN, m, n, k,
+                               &alpha, d_a, m, d_b, k, &beta, d_c, m),
                  kCublasStatusSuccess))
             break;
         if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),

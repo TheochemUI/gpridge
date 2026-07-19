@@ -8,7 +8,6 @@
 // assembleExactHessianLocalDense (rank-local local-oracle helper).
 
 #include "../../auxiliary/AdditionalFunctionality.h"
-#include "../../linalg/CusolverEigh.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
@@ -28,40 +27,6 @@ namespace gpr {
 using detail::localTraceProduct;
 using detail::priorParametersVector;
 using detail::symmetrizeObservedInformation;
-
-namespace {
-
-// Rank-local GPU dgemm with Eigen fallback for the curvature trace
-// contractions. Multi-rank runs keep the host path: every rank owns the
-// replicated solve, and sharing one visible device only adds CUDA-context
-// contention (same policy as the stable-basis eigensolve dispatch).
-bool gpuGemmEligible()
-{
-#ifdef GPR_LINALG_SCALAPACK
-    if (linalg::DistributedState::instance().nprocs() > 1) return false;
-#endif
-    return true;
-}
-
-void gemmNNOrEigen(const EigenMatrix& A, const EigenMatrix& B, EigenMatrix& C)
-{
-    if (gpuGemmEligible() &&
-        linalg::CusolverEighLib::instance().gemmNN(A, B, C)) {
-        return;
-    }
-    C.noalias() = A * B;
-}
-
-void gemmTNOrEigen(const EigenMatrix& A, const EigenMatrix& B, EigenMatrix& C)
-{
-    if (gpuGemmEligible() &&
-        linalg::CusolverEighLib::instance().gemmTN(A, B, C)) {
-        return;
-    }
-    C.noalias() = A.transpose() * B;
-}
-
-}  // namespace
 
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
@@ -135,24 +100,16 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         EigenMatrix solve_first;
         Eigen::VectorXd z;
         double trace_ae = 0.0;
-        // The three full-size products below (r x n x n, n x r x n,
-        // n x n x r) dominate the curvature cost on large cells; route
-        // them through the GPU dgemm with the host product as fallback.
-        EigenMatrix QtF;
-        gemmTNOrEigen(Q, first, QtF);
-        EigenMatrix second_Qshrink;
-        gemmNNOrEigen(second, Qshrink, second_Qshrink);
         if (hssvd_objective_trace_direct_inverse_) {
-            gemmNNOrEigen(Qshrink, QtF, solve_first);
+            solve_first = Qshrink * (Q.transpose() * first);
             const Eigen::VectorXd v_direct = first * alpha;
             z = Qshrink * (Q.transpose() * v_direct);
-            trace_ae = (Q.array() * second_Qshrink.array()).sum();
+            trace_ae = (Q.array() * (second * Qshrink).array()).sum();
         } else if (inv_noise > 0.0) {
-            EigenMatrix projected_first;
-            gemmNNOrEigen(Qshrink, QtF, projected_first);
-            solve_first = inv_noise * (first - projected_first);
+            solve_first =
+                inv_noise * (first - Qshrink * (Q.transpose() * first));
             const double projected_trace =
-                (Q.array() * second_Qshrink.array()).sum();
+                (Q.array() * (second * Qshrink).array()).sum();
             trace_ae = inv_noise * (second.trace() - projected_trace);
         } else {
             return false;
