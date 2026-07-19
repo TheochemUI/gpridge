@@ -535,6 +535,28 @@ public:
     void optimizeFactorized(const Observation& observation);
 
     /**
+     * @brief Chemistry-constrained ARD refit: pairtype lengthscale
+     * ratios fixed from descriptor spreads, global scale on a
+     * warm-centered log grid, (prefactor, noise) exact per grid point
+     * via the factorized likelihood. A handful of factorizations per
+     * refit instead of an SCG trajectory; ratio churn between refits
+     * is structurally impossible. Enabled by
+     * setChemFactorizedHyperparameters(true); degenerate descriptor
+     * scales fall back to the SCG core.
+     */
+    void optimizeChemistryFactorized(const Observation& observation);
+
+    inline void setChemFactorizedHyperparameters(bool enabled) noexcept
+    {
+        use_chem_factorized_hyper_ = enabled;
+    }
+    [[nodiscard]] inline bool getChemFactorizedHyperparameters()
+        const noexcept
+    {
+        return use_chem_factorized_hyper_;
+    }
+
+    /**
      * @brief Calculate potential within GPR model.
      *
      * This auxiliary function calculates energy and gradient predictions for
@@ -2179,6 +2201,7 @@ private:
     GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
+    bool use_chem_factorized_hyper_ = false;
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
     bool use_ls_prior_ = false;
