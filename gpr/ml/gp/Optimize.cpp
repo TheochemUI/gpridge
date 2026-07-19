@@ -1816,21 +1816,25 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     // there is no penalty weight to tune; if every candidate fails the
     // filter, pure NLML decides (the filter constrains, never
     // invents).
+    // Derived filter (scripts/derive_chem_factorized_hyper.py): a
+    // piecewise-monotone profile with at most B barriers satisfies
+    // TV <= 2 B range exactly, and predictive noise sigma_i moves the
+    // measured TV by at most sigma_TV = sum_i (sigma_i + sigma_{i-1}).
+    // Reject a candidate only when its profile exceeds the B-barrier
+    // bound SIGNIFICANTLY: TV - 2 B range > sigma_TV. At low data the
+    // predictive sigmas are large, sigma_TV dominates, and the filter
+    // self-disables; no separate low-data guard exists.
+    // kMaxBarriers = 2 is a chemistry assumption (one intermediate
+    // along the band), not a tuning constant.
     auto bandProfileAccepted = [&](const GridCandidate& c) {
         if (physics_collocation_path_.rows() < 4) return true;
-        // Low-data guard: with few observations a legitimate posterior
-        // wiggles through sparse coverage while an oversmoothed one
-        // flattens, so the filter would systematically prefer
-        // oversmoothing. Engage only once the training set carries at
-        // least two observations per collocation point.
-        if (observation.R.rows() < 2 * physics_collocation_path_.rows())
-            return true;
         fillLengthscales(c.s);
         sexpat_cov_func->setMagnSigma2(c.prefactor);
         lik_gaussian->setSigma2(c.noise);
         updateModelWithFullData(observation);
         const Eigen::Index m = physics_collocation_path_.rows();
         Eigen::VectorXd profile(m);
+        Eigen::VectorXd sigma(m);
         for (Eigen::Index i = 0; i < m; ++i) {
             gpr::Observation probe;
             probe.R.resize(1, physics_collocation_path_.cols());
@@ -1839,14 +1843,27 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
             if (probe.E.size() == 0 || !std::isfinite(probe.E(0, 0)))
                 return true;  // no usable profile: do not filter
             profile(i) = probe.E(0, 0);
+            gpr::Observation variance_probe;
+            variance_probe.R.resize(1, physics_collocation_path_.cols());
+            variance_probe.R.row(0) = physics_collocation_path_.row(i);
+            calculateVarianceDispatched(variance_probe);
+            const double energy_variance =
+                variance_probe.E.size() > 0 ? variance_probe.E(0, 0) : 0.0;
+            sigma(i) = std::isfinite(energy_variance) && energy_variance > 0.0
+                           ? std::sqrt(energy_variance)
+                           : 0.0;
         }
         const double range = profile.maxCoeff() - profile.minCoeff();
         if (!(range > 0.0)) return true;
         double total_variation = 0.0;
-        for (Eigen::Index i = 1; i < m; ++i)
+        double sigma_tv = 0.0;
+        for (Eigen::Index i = 1; i < m; ++i) {
             total_variation += std::abs(profile(i) - profile(i - 1));
-        constexpr double kMaxTvRatio = 3.0;
-        return total_variation <= kMaxTvRatio * range;
+            sigma_tv += sigma(i) + sigma(i - 1);
+        }
+        constexpr int kMaxBarriers = 2;
+        const double bound = 2.0 * kMaxBarriers * range;
+        return total_variation - bound <= sigma_tv;
     };
 
     constexpr int kPhysicsCheckedCandidates = 3;
