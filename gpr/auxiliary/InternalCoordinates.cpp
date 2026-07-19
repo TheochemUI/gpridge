@@ -645,15 +645,9 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
         Eigen::MatrixXd J;
         if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
-        // Rank-revealing pivoted QR: at full column rank (the generic
-        // case, rows >= cols here) this is the same least-squares
-        // solution the two-sided decomposition gives, without its second
-        // orthogonal factor; at rank deficiency the basic solution it
-        // returns is still a residual-decreasing direction, which is all
-        // the guarded line search below requires.
-        Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(J);
-        if (qr.rank() == 0) break;
-        const Eigen::VectorXd delta_active = qr.solve(residual);
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
+        if (cod.rank() == 0) break;
+        const Eigen::VectorXd delta_active = cod.solve(residual);
         if (delta_active.size() !=
                 static_cast<Eigen::Index>(active_columns_.size()) ||
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
