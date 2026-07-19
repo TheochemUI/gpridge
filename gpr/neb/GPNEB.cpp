@@ -8523,6 +8523,34 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_drift_image > 0;
                     drift_diagnostic_cycle = cumulative_travel_break;
                     drift_diagnostic_kernel = kernel_support_break_image > 0;
+                    // Virtual conjugate constraint at the clip point: the
+                    // drifted image's live geometry is the furthest point
+                    // the band reached beyond internal trust, riding a GP
+                    // mean the certifier just rejected. Pin the posterior
+                    // toward the prior there so the next inner pass does
+                    // not re-launch the same extrapolation fantasy. The
+                    // retire radius keeps the pin clear of the boundary
+                    // oracle row that typically follows a drift break.
+                    if (config.use_virtual_observations && session &&
+                        max_drift_image > 0 && training_obs.R.rows() > 0) {
+                        const Eigen::VectorXd clip_positions =
+                            path.image(max_drift_image).positions;
+                        double nearest_real =
+                            std::numeric_limits<double>::infinity();
+                        for (Eigen::Index r = 0; r < training_obs.R.rows();
+                             ++r) {
+                            const double d = (training_obs.R.row(r).transpose() -
+                                              clip_positions)
+                                                 .norm();
+                            if (d < nearest_real) nearest_real = d;
+                        }
+                        const double retire_radius =
+                            std::max(0.25 * nearest_real, 1e-3);
+                        if (session->addVirtualObservation(clip_positions,
+                                                           retire_radius)) {
+                            session->refreshCovarianceCache();
+                        }
+                    }
                 }
                 // The pre-inner joint certificate blocks motion only when an
                 // unresolved force posterior has a new current-chain row to
@@ -11971,6 +11999,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                            local_oracle_decision.arm)
                     << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                     << " bar=" << bar << " ntrain=" << training_obs.R.rows()
+                    << " virt="
+                    << (session ? session->virtual_obs.R.rows()
+                                : Eigen::Index{0})
                     << " oracle_calls=" << result.oracle_calls
                     << " exit=" << inner_exit
                     << " asteps=" << accepted_inner_steps
