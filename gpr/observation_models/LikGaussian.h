@@ -120,6 +120,12 @@ public:
     inline Eigen::VectorXd combineParameters();
 
 private:
+    /// Effectively removes a virtual geometry's energy row from the
+    /// posterior: its residual target sits at the raw-energy scale the
+    /// constant-offset block absorbs, so only the derivative rows may
+    /// constrain (Riihimaki-Vehtari virtual derivative observations).
+    static constexpr double kVirtualEnergyRowNoise = 1.0e6;
+
     double sigma2;
     bool optimize_sigma2_ = false;
     Coord virtual_geometries_;
