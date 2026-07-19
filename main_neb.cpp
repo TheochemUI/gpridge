@@ -388,6 +388,7 @@ struct CliArgs {
     double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
     bool gp_drift_budget = true;          // --gp-drift-budget
     bool gp_channel_survey = false;       // --gp-channel-survey
+    bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -718,6 +719,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-channel-survey <bool>",
      "Post-convergence surrogate-only survey for competing reaction "
      "channels, reported as [channel-survey] lines. Default false."},
+    {"GP model", "--gp-geodesic-prior <bool>",
+     "Soft geodesic heat prior over the live band; amplitude "
+     "evidence-fitted at each refit, zero optimum falls back to the "
+     "atomistic kernel exactly. Default false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--gp-hssvd-objective-contractions <bool>",
@@ -1101,6 +1106,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
     boolOpt("--gp-channel-survey", a.gp_channel_survey);
+    boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2456,6 +2462,7 @@ int main(int argc, char** argv)
     config.virtual_obs_noise = cli.gp_virtual_obs_noise;
     config.use_drift_budget = cli.gp_drift_budget;
     config.channel_survey = cli.gp_channel_survey;
+    config.use_geodesic_prior = cli.gp_geodesic_prior;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
