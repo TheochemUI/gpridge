@@ -1818,6 +1818,13 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     // invents).
     auto bandProfileAccepted = [&](const GridCandidate& c) {
         if (physics_collocation_path_.rows() < 4) return true;
+        // Low-data guard: with few observations a legitimate posterior
+        // wiggles through sparse coverage while an oversmoothed one
+        // flattens, so the filter would systematically prefer
+        // oversmoothing. Engage only once the training set carries at
+        // least two observations per collocation point.
+        if (observation.R.rows() < 2 * physics_collocation_path_.rows())
+            return true;
         fillLengthscales(c.s);
         sexpat_cov_func->setMagnSigma2(c.prefactor);
         lik_gaussian->setSigma2(c.noise);
