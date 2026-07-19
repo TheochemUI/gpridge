@@ -43,7 +43,6 @@
 #include <vector>
 
 #include "OieOracleConsensus.h"
-#include "gpr/auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -1533,42 +1532,14 @@ struct ActiveLearningSession {
         // so batch deletion against a stale influence vector collapses
         // correlated groups. Remove only the minimum-influence row per
         // prune event; the cadence gate in the caller bounds the rate.
-        //
-        // Kernel-support gate: only rows OUTSIDE the kernel correlation
-        // radius (ARD-metric distance > 1, the same validity radius the
-        // inner-loop kernel-support break uses) of EVERY band image are
-        // prunable. A near-band row with sub-noise influence on the band
-        // point set can still carry the certifier's off-band probes;
-        // removing such rows collapsed step fidelity and froze whole
-        // runs (Baker 03/20/24 on the combined arm).
-        const gpr::FieldMatrixd& support_ls =
-            gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-        if (support_ls.size() == 0) return 0;
-        aux::Distance support_distance;
         int pruned = 0;
         Eigen::Index r_min = -1;
         double v_min = std::numeric_limits<double>::infinity();
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
-            if (!(influence(r) < noise_sigma) || !(influence(r) < v_min)) {
-                continue;
+            if (influence(r) < v_min) {
+                v_min = influence(r);
+                r_min = r;
             }
-            gpr::Coord row_probe;
-            row_probe.resize(1, training_obs.R.cols());
-            row_probe.row(0) = training_obs.R.row(r);
-            gpr::FieldMatrixd support_dist;
-            support_distance.dist_at(row_probe, band_positions, atoms_config,
-                                     support_ls, support_dist);
-            bool within_band_support = false;
-            for (Eigen::Index c = 0; c < support_dist.cols(); ++c) {
-                if (std::isfinite(support_dist(0, c)) &&
-                    support_dist(0, c) <= 1.0) {
-                    within_band_support = true;
-                    break;
-                }
-            }
-            if (within_band_support) continue;
-            v_min = influence(r);
-            r_min = r;
         }
         if (r_min >= 0 && v_min < noise_sigma) {
             detail::eraseObservationRow(training_obs, r_min);
