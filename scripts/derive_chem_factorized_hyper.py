@@ -96,8 +96,9 @@ def check_profile_likelihood_optimum():
     # Second derivative at the optimum is positive: a minimum.
     d2 = sp.diff(nlml, sf2, 2).subs(sf2, expected)
     subs = {lam[i]: i + 1 for i in range(n)}
-    subs.update({yt[i]: (i + 1) / 2 for i in range(n)})
-    assert d2.subs(subs) > 0
+    subs.update({yt[i]: sp.Rational(i + 1, 2) for i in range(n)})
+    subs[rho] = sp.Rational(1, 10)
+    assert sp.simplify(d2.subs(subs)) > 0
     print("profile_prefactor_is_minimum: ok")
 
 
