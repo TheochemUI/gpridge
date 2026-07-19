@@ -414,6 +414,11 @@ struct GPNEBConfig {
     // leaves the kernel-support bound and the per-step certifier as
     // the only inner trust gates. --gp-drift-budget.
     bool use_drift_budget = true;
+    // Post-convergence competing-channel survey: surrogate-only NEB
+    // relaxations of perturbed initial bands on the final GP, reported
+    // as [channel-survey] lines. Zero oracle cost, answer unchanged.
+    // --gp-channel-survey.
+    bool channel_survey = false;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.
