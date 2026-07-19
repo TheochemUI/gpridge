@@ -10973,7 +10973,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             // re-equilibrates to each new surface (09/17:
                             // mag2 swings 2-3x between consecutive outers
                             // with the barrier tracking it).
-                            session->refreshCovarianceCache();
+                            //
+                            // Certificate-assembly consistency: once the
+                            // surrogate holds the CI at tolerance, the
+                            // pending true-force certificate must be
+                            // verified against THIS model. A cadence
+                            // refit here moves theta and re-equilibrates
+                            // the band, discarding the certificate
+                            // mid-assembly (measured: true CI force
+                            // reached 0.015 and was kicked to 1.5 by the
+                            // next refit on both heavy cells).
+                            const bool certificate_assembly_in_progress =
+                                ci_active &&
+                                std::isfinite(ci_candidate_gp_force) &&
+                                ci_candidate_gp_force < config.conv_tol;
+                            if (certificate_assembly_in_progress) {
+                                session->refreshCovarianceCacheFixedTheta();
+                            } else {
+                                session->refreshCovarianceCache();
+                            }
                         } else {
                             session->refitGP(reinit_hyperparams);
                             // No MAD amplitude clamp; see cold-start refit
