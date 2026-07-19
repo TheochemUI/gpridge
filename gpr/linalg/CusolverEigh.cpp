@@ -209,6 +209,16 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         evecs.resize(0, 0);
         return true;
     }
+    // GPU dispatch floor: below this size the PCIe roundtrip dwarfs the
+    // O(n^3) work and the CPU dsyevd is faster outright, so tiny solves
+    // (the CuH2 dimer's n=14 covariances) never leave the host. This
+    // also keeps small-system runs off a layout-and-timing-sensitive
+    // crash in the dlopen'd cuSOLVER interop observed only when the
+    // device path engages at small n (bisect-confirmed unreachable-code
+    // trigger commit, valgrind-clean, CUDA_VISIBLE_DEVICES=""
+    // discriminates); the interop defect is tracked separately.
+    constexpr int kMinGpuEighN = 128;
+    if (n < kMinGpuEighN) return false;
 
     Impl& d = *impl_;
 
