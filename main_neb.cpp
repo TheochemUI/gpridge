@@ -391,6 +391,7 @@ struct CliArgs {
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
+    bool gp_hyper_multistart = false;     // --gp-hyper-multistart
     bool gp_adaptive_prune = false;       // --gp-adaptive-prune
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     // --gp-model-profile chemgp|gprd_zbl|extended
@@ -735,6 +736,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"GP model", "--gp-hyper-multistart <bool>",
+     "deterministic multi-start SCG at refits, best evidence wins "
+     "(default false)"},
     {"GP model", "--gp-chem-hyper <bool>",
      "Chemistry-constrained factorized hyperparameter refits: pairtype "
      "lengthscale ratios from descriptor spreads, global scale + noise "
@@ -1126,6 +1130,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-channel-survey", a.gp_channel_survey);
     boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
+    boolOpt("--gp-hyper-multistart", a.gp_hyper_multistart);
     boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
@@ -2486,6 +2491,7 @@ int main(int argc, char** argv)
     config.channel_survey = cli.gp_channel_survey;
     config.use_geodesic_prior = cli.gp_geodesic_prior;
     config.use_chem_factorized_hyper = cli.gp_chem_hyper;
+    config.use_multistart_hyper = cli.gp_hyper_multistart;
     config.use_adaptive_prune = cli.gp_adaptive_prune;
     config.adaptive_prune_growth = cli.gp_adaptive_prune_growth;
     config.model_profile = parseModelProfile(cli.model_profile);

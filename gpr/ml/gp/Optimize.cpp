@@ -956,30 +956,81 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 #endif
         {
             TrainingGeometryObjective geometry_objective{*this, training_geom};
-            std::visit(
-                [&](auto& _popt) {
-                    using OptType = std::decay_t<decltype(_popt)>;
-                    // Ceres::optimize has no rho0 parameter (it does not
-                    // route through the shared MapObjective lengthscale
-                    // prior); only SCG/MapLBFGS take the scale-free anchor.
-                    if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
-                                  std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(
-                            opt_R_matrix, opt_R_indices,
-                            opt_energy_and_gradient, parameters_cf,
-                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
-                            geometry_objective, current_barrier_strength,
-                            lengthscale_rho0);
-                    } else {
-                        _popt.optimize(
-                            opt_R_matrix, opt_R_indices,
-                            opt_energy_and_gradient, parameters_cf,
-                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
-                            geometry_objective, current_barrier_strength);
+            auto run_descent = [&](Eigen::VectorXd& theta) -> bool {
+                bool run_failed = true;
+                std::visit(
+                    [&](auto& _popt) {
+                        using OptType = std::decay_t<decltype(_popt)>;
+                        // Ceres::optimize has no rho0 parameter (it does
+                        // not route through the shared MapObjective
+                        // lengthscale prior); only SCG/MapLBFGS take the
+                        // scale-free anchor.
+                        if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
+                                      std::is_same_v<OptType,
+                                                     funcmin::MapLBFGS>) {
+                            _popt.optimize(
+                                opt_R_matrix, opt_R_indices,
+                                opt_energy_and_gradient, theta,
+                                &TrainingGeometryObjective::
+                                    evaluateEnergyAndGradient,
+                                geometry_objective, current_barrier_strength,
+                                lengthscale_rho0);
+                        } else {
+                            _popt.optimize(
+                                opt_R_matrix, opt_R_indices,
+                                opt_energy_and_gradient, theta,
+                                &TrainingGeometryObjective::
+                                    evaluateEnergyAndGradient,
+                                geometry_objective, current_barrier_strength);
+                        }
+                        run_failed = _popt.failedOptim;
+                    },
+                    popt);
+                return run_failed;
+            };
+            if (!use_multistart_hyperparameters_) {
+                failedOptimizer = run_descent(parameters_cf);
+            } else {
+                // Deterministic multi-start over the sloppy evidence
+                // valley: the warm start plus symmetric log-space shifts
+                // of every covariance parameter. The valley holds
+                // distinct basins (short-lengthscale/low-magnitude vs
+                // smooth) whose evidence ordering the warm-started
+                // descent cannot compare; selecting the best objective
+                // over the start set makes the refit a function of the
+                // data rather than of the incumbent basin.
+                constexpr double kLogShift = 0.6931471805599453;  // ln 2
+                const Eigen::VectorXd theta0 = parameters_cf;
+                std::array<Eigen::VectorXd, 3> starts = {
+                    theta0, (theta0.array() + kLogShift).matrix(),
+                    (theta0.array() - kLogShift).matrix()};
+                double best_energy = std::numeric_limits<double>::infinity();
+                Eigen::VectorXd best_theta;
+                bool any_ok = false;
+                for (auto& start: starts) {
+                    Eigen::VectorXd theta = start;
+                    project_lengthscales_to_domain(theta);
+                    if (run_descent(theta)) continue;
+                    project_lengthscales_to_domain(theta);
+                    double energy = std::numeric_limits<double>::quiet_NaN();
+                    Eigen::VectorXd gradient;
+                    EnergyAndGradient eg{energy, gradient};
+                    geometry_objective.evaluateEnergyAndGradient(
+                        theta, opt_R_matrix, opt_R_indices,
+                        opt_energy_and_gradient, eg);
+                    if (std::isfinite(energy) && energy < best_energy) {
+                        best_energy = energy;
+                        best_theta = theta;
+                        any_ok = true;
                     }
-                    failedOptimizer = _popt.failedOptim;
-                },
-                popt);
+                }
+                if (any_ok) {
+                    parameters_cf = best_theta;
+                    failedOptimizer = false;
+                } else {
+                    failedOptimizer = true;
+                }
+            }
         }
     } else {
         std::visit(
