@@ -122,11 +122,16 @@ struct CusolverEighLib::Impl {
         const int flags = RTLD_LAZY | RTLD_GLOBAL;
         const char* deps[] = {"libnvJitLink.so.12",
                               "libnvJitLink.so",
+                              "libcublas.so.12",
+                              "libcublas.so",
                               "libcublasLt.so.12",
                               "libcublasLt.so",
                               nullptr};
         for (int i = 0; deps[i] != nullptr; ++i)
             dlopen(deps[i], flags);
+        // Re-dlopen whichever cublas is now resident purely to retain a
+        // handle for the dgemm symbols; the soname is already mapped, so
+        // this cannot change the load order above.
         const char* cublas_libs[] = {"libcublas.so.12", "libcublas.so",
                                      nullptr};
         for (int i = 0; cublas_libs[i] != nullptr; ++i) {
