@@ -1768,10 +1768,14 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     // cadence keeps consecutive optima close.
     constexpr int kGridPoints = 7;
     constexpr double kLogSpan = 0.5 * 2.302585092994046;  // half a decade
-    double best_nlml = std::numeric_limits<double>::infinity();
-    double best_s = s_center;
-    double best_prefactor = sexpat_cov_func->getMagnSigma2();
-    double best_noise = lik_gaussian->getSigma2();
+    struct GridCandidate {
+        double s = 0.0;
+        double prefactor = 0.0;
+        double noise = 0.0;
+        double nlml = std::numeric_limits<double>::infinity();
+    };
+    std::vector<GridCandidate> candidates;
+    candidates.reserve(kGridPoints);
     for (int g = 0; g < kGridPoints; ++g) {
         const double t =
             kGridPoints > 1
@@ -1789,21 +1793,77 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
                                  opt_energy_and_gradient);
         NoiseGridSearch searcher;
         const NoiseSearchResult result = searcher.searchGP(fl);
-        if (result.best_likelihood < best_nlml) {
-            best_nlml = result.best_likelihood;
-            best_s = s;
-            best_prefactor = result.best_prefactor;
-            best_noise = result.best_noise;
+        if (!std::isfinite(result.best_likelihood)) continue;
+        candidates.push_back(
+            {s, result.best_prefactor, result.best_noise,
+             result.best_likelihood});
+    }
+    if (candidates.empty()) {
+        performHyperparameterOptimization(observation);
+        return;
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const GridCandidate& a, const GridCandidate& b) {
+                  return a.nlml < b.nlml;
+              });
+
+    // Physics-informed selection (constrained empirical Bayes): among
+    // the top NLML candidates, reject those whose posterior energy
+    // profile along the collocation path (the live band, the discrete
+    // IRC) oscillates. A single-barrier valley profile has total
+    // variation ~ 2x its range; a churned-lengthscale posterior
+    // wiggles and its TV blows past that. The bound is scale-free, so
+    // there is no penalty weight to tune; if every candidate fails the
+    // filter, pure NLML decides (the filter constrains, never
+    // invents).
+    auto bandProfileAccepted = [&](const GridCandidate& c) {
+        if (physics_collocation_path_.rows() < 4) return true;
+        fillLengthscales(c.s);
+        sexpat_cov_func->setMagnSigma2(c.prefactor);
+        lik_gaussian->setSigma2(c.noise);
+        updateModelWithFullData(observation);
+        const Eigen::Index m = physics_collocation_path_.rows();
+        Eigen::VectorXd profile(m);
+        for (Eigen::Index i = 0; i < m; ++i) {
+            gpr::Observation probe;
+            probe.R.resize(1, physics_collocation_path_.cols());
+            probe.R.row(0) = physics_collocation_path_.row(i);
+            calculatePotentialDispatched(probe);
+            if (probe.E.size() == 0 || !std::isfinite(probe.E(0, 0)))
+                return true;  // no usable profile: do not filter
+            profile(i) = probe.E(0, 0);
+        }
+        const double range = profile.maxCoeff() - profile.minCoeff();
+        if (!(range > 0.0)) return true;
+        double total_variation = 0.0;
+        for (Eigen::Index i = 1; i < m; ++i)
+            total_variation += std::abs(profile(i) - profile(i - 1));
+        constexpr double kMaxTvRatio = 3.0;
+        return total_variation <= kMaxTvRatio * range;
+    };
+
+    constexpr int kPhysicsCheckedCandidates = 3;
+    const GridCandidate* selected = nullptr;
+    const int check_count = std::min<int>(
+        kPhysicsCheckedCandidates, static_cast<int>(candidates.size()));
+    for (int c = 0; c < check_count; ++c) {
+        if (bandProfileAccepted(candidates[static_cast<std::size_t>(c)])) {
+            selected = &candidates[static_cast<std::size_t>(c)];
+            break;
         }
     }
+    if (selected == nullptr) selected = &candidates.front();
 
-    fillLengthscales(best_s);
-    sexpat_cov_func->setMagnSigma2(best_prefactor);
-    lik_gaussian->setSigma2(best_noise);
+    fillLengthscales(selected->s);
+    sexpat_cov_func->setMagnSigma2(selected->prefactor);
+    lik_gaussian->setSigma2(selected->noise);
     if (this->report_level >= 2) {
-        log_man << "Chem-factorized optimization: s=" << best_s
-                << " noise=" << best_noise << " prefactor=" << best_prefactor
-                << " NLML=" << best_nlml << "\n";
+        log_man << "Chem-factorized optimization: s=" << selected->s
+                << " noise=" << selected->noise
+                << " prefactor=" << selected->prefactor
+                << " NLML=" << selected->nlml << " (rank "
+                << (selected - candidates.data()) << " after physics filter)"
+                << "\n";
     }
     updateModelWithFullData(observation);
 }
