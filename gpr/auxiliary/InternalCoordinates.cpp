@@ -194,27 +194,37 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             "internal coordinate dihedral has degenerate plane");
     }
 
-    const double n1_sq = n1.squaredNorm();
-    const double n2_sq = n2.squaredNorm();
-    if (n1_sq <= std::numeric_limits<double>::min() ||
-        n2_sq <= std::numeric_limits<double>::min()) {
-        throw std::invalid_argument(
-            "internal coordinate dihedral has degenerate plane");
+    const std::array<int, 4> atoms = {ia, ib, ic, id};
+    for (int local_atom = 0; local_atom < 4; ++local_atom) {
+        for (int dim = 0; dim < 3; ++dim) {
+            Eigen::Vector3d ddx1 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d ddx2 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d ddx3 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d e = Eigen::Vector3d::Zero();
+            e(dim) = 1.0;
+            if (local_atom == 0) {
+                ddx1 -= e;
+            } else if (local_atom == 1) {
+                ddx1 += e;
+                ddx2 -= e;
+            } else if (local_atom == 2) {
+                ddx2 += e;
+                ddx3 -= e;
+            } else {
+                ddx3 += e;
+            }
+
+            const Eigen::Vector3d dn1 = ddx1.cross(dx2) + dx1.cross(ddx2);
+            const Eigen::Vector3d dn2 = ddx2.cross(dx3) + dx2.cross(ddx3);
+            const double dnumer =
+                ddx2.dot(n1.cross(n2)) + dx2.dot(dn1.cross(n2) + n1.cross(dn2));
+            const double dnorm_dx2 = dx2.dot(ddx2) / dx2_norm;
+            const double ddenom =
+                dnorm_dx2 * n1.dot(n2) + dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
+            gradient(3 * atoms[static_cast<std::size_t>(local_atom)] + dim) =
+                (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
+        }
     }
-    // Closed-form gradient of the atan2 dihedral, derived and verified in
-    // scripts/derive_dihedral_gradient.py: with A = |b2| n1 / |n1|^2,
-    // D = |b2| n2 / |n2|^2, p = (b1.b2)/|b2|^2, q = (b3.b2)/|b2|^2,
-    // dphi/da = -A, dphi/db = (1+p)A + qD, dphi/dc = -pA - (1+q)D,
-    // dphi/dd = D. One pass instead of twelve directional derivatives.
-    const Eigen::Vector3d A_vec = (dx2_norm / n1_sq) * n1;
-    const Eigen::Vector3d D_vec = (dx2_norm / n2_sq) * n2;
-    const double inv_b2_sq = 1.0 / (dx2_norm * dx2_norm);
-    const double p = dx1.dot(dx2) * inv_b2_sq;
-    const double q = dx3.dot(dx2) * inv_b2_sq;
-    addAtomGradient(gradient, ia, -A_vec);
-    addAtomGradient(gradient, ib, (1.0 + p) * A_vec + q * D_vec);
-    addAtomGradient(gradient, ic, -p * A_vec - (1.0 + q) * D_vec);
-    addAtomGradient(gradient, id, D_vec);
 }
 
 double wrapAngularResidual(double value)
