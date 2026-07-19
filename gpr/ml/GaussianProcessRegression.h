@@ -562,11 +562,6 @@ public:
                                                 const Coord& band_positions,
                                                 Eigen::VectorXd& influence);
 
-    inline void setMultistartHyperparameters(bool enabled) noexcept
-    {
-        use_multistart_hyperparameters_ = enabled;
-    }
-
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
         use_chem_factorized_hyper_ = enabled;
@@ -2237,7 +2232,6 @@ private:
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
     bool use_chem_factorized_hyper_ = false;
-    bool use_multistart_hyperparameters_ = false;
     Coord physics_collocation_path_;
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
