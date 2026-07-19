@@ -7213,7 +7213,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // survey: the survey re-relaxes perturbed copies of THIS band
         // on the final surrogate, so it must predate any GP-driven
         // relaxation.
-        Eigen::Index last_prune_ntrain = 0;
+        // Seed rows are exempt from the first prune window: the counter
+        // starts at the seeded size so pruning first arms only after
+        // adaptive_prune_growth ACQUIRED rows, past the activation
+        // bootstrap.
+        Eigen::Index last_prune_ntrain = training_obs.R.rows();
         std::vector<Eigen::VectorXd> channel_survey_initial_band;
         if (config.channel_survey) {
             channel_survey_initial_band.resize(path.numImages());
