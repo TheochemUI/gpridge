@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-**gpridge** — Gaussian process ridge walking for saddle point searches on potential energy surfaces
+**gpridge** -- Gaussian process ridge walking for saddle point searches on potential energy surfaces
 
 # Table of Contents
 
@@ -18,9 +18,11 @@
     3.  [Running Tests](#sec:tests)
         1.  [C++](#sec:tests:cpp)
         2.  [Python](#sec:tests:python)
-    4.  [Standalone GP Usage](#sec:standalone-gp)
-    5.  [Linear Algebra Backends](#sec:linalg)
-    6.  [Documentation](#sec:docs)
+    4.  [Benchmarking](#sec:bench)
+    5.  [NEB Command-Line Driver](#sec:neb-cli)
+    6.  [Standalone GP Usage](#sec:standalone-gp)
+    7.  [Linear Algebra Backends](#sec:linalg)
+    8.  [Documentation](#sec:docs)
 2.  [Citation](#sec:citation)
 3.  [Contributing](#sec:contributing)
 4.  [License](#sec:license)
@@ -101,45 +103,71 @@ Or from source:
     pixi run -e python test
 
 
+<a id="sec:bench"></a>
+
+## Benchmarking
+
+An A/B benchmark comparison script compares the current branch against a base
+branch (default: `main`) using [ASV](https://asv.readthedocs.io/) and
+[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass):
+
+    pixi run -e python bench              # compare HEAD vs main
+    pixi run -e python -- nim r scripts/bench_compare.nim develop  # explicit base
+
+The script (`scripts/bench_compare.nim`) creates isolated `uv` venvs and a
+detached git worktree, builds both branches in parallel, then benchmarks them
+sequentially. Results are saved in `.asv/results/`.
+
+
+<a id="sec:neb-cli"></a>
+
+## NEB Command-Line Driver
+
+`gprn` runs the GP-accelerated NEB chain search from two endpoint `.con`
+files. It is built alongside the test suite:
+
+    meson setup builddir -Dwith_tests=true
+    meson compile -C builddir
+    ./builddir/gprn --reactant r.con --product p.con --potential lj
+
+Every flag, its default, and its type are listed in
+[docs/cli_reference.md](docs/cli_reference.md); the precedence between CLI
+flags and a `params.capnp` config file (`--config`) is in
+[docs/configuration.md](docs/configuration.md).
+
+
 <a id="sec:standalone-gp"></a>
 
 ## Standalone GP Usage
 
-The `GaussianProcessRegression` class can be used independently of the dimer
-search for training a GP on energy/force observations and making predictions:
+For ASE workflows, use `gpr_optim.gp.GaussianProcess` directly. It is both a
+trainable GP and an ASE calculator:
 
-    import numpy as np
-    import gpr_optim
+    from ase import Atoms
+    from ase.calculators.emt import EMT
+    from gpr_optim.gp import GaussianProcess
 
-    # 1. Set up atomic configuration (2 moving atoms)
-    cfg = gpr_optim.AtomsConfiguration()
-    cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
-    cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
-    cfg.id = np.array([[0, 1]], dtype=np.uint32)
-    cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
+    atoms.calc = EMT()
 
-    atom_types = np.array([0, 0], dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), 5.0, 1)
+    gp = GaussianProcess(
+        uncertainty="laplace",
+        psis=True,
+        psis_deterministic=True,
+        use_delta=True,
+        rff_features=512,
+        hyperparameters="inla",
+    )
 
-    # 2. Prepare training observations (n_obs x D)
-    D = 6  # 3 * n_moving_atoms
-    obs = gpr_optim.Observation()
-    obs.R = np.random.randn(5, D) * 0.3       # coordinates
-    obs.E = 0.5 * np.sum(obs.R**2, axis=1, keepdims=True)  # energies
-    obs.G = obs.R.copy()                       # gradients
+    gp.observe(atoms)
+    gp.fit()
 
-    # 3. Train the GP
-    params = gpr_optim.default_gpr_parameters()
-    gp = gpr_optim.GaussianProcessRegression()
-    gp.initialize(params, cfg)
-    gp.set_hyperparameters(obs, cfg)
-    gp.optimize(obs)
-
-    # 4. Predict at new points
-    query = gpr_optim.Observation()
-    query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
-    gp.calculate_potential(query)   # fills query.E and query.G
-    gp.calculate_variance(query)    # fills query.E with variance
+    query = atoms.copy()
+    query.positions[1, 0] += 0.1
+    query.calc = gp
+    energy = query.get_potential_energy()
+    forces = query.get_forces()
+    prediction = gp.predict_with_uncertainty(query)
 
 
 <a id="sec:linalg"></a>
