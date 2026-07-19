@@ -5987,6 +5987,19 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.learn_likelihood_noise &&
         gp.getHyperparameterObjectiveMode() ==
             gpr::HyperparameterObjectiveMode::NLML);
+
+    // Same effective-objective keying for the HS-SVD backend: only the
+    // LOO objective REQUIRES the dual basis, and under a classic
+    // profile the effective objective is NLML, so --gp-hssvd false
+    // must actually disable the per-outer eigensolve there instead of
+    // being overridden by a CLI objective the profile discarded.
+    const bool effective_objective_requires_hssvd =
+        gp.getHyperparameterObjectiveMode() ==
+        gpr::HyperparameterObjectiveMode::LOO;
+    gp.setHssvdBackend(config.use_hssvd_solver ||
+                       effective_objective_requires_hssvd);
+    gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
+                                     effective_objective_requires_hssvd);
 }
 
 bool isGpOieMode(NEBMode mode)
