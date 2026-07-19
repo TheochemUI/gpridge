@@ -9,9 +9,9 @@ meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
 ```
 
-Every flag below is read from `CliArgs` in `main_neb.cpp` and its parsing
-block (`parseCli`). Defaults are the field initializers in that struct, not
-guesses. Boolean flags take an explicit value: `true`, `1`, `yes`, or `on`
+Every flag is read from `CliArgs` in `main_neb.cpp` and its parsing block
+(`parseCli`). Defaults are the field initializers in that struct, verified
+against the source, not guessed. Boolean flags take an explicit value: `true`, `1`, `yes`, or `on`
 count as true, anything else (including a bare omission of the flag) is
 false; `--no-three-phase-picker` and `--no-seed-full-chain` and
 `--no-trace-band-history` and `--no-prune` are the only flags that force
@@ -60,7 +60,7 @@ precedence rules and the exact field list.
 | `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
-| `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain, not just the endpoints. |
+| `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--seed <N>` | uint | 42 | RNG seed. |
 
 ## L-BFGS inner relaxation
