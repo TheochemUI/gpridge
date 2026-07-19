@@ -6717,7 +6717,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (!required[i]) continue;
                     global_potential[i] = makeProbe(i);
                     global_potential[i].E.resize(1, 1);
-                    global_potential[i].G.resize(1, dof);
+                    global_potential[i].G.resize(1, batch_dof);
                     if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
                         global_potential[i].E(0, 0) =
                             std::numeric_limits<double>::quiet_NaN();
@@ -6744,8 +6744,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (required[i]) batch.push_back(i);
             }
             if (batch.empty()) return;
+            const Eigen::Index batch_dof = path.image(0).positions.size();
             gpr::Observation probe;
-            probe.R.resize(static_cast<Eigen::Index>(batch.size()), dof);
+            probe.R.resize(static_cast<Eigen::Index>(batch.size()),
+                           batch_dof);
             for (std::size_t b = 0; b < batch.size(); ++b) {
                 probe.R.row(static_cast<Eigen::Index>(b)) =
                     path.image(batch[b]).positions.transpose();
@@ -6761,7 +6763,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     static_cast<Eigen::Index>(batch.size()) &&
                 probe.G.rows() ==
                     static_cast<Eigen::Index>(batch.size()) &&
-                probe.G.cols() == dof;
+                probe.G.cols() == batch_dof;
             for (std::size_t b = 0; b < batch.size(); ++b) {
                 const int i = batch[b];
                 global_potential[i] = makeProbe(i);
