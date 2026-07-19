@@ -16,7 +16,7 @@
 - GPR-accelerated dimer method for saddle point searches
 - Standalone ~GaussianProcessRegression~ for joint energy/force prediction
 - Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
-  C++17 parallel STL)
+  C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 - Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
   [[https://wiki.fysik.dtu.dk/ase/][ASE]] calculator integration
 - HDF5 output via [[https://github.com/BlueBrain/HighFive][HighFive]]
@@ -74,6 +74,24 @@ meson test -C bbdir
 #+begin_src bash
 pixi run -e python test
 #+end_src
+
+** NEB Command-Line Driver
+:PROPERTIES:
+:CUSTOM_ID: sec:neb-cli
+:END:
+~gprn~ runs the GP-accelerated NEB chain search from two endpoint ~.con~
+files. It is built alongside the test suite:
+
+#+begin_src bash
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+./builddir/gprn --reactant r.con --product p.con --potential lj
+#+end_src
+
+Every flag, its default, and its type are listed in
+[[file:docs/cli_reference.md][docs/cli_reference.md]]; the precedence between
+CLI flags and a ~params.capnp~ config file (~--config~) is in
+[[file:docs/configuration.md][docs/configuration.md]].
 
 ** Benchmarking
 :PROPERTIES:
@@ -137,21 +155,27 @@ functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
 #+begin_src bash
-meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true)
 meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
-meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
-meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
+meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
+meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
+meson setup builddir -Dlinalg_backend=scalapack   # ScaLAPACK + MPI -- distributed CPU
+meson setup builddir -Dlinalg_backend=slate       # SLATE tile DAG + MPI -- distributed CPU/GPU
 #+end_src
 
-| Backend    | Header             | Runtime needs               |
-|------------+--------------------+-----------------------------|
-| ~eigen~    | ~EigenBackend.h~   | Eigen (optionally OpenBLAS) |
-| ~stdpar~   | ~StdParBackend.h~  | CBLAS + LAPACKE + TBB       |
-| ~kokkos~   | ~KokkosBackend.h~  | Kokkos + KokkosKernels      |
-| ~cusolver~ | ~CusolverBackend.h~| CUDA runtime + cuSOLVER     |
+| Backend      | Header                 | Runtime needs                   |
+|--------------+------------------------+----------------------------------|
+| ~eigen~      | ~EigenBackend.h~       | Eigen (optionally OpenBLAS)      |
+| ~stdpar~     | ~StdParBackend.h~      | CBLAS + LAPACKE + TBB            |
+| ~kokkos~     | ~KokkosBackend.h~      | Kokkos + KokkosKernels           |
+| ~cusolver~   | ~CusolverBackend.h~    | CUDA runtime + cuSOLVER          |
+| ~scalapack~  | ~ScalapackBackend.h~   | MPI + ScaLAPACK (runtime dlopen) |
+| ~slate~      | ~SlateBackend.h~       | MPI + SLATE tile DAG             |
 
 All backends operate on the existing ~EigenMatrix~ (ColMajor) data type.  GPU
-backends copy data to device, compute, and copy back.
+backends copy data to device, compute, and copy back.  The distributed
+backends (~scalapack~, ~slate~) activate MPI automatically
+(~-Duse_mpi=true~) and each rank sets BLAS to one thread by default.
 
 ** Documentation
 :PROPERTIES:
