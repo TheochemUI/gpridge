@@ -7194,7 +7194,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // setter dedups unchanged paths, so this is free on outers
             // where the band did not move.
             if ((config.use_geodesic_prior ||
-                 config.use_chem_factorized_hyper) &&
+                 config.use_chem_factorized_hyper ||
+                 config.use_adaptive_prune) &&
                 session) {
                 const Eigen::Index band_dof =
                     path.image(0).positions.size();
