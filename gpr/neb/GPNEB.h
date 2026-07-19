@@ -419,6 +419,13 @@ struct GPNEBConfig {
     // as [channel-survey] lines. Zero oracle cost, answer unchanged.
     // --gp-channel-survey.
     bool channel_survey = false;
+    // Soft geodesic heat prior over the live band under the classic
+    // stack: the session receives the current band as the reference
+    // path each outer, and refits evidence-fit the additive amplitude
+    // (zero optimum = exact atomistic fallback). Derivations:
+    // docs/orgmode/theory/soft_geodesic_heat_kernel.org.
+    // --gp-geodesic-prior.
+    bool use_geodesic_prior = false;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.
