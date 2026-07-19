@@ -414,6 +414,11 @@ struct GPNEBConfig {
     // leaves the kernel-support bound and the per-step certifier as
     // the only inner trust gates. --gp-drift-budget.
     bool use_drift_budget = true;
+    // Inner band relaxer: FIRE velocity projection instead of the global
+    // L-BFGS proposal. The band force is non-conservative, so the secant
+    // pairs the quasi-Newton update consumes are not guaranteed
+    // descent-consistent; FIRE assumes only a descent direction.
+    bool inner_fire = false;
     // Post-convergence competing-channel survey: surrogate-only NEB
     // relaxations of perturbed initial bands on the final GP, reported
     // as [channel-survey] lines. Zero oracle cost, answer unchanged.
@@ -1937,6 +1942,11 @@ struct GlobalLBFGSOptions {
     bool auto_scale = true;
     bool angle_reset = true;
     bool distance_reset = true;
+    // FIRE mode (Bitzek et al., PRL 97, 170201 (2006)): replace the
+    // quasi-Newton proposal with the velocity-projection integrator.
+    // The NEB band force is non-conservative, which breaks the secant
+    // pairs L-BFGS depends on; FIRE only assumes a descent direction.
+    bool fire = false;
     // Sketched L-BFGS history sub-sampling (Gower-Richtarik 2015
     // sketch-and-project view). 0 = use full history (standard
     // L-BFGS). 1 <= k < memory selects k pairs uniformly at random
@@ -2132,6 +2142,13 @@ private:
     Eigen::Index curvature_exclude_len_ = 0;
     bool max_move_warned_ = false;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
+    // FIRE integrator state (active only when options_.fire).
+    Eigen::VectorXd fire_velocity_;
+    double fire_dt_ = 0.0;
+    double fire_alpha_ = 0.0;
+    int fire_positive_steps_ = 0;
+    [[nodiscard]] bool fireStep(GlobalLBFGSObjective& objective,
+                                double max_move);
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
     // is 0 (default = scalar H0). Lazily constructed on first step()
     // once n_dof is known from the objective; rebuilt every outer iter
