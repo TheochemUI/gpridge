@@ -22,6 +22,13 @@ the "NEB core", "Path initialization", "OCINEB / MMF burst", and part of the
 "GP model" sections below. See [configuration.md](configuration.md) for the
 precedence rules and the exact field list.
 
+## Diagnostics
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--help` / `-h` | flag | n/a | Print the grouped flag listing and exit 0. |
+| `--dump-cli-args` | flag | n/a | Print every `CliArgs` field as a sorted `key=value` line and exit 0. Used as the equivalence harness for the CLI parser; does not require the run to actually start. |
+
 ## NEB core
 
 | Flag | Type | Default | Description |
