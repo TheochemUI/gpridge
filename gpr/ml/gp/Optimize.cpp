@@ -250,6 +250,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         return;
     }
 
+    if (use_chem_factorized_hyper_) {
+        optimizeChemistryFactorized(observation);
+        return;
+    }
+
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
@@ -1687,6 +1692,119 @@ void GaussianProcessRegression::optimizeFactorized(
     }
 
     // Rebuild the model with optimal parameters using the full dataset
+    updateModelWithFullData(observation);
+}
+
+void GaussianProcessRegression::optimizeChemistryFactorized(
+    const Observation& observation)
+{
+    // Chemistry-constrained ARD: per-pairtype lengthscale RATIOS come
+    // from the descriptor spreads (the same quantity the SCG seed and
+    // the MAP ls-prior anchor use), leaving a global scale s as the
+    // only lengthscale degree of freedom. For each s on a warm-centered
+    // log grid the (prefactor, noise) subproblem is solved exactly by
+    // the factorized likelihood on one eigendecomposition, so a full
+    // refit costs a handful of factorizations instead of an SCG
+    // trajectory's tens of them, and the pairtype ratios cannot churn
+    // between refits (the sloppy-valley magnitude/lengthscale swings
+    // die structurally).
+    // Fallbacks route to the SCG core directly (never back through
+    // optimize(), which dispatches here when the mode is enabled).
+    Eigen::VectorXd ratio;
+    if (!computePairtypeDescriptorScale(observation.R, atoms_config, ratio) ||
+        ratio.size() == 0 || !(ratio.minCoeff() > 0.0)) {
+        performHyperparameterOptimization(observation);
+        return;
+    }
+    FieldMatrixd& ls = sexpat_cov_func->getLengthScaleRef();
+    if (ls.size() == 0) {
+        performHyperparameterOptimization(observation);
+        return;
+    }
+    // Normalize ratios to geometric mean 1 so s carries the scale.
+    const Eigen::VectorXd log_ratio = ratio.array().log();
+    const double log_gm = log_ratio.mean();
+    const Eigen::VectorXd unit_ratio =
+        (log_ratio.array() - log_gm).exp();
+
+    // Warm start: current fitted geometric-mean lengthscale, or the
+    // descriptor scale itself on a cold model.
+    double s_center = std::exp(log_gm);
+    if (ls.size() > 0 && (ls.array() > 0.0).all()) {
+        s_center = std::exp(Eigen::Map<const Eigen::ArrayXd>(ls.data(),
+                                                             ls.size())
+                                .log()
+                                .mean());
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, opt_R_matrix,
+                                                   opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(),
+                                 opt_energy_and_gradient);
+    standardizeTargets(opt_energy_and_gradient, observation.E.size());
+
+    const auto fillLengthscales = [&](double s) {
+        Eigen::Index k = 0;
+        for (Eigen::Index r = 0; r < ls.rows(); ++r) {
+            for (Eigen::Index c = 0; c < ls.cols(); ++c) {
+                const Eigen::Index pt = ls.cols() > 1 ? c : r;
+                const double ratio_pt =
+                    pt < unit_ratio.size() ? unit_ratio(pt) : 1.0;
+                ls(r, c) = s * ratio_pt;
+                ++k;
+            }
+        }
+        (void)k;
+    };
+
+    // 7-point log grid, half-decade span around the warm center: the
+    // NLML in s is unimodal over far wider ranges in practice, and the
+    // cadence keeps consecutive optima close.
+    constexpr int kGridPoints = 7;
+    constexpr double kLogSpan = 0.5 * 2.302585092994046;  // half a decade
+    double best_nlml = std::numeric_limits<double>::infinity();
+    double best_s = s_center;
+    double best_prefactor = sexpat_cov_func->getMagnSigma2();
+    double best_noise = lik_gaussian->getSigma2();
+    for (int g = 0; g < kGridPoints; ++g) {
+        const double t =
+            kGridPoints > 1
+                ? -1.0 + 2.0 * static_cast<double>(g) /
+                             static_cast<double>(kGridPoints - 1)
+                : 0.0;
+        const double s = s_center * std::exp(t * kLogSpan);
+        fillLengthscales(s);
+        EigenMatrix K_XX;
+        evaluateTrainingCovarianceMatrix(opt_R_matrix, opt_R_indices, K_XX);
+        Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
+        if (solver.info() != Eigen::Success) continue;
+        FactorizedLikelihood fl;
+        fl.setEigendecomposition(solver.eigenvalues(), solver.eigenvectors(),
+                                 opt_energy_and_gradient);
+        NoiseGridSearch searcher;
+        const NoiseSearchResult result = searcher.searchGP(fl);
+        if (result.best_likelihood < best_nlml) {
+            best_nlml = result.best_likelihood;
+            best_s = s;
+            best_prefactor = result.best_prefactor;
+            best_noise = result.best_noise;
+        }
+    }
+
+    fillLengthscales(best_s);
+    sexpat_cov_func->setMagnSigma2(best_prefactor);
+    lik_gaussian->setSigma2(best_noise);
+    if (this->report_level >= 2) {
+        log_man << "Chem-factorized optimization: s=" << best_s
+                << " noise=" << best_noise << " prefactor=" << best_prefactor
+                << " NLML=" << best_nlml << "\n";
+    }
     updateModelWithFullData(observation);
 }
 

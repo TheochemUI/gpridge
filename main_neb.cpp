@@ -389,6 +389,7 @@ struct CliArgs {
     bool gp_drift_budget = true;          // --gp-drift-budget
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
+    bool gp_chem_hyper = false;           // --gp-chem-hyper
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -723,6 +724,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Soft geodesic heat prior over the live band; amplitude "
      "evidence-fitted at each refit, zero optimum falls back to the "
      "atomistic kernel exactly. Default false."},
+    {"GP model", "--gp-chem-hyper <bool>",
+     "Chemistry-constrained factorized hyperparameter refits: pairtype "
+     "lengthscale ratios from descriptor spreads, global scale + noise "
+     "+ prefactor per refit on a few eigendecompositions. Default "
+     "false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--gp-hssvd-objective-contractions <bool>",
@@ -1107,6 +1113,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
     boolOpt("--gp-channel-survey", a.gp_channel_survey);
     boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
+    boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2463,6 +2470,7 @@ int main(int argc, char** argv)
     config.use_drift_budget = cli.gp_drift_budget;
     config.channel_survey = cli.gp_channel_survey;
     config.use_geodesic_prior = cli.gp_geodesic_prior;
+    config.use_chem_factorized_hyper = cli.gp_chem_hyper;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
