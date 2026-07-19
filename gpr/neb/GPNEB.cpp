@@ -8531,8 +8531,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
+            // Without the anchored drift budget the inner loop loses
+            // its distance-based stopping guarantee, and the NEB force
+            // is non-conservative (surrogate limit cycles spin
+            // forever, measured: 01_hcn hung its 5th outer for the
+            // whole 300 s cell). A plain iteration bound restores
+            // liveness without re-introducing a distance quantum.
+            constexpr int kNoBudgetInnerCap = 512;
+            const int effective_max_inner_iter =
+                config.max_inner_iter_gp > 0
+                    ? config.max_inner_iter_gp
+                    : (config.use_drift_budget ? config.max_inner_iter_gp
+                                               : kNoBudgetInnerCap);
             for (; detail::gpInnerIterationAllowed(inner,
-                                                   config.max_inner_iter_gp);
+                                                   effective_max_inner_iter);
                  ++inner) {
                 if (skip_inner_for_pending_acquisition) break;
                 if (skip_inner_for_handoff) break;
