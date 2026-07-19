@@ -1286,11 +1286,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    // PET-MAD owns the accelerator during oracle evaluation. Keep the append
-    // eigensolve on LAPACK so covariance refreshes do not contend for the same
-    // device context while still avoiding Eigen's slower dense solver.
-    if (LapackRrrLib::instance().allEigenpairs(projected, evals_asc,
-                                               evecs_asc)) {
+    // Same dispatch as the full-refactorize paths: cuSOLVER above the size
+    // floor, LAPACK below it or when the GPU is unavailable. The projected
+    // block is near-full-size on flat-spectrum kernels, so this eigensolve
+    // dominates the per-append cost.
+    if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
