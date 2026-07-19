@@ -6239,12 +6239,17 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
     const int certified_col = certified_path.highestEnergyImageIndex();
     const Eigen::VectorXd certified_col_positions =
         certified_path.image(certified_col).positions;
-    constexpr int kMaxSteps = 150;
+    constexpr int kMaxSteps = 300;
     constexpr double kStepScale = 0.05;
     constexpr double kStepCap = 0.1;
     constexpr double kForceTol = 0.1;
     constexpr double kSpring = 1.0;
     constexpr double kDistinctColDistance = 0.3;
+    // A survey image that travels further than this from its start has
+    // left any plausibly-supported region; the variant is reported as
+    // escaped (negative steps) instead of pretending its prior-reverted
+    // energies rank anything.
+    constexpr double kMaxImageTravel = 1.5;
 
     for (int variant = 0; variant < 2; ++variant) {
         std::vector<Eigen::VectorXd> band(initial_band);
@@ -6259,6 +6264,7 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
         std::vector<double> energies(static_cast<std::size_t>(n_im), 0.0);
         std::vector<Eigen::VectorXd> gradients(
             static_cast<std::size_t>(n_im));
+        std::vector<double> travel(static_cast<std::size_t>(n_im), 0.0);
         energies[0] = certified_path.image(0).energy;
         energies[static_cast<std::size_t>(n_im - 1)] =
             certified_path.image(n_im - 1).energy;
@@ -6300,12 +6306,31 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
                     std::max(max_perp_force, perp_force.norm());
             }
             if (!finite || max_perp_force < kForceTol) break;
+            // Adaptive damping: on a surrogate reverting to its prior
+            // the forces can reach tens of eV/A; a fixed step there
+            // thrashes against the cap without descending. Scale the
+            // whole step down so the largest per-image move stays at
+            // kStepCap.
+            const double damping =
+                max_perp_force > 1.0 ? 1.0 / max_perp_force : 1.0;
             for (int i = 1; i < n_im - 1; ++i) {
-                Eigen::VectorXd step =
-                    kStepScale * forces[static_cast<std::size_t>(i)];
+                Eigen::VectorXd step = kStepScale * damping *
+                                       forces[static_cast<std::size_t>(i)];
                 const double step_norm = step.norm();
                 if (step_norm > kStepCap) step *= kStepCap / step_norm;
                 band[static_cast<std::size_t>(i)] += step;
+                travel[static_cast<std::size_t>(i)] += step.norm();
+            }
+            bool escaped = false;
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (travel[static_cast<std::size_t>(i)] > kMaxImageTravel) {
+                    escaped = true;
+                    break;
+                }
+            }
+            if (escaped) {
+                steps = -steps;
+                break;
             }
         }
         int survey_col = 1;
