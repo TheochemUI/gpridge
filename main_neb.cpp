@@ -352,6 +352,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;      // --gp-zbl-prior-mean
     bool gp_learn_noise = false;          // --gp-learn-noise (NLML only)
     bool gp_virtual_obs = false;          // --gp-virtual-obs
+    double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -711,6 +712,8 @@ CliArgs parseCli(int argc, char** argv)
             a.gp_learn_noise = bopt(next("--gp-learn-noise"));
         else if (std::strcmp(argv[i], "--gp-virtual-obs") == 0)
             a.gp_virtual_obs = bopt(next("--gp-virtual-obs"));
+        else if (std::strcmp(argv[i], "--gp-virtual-obs-noise") == 0)
+            a.gp_virtual_obs_noise = std::atof(next("--gp-virtual-obs-noise"));
         else if (std::strcmp(argv[i], "--gp-model-profile") == 0)
             a.model_profile = next("--gp-model-profile");
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
@@ -1909,6 +1912,7 @@ int main(int argc, char** argv)
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.use_virtual_observations = cli.gp_virtual_obs;
+    config.virtual_obs_noise = cli.gp_virtual_obs_noise;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;

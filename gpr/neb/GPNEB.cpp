@@ -8546,6 +8546,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         const double retire_radius =
                             std::max(0.25 * nearest_real, 1e-3);
+                        session->virtual_obs_noise_sigma2 =
+                            config.virtual_obs_noise;
                         if (session->addVirtualObservation(clip_positions,
                                                            retire_radius)) {
                             session->refreshCovarianceCache();
