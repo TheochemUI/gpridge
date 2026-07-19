@@ -7192,7 +7192,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // atomistic model (zero optimum = exact fallback). The
             // setter dedups unchanged paths, so this is free on outers
             // where the band did not move.
-            if (config.use_geodesic_prior && session) {
+            if ((config.use_geodesic_prior ||
+                 config.use_chem_factorized_hyper) &&
+                session) {
                 const Eigen::Index band_dof =
                     path.image(0).positions.size();
                 gpr::Coord band_reference(path.numImages(), band_dof);
@@ -7200,7 +7202,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_reference.row(i) =
                         path.image(i).positions.transpose();
                 }
-                (void)session->setBandGeodesicReferencePath(band_reference);
+                if (config.use_geodesic_prior) {
+                    (void)session->setBandGeodesicReferencePath(
+                        band_reference);
+                }
+                if (config.use_chem_factorized_hyper) {
+                    // The live band is the physics collocation set for
+                    // the constrained empirical-Bayes filter in
+                    // optimizeChemistryFactorized.
+                    auto model = session->acquireGlobalModel();
+                    model.gp().setPhysicsCollocationPath(band_reference);
+                }
             }
             // Reduce the rank-owned oracle noise floor here, at the one point
             // in the iteration every rank reaches unconditionally. The

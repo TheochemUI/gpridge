@@ -550,6 +550,20 @@ public:
     {
         use_chem_factorized_hyper_ = enabled;
     }
+
+    /**
+     * @brief Physics collocation set for hyperparameter selection: the
+     * live band (discrete IRC). When nonempty, the chem-factorized
+     * grid rejects hyperparameters whose posterior energy profile
+     * along these points oscillates (total variation beyond a
+     * scale-free multiple of the profile range), a constrained
+     * empirical-Bayes filter in the physics-informed-GP sense. Empty
+     * clears the filter.
+     */
+    inline void setPhysicsCollocationPath(const Coord& path_points)
+    {
+        physics_collocation_path_ = path_points;
+    }
     [[nodiscard]] inline bool getChemFactorizedHyperparameters()
         const noexcept
     {
@@ -2202,6 +2216,7 @@ private:
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
     bool use_chem_factorized_hyper_ = false;
+    Coord physics_collocation_path_;
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
     bool use_ls_prior_ = false;
