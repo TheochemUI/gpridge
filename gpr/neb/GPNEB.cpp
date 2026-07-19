@@ -6731,19 +6731,52 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return;
             }
+            // Batched query: one probe carrying every required image
+            // instead of one call per image. Both predict paths are
+            // multi-row and do their work as matrix operations over the
+            // whole probe (HS-SVD projects and predicts the full query
+            // block at once), so this trades n_im-2 small assemblies
+            // for one wide one per inner step. The per-image results
+            // are identical -- the rows do not interact.
+            std::vector<int> batch;
+            batch.reserve(static_cast<std::size_t>(n_im));
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (required[i]) batch.push_back(i);
+            }
+            if (batch.empty()) return;
+            gpr::Observation probe;
+            probe.R.resize(static_cast<Eigen::Index>(batch.size()), dof);
+            for (std::size_t b = 0; b < batch.size(); ++b) {
+                probe.R.row(static_cast<Eigen::Index>(b)) =
+                    path.image(batch[b]).positions.transpose();
+            }
             if (session) {
                 auto model = session->acquireGlobalModel();
-                for (int i = 1; i < n_im - 1; ++i) {
-                    if (!required[i]) continue;
-                    global_potential[i] = makeProbe(i);
-                    model.gp().calculatePotentialDispatched(
-                        global_potential[i]);
-                }
+                model.gp().calculatePotentialDispatched(probe);
             } else {
-                for (int i = 1; i < n_im - 1; ++i) {
-                    if (!required[i]) continue;
-                    global_potential[i] = makeProbe(i);
-                    gp.calculatePotentialDispatched(global_potential[i]);
+                gp.calculatePotentialDispatched(probe);
+            }
+            const bool probe_valid =
+                probe.E.size() ==
+                    static_cast<Eigen::Index>(batch.size()) &&
+                probe.G.rows() ==
+                    static_cast<Eigen::Index>(batch.size()) &&
+                probe.G.cols() == dof;
+            for (std::size_t b = 0; b < batch.size(); ++b) {
+                const int i = batch[b];
+                global_potential[i] = makeProbe(i);
+                global_potential[i].E.resize(1, 1);
+                global_potential[i].G.resize(1, dof);
+                if (probe_valid) {
+                    global_potential[i].E(0, 0) =
+                        probe.E(0, static_cast<Eigen::Index>(b));
+                    global_potential[i].G.row(0) =
+                        probe.G.row(static_cast<Eigen::Index>(b));
+                } else {
+                    global_potential[i].E(0, 0) =
+                        std::numeric_limits<double>::quiet_NaN();
+                    global_potential[i].G.setConstant(
+                        std::numeric_limits<double>::quiet_NaN());
                 }
             }
         };
