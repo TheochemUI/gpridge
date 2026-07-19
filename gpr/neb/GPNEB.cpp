@@ -6717,7 +6717,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (!required[i]) continue;
                     global_potential[i] = makeProbe(i);
                     global_potential[i].E.resize(1, 1);
-                    global_potential[i].G.resize(1, batch_dof);
+                    global_potential[i].G.resize(1, dof);
                     if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
                         global_potential[i].E(0, 0) =
                             std::numeric_limits<double>::quiet_NaN();
@@ -6768,7 +6768,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const int i = batch[b];
                 global_potential[i] = makeProbe(i);
                 global_potential[i].E.resize(1, 1);
-                global_potential[i].G.resize(1, dof);
+                global_potential[i].G.resize(1, batch_dof);
                 if (probe_valid) {
                     global_potential[i].E(0, 0) =
                         probe.E(0, static_cast<Eigen::Index>(b));
