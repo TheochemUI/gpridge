@@ -6061,6 +6061,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
+    gp.setMultistartHyperparameters(config.use_multistart_hyper);
 }
 
 bool isGpOieMode(NEBMode mode)
@@ -10583,6 +10584,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        /*current_chain_certificate=*/true,
                                        /*force_stencil=*/false);
                 }
+            }
+            // Absorbing-state escape: an outer with no acquisition target
+            // AND no band motion repeats exactly (the loop is
+            // deterministic), so without intervention it spins to the
+            // outer cap. Every geometry in reach is measured and the
+            // surrogate still refuses to move -- the model, not the data,
+            // is wrong. Force a hyperparameter refit; with the
+            // multi-start refit this re-compares evidence basins rather
+            // than reproducing the incumbent theta.
+            if (oracle_positions_batch.empty() && accepted_inner_steps == 0 &&
+                session != nullptr) {
+                session->refitGP(/*reinit_seeds=*/false);
             }
             if (!oracle_positions_batch.empty()) {
                 (void)detail::publishOracleSessionPathCheckpoint(config, path);
