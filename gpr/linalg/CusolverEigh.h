@@ -59,6 +59,13 @@ public:
                                      Eigen::VectorXd& evals,
                                      Eigen::MatrixXd& evecs) const;
 
+    /// C = A * B via cublasDgemm. Column-major end to end, no transposes.
+    /// Returns false below the dispatch floor or on any device error (the
+    /// caller falls back to the Eigen product).
+    [[nodiscard]] bool gemmNN(const Eigen::MatrixXd& A,
+                              const Eigen::MatrixXd& B,
+                              Eigen::MatrixXd& C) const;
+
 private:
     CusolverEighLib();
     ~CusolverEighLib();
