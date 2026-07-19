@@ -428,6 +428,19 @@ void GaussianProcessRegression::addPriorMeanToObservation(
     zbl_prior_mean_->addToObservation(observation);
 }
 
+void GaussianProcessRegression::evaluatePriorMeanTargets(
+    const Eigen::VectorXd& positions, double& energy,
+    Eigen::VectorXd& gradient) const
+{
+    energy = 0.0;
+    gradient = Eigen::VectorXd::Zero(positions.size());
+    if (!zblPriorMeanActive()) return;
+    const auto evaluation =
+        zbl_prior_mean_->evaluate(positions.transpose());
+    energy = evaluation.energy;
+    gradient = evaluation.gradient.transpose();
+}
+
 void GaussianProcessRegression::residualEnergyStatistics(
     const Observation& observation, double& mean, double& variance) const
 {

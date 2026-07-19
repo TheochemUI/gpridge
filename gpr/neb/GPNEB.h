@@ -398,6 +398,13 @@ struct GPNEBConfig {
     // the NLML objective; the noise floor still applies after each
     // refit, so learning can only raise the noise above the floor.
     bool learn_likelihood_noise = false;
+    // Virtual derivative observations (Riihimaki-Vehtari conjugate
+    // constraints) at internal-trust clip points: when the inner loop
+    // breaks on drift, pin the posterior toward the prior mean at the
+    // drifted geometry with a conditioning-only observation. Rows never
+    // enter hyperparameter fitting and retire when real data arrives
+    // nearby. --gp-virtual-obs.
+    bool use_virtual_observations = false;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.
