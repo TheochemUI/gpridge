@@ -7226,7 +7226,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             session->pruneTrainingObservationsAdaptive(
                                 band_reference);
                         last_prune_ntrain = training_obs.R.rows();
-                        if (dropped > 0 && config.report_level >= 1) {
+                        if (dropped > 0) {
                             std::cout << "[prune] outer=" << outer
                                       << " dropped=" << dropped
                                       << " ntrain=" << training_obs.R.rows()
