@@ -67,10 +67,29 @@ DescriptorGrid descriptor_grid(const int* desc)
     return grid;
 }
 
+// SLATE's reason to exist is device offload; HostTask runs its tile
+// algorithms on the CPU and leaves the accelerator idle. Select
+// Target::Devices whenever the process can actually see a GPU, and keep
+// HostTask as the portable fallback so CPU-only hosts behave exactly as
+// before. Resolved once: slate::num_devices() queries the runtime.
+slate::Target preferred_target()
+{
+    static const slate::Target target = [] {
+        int devices = 0;
+        try {
+            devices = slate::num_devices();
+        } catch (const std::exception&) {
+            devices = 0;
+        }
+        return devices > 0 ? slate::Target::Devices : slate::Target::HostTask;
+    }();
+    return target;
+}
+
 slate::Options host_task_options()
 {
     return {
-        {slate::Option::Target, slate::Target::HostTask},
+        {slate::Option::Target, preferred_target()},
     };
 }
 
