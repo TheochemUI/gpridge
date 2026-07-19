@@ -414,10 +414,6 @@ struct GPNEBConfig {
     // leaves the kernel-support bound and the per-step certifier as
     // the only inner trust gates. --gp-drift-budget.
     bool use_drift_budget = true;
-    // Deterministic multi-start SCG at every hyperparameter refit: the
-    // warm start plus symmetric ln-2 log-space shifts, best objective
-    // wins. --gp-hyper-multistart.
-    bool use_multistart_hyper = false;
     // Inner band relaxer: FIRE velocity projection instead of the global
     // L-BFGS proposal. The band force is non-conservative, so the secant
     // pairs the quasi-Newton update consumes are not guaranteed
