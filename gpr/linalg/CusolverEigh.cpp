@@ -98,6 +98,12 @@ struct CusolverEighLib::Impl {
     cublasDestroy_t cublasDestroy = nullptr;
     cublasDgemm_t cublasDgemm = nullptr;
     bool cublas_symbols_loaded = false;
+    // Process-lifetime cuBLAS context, created lazily on first gemmNN.
+    // Each cublasCreate allocates a fresh device workspace, which is
+    // per-append overhead the singleton pattern avoids; the driver
+    // reclaims it at process exit.
+    cublasHandle_t cublas_ctx = nullptr;
+    bool cublas_ctx_failed = false;
 
     bool symbols_loaded = false;
     bool device_present = false;
@@ -441,7 +447,6 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
         static_cast<std::size_t>(m) * static_cast<std::size_t>(n) *
         sizeof(double);
 
-    cublasHandle_t handle = nullptr;
     double* d_a = nullptr;
     double* d_b = nullptr;
     double* d_c = nullptr;
@@ -451,7 +456,6 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
         if (d_a != nullptr) d.cudaFree(d_a);
         if (d_b != nullptr) d.cudaFree(d_b);
         if (d_c != nullptr) d.cudaFree(d_c);
-        if (handle != nullptr) d.cublasDestroy(handle);
     };
 
     const char* fail_step = nullptr;
@@ -467,9 +471,15 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
         if (d.cudaSetDevice != nullptr &&
             !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
             break;
-        if (!chk("cublasCreate", d.cublasCreate(&handle),
-                 kCublasStatusSuccess))
-            break;
+        if (d.cublas_ctx == nullptr) {
+            if (d.cublas_ctx_failed) break;
+            if (!chk("cublasCreate", d.cublasCreate(&d.cublas_ctx),
+                     kCublasStatusSuccess)) {
+                d.cublas_ctx = nullptr;
+                d.cublas_ctx_failed = true;
+                break;
+            }
+        }
         if (!chk("cudaMalloc(A)",
                  d.cudaMalloc(reinterpret_cast<void**>(&d_a), bytes_a),
                  kCudaSuccess))
@@ -494,8 +504,8 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
         const double alpha = 1.0;
         const double beta = 0.0;
         if (!chk("cublasDgemm",
-                 d.cublasDgemm(handle, kCublasOpN, kCublasOpN, m, n, k, &alpha,
-                               d_a, m, d_b, k, &beta, d_c, m),
+                 d.cublasDgemm(d.cublas_ctx, kCublasOpN, kCublasOpN, m, n, k,
+                               &alpha, d_a, m, d_b, k, &beta, d_c, m),
                  kCublasStatusSuccess))
             break;
         if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
