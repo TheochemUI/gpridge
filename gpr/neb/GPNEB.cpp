@@ -8521,12 +8521,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_drift_image = kernel_support_break_image;
                     max_cumulative_drift = trust_threshold;
                 }
+                // With the anchored budget retired
+                // (use_drift_budget=false) the inner loop relaxes to
+                // surrogate convergence bounded by distance-to-data:
+                // the kernel-support bound and the per-step certifier
+                // remain the only trust gates, so relaxation is no
+                // longer quantized into drift-radius installments of
+                // one oracle each.
                 const bool drift_break =
                     !config.eon_inner_mode &&
-                    ((trust_threshold > 0.0 &&
+                    ((config.use_drift_budget && trust_threshold > 0.0 &&
                       max_cumulative_drift > trust_threshold &&
                       max_drift_image > 0) ||
-                     cumulative_travel_break || kernel_support_break_image > 0);
+                     (config.use_drift_budget && cumulative_travel_break) ||
+                     kernel_support_break_image > 0);
                 if (drift_break) {
                     drift_diagnostic_image = max_drift_image;
                     drift_diagnostic_distance = max_cumulative_drift;
