@@ -390,6 +390,8 @@ struct CliArgs {
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
+    bool gp_adaptive_prune = false;       // --gp-adaptive-prune
+    int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -724,6 +726,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Soft geodesic heat prior over the live band; amplitude "
      "evidence-fitted at each refit, zero optimum falls back to the "
      "atomistic kernel exactly. Default false."},
+    {"GP model", "--gp-adaptive-prune <bool>",
+     "Drop training observations whose exact block downdate moves no "
+     "band energy by one likelihood sigma. Default false."},
+    {"GP model", "--gp-adaptive-prune-growth <n>",
+     "Training-set growth between adaptive-prune passes. Default 5."},
     {"GP model", "--gp-chem-hyper <bool>",
      "Chemistry-constrained factorized hyperparameter refits: pairtype "
      "lengthscale ratios from descriptor spreads, global scale + noise "
@@ -1114,6 +1121,8 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-channel-survey", a.gp_channel_survey);
     boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
+    boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
+    intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2471,6 +2480,8 @@ int main(int argc, char** argv)
     config.channel_survey = cli.gp_channel_survey;
     config.use_geodesic_prior = cli.gp_geodesic_prior;
     config.use_chem_factorized_hyper = cli.gp_chem_hyper;
+    config.use_adaptive_prune = cli.gp_adaptive_prune;
+    config.adaptive_prune_growth = cli.gp_adaptive_prune_growth;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;

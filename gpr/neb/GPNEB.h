@@ -426,6 +426,13 @@ struct GPNEBConfig {
     // docs/orgmode/theory/soft_geodesic_heat_kernel.org.
     // --gp-geodesic-prior.
     bool use_geodesic_prior = false;
+    // Adaptive pruning: drop training observations whose exact block
+    // downdate moves no band energy by one likelihood sigma. Shrinks
+    // every later O(n^3) refit. --gp-adaptive-prune.
+    bool use_adaptive_prune = false;
+    // Training-set growth between prune passes, matching the classic
+    // refit cadence. --gp-adaptive-prune-growth.
+    int adaptive_prune_growth = 5;
     // Chemistry-constrained factorized hyperparameter refits: pairtype
     // lengthscale ratios fixed from descriptor spreads, global scale +
     // noise + prefactor solved on a handful of eigendecompositions per

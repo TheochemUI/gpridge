@@ -1492,6 +1492,56 @@ struct ActiveLearningSession {
         return rolled_back;
     }
 
+    /// Adaptive pruning: drop training observations whose removal moves
+    /// the posterior energy at every band point by less than the
+    /// likelihood noise. The influence is the exact block downdate
+    /// (see ~GaussianProcessRegression::observationBandInfluence~ and
+    /// scripts/derive_adaptive_pruning_influence.py), so the threshold
+    /// is a unit comparison against noise rather than a tuned constant:
+    /// a row that cannot move any band prediction by one sigma carries
+    /// no information the band posterior uses, while it still costs
+    /// O(n^3) in every later refit.
+    ///
+    /// Per-image models index into ~training_obs~ by row, so pruning
+    /// runs only while no image model holds rows; otherwise removal
+    /// would silently shift their references. Returns the number of
+    /// pruned observations (0 when skipped).
+    int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions)
+    {
+        if (!initialised || training_obs.R.rows() == 0) return 0;
+        for (const auto& model: image_models) {
+            if (model.observations().R.rows() > 0) return 0;
+        }
+        // Keep enough rows that the posterior stays determined; the
+        // floor is the joint block size, not a tuning knob.
+        const Eigen::Index min_rows = 4;
+        if (training_obs.R.rows() <= min_rows) return 0;
+
+        Eigen::VectorXd influence;
+        if (!gp.observationBandInfluence(training_obs, band_positions,
+                                         influence)) {
+            return 0;
+        }
+        if (influence.size() != training_obs.R.rows()) return 0;
+        const double noise_sigma =
+            std::sqrt(std::max(gp.getLikGaussian().getSigma2(), 0.0));
+        if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
+
+        int pruned = 0;
+        for (Eigen::Index r = influence.size() - 1; r >= 0; --r) {
+            if (training_obs.R.rows() - pruned <= min_rows) break;
+            if (influence(r) < noise_sigma) {
+                detail::eraseObservationRow(training_obs, r);
+                ++pruned;
+            }
+        }
+        if (pruned > 0) {
+            recordTrainingMutation();
+            refitGP(/*reinit_seeds=*/false);
+        }
+        return pruned;
+    }
+
     /// Convenience: refit hyperparameters then optimize.
     /// ~reinit_seeds~ controls whether ~setHyperparameters~ re-derives
     /// seeds from data statistics (cold) or warm-starts from the

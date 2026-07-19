@@ -7178,6 +7178,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // survey: the survey re-relaxes perturbed copies of THIS band
         // on the final surrogate, so it must predate any GP-driven
         // relaxation.
+        Eigen::Index last_prune_ntrain = 0;
         std::vector<Eigen::VectorXd> channel_survey_initial_band;
         if (config.channel_survey) {
             channel_survey_initial_band.resize(path.numImages());
@@ -7212,6 +7213,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // optimizeChemistryFactorized.
                     auto model = session->acquireGlobalModel();
                     model.gp().setPhysicsCollocationPath(band_reference);
+                }
+                // Adaptive pruning on the refit cadence: rows that
+                // cannot move any band energy by one noise sigma are
+                // dead weight in every later O(n^3) refit.
+                if (config.use_adaptive_prune) {
+                    const Eigen::Index ntrain = training_obs.R.rows();
+                    if (ntrain - last_prune_ntrain >=
+                        static_cast<Eigen::Index>(
+                            config.adaptive_prune_growth)) {
+                        const int dropped =
+                            session->pruneTrainingObservationsAdaptive(
+                                band_reference);
+                        last_prune_ntrain = training_obs.R.rows();
+                        if (dropped > 0 && config.report_level >= 1) {
+                            std::cout << "[prune] outer=" << outer
+                                      << " dropped=" << dropped
+                                      << " ntrain=" << training_obs.R.rows()
+                                      << "\n";
+                        }
+                    }
                 }
             }
             // Reduce the rank-owned oracle noise floor here, at the one point
