@@ -194,6 +194,11 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             "internal coordinate dihedral has degenerate plane");
     }
 
+    // Loop invariants: the twelve directional passes below each rebuilt
+    // these from the same unchanged n1, n2, so they carry identical
+    // values every pass.
+    const Eigen::Vector3d n1_cross_n2 = n1.cross(n2);
+    const double n1_dot_n2 = n1.dot(n2);
     const std::array<int, 4> atoms = {ia, ib, ic, id};
     for (int local_atom = 0; local_atom < 4; ++local_atom) {
         for (int dim = 0; dim < 3; ++dim) {
@@ -217,10 +222,10 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             const Eigen::Vector3d dn1 = ddx1.cross(dx2) + dx1.cross(ddx2);
             const Eigen::Vector3d dn2 = ddx2.cross(dx3) + dx2.cross(ddx3);
             const double dnumer =
-                ddx2.dot(n1.cross(n2)) + dx2.dot(dn1.cross(n2) + n1.cross(dn2));
+                ddx2.dot(n1_cross_n2) + dx2.dot(dn1.cross(n2) + n1.cross(dn2));
             const double dnorm_dx2 = dx2.dot(ddx2) / dx2_norm;
             const double ddenom =
-                dnorm_dx2 * n1.dot(n2) + dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
+                dnorm_dx2 * n1_dot_n2 + dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
             gradient(3 * atoms[static_cast<std::size_t>(local_atom)] + dim) =
                 (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
         }
@@ -638,8 +643,11 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
 
     const int max_steps =
         std::max<int>(1, static_cast<int>(active_columns_.size()));
+    // current_values stays valid for the live x: it is seeded above and
+    // re-seeded from the accepted trial's values below, which are the
+    // same primitives at the same geometry. Re-evaluating here repeated
+    // that whole pass every iteration.
     for (int iter = 0; iter < max_steps; ++iter) {
-        if (!subsetValues(x, current_values)) break;
         const Eigen::VectorXd residual = subsetResidual(current_values);
         if (residual.norm() <= residual_tol) return x;
         Eigen::MatrixXd J;
@@ -677,6 +685,7 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
                 x = trial;
                 best = trial;
                 best_residual = trial_residual;
+                current_values = trial_values;
                 accepted = true;
                 break;
             }
