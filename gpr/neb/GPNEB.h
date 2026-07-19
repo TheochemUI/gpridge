@@ -409,6 +409,11 @@ struct GPNEBConfig {
     // against the learned data noise so pins bias without forcing
     // interpolation. --gp-virtual-obs-noise.
     double virtual_obs_noise = 0.04;
+    // Anchored cumulative drift budget for the inner loop (EMD from
+    // the outer-start snapshot plus the cumulative travel cap). Off
+    // leaves the kernel-support bound and the per-step certifier as
+    // the only inner trust gates. --gp-drift-budget.
+    bool use_drift_budget = true;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.

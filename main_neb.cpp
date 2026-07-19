@@ -386,6 +386,7 @@ struct CliArgs {
     bool gp_learn_noise = false;          // --gp-learn-noise (NLML only)
     bool gp_virtual_obs = false;          // --gp-virtual-obs
     double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
+    bool gp_drift_budget = true;          // --gp-drift-budget
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -709,6 +710,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "clip points. Default false."},
     {"GP model", "--gp-virtual-obs-noise <sigma>",
      "Heteroscedastic noise tag for virtual observations. Default 0.04."},
+    {"GP model", "--gp-drift-budget <bool>",
+     "Anchored cumulative drift budget in the inner loop; false leaves "
+     "the kernel-support bound and per-step certifier as the only "
+     "inner trust gates. Default true."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--gp-hssvd-objective-contractions <bool>",
@@ -1090,6 +1095,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
+    boolOpt("--gp-drift-budget", a.gp_drift_budget);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2443,6 +2449,7 @@ int main(int argc, char** argv)
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.use_virtual_observations = cli.gp_virtual_obs;
     config.virtual_obs_noise = cli.gp_virtual_obs_noise;
+    config.use_drift_budget = cli.gp_drift_budget;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
