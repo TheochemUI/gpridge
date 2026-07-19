@@ -426,6 +426,11 @@ struct GPNEBConfig {
     // docs/orgmode/theory/soft_geodesic_heat_kernel.org.
     // --gp-geodesic-prior.
     bool use_geodesic_prior = false;
+    // Chemistry-constrained factorized hyperparameter refits: pairtype
+    // lengthscale ratios fixed from descriptor spreads, global scale +
+    // noise + prefactor solved on a handful of eigendecompositions per
+    // refit instead of an SCG trajectory. --gp-chem-hyper.
+    bool use_chem_factorized_hyper = false;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.

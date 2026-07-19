@@ -6000,6 +6000,7 @@ void applyConfigToGP(const GPNEBConfig& config,
                        effective_objective_requires_hssvd);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
+    gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }
 
 bool isGpOieMode(NEBMode mode)
