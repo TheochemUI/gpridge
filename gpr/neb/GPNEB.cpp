@@ -7185,6 +7185,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // Soft geodesic heat prior: hand the session the live band
+            // as the reference path; the next cadence refit
+            // evidence-fits the additive amplitude against the current
+            // atomistic model (zero optimum = exact fallback). The
+            // setter dedups unchanged paths, so this is free on outers
+            // where the band did not move.
+            if (config.use_geodesic_prior && session) {
+                const Eigen::Index band_dof =
+                    path.image(0).positions.size();
+                gpr::Coord band_reference(path.numImages(), band_dof);
+                for (int i = 0; i < path.numImages(); ++i) {
+                    band_reference.row(i) =
+                        path.image(i).positions.transpose();
+                }
+                (void)session->setBandGeodesicReferencePath(band_reference);
+            }
             // Reduce the rank-owned oracle noise floor here, at the one point
             // in the iteration every rank reaches unconditionally. The
             // materialise paths that consume it (ensureSingletonForImage,
