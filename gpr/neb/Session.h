@@ -1690,6 +1690,18 @@ struct ActiveLearningSession {
                 return;
             }
         }
+        refreshCovarianceCacheFixedTheta();
+    }
+
+    /// Materialize the posterior on the current training set WITHOUT the
+    /// cadence hyperparameter refit. Used while the CI's terminal
+    /// certificate is being assembled: a certificate must be verified
+    /// against a fixed model, and a refit mid-assembly moves theta,
+    /// re-equilibrates the band, and discards the certificate.
+    void refreshCovarianceCacheFixedTheta()
+    {
+        if (!initialised) return;
+        if (training_obs.R.rows() == 0) return;
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
