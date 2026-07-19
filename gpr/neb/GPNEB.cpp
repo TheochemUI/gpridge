@@ -4944,6 +4944,65 @@ void GlobalLBFGSOptimizer::reset()
     f_prev_.resize(0);
     last_curvature_dot_ = 0.0;
     sketched_h0_.reset();
+    fire_velocity_.resize(0);
+    fire_dt_ = 0.0;
+    fire_alpha_ = 0.0;
+    fire_positive_steps_ = 0;
+}
+
+bool GlobalLBFGSOptimizer::fireStep(GlobalLBFGSObjective& objective,
+                                    double max_move)
+{
+    // FIRE velocity-projection integrator, Bitzek et al., PRL 97, 170201
+    // (2006), with the paper's parameter set. Unit mass; dt in units of
+    // sqrt(Angstrom / (eV/Angstrom)); the max_move bound below caps any
+    // single displacement independently of dt.
+    constexpr double kDt0 = 0.1;
+    constexpr double kDtMax = 1.0;  // 10 x dt0, per the paper
+    constexpr double kAlphaStart = 0.1;
+    constexpr double kFInc = 1.1;
+    constexpr double kFDec = 0.5;
+    constexpr double kFAlpha = 0.99;
+    constexpr int kNMin = 5;
+
+    if (!objective.refresh(false)) return false;
+    const Eigen::VectorXd r = objective.positions();
+    const Eigen::VectorXd f = objective.force();
+    if (r.size() == 0 || f.size() != r.size()) return false;
+
+    if (fire_velocity_.size() != f.size() || fire_dt_ <= 0.0) {
+        fire_velocity_ = Eigen::VectorXd::Zero(f.size());
+        fire_dt_ = kDt0;
+        fire_alpha_ = kAlphaStart;
+        fire_positive_steps_ = 0;
+    }
+
+    const double power = f.dot(fire_velocity_);
+    if (power > 0.0) {
+        ++fire_positive_steps_;
+        const double v_norm = fire_velocity_.norm();
+        const double f_norm = f.norm();
+        if (f_norm > 0.0) {
+            fire_velocity_ = (1.0 - fire_alpha_) * fire_velocity_ +
+                             fire_alpha_ * v_norm * (f / f_norm);
+        }
+        if (fire_positive_steps_ > kNMin) {
+            fire_dt_ = std::min(fire_dt_ * kFInc, kDtMax);
+            fire_alpha_ *= kFAlpha;
+        }
+    } else {
+        fire_velocity_.setZero();
+        fire_positive_steps_ = 0;
+        fire_alpha_ = kAlphaStart;
+        fire_dt_ *= kFDec;
+    }
+
+    fire_velocity_ += fire_dt_ * f;
+    const Eigen::VectorXd dr =
+        objective.limitMotion(fire_dt_ * fire_velocity_, max_move);
+    objective.setPositions(objective.stepPositions(r, dr));
+    ++iteration_;
+    return true;
 }
 
 void GlobalLBFGSOptimizer::rebuildSketchedH0(
@@ -5150,6 +5209,7 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
                                 double max_move,
                                 std::optional<double> initial_inverse_curvature)
 {
+    if (options_.fire) return fireStep(objective, max_move);
     warnIfMaxMoveExceedsTrustRegion(max_move);
     if (!objective.refresh(false)) return false;
     const Eigen::VectorXd r = objective.positions();
@@ -6936,6 +6996,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_history = config.lbfgs_sketch_history;
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
+        band_options.fire = config.inner_fire;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         int active_oie_fixed_image = -1;
         detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
