@@ -1502,16 +1502,15 @@ struct ActiveLearningSession {
     /// no information the band posterior uses, while it still costs
     /// O(n^3) in every later refit.
     ///
-    /// Per-image models index into ~training_obs~ by row, so pruning
-    /// runs only while no image model holds rows; otherwise removal
-    /// would silently shift their references. Returns the number of
-    /// pruned observations (0 when skipped).
+    /// Per-image models hold global row indices, so every removal is
+    /// mirrored through ~ImageModel::compactAfterRowRemoval~, which
+    /// drops references to the removed row and shifts the rest down.
+    /// Removals run highest index first so earlier compactions never
+    /// disturb the indices still to be removed. Returns the number of
+    /// pruned observations.
     int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions)
     {
         if (!initialised || training_obs.R.rows() == 0) return 0;
-        for (const auto& model: image_models) {
-            if (model.observations().R.rows() > 0) return 0;
-        }
         // Keep enough rows that the posterior stays determined; the
         // floor is the joint block size, not a tuning knob.
         const Eigen::Index min_rows = 4;
@@ -1532,6 +1531,9 @@ struct ActiveLearningSession {
             if (training_obs.R.rows() - pruned <= min_rows) break;
             if (influence(r) < noise_sigma) {
                 detail::eraseObservationRow(training_obs, r);
+                for (auto& model: image_models) {
+                    model.compactAfterRowRemoval(static_cast<int>(r));
+                }
                 ++pruned;
             }
         }
