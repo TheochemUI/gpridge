@@ -6196,6 +6196,144 @@ std::vector<Eigen::VectorXd> proposeReparametrizedBand(
 
 }  // namespace detail
 
+namespace {
+
+// Post-convergence competing-channel survey (surrogate-only, zero
+// oracle cost). Re-relaxes perturbed copies of the INITIAL band on the
+// final GP with a plain steepest-descent NEB and reports where each
+// copy's highest-energy image lands relative to the certified saddle.
+// Variant 0 relaxes the untouched initial band on the final surface;
+// variant 1 mirrors the certified displacement field about the initial
+// band, probing the basin on the other side of the initial path. A
+// survey col far from the certified one with a lower predicted barrier
+// marks a competing channel candidate; the predicted sigma states how
+// much of that is extrapolation. Report-only: the loop's answer is
+// unchanged.
+void runChannelSurvey(gpr::GaussianProcessRegression& gp,
+                      const std::vector<Eigen::VectorXd>& initial_band,
+                      const NEBPath& certified_path, double reactant_energy)
+{
+    const int n_im = certified_path.numImages();
+    if (static_cast<int>(initial_band.size()) != n_im || n_im < 3) return;
+
+    auto predictInto = [&gp](const Eigen::VectorXd& x, double& energy,
+                             Eigen::VectorXd& gradient) {
+        gpr::Observation probe;
+        probe.R.resize(1, x.size());
+        probe.R.row(0) = x.transpose();
+        gp.calculatePotentialDispatched(probe);
+        energy = probe.E.size() > 0 ? probe.E(0, 0)
+                                    : std::numeric_limits<double>::quiet_NaN();
+        gradient = probe.G.size() > 0 ? Eigen::VectorXd(probe.G.row(0))
+                                      : Eigen::VectorXd();
+    };
+    auto energyVarianceAt = [&gp](const Eigen::VectorXd& x) {
+        gpr::Observation probe;
+        probe.R.resize(1, x.size());
+        probe.R.row(0) = x.transpose();
+        gp.calculateVarianceDispatched(probe);
+        return probe.E.size() > 0 ? probe.E(0, 0)
+                                  : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const int certified_col = certified_path.highestEnergyImageIndex();
+    const Eigen::VectorXd certified_col_positions =
+        certified_path.image(certified_col).positions;
+    constexpr int kMaxSteps = 150;
+    constexpr double kStepScale = 0.05;
+    constexpr double kStepCap = 0.1;
+    constexpr double kForceTol = 0.1;
+    constexpr double kSpring = 1.0;
+    constexpr double kDistinctColDistance = 0.3;
+
+    for (int variant = 0; variant < 2; ++variant) {
+        std::vector<Eigen::VectorXd> band(initial_band);
+        if (variant == 1) {
+            for (int i = 1; i < n_im - 1; ++i) {
+                const Eigen::VectorXd displacement =
+                    certified_path.image(i).positions - initial_band[i];
+                band[static_cast<std::size_t>(i)] =
+                    initial_band[static_cast<std::size_t>(i)] - displacement;
+            }
+        }
+        std::vector<double> energies(static_cast<std::size_t>(n_im), 0.0);
+        std::vector<Eigen::VectorXd> gradients(
+            static_cast<std::size_t>(n_im));
+        energies[0] = certified_path.image(0).energy;
+        energies[static_cast<std::size_t>(n_im - 1)] =
+            certified_path.image(n_im - 1).energy;
+        int steps = 0;
+        double max_perp_force = std::numeric_limits<double>::infinity();
+        for (; steps < kMaxSteps; ++steps) {
+            for (int i = 1; i < n_im - 1; ++i) {
+                predictInto(band[static_cast<std::size_t>(i)],
+                            energies[static_cast<std::size_t>(i)],
+                            gradients[static_cast<std::size_t>(i)]);
+            }
+            max_perp_force = 0.0;
+            std::vector<Eigen::VectorXd> forces(
+                static_cast<std::size_t>(n_im));
+            bool finite = true;
+            for (int i = 1; i < n_im - 1; ++i) {
+                const auto& gradient = gradients[static_cast<std::size_t>(i)];
+                if (gradient.size() == 0 || !gradient.allFinite()) {
+                    finite = false;
+                    break;
+                }
+                Eigen::VectorXd tangent =
+                    band[static_cast<std::size_t>(i + 1)] -
+                    band[static_cast<std::size_t>(i - 1)];
+                const double tangent_norm = tangent.norm();
+                if (tangent_norm > 0.0) tangent /= tangent_norm;
+                const Eigen::VectorXd perp_force =
+                    -(gradient - gradient.dot(tangent) * tangent);
+                const double spring_stretch =
+                    (band[static_cast<std::size_t>(i + 1)] -
+                     band[static_cast<std::size_t>(i)])
+                        .norm() -
+                    (band[static_cast<std::size_t>(i)] -
+                     band[static_cast<std::size_t>(i - 1)])
+                        .norm();
+                forces[static_cast<std::size_t>(i)] =
+                    perp_force + kSpring * spring_stretch * tangent;
+                max_perp_force =
+                    std::max(max_perp_force, perp_force.norm());
+            }
+            if (!finite || max_perp_force < kForceTol) break;
+            for (int i = 1; i < n_im - 1; ++i) {
+                Eigen::VectorXd step =
+                    kStepScale * forces[static_cast<std::size_t>(i)];
+                const double step_norm = step.norm();
+                if (step_norm > kStepCap) step *= kStepCap / step_norm;
+                band[static_cast<std::size_t>(i)] += step;
+            }
+        }
+        int survey_col = 1;
+        for (int i = 2; i < n_im - 1; ++i) {
+            if (energies[static_cast<std::size_t>(i)] >
+                energies[static_cast<std::size_t>(survey_col)])
+                survey_col = i;
+        }
+        const double barrier_pred =
+            energies[static_cast<std::size_t>(survey_col)] - reactant_energy;
+        const double energy_variance =
+            energyVarianceAt(band[static_cast<std::size_t>(survey_col)]);
+        const double col_distance =
+            (band[static_cast<std::size_t>(survey_col)] -
+             certified_col_positions)
+                .norm();
+        std::cout << "[channel-survey] variant=" << variant
+                  << " steps=" << steps << " fmax=" << max_perp_force
+                  << " col=" << survey_col << " bar_pred=" << barrier_pred
+                  << " sigma="
+                  << std::sqrt(std::max(0.0, energy_variance))
+                  << " dist_to_certified=" << col_distance << " distinct="
+                  << (col_distance > kDistinctColDistance ? 1 : 0) << "\n";
+    }
+}
+
+}  // namespace
+
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
                   const GPNEBConfig& config, ActiveLearningSession* session)
@@ -7010,6 +7148,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const auto gpneb_wall_t0 = std::chrono::steady_clock::now();
         auto previous_outer_wall_t0 = gpneb_wall_t0;
         double longest_outer_seconds = 0.0;
+        // Initial band snapshot for the post-convergence channel
+        // survey: the survey re-relaxes perturbed copies of THIS band
+        // on the final surrogate, so it must predate any GP-driven
+        // relaxation.
+        std::vector<Eigen::VectorXd> channel_survey_initial_band;
+        if (config.channel_survey) {
+            channel_survey_initial_band.resize(path.numImages());
+            for (int i = 0; i < path.numImages(); ++i) {
+                channel_survey_initial_band[i] = path.image(i).positions;
+            }
+        }
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             // Reduce the rank-owned oracle noise floor here, at the one point
             // in the iteration every rank reaches unconditionally. The
@@ -12611,6 +12760,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.reverse_barrier_energy =
             path.image(result.max_energy_image).energy -
             path.image(path.numImages() - 1).energy;
+        if (config.channel_survey && result.converged &&
+            !channel_survey_initial_band.empty()) {
+            runChannelSurvey(gp, channel_survey_initial_band, path,
+                             path.image(0).energy);
+        }
         result.path = std::move(path_ptr);
         gp.logProfileSplitSummary();
         return result;
