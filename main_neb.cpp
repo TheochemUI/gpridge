@@ -12,14 +12,17 @@
 // parse_gprd_log.py reads both fixtures uniformly.
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,6 +79,7 @@
 #endif
 
 #include "thirdparty/argum.h"
+#include "thirdparty/magic_enum.hpp"
 
 namespace gpr {
 // Defined in gpr/ml/gp/CovarianceAssembly.cpp: cumulative geometry-rebuild
@@ -424,6 +428,10 @@ struct CliArgs {
         0.0;                   // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;     // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
+    // --dump-cli-args: print every CliArgs field as a sorted key=value
+    // listing, then exit 0. Parity harness for the argum CLI port: the
+    // listing must be byte-identical before and after the parser rewrite.
+    bool dump_cli_args = false;  // --dump-cli-args
 };
 
 struct NwchemPotentialConfig {
@@ -818,6 +826,8 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--nwchem-multiplicity") == 0)
             a.nwchem_multiplicity =
                 std::atoi(next("--nwchem-multiplicity"));
+        else if (std::strcmp(argv[i], "--dump-cli-args") == 0)
+            a.dump_cli_args = true;
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr
@@ -843,6 +853,175 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
     return a;
+}
+
+// Prints every CliArgs field as a sorted "key=value" line, then the
+// caller exits. Equivalence harness for the argum CLI port: this
+// listing is captured before and after the parser rewrite, and the two
+// captures must be byte-identical for the same argv.
+void dumpCliArgs(const CliArgs& a)
+{
+    auto cstr = [](const char* s) { return s ? std::string(s) : std::string(); };
+    auto bstr = [](bool b) { return std::string(b ? "true" : "false"); };
+    auto dstr = [](double v) {
+        std::ostringstream oss;
+        oss << std::setprecision(17) << v;
+        return oss.str();
+    };
+
+    std::vector<std::string> lines;
+    lines.reserve(160);
+    auto add = [&](const std::string& key, const std::string& value) {
+        lines.push_back(key + "=" + value);
+    };
+
+    add("reactant_file", cstr(a.reactant_file));
+    add("product_file", cstr(a.product_file));
+    add("config_file", cstr(a.config_file));
+    add("n_images", std::to_string(a.n_images));
+    add("potential", a.potential);
+    add("model_path", cstr(a.model_path));
+    add("nebmode", a.nebmode);
+    add("climbing_image", bstr(a.climbing_image));
+    add("climbing_image_converged_only", bstr(a.climbing_image_converged_only));
+    add("ci_activation_tol", dstr(a.ci_activation_tol));
+    add("ci_activation_factor", dstr(a.ci_activation_factor));
+    add("converged_force", dstr(a.converged_force));
+    add("max_iterations", std::to_string(a.max_iterations));
+    add("spring_constant", dstr(a.spring_constant));
+    add("spring_constant_min", dstr(a.spring_constant_min));
+    add("neb_max_inner_iter", std::to_string(a.neb_max_inner_iter));
+    add("oie_fixed_point_measured_step", bstr(a.oie_fixed_point_measured_step));
+    add("oie_fixed_point_reparam", bstr(a.oie_fixed_point_reparam));
+    add("oie_hook_reparam", bstr(a.oie_hook_reparam));
+    add("lbfgs_max_move", dstr(a.lbfgs_max_move));
+    add("lbfgs_memory", std::to_string(a.lbfgs_memory));
+    add("lbfgs_inverse_curvature", dstr(a.lbfgs_inverse_curvature));
+    add("lbfgs_finite_difference", dstr(a.lbfgs_finite_difference));
+    add("lbfgs_auto_scale", bstr(a.lbfgs_auto_scale));
+    add("lbfgs_angle_reset", bstr(a.lbfgs_angle_reset));
+    add("lbfgs_distance_reset", bstr(a.lbfgs_distance_reset));
+    add("lbfgs_sketch_history", std::to_string(a.lbfgs_sketch_history));
+    add("lbfgs_sketch_seed", std::to_string(a.lbfgs_sketch_seed));
+    add("lbfgs_sketch_h0_rank", std::to_string(a.lbfgs_sketch_h0_rank));
+    add("lbfgs_sketch_h0_eps", dstr(a.lbfgs_sketch_h0_eps));
+    add("reparam_period", std::to_string(a.reparam_period));
+    add("reparam_tol", dstr(a.reparam_tol));
+    add("eon_inner_mode", bstr(a.eon_inner_mode));
+    add("use_mmf", bstr(a.use_mmf));
+    add("mmf_trigger_force", dstr(a.mmf_trigger_force));
+    add("mmf_trigger_factor", dstr(a.mmf_trigger_factor));
+    add("mmf_max_steps", std::to_string(a.mmf_max_steps));
+    add("mmf_angle_tol", dstr(a.mmf_angle_tol));
+    add("mmf_max_phases", std::to_string(a.mmf_max_phases));
+    add("mmf_max_inner_iter", std::to_string(a.mmf_max_inner_iter));
+    add("mmf_max_rot_iter", std::to_string(a.mmf_max_rot_iter));
+    add("mmf_eval_image1", bstr(a.mmf_eval_image1));
+    add("mmf_perturb", dstr(a.mmf_perturb));
+    add("mmf_keep_improving", bstr(a.mmf_keep_improving));
+    add("endpoint_assign", bstr(a.endpoint_assign));
+    add("endpoint_assign_kmax", dstr(a.endpoint_assign_kmax));
+    add("midrun_realign", bstr(a.midrun_realign));
+    add("use_idpp", bstr(a.use_idpp));
+    add("use_sidpp", bstr(a.use_sidpp));
+    add("sidpp_alpha", dstr(a.sidpp_alpha));
+    add("sidpp_geodesic", bstr(a.sidpp_geodesic));
+    add("use_geodesic_image_prior", bstr(a.use_geodesic_image_prior));
+    add("use_geometric_spring", bstr(a.use_geometric_spring));
+    add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
+    add("use_three_phase_picker", bstr(a.use_three_phase_picker));
+    add("seed_full_chain", bstr(a.seed_full_chain));
+    add("evals_per_iter", std::to_string(a.evals_per_iter));
+    add("seed", std::to_string(a.seed));
+    add("output", cstr(a.output));
+    add("con_output", cstr(a.con_output));
+    add("trace_band_history", bstr(a.trace_band_history));
+    add("trace_con_output", cstr(a.trace_con_output));
+    add("device", a.device);
+    add("metatomic_rotations", std::to_string(a.metatomic_rotations));
+    add("metatomic_so3_probe", bstr(a.metatomic_so3_probe));
+    add("metatomic_deterministic", bstr(a.metatomic_deterministic));
+    add("metatomic_so3_policy",
+        std::string(magic_enum::enum_name(a.metatomic_so3_policy)));
+    add("max_wall_seconds", dstr(a.max_wall_seconds));
+    add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
+    add("uncertainty_mode", cstr(a.uncertainty_mode));
+    add("hyperparameter_mode", cstr(a.hyperparameter_mode));
+    add("hyperparameter_objective", cstr(a.hyperparameter_objective));
+    add("use_psis_laplace", bstr(a.use_psis_laplace));
+    add("use_psis_deterministic", bstr(a.use_psis_deterministic));
+    add("use_delta_method", bstr(a.use_delta_method));
+    add("rff_features", std::to_string(a.rff_features));
+    add("use_hssvd_solver", bstr(a.use_hssvd_solver));
+    add("use_hssvd_objective_contractions",
+        bstr(a.use_hssvd_objective_contractions));
+    add("hssvd_dual_chop_tol", dstr(a.hssvd_dual_chop_tol));
+    add("hssvd_dual_randomized_sketch",
+        std::to_string(a.hssvd_dual_randomized_sketch));
+    add("hssvd_dual_lapack_rrr", bstr(a.hssvd_dual_lapack_rrr));
+    add("hssvd_local_active_set_size",
+        std::to_string(a.hssvd_local_active_set_size));
+    add("hssvd_local_posterior_active_set_size",
+        std::to_string(a.hssvd_local_posterior_active_set_size));
+    add("per_image_min_train", std::to_string(a.per_image_min_train));
+    add("per_image_knn", std::to_string(a.per_image_knn));
+    add("disable_output_norm", bstr(a.disable_output_norm));
+    add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
+    add("gp_learn_noise", bstr(a.gp_learn_noise));
+    add("gp_virtual_obs", bstr(a.gp_virtual_obs));
+    add("gp_virtual_obs_noise", dstr(a.gp_virtual_obs_noise));
+    add("model_profile", a.model_profile);
+    add("scalapack_block_size", std::to_string(a.scalapack_block_size));
+    add("scalapack_nprow", std::to_string(a.scalapack_nprow));
+    add("profile_predict_mean", bstr(a.profile_predict_mean));
+    add("profile_energy_split", bstr(a.profile_energy_split));
+    add("profile_gradient_split", bstr(a.profile_gradient_split));
+    add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
+    add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
+    add("gp_warm_start_max_iter", std::to_string(a.gp_warm_start_max_iter));
+    add("gp_opt_tol", dstr(a.gp_opt_tol));
+    add("gp_report_level", std::to_string(a.gp_report_level));
+    add("trust_metric", a.trust_metric);
+    add("use_adaptive_trust", bstr(a.use_adaptive_trust));
+    add("rho_trust", bstr(a.rho_trust));
+    add("trust_radius", dstr(a.trust_radius));
+    add("trust_adaptive_A", dstr(a.trust_adaptive_A));
+    add("trust_adaptive_floor", dstr(a.trust_adaptive_floor));
+    add("trust_t_min", dstr(a.trust_t_min));
+    add("inner_unc_relative", dstr(a.inner_unc_relative));
+    add("unc_convergence", dstr(a.unc_convergence));
+    add("ucb_kappa", dstr(a.ucb_kappa));
+    add("use_triplet", std::to_string(a.use_triplet));
+    add("dimer_use_global_gp", std::to_string(a.dimer_use_global_gp));
+    add("hutch_num_probes", std::to_string(a.hutch_num_probes));
+    add("inner_conv_tol", dstr(a.inner_conv_tol));
+    add("gp_tol_divisor", dstr(a.gp_tol_divisor));
+    add("num_bigiter_initparam", std::to_string(a.num_bigiter_initparam));
+    add("trust_delta_explore", dstr(a.trust_delta_explore));
+    add("trust_half_life", std::to_string(a.trust_half_life));
+    add("trust_ratio_at_limit", dstr(a.trust_ratio_at_limit));
+    add("use_prune", bstr(a.use_prune));
+    add("variance_accept_tau", dstr(a.variance_accept_tau));
+    add("variance_accept_tau_relative", dstr(a.variance_accept_tau_relative));
+    add("mmf_imspe_soft_threshold", dstr(a.mmf_imspe_soft_threshold));
+    add("imspe_refit_skip_relative_tol",
+        dstr(a.imspe_refit_skip_relative_tol));
+    add("scalefree_trust", bstr(a.scalefree_trust));
+    add("scalefree_tau", dstr(a.scalefree_tau));
+    add("ls_prior", bstr(a.ls_prior));
+    add("principled_nugget", bstr(a.principled_nugget));
+    add("kappa_max", dstr(a.kappa_max));
+    add("nwchem_basis", a.nwchem_basis);
+    add("nwchem_theory", a.nwchem_theory);
+    add("nwchem_scf_type", a.nwchem_scf_type);
+    add("nwchem_dft_xc", a.nwchem_dft_xc);
+    add("nwchem_dft_energy_convergence", dstr(a.nwchem_dft_energy_convergence));
+    add("nwchem_charge", std::to_string(a.nwchem_charge));
+    add("nwchem_multiplicity", std::to_string(a.nwchem_multiplicity));
+    add("dump_cli_args", bstr(a.dump_cli_args));
+
+    std::sort(lines.begin(), lines.end());
+    for (const auto& line: lines) std::cout << line << "\n";
 }
 
 // ---- .con loader -----------------------------------------------------
@@ -1462,6 +1641,14 @@ int main(int argc, char** argv)
 #endif
 
     auto cli = parseCli(argc, argv);
+
+    if (cli.dump_cli_args) {
+        dumpCliArgs(cli);
+#ifdef GPR_LINALG_SCALAPACK
+        MPI_Finalize();
+#endif
+        return 0;
+    }
 
 #ifndef USE_READCON
     std::cerr << "gprn requires -Duse_readcon=true at build time.\n";
