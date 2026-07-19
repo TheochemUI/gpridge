@@ -507,6 +507,19 @@ public:
                                            const Observation& full_observation);
 
     /**
+     * @brief Prior-mean targets for a virtual (conditioning-only)
+     * observation at ~positions~.
+     *
+     * Fills the energy and gradient of the configured prior mean at the
+     * query geometry (zeros when no prior mean is active), so a virtual
+     * observation built from them carries an exactly-zero residual under
+     * the model's prior-mean subtraction.
+     */
+    void evaluatePriorMeanTargets(const Eigen::VectorXd& positions,
+                                  double& energy,
+                                  Eigen::VectorXd& gradient) const;
+
+    /**
      * @brief Alternative optimization via eigendecomposition + noise grid
      * search.
      *

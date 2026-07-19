@@ -73,6 +73,21 @@ inline void appendObservationRow(gpr::Observation& obs,
         obs.G(k, j) = gradient(j);
 }
 
+/// Remove row ~k~ from every field of ~obs~, preserving row order.
+inline void eraseObservationRow(gpr::Observation& obs, Eigen::Index k)
+{
+    const Eigen::Index n = obs.R.rows();
+    if (k < 0 || k >= n) return;
+    for (Eigen::Index r = k; r + 1 < n; ++r) {
+        obs.R.row(r) = obs.R.row(r + 1);
+        obs.E.row(r) = obs.E.row(r + 1);
+        obs.G.row(r) = obs.G.row(r + 1);
+    }
+    obs.R.conservativeResize(n - 1, obs.R.cols());
+    obs.E.conservativeResize(n - 1, obs.E.cols());
+    obs.G.conservativeResize(n - 1, obs.G.cols());
+}
+
 /// True when two configurations coincide to ~1e-6 in the coordinate
 /// norm -- far below any meaningful geometric step, far above the
 /// floating-point noise of a restart re-evaluating a stored point.
@@ -176,6 +191,20 @@ struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
+
+    /// Conditioning-only virtual observations (Riihimaki-Vehtari style
+    /// conjugate constraints). Each row sits at an internal-trust clip
+    /// point with targets equal to the prior mean there, so the fitted
+    /// residual is exactly zero: the posterior is pinned toward the
+    /// prior at geometries the trust certifier has declared
+    /// unpredictable. Rows enter covariance conditioning and
+    /// prediction only -- hyperparameter optimisation (SCG) and seed
+    /// derivation see ~training_obs~ alone, so theta is calibrated
+    /// against real oracle data. A row retires as soon as a real
+    /// observation lands within its retire radius.
+    gpr::Observation virtual_obs;
+    /// Per-row coordinate-norm retire radii, aligned with ~virtual_obs~.
+    std::vector<double> virtual_retire_radii;
 
     /// CI already active when the current GP-NEB outer began. OCINEB uses
     /// this so force-only Helped after same-outer CI activation restores
@@ -775,7 +804,77 @@ struct ActiveLearningSession {
     {
         if (detail::hasPosition(training_obs, positions)) return;
         detail::appendObservationRow(training_obs, positions, energy, gradient);
+        retireVirtualObservationsNear(positions);
         recordTrainingMutation();
+    }
+
+    /// Pin the posterior toward the prior at ~positions~ with a
+    /// conditioning-only virtual observation (targets = prior mean and
+    /// prior gradient there, residual zero under the model's own
+    /// prior-mean subtraction). Skipped when a real or virtual row
+    /// already sits within ~retire_radius~ (coordinate norm): a real
+    /// row means the model has genuine information there; a virtual
+    /// one means the pin already exists. Bounded at
+    /// ~kMaxVirtualObservations~ rows, oldest replaced first. Returns
+    /// true when a row was inserted; the caller re-conditions via
+    /// ~refreshCovarianceCache~.
+    bool addVirtualObservation(const Eigen::VectorXd& positions,
+                               double retire_radius)
+    {
+        if (!(retire_radius > 0.0) || !std::isfinite(retire_radius))
+            return false;
+        for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+            if ((training_obs.R.row(r).transpose() - positions).norm() <
+                retire_radius)
+                return false;
+        }
+        for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            if ((virtual_obs.R.row(r).transpose() - positions).norm() <
+                retire_radius)
+                return false;
+        }
+        if (virtual_obs.R.rows() >=
+            static_cast<Eigen::Index>(kMaxVirtualObservations)) {
+            detail::eraseObservationRow(virtual_obs, 0);
+            virtual_retire_radii.erase(virtual_retire_radii.begin());
+        }
+        double prior_energy = 0.0;
+        Eigen::VectorXd prior_gradient;
+        gp.evaluatePriorMeanTargets(positions, prior_energy, prior_gradient);
+        detail::appendObservationRow(virtual_obs, positions, prior_energy,
+                                     prior_gradient);
+        virtual_retire_radii.push_back(retire_radius);
+        return true;
+    }
+
+    /// Drop every virtual row whose retire radius covers ~positions~.
+    /// Called on each real append: a genuine measurement supersedes
+    /// the prior pin in its neighbourhood.
+    void retireVirtualObservationsNear(const Eigen::VectorXd& positions)
+    {
+        for (Eigen::Index r = virtual_obs.R.rows() - 1; r >= 0; --r) {
+            const double d =
+                (virtual_obs.R.row(r).transpose() - positions).norm();
+            if (d < virtual_retire_radii[static_cast<std::size_t>(r)]) {
+                detail::eraseObservationRow(virtual_obs, r);
+                virtual_retire_radii.erase(virtual_retire_radii.begin() +
+                                           static_cast<std::ptrdiff_t>(r));
+            }
+        }
+    }
+
+    /// ~training_obs~ with the virtual rows appended, for covariance
+    /// conditioning and prediction. Hyperparameter fitting keeps using
+    /// ~training_obs~ directly.
+    [[nodiscard]] gpr::Observation composedTrainingObs() const
+    {
+        gpr::Observation composed = training_obs;
+        for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            detail::appendObservationRow(
+                composed, virtual_obs.R.row(r).transpose(),
+                virtual_obs.E(r, 0), virtual_obs.G.row(r).transpose());
+        }
+        return composed;
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
@@ -795,6 +894,7 @@ struct ActiveLearningSession {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+            retireVirtualObservationsNear(positions);
             recordTrainingMutation();
         }
         if (image_idx >= 0 &&
@@ -1370,6 +1470,10 @@ struct ActiveLearningSession {
             (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
                                           training_obs);
         }
+        if (virtual_obs.R.rows() > 0) {
+            materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                      likelihoodNoiseFloorSigma2());
+        }
         gp_model_ready_ = true;
         fitted_training_revision_ = training_revision_;
         markActiveModel(-1);
@@ -1442,8 +1546,13 @@ struct ActiveLearningSession {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
         parkActiveModelBeforeSwitch(-1);
-        materializeWithNoiseFloor(gp, training_obs,
-                                  likelihoodNoiseFloorSigma2());
+        if (virtual_obs.R.rows() > 0) {
+            materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                      likelihoodNoiseFloorSigma2());
+        } else {
+            materializeWithNoiseFloor(gp, training_obs,
+                                      likelihoodNoiseFloorSigma2());
+        }
         gp_model_ready_ = true;
         markActiveModel(-1);
     }
@@ -1453,6 +1562,12 @@ private:
     // only every this many training-set appends (and skipped even then
     // when the objective is stationary at the current theta).
     static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+
+    // Bound on live virtual observations. Each pin suppresses one
+    // extrapolation fantasy; the band has at most nimages-2 interior
+    // images, and stale pins retire on nearby real data, so a small
+    // FIFO suffices.
+    static constexpr std::size_t kMaxVirtualObservations = 8;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
     bool gp_model_ready_ = false;
