@@ -387,7 +387,6 @@ struct CliArgs {
     bool gp_virtual_obs = false;          // --gp-virtual-obs
     double gp_virtual_obs_noise = 0.04;   // --gp-virtual-obs-noise
     bool gp_drift_budget = true;          // --gp-drift-budget
-    bool gp_inner_fire = false;           // --gp-inner-fire
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
@@ -716,9 +715,6 @@ constexpr FlagDoc kFlagDocs[] = {
      "clip points. Default false."},
     {"GP model", "--gp-virtual-obs-noise <sigma>",
      "Heteroscedastic noise tag for virtual observations. Default 0.04."},
-    {"GP model", "--gp-inner-fire <bool>",
-     "FIRE velocity-projection inner band relaxer instead of global L-BFGS "
-     "(default false)"},
     {"GP model", "--gp-drift-budget <bool>",
      "Anchored cumulative drift budget in the inner loop; false leaves "
      "the kernel-support bound and per-step certifier as the only "
@@ -1122,7 +1118,6 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
-    boolOpt("--gp-inner-fire", a.gp_inner_fire);
     boolOpt("--gp-channel-survey", a.gp_channel_survey);
     boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
@@ -2482,7 +2477,6 @@ int main(int argc, char** argv)
     config.use_virtual_observations = cli.gp_virtual_obs;
     config.virtual_obs_noise = cli.gp_virtual_obs_noise;
     config.use_drift_budget = cli.gp_drift_budget;
-    config.inner_fire = cli.gp_inner_fire;
     config.channel_survey = cli.gp_channel_survey;
     config.use_geodesic_prior = cli.gp_geodesic_prior;
     config.use_chem_factorized_hyper = cli.gp_chem_hyper;
