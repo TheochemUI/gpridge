@@ -1526,16 +1526,27 @@ struct ActiveLearningSession {
             std::sqrt(std::max(gp.getLikGaussian().getSigma2(), 0.0));
         if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
 
+        // The single-row downdate behind the influence score is exact for
+        // ONE deletion: removing a row changes every remaining row's
+        // influence (a near-duplicate of a deleted row becomes essential),
+        // so batch deletion against a stale influence vector collapses
+        // correlated groups. Remove only the minimum-influence row per
+        // prune event; the cadence gate in the caller bounds the rate.
         int pruned = 0;
-        for (Eigen::Index r = influence.size() - 1; r >= 0; --r) {
-            if (training_obs.R.rows() - pruned <= min_rows) break;
-            if (influence(r) < noise_sigma) {
-                detail::eraseObservationRow(training_obs, r);
-                for (auto& model: image_models) {
-                    model.compactAfterRowRemoval(static_cast<int>(r));
-                }
-                ++pruned;
+        Eigen::Index r_min = -1;
+        double v_min = std::numeric_limits<double>::infinity();
+        for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            if (influence(r) < v_min) {
+                v_min = influence(r);
+                r_min = r;
             }
+        }
+        if (r_min >= 0 && v_min < noise_sigma) {
+            detail::eraseObservationRow(training_obs, r_min);
+            for (auto& model: image_models) {
+                model.compactAfterRowRemoval(static_cast<int>(r_min));
+            }
+            ++pruned;
         }
         if (pruned > 0) {
             recordTrainingMutation();
