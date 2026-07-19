@@ -321,7 +321,6 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
     cfg.climbing_image = false;
     cfg.verbose = false;
     cfg.n_atoms = 2;
-    cfg.use_prune = false;
     cfg.gp_setup = [this](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
         params = makeParams();
