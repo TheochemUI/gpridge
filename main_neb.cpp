@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -24,6 +25,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -104,12 +106,39 @@ enum class MetatomicSO3Policy {
     Always,
 };
 
-MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
+// Unknown values error out instead of silently mapping to the default: a
+// misspelled mode running the wrong arm wastes an entire campaign before
+// anyone notices (every strict enum parser below shares this policy).
+[[noreturn]] void rejectFlagValue(const char* flag, const std::string& value)
 {
-    if (std::strcmp(value, "raw") == 0) return MetatomicSO3Policy::Raw;
-    if (std::strcmp(value, "adaptive") == 0)
-        return MetatomicSO3Policy::Adaptive;
-    if (std::strcmp(value, "always") == 0) return MetatomicSO3Policy::Always;
+    std::cerr << "Unknown value for " << flag << ": '" << value << "'\n";
+    std::exit(1);
+}
+
+gpr::neb::AcquisitionType parseAcquisitionType(const std::string& s)
+{
+    if (s == "ucb") return gpr::neb::AcquisitionType::UCB;
+    if (s == "imspe") return gpr::neb::AcquisitionType::IMSPE;
+    if (s == "ei") return gpr::neb::AcquisitionType::ExpectedImprovement;
+    if (s == "max_variance") return gpr::neb::AcquisitionType::MaxVariance;
+    if (s == "thompson") return gpr::neb::AcquisitionType::ThompsonSampling;
+    if (s == "priorityCascade" || s == "priority_cascade")
+        return gpr::neb::AcquisitionType::PriorityCascade;
+    if (s == "tpe") return gpr::neb::AcquisitionType::TPE;
+    if (s == "psbax") return gpr::neb::AcquisitionType::PSBAX;
+    std::cerr << "unknown --acquisition value: " << s << "\n";
+    std::exit(1);
+}
+
+// magic_enum::case_insensitive matches "raw"/"adaptive"/"always" directly
+// against the Raw/Adaptive/Always enumerator names (eOn's
+// magic_enum::enum_cast<PotType>(..., magic_enum::case_insensitive) idiom).
+MetatomicSO3Policy parseMetatomicSO3Policy(std::string_view value)
+{
+    if (auto e = magic_enum::enum_cast<MetatomicSO3Policy>(
+            value, magic_enum::case_insensitive)) {
+        return *e;
+    }
     std::cerr << "invalid --metatomic-so3-policy: " << value
               << " (expected raw|adaptive|always)\n";
     std::exit(1);
@@ -479,356 +508,679 @@ void populateNwchemParams(::NWChemParams::Builder params,
 }
 #endif
 
+// ---- --help: grouped flag listing ------------------------------------
+//
+// All GP-related options present as ONE coherent "GP model" section:
+// every --gp-* flag plus the GP-adjacent knobs that pick the acquisition
+// function, the uncertainty/hyperparameter modes, the trust metric, and
+// the training-chain seeding policy. Every other flag is grouped per
+// docs/cli_reference.md. Descriptions are sourced from that reference
+// and from the CliArgs field comments.
+struct FlagDoc {
+    const char* group;
+    const char* spec;
+    const char* desc;
+};
+
+constexpr FlagDoc kFlagDocs[] = {
+    // -- NEB core --------------------------------------------------
+    {"NEB core", "--reactant <r.con>", "Reactant endpoint geometry (required)."},
+    {"NEB core", "--product <p.con>", "Product endpoint geometry (required)."},
+    {"NEB core", "--config <params.bin>",
+     "Cap'n Proto config; requires a build with use_capnp=true."},
+    {"NEB core", "--nimages N",
+     "Number of NEB images (including endpoints). Default 8."},
+    {"NEB core", "--nebmode <mode>",
+     "One of standard, oie, aie, gp_aie, gp_oie. Default gp_oie. Unknown "
+     "values exit with an error."},
+    {"NEB core", "--climbing-image <bool>",
+     "Enable the climbing-image variant. Default true."},
+    {"NEB core", "--climbing-image-converged-only <bool>",
+     "Only promote the climbing image once the band is converged. "
+     "Default true."},
+    {"NEB core", "--ci-activation-tol <eV/A>",
+     "Absolute force tolerance that arms CI activation (eOn ci_after). "
+     "Default 0.5."},
+    {"NEB core", "--ci-activation-factor <f>",
+     "Relative force factor that arms CI activation (eOn ci_after_rel). "
+     "Default 0.8."},
+    {"NEB core", "--converged-force <eV/A>",
+     "Force convergence criterion for the whole band. Default 0.05."},
+    {"NEB core", "--max-iterations N",
+     "Maximum outer NEB iterations. Default 200."},
+    {"NEB core", "--spring-constant <k_max>",
+     "NEB spring constant ceiling. Default 0.1."},
+    {"NEB core", "--spring-constant-min <k_min>",
+     "Spring constant floor for the variable-spring taper; negative "
+     "derives 0.1*k_max. Default -1."},
+    {"NEB core", "--neb-max-inner-iter N",
+     "Cap on inner GP relaxation steps per outer iteration; nonpositive "
+     "uses condition-driven relaxation. Default 0."},
+    {"NEB core", "--neb-reparam-period N",
+     "Reparameterization period (compatibility knob). Default 0."},
+    {"NEB core", "--neb-reparam-tol <tol>",
+     "Reparameterization tolerance (compatibility knob). Default -1."},
+    {"NEB core", "--neb-eon-inner-mode <bool>",
+     "Use the eOn-style inner relaxation loop. Default false."},
+    {"NEB core", "--geometric-spring <bool>",
+     "Use geometric (arc-length aware) spring forces instead of the "
+     "plain NEB spring. Default false."},
+    {"NEB core", "--oie-fixed-point-measured-step <bool>",
+     "OIE fixed-point iteration uses the measured step rather than the "
+     "predicted one. Default true."},
+    {"NEB core", "--oie-fixed-point-reparam <bool>",
+     "Reparameterize inside the OIE fixed-point loop. Default true."},
+    {"NEB core", "--oie-hook-reparam <bool>",
+     "Reparameterize at the OIE hook point. Default true."},
+    // -- Path initialization ----------------------------------------
+    {"Path initialization", "--idpp <bool>",
+     "Seed the initial band with image-dependent pair potential (IDPP) "
+     "relaxation. Default false."},
+    {"Path initialization", "--sidpp <bool>",
+     "Sequential IDPP seeding (eOn default). Default true."},
+    {"Path initialization", "--sidpp-alpha <a>",
+     "SIDPP step-size parameter. Default 0.33."},
+    {"Path initialization", "--sidpp-geodesic <bool>",
+     "Use inverse-distance geodesic interpolation for SIDPP instead of "
+     "Cartesian. Default false."},
+    {"Path initialization", "--gp-geodesic-image-prior <bool>",
+     "Add the soft geodesic heat-kernel prior term to image placement. "
+     "Default false."},
+    {"Path initialization", "--endpoint-assign <bool>",
+     "Align the product onto the reactant frame via Kabsch+Hungarian "
+     "before interpolation, only when the match preserves atom "
+     "identity. Default true."},
+    {"Path initialization", "--endpoint-assign-kmax <k>",
+     "libira km_factor used only by --midrun-realign. Default 1.8."},
+    {"Path initialization", "--midrun-realign <bool>",
+     "IRA-align each image onto its predecessor at the reparam cadence; "
+     "GP-transparent. Default false."},
+    {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
+    // -- L-BFGS inner relaxation --------------------------------------
+    {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
+     "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",
+     "L-BFGS history length. Default 20."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-inverse-curvature <c>",
+     "Initial inverse-curvature scale. Default 0.01."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-finite-difference <eps>",
+     "Finite-difference step for curvature estimation. Default 1e-6."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-auto-scale <bool>",
+     "Auto-scale the initial Hessian approximation. Default true."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-angle-reset <bool>",
+     "Reset history on a large angle change between successive "
+     "directions. Default true."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-distance-reset <bool>",
+     "Reset history on a large step-distance change. Default true."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-history N",
+     "Sketched-Hessian history size; 0 uses standard L-BFGS. Default 0."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-seed <N>",
+     "RNG seed for the sketched Hessian. Default 1."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-h0-rank N",
+     "Sketched H0 rank; 0 uses a scalar H0. Default 0."},
+    {"L-BFGS inner relaxation", "--neb-lbfgs-sketch-h0-eps <eps>",
+     "Sketched H0 regularization. Default 1e-3."},
+    // -- OCINEB / MMF burst -------------------------------------------
+    {"OCINEB / MMF burst", "--use-mmf <bool>",
+     "Enable the OCINEB dimer-burst controller on the CI image. Default "
+     "false."},
+    {"OCINEB / MMF burst", "--mmf-trigger-force <eV/A>",
+     "Force threshold that triggers a burst; 0 disables the trigger. "
+     "Default 0."},
+    {"OCINEB / MMF burst", "--mmf-trigger-factor <f>",
+     "Relative trigger factor (lambda_rel). Default 0.31."},
+    {"OCINEB / MMF burst", "--mmf-max-steps N",
+     "Max dimer steps per burst; 0 uses condition-driven stopping. "
+     "Default 0."},
+    {"OCINEB / MMF burst", "--mmf-angle-tol <cos>",
+     "Alignment cosine tolerance for the dimer rotation. Default 0.85."},
+    {"OCINEB / MMF burst", "--mmf-max-phases N",
+     "Max burst phases; 0 uses condition-driven stopping. Default 0."},
+    {"OCINEB / MMF burst", "--mmf-max-inner-iter N",
+     "Max dimer inner iterations per phase. Default 0."},
+    {"OCINEB / MMF burst", "--mmf-max-rot-iter N",
+     "Max dimer rotation iterations. Default 10."},
+    {"OCINEB / MMF burst", "--mmf-eval-image1 <bool>",
+     "Evaluate image 1 during the burst. Default true."},
+    {"OCINEB / MMF burst", "--mmf-perturb <A>",
+     "Perturbation distance along the dimer mode. Default 0.05."},
+    {"OCINEB / MMF burst", "--mmf-keep-improving <bool>",
+     "Keep a partial burst result when force still drops instead of "
+     "discarding it. Default true."},
+    {"OCINEB / MMF burst", "--mmf-imspe-soft-threshold <t>",
+     "Soft IMSPE threshold gating the burst. Default 0."},
+    // -- Acquisition / OIE ---------------------------------------------
+    {"Acquisition / OIE", "--three-phase-picker <bool>",
+     "Use the three-phase acquisition picker. Default true."},
+    {"Acquisition / OIE", "--no-three-phase-picker",
+     "Force --three-phase-picker off without taking a value."},
+    {"Acquisition / OIE", "--oie-evals N",
+     "Oracle evaluations requested per OIE iteration. Default 1."},
+    {"Acquisition / OIE", "--use-psis-laplace <bool>",
+     "Use Pareto-smoothed importance sampling for the Laplace "
+     "posterior. Default false."},
+    {"Acquisition / OIE", "--use-psis-deterministic <bool>",
+     "Use deterministic PSIS resampling. Default true."},
+    {"Acquisition / OIE", "--use-delta-method <bool>",
+     "Use the delta-method correction for the Laplace posterior. "
+     "Default false."},
+    {"Acquisition / OIE", "--rff-features N",
+     "Random Fourier Features count; 0 disables the RFF model. Default "
+     "0."},
+    // -- GP model (unified: every --gp-* flag plus the GP-adjacent
+    //    acquisition / uncertainty / hyperparameter / trust / seeding
+    //    knobs, so the GP configuration story reads as one section) ---
+    {"GP model", "--acquisition <name>",
+     "One of ucb, imspe, ei, max_variance, thompson, priorityCascade "
+     "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
+     "exit with an error."},
+    {"GP model", "--uncertainty-mode <mode>",
+     "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
+     "bma. Default map when unset. Unknown non-null values exit with an "
+     "error."},
+    {"GP model", "--hyperparameter-mode <mode>",
+     "One of map_lbfgs (or lbfgs, bb), scg, inla. Default inla when "
+     "unset."},
+    {"GP model", "--hyperparameter-objective <mode>",
+     "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
+     "Default nlml when unset."},
+    {"GP model", "--trust-metric <metric>",
+     "One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth "
+     "Mover's Distance, the production certificate)."},
+    {"GP model", "--seed-full-chain <bool>",
+     "Seed GP training data from the full initial chain rather than "
+     "only the endpoints. Default false."},
+    {"GP model", "--no-seed-full-chain",
+     "Force --seed-full-chain off without taking a value."},
+    {"GP model", "--gp-model-profile <profile>",
+     "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, "
+     "GPRD_ZBL, zbl); any other value falls back to extended. Default "
+     "extended."},
+    {"GP model", "--gp-zbl-prior-mean <bool>",
+     "Use the switched ZBL residual prior mean. Default false."},
+    {"GP model", "--gp-learn-noise <bool>",
+     "Learn the likelihood noise as a hyperparameter (NLML objective "
+     "only). Default false."},
+    {"GP model", "--gp-no-output-norm <bool>",
+     "Disable output (energy/force target) normalization. Default "
+     "false."},
+    {"GP model", "--gp-virtual-obs <bool>",
+     "Enable conditioning-only virtual observations at internal-trust "
+     "clip points. Default false."},
+    {"GP model", "--gp-virtual-obs-noise <sigma>",
+     "Heteroscedastic noise tag for virtual observations. Default 0.04."},
+    {"GP model", "--gp-hssvd <bool>",
+     "Use the HS-SVD stable-basis solver. Default true."},
+    {"GP model", "--gp-hssvd-objective-contractions <bool>",
+     "Use HS-SVD contractions in the hyperparameter objective. Default "
+     "true."},
+    {"GP model", "--gp-hssvd-dual-chop-tol <tol>",
+     "Spectrum-rank truncation tolerance for the dual HS-SVD basis. "
+     "Default 1e-6."},
+    {"GP model", "--gp-hssvd-dual-randomized-sketch N",
+     "Randomized sketch size for the dual eigendecomposition; 0 "
+     "disables sketching. Default 0."},
+    {"GP model", "--gp-hssvd-dual-lapack-rrr <bool>",
+     "Use LAPACK RRR for the dual eigendecomposition (production "
+     "default). Default true."},
+    {"GP model", "--gp-hssvd-local-active-set-size N",
+     "Local active-set size for per-image HS-SVD; 0 uses the default. "
+     "Default 0."},
+    {"GP model", "--gp-hssvd-local-posterior-active-set-size N",
+     "Local posterior active-set size; 0 uses the default. Default 0."},
+    {"GP model", "--neb-per-image-min-train N",
+     "Minimum training points before a per-image local GP activates. "
+     "Default 3."},
+    {"GP model", "--neb-per-image-knn N",
+     "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-warm-start-max-iter N",
+     "Max iterations for warm-started hyperparameter refits. Default 3."},
+    {"GP model", "--gp-opt-tol <tol>",
+     "SCG function and solution tolerance for hyperparameter "
+     "optimization. Default 1e-3."},
+    {"GP model", "--theta-shift-skip-tol <tol>",
+     "Skip a hyperparameter refit when the shift is below this "
+     "tolerance. Default 0."},
+    {"GP model", "--theta-shift-skip-auto <bool>",
+     "Derive the skip tolerance automatically instead of using "
+     "--theta-shift-skip-tol. Default false."},
+    {"GP model", "--scalefree-trust <bool>",
+     "Enable the scale-free trust region (off keeps behavior "
+     "image-count invariant). Default false."},
+    {"GP model", "--scalefree-tau <tau>",
+     "Scale-free trust region tau parameter. Default 0.5."},
+    {"GP model", "--ls-prior <bool>",
+     "Two-sided chemistry-centered log-Gaussian length-scale prior "
+     "(Karvonen). Default true."},
+    {"GP model", "--principled-nugget <bool>",
+     "Marchildon-Zingg diagonal nugget. Default true."},
+    {"GP model", "--kappa-max <k>",
+     "Condition-number cap for the kernel matrix; 0 disables the cap. "
+     "Default 0."},
+    {"GP model", "--scalapack-block-size N",
+     "ScaLAPACK block size; 0 uses the backend default. Default 0."},
+    {"GP model", "--scalapack-nprow N",
+     "ScaLAPACK process-grid row count; 0 uses the backend default. "
+     "Default 0."},
+    // -- Trust / certificates ------------------------------------------
+    {"Trust / certificates", "--use-adaptive-trust <bool>",
+     "Enable the adaptive trust-radius controller. Default false."},
+    {"Trust / certificates", "--rho-trust <bool>",
+     "Log the rho-trust (CGT agreement) radius alongside the trust "
+     "radius. Default false."},
+    {"Trust / certificates", "--trust-radius <r>",
+     "Fixed trust radius (used unless adaptive trust is enabled). "
+     "Default 0.5."},
+    {"Trust / certificates", "--trust-adaptive-A <A>",
+     "Adaptive trust radius growth factor. Default 1.3."},
+    {"Trust / certificates", "--trust-adaptive-floor <f>",
+     "Adaptive trust radius floor. Default 0.25."},
+    {"Trust / certificates", "--trust-t-min <t>",
+     "Minimum trust radius. Default 0.15."},
+    {"Trust / certificates", "--trust-delta-explore <d>",
+     "Exploration delta for the trust controller. Default 0.35."},
+    {"Trust / certificates", "--trust-half-life N",
+     "Trust radius decay half-life in outer iterations. Default 50."},
+    {"Trust / certificates", "--trust-ratio-at-limit <r>",
+     "Trust ratio threshold at the radius limit. Default 0.4."},
+    {"Trust / certificates", "--inner-unc-relative <r>",
+     "Relative variance halt threshold for inner relaxation. Default 0."},
+    {"Trust / certificates", "--unc-convergence <u>",
+     "Uncertainty convergence override; negative keeps the engine "
+     "default. Default -1."},
+    {"Trust / certificates", "--ucb-kappa <k>",
+     "UCB acquisition kappa override; negative keeps the engine "
+     "default. Default -1."},
+    {"Trust / certificates", "--use-triplet <bool>",
+     "Triplet-kernel override; unset keeps the engine default."},
+    {"Trust / certificates", "--dimer-use-global-gp <bool>",
+     "Force the dimer burst to use the global GP instead of a local "
+     "one; unset keeps the engine default."},
+    {"Trust / certificates", "--gp-hutch-probes N",
+     "Hutchinson stochastic trace-estimator probe count; negative keeps "
+     "the engine default. Default -1."},
+    {"Trust / certificates", "--inner-conv-tol <tol>",
+     "Inner relaxation convergence tolerance override; negative keeps "
+     "the engine default. Default -1."},
+    {"Trust / certificates", "--gp-tol-divisor <d>",
+     "Divisor applied to the GP convergence tolerance; negative keeps "
+     "the engine default. Default -1."},
+    {"Trust / certificates", "--num-bigiter-initparam N",
+     "Outer-iteration count before reinitializing hyperparameters; "
+     "negative keeps the engine default. Default -1."},
+    {"Trust / certificates", "--use-prune <bool>",
+     "Enable training-point pruning (opt-in). Default false."},
+    {"Trust / certificates", "--no-prune",
+     "Force --use-prune off without taking a value."},
+    {"Trust / certificates", "--variance-accept-tau <tau>",
+     "Absolute variance-acceptance threshold. Default 0."},
+    {"Trust / certificates", "--variance-accept-tau-relative <tau>",
+     "Relative variance-acceptance threshold; negative keeps the "
+     "OCINEBConfig default. Default -1."},
+    {"Trust / certificates", "--imspe-refit-skip-relative-tol <tol>",
+     "Skip an IMSPE-triggered refit below this relative tolerance. "
+     "Default 0."},
+    // -- Oracle / potential ---------------------------------------------
+    {"Oracle / potential", "--potential <name>",
+     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, depending on "
+     "build options. Default lj."},
+    {"Oracle / potential", "--model <path.pt>",
+     "Model checkpoint path; required when --potential metatomic."},
+    {"Oracle / potential", "--device <dev>",
+     "Metatomic execution device, cpu or cuda. Default cpu."},
+    {"Oracle / potential", "--metatomic-rotations N",
+     "SO(3) rotational averaging count for metatomic predictions. "
+     "Default 0."},
+    {"Oracle / potential", "--metatomic-so3-probe <bool>",
+     "Probe SO(3) sensitivity instead of applying the averaging policy. "
+     "Default false."},
+    {"Oracle / potential", "--metatomic-deterministic <bool>",
+     "Force deterministic torch execution. Default false."},
+    {"Oracle / potential", "--metatomic-so3-policy <policy>",
+     "One of raw, adaptive, always. Default adaptive. Invalid values "
+     "exit with an error."},
+    {"Oracle / potential", "--metatomic-uncertainty <eV>",
+     "Per-atom energy-uncertainty threshold requested from the model's "
+     "own uncertainty head, when available. Default 1."},
+    {"Oracle / potential", "--max-wall-seconds S",
+     "Independent-restart wall-clock budget; 0 disables restarts. "
+     "Default 0."},
+    {"Oracle / potential", "--nwchem-basis <name>",
+     "NWChem basis set. Default sto-3g."},
+    {"Oracle / potential", "--nwchem-theory <name>",
+     "NWChem theory level. Default scf."},
+    {"Oracle / potential", "--nwchem-scf-type <name>",
+     "NWChem SCF type. Default rhf."},
+    {"Oracle / potential", "--nwchem-dft-xc <name>",
+     "NWChem DFT exchange-correlation functional."},
+    {"Oracle / potential", "--nwchem-dft-energy-convergence <tol>",
+     "NWChem DFT energy convergence; 0 uses the NWChem default. Default "
+     "0."},
+    {"Oracle / potential", "--nwchem-charge N",
+     "NWChem total charge. Default 0."},
+    {"Oracle / potential", "--nwchem-multiplicity N",
+     "NWChem spin multiplicity. Default 1."},
+    // -- Output / report --------------------------------------------
+    {"Output / report", "--output <path.h5>",
+     "HDF5 output path. Default gpr_neb_out.h5."},
+    {"Output / report", "--write-con <neb.con>",
+     "Write a multi-frame readcon spec-v2 file with per-image energy "
+     "and neb_band/neb_bead metadata."},
+    {"Output / report", "--trace-band-history <bool>",
+     "Record a per-outer-iteration band trace into the HDF5 /trace "
+     "group and, when --write-con is also given, into the con-v2 trace "
+     "file. Default false."},
+    {"Output / report", "--no-trace-band-history",
+     "Force --trace-band-history off without taking a value."},
+    {"Output / report", "--trace-con <neb_trace.con>",
+     "Trace output path when --trace-band-history is set."},
+    {"Output / report", "--gp-report-level N",
+     "GP fit reporting verbosity: 0 quiet, 1 warnings, 2 fit summaries, "
+     "3 deep internals. Default 0."},
+    {"Output / report", "--profile-predict-mean <bool>",
+     "Time-split the mean prediction path. Default false."},
+    {"Output / report", "--profile-energy-split <bool>",
+     "Time-split the energy prediction path. Default false."},
+    {"Output / report", "--profile-gradient-split <bool>",
+     "Time-split the gradient prediction path. Default false."},
+    // -- Diagnostics ---------------------------------------------------
+    {"Diagnostics", "--dump-cli-args",
+     "Print every CliArgs field as a sorted key=value line, then exit "
+     "0."},
+};
+
+void printGroupedHelp(const char* progname)
+{
+    std::cout << colorizer.heading("gprn -- GP-accelerated NEB chain driver")
+              << "\n\n";
+    std::cout << "Usage: " << progname
+              << " --reactant <r.con> --product <p.con> [options]\n";
+
+    std::size_t width = 0;
+    for (const auto& e: kFlagDocs)
+        width = std::max(width, std::strlen(e.spec));
+
+    const char* current_group = nullptr;
+    for (const auto& e: kFlagDocs) {
+        if (!current_group || std::strcmp(current_group, e.group) != 0) {
+            current_group = e.group;
+            std::cout << "\n" << colorizer.heading(current_group) << "\n";
+        }
+        std::cout << "  " << std::left << std::setw(static_cast<int>(width))
+                  << e.spec << "  " << e.desc << "\n";
+    }
+    std::cout << "\n--help, -h" << std::string(width - 8, ' ')
+              << "  Show this help message and exit.\n";
+}
+
+// ---- parseCli ----------------------------------------------------------
+//
+// Declarative argum::Parser registration, mirroring the style used by
+// eOn's client/CommandLine.cpp: one Option per flag, a small lambda
+// handler, real validation stays in the strict enum parsers below.
+// Every value-taking boolean flag keeps the CLI's own true/1/yes/on
+// truthiness (not argum's); the --no-* negation flags are separate
+// zero-argument Options that force false, exactly mirroring the old
+// hand-rolled dispatch.
 CliArgs parseCli(int argc, char** argv)
 {
+    using Argum::Option;
+    using Argum::Parser;
+
     CliArgs a;
-    for (int i = 1; i < argc; ++i) {
-        auto next = [&](const char* k) -> const char* {
-            if (i + 1 >= argc) {
-                std::cerr << "missing value for " << k << "\n";
-                std::exit(1);
-            }
-            return argv[++i];
-        };
-        auto bopt = [&](const char* v) {
-            return std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
-                   std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0;
-        };
-        if (std::strcmp(argv[i], "--reactant") == 0)
-            a.reactant_file = next("--reactant");
-        else if (std::strcmp(argv[i], "--product") == 0)
-            a.product_file = next("--product");
-        else if (std::strcmp(argv[i], "--config") == 0)
-            a.config_file = next("--config");
-        else if (std::strcmp(argv[i], "--nimages") == 0)
-            a.n_images = std::atoi(next("--nimages"));
-        else if (std::strcmp(argv[i], "--potential") == 0)
-            a.potential = next("--potential");
-        else if (std::strcmp(argv[i], "--model") == 0)
-            a.model_path = next("--model");
-        else if (std::strcmp(argv[i], "--nebmode") == 0)
-            a.nebmode = next("--nebmode");
-        else if (std::strcmp(argv[i], "--climbing-image") == 0)
-            a.climbing_image = bopt(next("--climbing-image"));
-        else if (std::strcmp(argv[i], "--climbing-image-converged-only") == 0)
-            a.climbing_image_converged_only =
-                bopt(next("--climbing-image-converged-only"));
-        else if (std::strcmp(argv[i], "--ci-activation-tol") == 0)
-            a.ci_activation_tol = std::atof(next("--ci-activation-tol"));
-        else if (std::strcmp(argv[i], "--ci-activation-factor") == 0)
-            a.ci_activation_factor = std::atof(next("--ci-activation-factor"));
-        else if (std::strcmp(argv[i], "--converged-force") == 0)
-            a.converged_force = std::atof(next("--converged-force"));
-        else if (std::strcmp(argv[i], "--max-iterations") == 0)
-            a.max_iterations = std::atoi(next("--max-iterations"));
-        else if (std::strcmp(argv[i], "--spring-constant") == 0)
-            a.spring_constant = std::atof(next("--spring-constant"));
-        else if (std::strcmp(argv[i], "--spring-constant-min") == 0)
-            a.spring_constant_min = std::atof(next("--spring-constant-min"));
-        else if (std::strcmp(argv[i], "--neb-max-inner-iter") == 0)
-            a.neb_max_inner_iter = std::atoi(next("--neb-max-inner-iter"));
-        else if (std::strcmp(argv[i],
-                             "--oie-fixed-point-measured-step") == 0)
-            a.oie_fixed_point_measured_step =
-                bopt(next("--oie-fixed-point-measured-step"));
-        else if (std::strcmp(argv[i], "--oie-fixed-point-reparam") == 0)
-            a.oie_fixed_point_reparam = bopt(next("--oie-fixed-point-reparam"));
-        else if (std::strcmp(argv[i], "--oie-hook-reparam") == 0)
-            a.oie_hook_reparam = bopt(next("--oie-hook-reparam"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-max-move") == 0)
-            a.lbfgs_max_move = std::atof(next("--neb-lbfgs-max-move"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-memory") == 0)
-            a.lbfgs_memory = std::atoi(next("--neb-lbfgs-memory"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-inverse-curvature") == 0)
-            a.lbfgs_inverse_curvature =
-                std::atof(next("--neb-lbfgs-inverse-curvature"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-finite-difference") == 0)
-            a.lbfgs_finite_difference =
-                std::atof(next("--neb-lbfgs-finite-difference"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-auto-scale") == 0)
-            a.lbfgs_auto_scale = bopt(next("--neb-lbfgs-auto-scale"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-angle-reset") == 0)
-            a.lbfgs_angle_reset = bopt(next("--neb-lbfgs-angle-reset"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-distance-reset") == 0)
-            a.lbfgs_distance_reset =
-                bopt(next("--neb-lbfgs-distance-reset"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-history") == 0)
-            a.lbfgs_sketch_history =
-                std::atoi(next("--neb-lbfgs-sketch-history"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-seed") == 0)
-            a.lbfgs_sketch_seed = static_cast<uint64_t>(
-                std::atoll(next("--neb-lbfgs-sketch-seed")));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-h0-rank") == 0)
-            a.lbfgs_sketch_h0_rank =
-                std::atoi(next("--neb-lbfgs-sketch-h0-rank"));
-        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-h0-eps") == 0)
-            a.lbfgs_sketch_h0_eps =
-                std::atof(next("--neb-lbfgs-sketch-h0-eps"));
-        else if (std::strcmp(argv[i], "--neb-reparam-period") == 0)
-            a.reparam_period = std::atoi(next("--neb-reparam-period"));
-        else if (std::strcmp(argv[i], "--neb-reparam-tol") == 0)
-            a.reparam_tol = std::atof(next("--neb-reparam-tol"));
-        else if (std::strcmp(argv[i], "--neb-eon-inner-mode") == 0)
-            a.eon_inner_mode = bopt(next("--neb-eon-inner-mode"));
-        else if (std::strcmp(argv[i], "--use-mmf") == 0)
-            a.use_mmf = bopt(next("--use-mmf"));
-        else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
-            a.mmf_trigger_force = std::atof(next("--mmf-trigger-force"));
-        else if (std::strcmp(argv[i], "--mmf-trigger-factor") == 0)
-            a.mmf_trigger_factor = std::atof(next("--mmf-trigger-factor"));
-        else if (std::strcmp(argv[i], "--mmf-max-steps") == 0)
-            a.mmf_max_steps = std::atol(next("--mmf-max-steps"));
-        else if (std::strcmp(argv[i], "--mmf-angle-tol") == 0)
-            a.mmf_angle_tol = std::atof(next("--mmf-angle-tol"));
-        else if (std::strcmp(argv[i], "--mmf-max-phases") == 0)
-            a.mmf_max_phases = std::atoi(next("--mmf-max-phases"));
-        else if (std::strcmp(argv[i], "--mmf-max-inner-iter") == 0)
-            a.mmf_max_inner_iter = std::atoi(next("--mmf-max-inner-iter"));
-        else if (std::strcmp(argv[i], "--mmf-max-rot-iter") == 0)
-            a.mmf_max_rot_iter = std::atoi(next("--mmf-max-rot-iter"));
-        else if (std::strcmp(argv[i], "--mmf-eval-image1") == 0)
-            a.mmf_eval_image1 = bopt(next("--mmf-eval-image1"));
-        else if (std::strcmp(argv[i], "--mmf-perturb") == 0)
-            a.mmf_perturb = std::atof(next("--mmf-perturb"));
-        else if (std::strcmp(argv[i], "--mmf-keep-improving") == 0)
-            a.mmf_keep_improving = bopt(next("--mmf-keep-improving"));
-        else if (std::strcmp(argv[i], "--endpoint-assign") == 0)
-            a.endpoint_assign = bopt(next("--endpoint-assign"));
-        else if (std::strcmp(argv[i], "--endpoint-assign-kmax") == 0)
-            a.endpoint_assign_kmax = std::atof(next("--endpoint-assign-kmax"));
-        else if (std::strcmp(argv[i], "--midrun-realign") == 0)
-            a.midrun_realign = bopt(next("--midrun-realign"));
-        else if (std::strcmp(argv[i], "--idpp") == 0)
-            a.use_idpp = bopt(next("--idpp"));
-        else if (std::strcmp(argv[i], "--sidpp") == 0)
-            a.use_sidpp = bopt(next("--sidpp"));
-        else if (std::strcmp(argv[i], "--sidpp-alpha") == 0)
-            a.sidpp_alpha = std::atof(next("--sidpp-alpha"));
-        else if (std::strcmp(argv[i], "--sidpp-geodesic") == 0)
-            a.sidpp_geodesic = bopt(next("--sidpp-geodesic"));
-        else if (std::strcmp(argv[i], "--gp-geodesic-image-prior") == 0)
-            a.use_geodesic_image_prior =
-                bopt(next("--gp-geodesic-image-prior"));
-        else if (std::strcmp(argv[i], "--geometric-spring") == 0)
-            a.use_geometric_spring = bopt(next("--geometric-spring"));
-        else if (std::strcmp(argv[i], "--acquisition") == 0) {
-            const char* v = next("--acquisition");
-            if (std::strcmp(v, "ucb") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::UCB;
-            else if (std::strcmp(v, "imspe") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::IMSPE;
-            else if (std::strcmp(v, "ei") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::ExpectedImprovement;
-            else if (std::strcmp(v, "max_variance") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::MaxVariance;
-            else if (std::strcmp(v, "thompson") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
-            else if (std::strcmp(v, "priorityCascade") == 0 ||
-                     std::strcmp(v, "priority_cascade") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::PriorityCascade;
-            else if (std::strcmp(v, "tpe") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::TPE;
-            else if (std::strcmp(v, "psbax") == 0)
-                a.acquisition = gpr::neb::AcquisitionType::PSBAX;
-            else {
-                std::cerr << "unknown --acquisition value: " << v << "\n";
-                std::exit(1);
-            }
-        } else if (std::strcmp(argv[i], "--no-three-phase-picker") == 0)
-            a.use_three_phase_picker = false;
-        else if (std::strcmp(argv[i], "--three-phase-picker") == 0)
-            a.use_three_phase_picker = bopt(next("--three-phase-picker"));
-        else if (std::strcmp(argv[i], "--seed-full-chain") == 0)
-            a.seed_full_chain = bopt(next("--seed-full-chain"));
-        else if (std::strcmp(argv[i], "--no-seed-full-chain") == 0)
-            a.seed_full_chain = false;
-        else if (std::strcmp(argv[i], "--oie-evals") == 0)
-            a.evals_per_iter = std::atoi(next("--oie-evals"));
-        else if (std::strcmp(argv[i], "--seed") == 0)
-            a.seed = static_cast<unsigned int>(std::atoi(next("--seed")));
-        else if (std::strcmp(argv[i], "--output") == 0)
-            a.output = next("--output");
-        else if (std::strcmp(argv[i], "--write-con") == 0)
-            a.con_output = next("--write-con");
-        else if (std::strcmp(argv[i], "--trace-band-history") == 0)
-            a.trace_band_history = bopt(next("--trace-band-history"));
-        else if (std::strcmp(argv[i], "--no-trace-band-history") == 0)
-            a.trace_band_history = false;
-        else if (std::strcmp(argv[i], "--trace-con") == 0)
-            a.trace_con_output = next("--trace-con");
-        else if (std::strcmp(argv[i], "--device") == 0)
-            a.device = next("--device");
-        else if (std::strcmp(argv[i], "--metatomic-rotations") == 0)
-            a.metatomic_rotations = std::atol(next("--metatomic-rotations"));
-        else if (std::strcmp(argv[i], "--metatomic-so3-probe") == 0)
-            a.metatomic_so3_probe = bopt(next("--metatomic-so3-probe"));
-        else if (std::strcmp(argv[i], "--metatomic-deterministic") == 0)
-            a.metatomic_deterministic =
-                bopt(next("--metatomic-deterministic"));
-        else if (std::strcmp(argv[i], "--metatomic-so3-policy") == 0)
-            a.metatomic_so3_policy =
-                parseMetatomicSO3Policy(next("--metatomic-so3-policy"));
-        else if (std::strcmp(argv[i], "--max-wall-seconds") == 0)
-            a.max_wall_seconds = std::atof(next("--max-wall-seconds"));
-        else if (std::strcmp(argv[i], "--metatomic-uncertainty") == 0)
-            a.metatomic_uncertainty =
-                std::atof(next("--metatomic-uncertainty"));
-        // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
-        else if (std::strcmp(argv[i], "--uncertainty-mode") == 0)
-            a.uncertainty_mode = next("--uncertainty-mode");
-        else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0)
-            a.hyperparameter_mode = next("--hyperparameter-mode");
-        else if (std::strcmp(argv[i], "--hyperparameter-objective") == 0)
-            a.hyperparameter_objective = next("--hyperparameter-objective");
-        else if (std::strcmp(argv[i], "--use-psis-laplace") == 0)
-            a.use_psis_laplace = bopt(next("--use-psis-laplace"));
-        else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0)
-            a.use_psis_deterministic = bopt(next("--use-psis-deterministic"));
-        else if (std::strcmp(argv[i], "--use-delta-method") == 0)
-            a.use_delta_method = bopt(next("--use-delta-method"));
-        else if (std::strcmp(argv[i], "--rff-features") == 0)
-            a.rff_features = std::atoi(next("--rff-features"));
-        else if (std::strcmp(argv[i], "--gp-hssvd") == 0)
-            a.use_hssvd_solver = bopt(next("--gp-hssvd"));
-        else if (std::strcmp(argv[i], "--gp-hssvd-objective-contractions") == 0)
-            a.use_hssvd_objective_contractions =
-                bopt(next("--gp-hssvd-objective-contractions"));
-        else if (std::strcmp(argv[i], "--gp-hssvd-dual-chop-tol") == 0)
-            a.hssvd_dual_chop_tol = std::atof(next("--gp-hssvd-dual-chop-tol"));
-        else if (std::strcmp(argv[i], "--gp-hssvd-dual-randomized-sketch") == 0)
-            a.hssvd_dual_randomized_sketch =
-                std::atoi(next("--gp-hssvd-dual-randomized-sketch"));
-        else if (std::strcmp(argv[i], "--gp-hssvd-dual-lapack-rrr") == 0)
-            a.hssvd_dual_lapack_rrr = bopt(next("--gp-hssvd-dual-lapack-rrr"));
-        else if (std::strcmp(argv[i], "--gp-hssvd-local-active-set-size") == 0)
-            a.hssvd_local_active_set_size =
-                std::atoi(next("--gp-hssvd-local-active-set-size"));
-        else if (std::strcmp(argv[i],
-                             "--gp-hssvd-local-posterior-active-set-size") == 0)
-            a.hssvd_local_posterior_active_set_size =
-                std::atoi(next("--gp-hssvd-local-posterior-active-set-size"));
-        else if (std::strcmp(argv[i], "--neb-per-image-min-train") == 0)
-            a.per_image_min_train =
-                std::atoi(next("--neb-per-image-min-train"));
-        else if (std::strcmp(argv[i], "--neb-per-image-knn") == 0)
-            a.per_image_knn = std::atoi(next("--neb-per-image-knn"));
-        else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0)
-            a.disable_output_norm = bopt(next("--gp-no-output-norm"));
-        else if (std::strcmp(argv[i], "--gp-zbl-prior-mean") == 0)
-            a.use_zbl_prior_mean = bopt(next("--gp-zbl-prior-mean"));
-        else if (std::strcmp(argv[i], "--gp-learn-noise") == 0)
-            a.gp_learn_noise = bopt(next("--gp-learn-noise"));
-        else if (std::strcmp(argv[i], "--gp-virtual-obs") == 0)
-            a.gp_virtual_obs = bopt(next("--gp-virtual-obs"));
-        else if (std::strcmp(argv[i], "--gp-virtual-obs-noise") == 0)
-            a.gp_virtual_obs_noise = std::atof(next("--gp-virtual-obs-noise"));
-        else if (std::strcmp(argv[i], "--gp-model-profile") == 0)
-            a.model_profile = next("--gp-model-profile");
-        else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
-            a.scalapack_block_size = std::atoi(next("--scalapack-block-size"));
-        else if (std::strcmp(argv[i], "--scalapack-nprow") == 0)
-            a.scalapack_nprow = std::atoi(next("--scalapack-nprow"));
-        else if (std::strcmp(argv[i], "--profile-predict-mean") == 0)
-            a.profile_predict_mean = bopt(next("--profile-predict-mean"));
-        else if (std::strcmp(argv[i], "--profile-energy-split") == 0)
-            a.profile_energy_split = bopt(next("--profile-energy-split"));
-        else if (std::strcmp(argv[i], "--profile-gradient-split") == 0)
-            a.profile_gradient_split = bopt(next("--profile-gradient-split"));
-        else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0)
-            a.theta_shift_skip_tol = std::atof(next("--theta-shift-skip-tol"));
-        else if (std::strcmp(argv[i], "--theta-shift-skip-auto") == 0)
-            a.theta_shift_skip_auto = bopt(next("--theta-shift-skip-auto"));
-        else if (std::strcmp(argv[i], "--gp-warm-start-max-iter") == 0)
-            a.gp_warm_start_max_iter =
-                std::atoi(next("--gp-warm-start-max-iter"));
-        else if (std::strcmp(argv[i], "--gp-opt-tol") == 0)
-            a.gp_opt_tol = std::atof(next("--gp-opt-tol"));
-        else if (std::strcmp(argv[i], "--gp-report-level") == 0)
-            a.gp_report_level = std::atoi(next("--gp-report-level"));
-        else if (std::strcmp(argv[i], "--trust-metric") == 0)
-            a.trust_metric = next("--trust-metric");
-        else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
-            a.use_adaptive_trust = bopt(next("--use-adaptive-trust"));
-        else if (std::strcmp(argv[i], "--rho-trust") == 0)
-            a.rho_trust = bopt(next("--rho-trust"));
-        else if (std::strcmp(argv[i], "--trust-radius") == 0)
-            a.trust_radius = std::atof(next("--trust-radius"));
-        else if (std::strcmp(argv[i], "--trust-adaptive-A") == 0)
-            a.trust_adaptive_A = std::atof(next("--trust-adaptive-A"));
-        else if (std::strcmp(argv[i], "--trust-adaptive-floor") == 0)
-            a.trust_adaptive_floor = std::atof(next("--trust-adaptive-floor"));
-        else if (std::strcmp(argv[i], "--trust-t-min") == 0)
-            a.trust_t_min = std::atof(next("--trust-t-min"));
-        else if (std::strcmp(argv[i], "--inner-unc-relative") == 0)
-            a.inner_unc_relative = std::atof(next("--inner-unc-relative"));
-        else if (std::strcmp(argv[i], "--unc-convergence") == 0)
-            a.unc_convergence = std::atof(next("--unc-convergence"));
-        else if (std::strcmp(argv[i], "--ucb-kappa") == 0)
-            a.ucb_kappa = std::atof(next("--ucb-kappa"));
-        else if (std::strcmp(argv[i], "--use-triplet") == 0)
-            a.use_triplet = bopt(next("--use-triplet")) ? 1 : 0;
-        else if (std::strcmp(argv[i], "--dimer-use-global-gp") == 0)
-            a.dimer_use_global_gp =
-                bopt(next("--dimer-use-global-gp")) ? 1 : 0;
-        else if (std::strcmp(argv[i], "--gp-hutch-probes") == 0)
-            a.hutch_num_probes = std::atoi(next("--gp-hutch-probes"));
-        else if (std::strcmp(argv[i], "--inner-conv-tol") == 0)
-            a.inner_conv_tol = std::atof(next("--inner-conv-tol"));
-        else if (std::strcmp(argv[i], "--gp-tol-divisor") == 0)
-            a.gp_tol_divisor = std::atof(next("--gp-tol-divisor"));
-        else if (std::strcmp(argv[i], "--num-bigiter-initparam") == 0)
-            a.num_bigiter_initparam =
-                std::atoi(next("--num-bigiter-initparam"));
-        else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
-            a.trust_delta_explore = std::atof(next("--trust-delta-explore"));
-        else if (std::strcmp(argv[i], "--trust-half-life") == 0)
-            a.trust_half_life = std::atoi(next("--trust-half-life"));
-        else if (std::strcmp(argv[i], "--trust-ratio-at-limit") == 0)
-            a.trust_ratio_at_limit = std::atof(next("--trust-ratio-at-limit"));
-        else if (std::strcmp(argv[i], "--use-prune") == 0)
-            a.use_prune = bopt(next("--use-prune"));
-        else if (std::strcmp(argv[i], "--no-prune") == 0)
-            a.use_prune = false;
-        else if (std::strcmp(argv[i], "--variance-accept-tau") == 0)
-            a.variance_accept_tau = std::atof(next("--variance-accept-tau"));
-        else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0)
-            a.variance_accept_tau_relative =
-                std::atof(next("--variance-accept-tau-relative"));
-        else if (std::strcmp(argv[i], "--mmf-imspe-soft-threshold") == 0)
-            a.mmf_imspe_soft_threshold =
-                std::atof(next("--mmf-imspe-soft-threshold"));
-        else if (std::strcmp(argv[i], "--imspe-refit-skip-relative-tol") == 0)
-            a.imspe_refit_skip_relative_tol =
-                std::atof(next("--imspe-refit-skip-relative-tol"));
-        else if (std::strcmp(argv[i], "--scalefree-trust") == 0)
-            a.scalefree_trust = bopt(next("--scalefree-trust"));
-        else if (std::strcmp(argv[i], "--scalefree-tau") == 0)
-            a.scalefree_tau = std::atof(next("--scalefree-tau"));
-        else if (std::strcmp(argv[i], "--ls-prior") == 0)
-            a.ls_prior = bopt(next("--ls-prior"));
-        else if (std::strcmp(argv[i], "--principled-nugget") == 0)
-            a.principled_nugget = bopt(next("--principled-nugget"));
-        else if (std::strcmp(argv[i], "--kappa-max") == 0)
-            a.kappa_max = std::atof(next("--kappa-max"));
-        else if (std::strcmp(argv[i], "--nwchem-basis") == 0)
-            a.nwchem_basis = next("--nwchem-basis");
-        else if (std::strcmp(argv[i], "--nwchem-theory") == 0)
-            a.nwchem_theory = next("--nwchem-theory");
-        else if (std::strcmp(argv[i], "--nwchem-scf-type") == 0)
-            a.nwchem_scf_type = next("--nwchem-scf-type");
-        else if (std::strcmp(argv[i], "--nwchem-dft-xc") == 0)
-            a.nwchem_dft_xc = next("--nwchem-dft-xc");
-        else if (std::strcmp(argv[i], "--nwchem-dft-energy-convergence") == 0)
-            a.nwchem_dft_energy_convergence =
-                std::atof(next("--nwchem-dft-energy-convergence"));
-        else if (std::strcmp(argv[i], "--nwchem-charge") == 0)
-            a.nwchem_charge = std::atoi(next("--nwchem-charge"));
-        else if (std::strcmp(argv[i], "--nwchem-multiplicity") == 0)
-            a.nwchem_multiplicity =
-                std::atoi(next("--nwchem-multiplicity"));
-        else if (std::strcmp(argv[i], "--dump-cli-args") == 0)
-            a.dump_cli_args = true;
+    // Backing storage for CliArgs's raw `const char*` fields. A deque
+    // never invalidates existing element addresses on further
+    // insertion (unlike vector, which can move/reallocate), so pointers
+    // handed out mid-parse stay valid for the life of the process --
+    // required because the compiled-in GprnCliTest calls parseCli()
+    // more than once per process.
+    static std::deque<std::string> str_storage;
+
+    auto bopt = [](std::string_view v) {
+        return v == "true" || v == "1" || v == "yes" || v == "on";
+    };
+    auto toStr = [](std::string_view v) { return std::string(v); };
+
+    Parser parser;
+
+    auto boolOpt = [&](const char* name, bool& field) {
+        parser.add(Option(name).argName("BOOL").handler(
+            [&field, bopt](std::string_view v) { field = bopt(v); }));
+    };
+    auto triOpt = [&](const char* name, int& field) {
+        parser.add(Option(name).argName("BOOL").handler(
+            [&field, bopt](std::string_view v) { field = bopt(v) ? 1 : 0; }));
+    };
+    auto intOpt = [&](const char* name, int& field) {
+        parser.add(Option(name).argName("N").handler(
+            [&field, toStr](std::string_view v) {
+                field = std::atoi(toStr(v).c_str());
+            }));
+    };
+    auto longOpt = [&](const char* name, long& field) {
+        parser.add(Option(name).argName("N").handler(
+            [&field, toStr](std::string_view v) {
+                field = std::atol(toStr(v).c_str());
+            }));
+    };
+    auto u64Opt = [&](const char* name, uint64_t& field) {
+        parser.add(Option(name).argName("N").handler(
+            [&field, toStr](std::string_view v) {
+                field = static_cast<uint64_t>(std::atoll(toStr(v).c_str()));
+            }));
+    };
+    auto uintOpt = [&](const char* name, unsigned int& field) {
+        parser.add(Option(name).argName("N").handler(
+            [&field, toStr](std::string_view v) {
+                field = static_cast<unsigned int>(std::atoi(toStr(v).c_str()));
+            }));
+    };
+    auto doubleOpt = [&](const char* name, double& field) {
+        parser.add(Option(name).argName("VALUE").handler(
+            [&field, toStr](std::string_view v) {
+                field = std::atof(toStr(v).c_str());
+            }));
+    };
+    auto strOpt = [&](const char* name, std::string& field) {
+        parser.add(Option(name).argName("VALUE").handler(
+            [&field, toStr](std::string_view v) { field = toStr(v); }));
+    };
+    auto cstrOpt = [&](const char* name, const char*& field) {
+        parser.add(Option(name).argName("VALUE").handler(
+            [&field](std::string_view v) {
+                str_storage.emplace_back(v);
+                field = str_storage.back().c_str();
+            }));
+    };
+    auto flagFalse = [&](const char* name, bool& field) {
+        parser.add(Option(name).handler([&field] { field = false; }));
+    };
+
+    parser.add(Option("--help", "-h").handler([&] {
+        printGroupedHelp(argc > 0 ? argv[0] : "gprn");
+        std::exit(0);
+    }));
+    parser.add(Option("--dump-cli-args").handler(
+        [&] { a.dump_cli_args = true; }));
+
+    // -- NEB core --
+    cstrOpt("--reactant", a.reactant_file);
+    cstrOpt("--product", a.product_file);
+    cstrOpt("--config", a.config_file);
+    intOpt("--nimages", a.n_images);
+    strOpt("--nebmode", a.nebmode);
+    boolOpt("--climbing-image", a.climbing_image);
+    boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
+    doubleOpt("--ci-activation-tol", a.ci_activation_tol);
+    doubleOpt("--ci-activation-factor", a.ci_activation_factor);
+    doubleOpt("--converged-force", a.converged_force);
+    intOpt("--max-iterations", a.max_iterations);
+    doubleOpt("--spring-constant", a.spring_constant);
+    doubleOpt("--spring-constant-min", a.spring_constant_min);
+    intOpt("--neb-max-inner-iter", a.neb_max_inner_iter);
+    intOpt("--neb-reparam-period", a.reparam_period);
+    doubleOpt("--neb-reparam-tol", a.reparam_tol);
+    boolOpt("--neb-eon-inner-mode", a.eon_inner_mode);
+    boolOpt("--geometric-spring", a.use_geometric_spring);
+    boolOpt("--oie-fixed-point-measured-step", a.oie_fixed_point_measured_step);
+    boolOpt("--oie-fixed-point-reparam", a.oie_fixed_point_reparam);
+    boolOpt("--oie-hook-reparam", a.oie_hook_reparam);
+
+    // -- Path initialization --
+    boolOpt("--idpp", a.use_idpp);
+    boolOpt("--sidpp", a.use_sidpp);
+    doubleOpt("--sidpp-alpha", a.sidpp_alpha);
+    boolOpt("--sidpp-geodesic", a.sidpp_geodesic);
+    boolOpt("--gp-geodesic-image-prior", a.use_geodesic_image_prior);
+    boolOpt("--endpoint-assign", a.endpoint_assign);
+    doubleOpt("--endpoint-assign-kmax", a.endpoint_assign_kmax);
+    boolOpt("--midrun-realign", a.midrun_realign);
+    uintOpt("--seed", a.seed);
+
+    // -- L-BFGS inner relaxation --
+    doubleOpt("--neb-lbfgs-max-move", a.lbfgs_max_move);
+    intOpt("--neb-lbfgs-memory", a.lbfgs_memory);
+    doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
+    doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
+    boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
+    boolOpt("--neb-lbfgs-angle-reset", a.lbfgs_angle_reset);
+    boolOpt("--neb-lbfgs-distance-reset", a.lbfgs_distance_reset);
+    intOpt("--neb-lbfgs-sketch-history", a.lbfgs_sketch_history);
+    u64Opt("--neb-lbfgs-sketch-seed", a.lbfgs_sketch_seed);
+    intOpt("--neb-lbfgs-sketch-h0-rank", a.lbfgs_sketch_h0_rank);
+    doubleOpt("--neb-lbfgs-sketch-h0-eps", a.lbfgs_sketch_h0_eps);
+
+    // -- OCINEB / MMF burst --
+    boolOpt("--use-mmf", a.use_mmf);
+    doubleOpt("--mmf-trigger-force", a.mmf_trigger_force);
+    doubleOpt("--mmf-trigger-factor", a.mmf_trigger_factor);
+    longOpt("--mmf-max-steps", a.mmf_max_steps);
+    doubleOpt("--mmf-angle-tol", a.mmf_angle_tol);
+    intOpt("--mmf-max-phases", a.mmf_max_phases);
+    intOpt("--mmf-max-inner-iter", a.mmf_max_inner_iter);
+    intOpt("--mmf-max-rot-iter", a.mmf_max_rot_iter);
+    boolOpt("--mmf-eval-image1", a.mmf_eval_image1);
+    doubleOpt("--mmf-perturb", a.mmf_perturb);
+    boolOpt("--mmf-keep-improving", a.mmf_keep_improving);
+    doubleOpt("--mmf-imspe-soft-threshold", a.mmf_imspe_soft_threshold);
+
+    // -- Acquisition / OIE (--acquisition itself lives in "GP model") --
+    boolOpt("--three-phase-picker", a.use_three_phase_picker);
+    flagFalse("--no-three-phase-picker", a.use_three_phase_picker);
+    intOpt("--oie-evals", a.evals_per_iter);
+    boolOpt("--use-psis-laplace", a.use_psis_laplace);
+    boolOpt("--use-psis-deterministic", a.use_psis_deterministic);
+    boolOpt("--use-delta-method", a.use_delta_method);
+    intOpt("--rff-features", a.rff_features);
+
+    // -- GP model (unified section; see printGroupedHelp) --
+    parser.add(Option("--acquisition").argName("VALUE").handler(
+        [&a, toStr](std::string_view v) {
+            a.acquisition = parseAcquisitionType(toStr(v));
+        }));
+    cstrOpt("--uncertainty-mode", a.uncertainty_mode);
+    cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
+    cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
+    strOpt("--trust-metric", a.trust_metric);
+    boolOpt("--seed-full-chain", a.seed_full_chain);
+    flagFalse("--no-seed-full-chain", a.seed_full_chain);
+    strOpt("--gp-model-profile", a.model_profile);
+    boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
+    boolOpt("--gp-learn-noise", a.gp_learn_noise);
+    boolOpt("--gp-no-output-norm", a.disable_output_norm);
+    boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
+    doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
+    boolOpt("--gp-hssvd", a.use_hssvd_solver);
+    boolOpt("--gp-hssvd-objective-contractions",
+            a.use_hssvd_objective_contractions);
+    doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
+    intOpt("--gp-hssvd-dual-randomized-sketch",
+           a.hssvd_dual_randomized_sketch);
+    boolOpt("--gp-hssvd-dual-lapack-rrr", a.hssvd_dual_lapack_rrr);
+    intOpt("--gp-hssvd-local-active-set-size", a.hssvd_local_active_set_size);
+    intOpt("--gp-hssvd-local-posterior-active-set-size",
+           a.hssvd_local_posterior_active_set_size);
+    intOpt("--neb-per-image-min-train", a.per_image_min_train);
+    intOpt("--neb-per-image-knn", a.per_image_knn);
+    intOpt("--gp-warm-start-max-iter", a.gp_warm_start_max_iter);
+    doubleOpt("--gp-opt-tol", a.gp_opt_tol);
+    doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
+    boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
+    boolOpt("--scalefree-trust", a.scalefree_trust);
+    doubleOpt("--scalefree-tau", a.scalefree_tau);
+    boolOpt("--ls-prior", a.ls_prior);
+    boolOpt("--principled-nugget", a.principled_nugget);
+    doubleOpt("--kappa-max", a.kappa_max);
+    intOpt("--scalapack-block-size", a.scalapack_block_size);
+    intOpt("--scalapack-nprow", a.scalapack_nprow);
+
+    // -- Trust / certificates --
+    boolOpt("--use-adaptive-trust", a.use_adaptive_trust);
+    boolOpt("--rho-trust", a.rho_trust);
+    doubleOpt("--trust-radius", a.trust_radius);
+    doubleOpt("--trust-adaptive-A", a.trust_adaptive_A);
+    doubleOpt("--trust-adaptive-floor", a.trust_adaptive_floor);
+    doubleOpt("--trust-t-min", a.trust_t_min);
+    doubleOpt("--inner-unc-relative", a.inner_unc_relative);
+    doubleOpt("--unc-convergence", a.unc_convergence);
+    doubleOpt("--ucb-kappa", a.ucb_kappa);
+    triOpt("--use-triplet", a.use_triplet);
+    triOpt("--dimer-use-global-gp", a.dimer_use_global_gp);
+    intOpt("--gp-hutch-probes", a.hutch_num_probes);
+    doubleOpt("--inner-conv-tol", a.inner_conv_tol);
+    doubleOpt("--gp-tol-divisor", a.gp_tol_divisor);
+    intOpt("--num-bigiter-initparam", a.num_bigiter_initparam);
+    doubleOpt("--trust-delta-explore", a.trust_delta_explore);
+    intOpt("--trust-half-life", a.trust_half_life);
+    doubleOpt("--trust-ratio-at-limit", a.trust_ratio_at_limit);
+    boolOpt("--use-prune", a.use_prune);
+    flagFalse("--no-prune", a.use_prune);
+    doubleOpt("--variance-accept-tau", a.variance_accept_tau);
+    doubleOpt("--variance-accept-tau-relative",
+              a.variance_accept_tau_relative);
+    doubleOpt("--imspe-refit-skip-relative-tol",
+              a.imspe_refit_skip_relative_tol);
+
+    // -- Oracle / potential --
+    strOpt("--potential", a.potential);
+    cstrOpt("--model", a.model_path);
+    strOpt("--device", a.device);
+    longOpt("--metatomic-rotations", a.metatomic_rotations);
+    boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
+    boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
+    parser.add(Option("--metatomic-so3-policy").argName("VALUE").handler(
+        [&a](std::string_view v) {
+            a.metatomic_so3_policy = parseMetatomicSO3Policy(v);
+        }));
+    doubleOpt("--max-wall-seconds", a.max_wall_seconds);
+    doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
+    strOpt("--nwchem-basis", a.nwchem_basis);
+    strOpt("--nwchem-theory", a.nwchem_theory);
+    strOpt("--nwchem-scf-type", a.nwchem_scf_type);
+    strOpt("--nwchem-dft-xc", a.nwchem_dft_xc);
+    doubleOpt("--nwchem-dft-energy-convergence",
+              a.nwchem_dft_energy_convergence);
+    intOpt("--nwchem-charge", a.nwchem_charge);
+    intOpt("--nwchem-multiplicity", a.nwchem_multiplicity);
+
+    // -- Output / report --
+    cstrOpt("--output", a.output);
+    cstrOpt("--write-con", a.con_output);
+    boolOpt("--trace-band-history", a.trace_band_history);
+    flagFalse("--no-trace-band-history", a.trace_band_history);
+    cstrOpt("--trace-con", a.trace_con_output);
+    intOpt("--gp-report-level", a.gp_report_level);
+    boolOpt("--profile-predict-mean", a.profile_predict_mean);
+    boolOpt("--profile-energy-split", a.profile_energy_split);
+    boolOpt("--profile-gradient-split", a.profile_gradient_split);
+
+    try {
+        parser.parse(argc, argv);
+    } catch (const Argum::ParsingException& ex) {
+        std::cerr << colorizer.error(ex.message()) << '\n';
+        std::exit(1);
     }
+
     if (!a.reactant_file || !a.product_file) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -1116,15 +1468,6 @@ LoadedFrame loadCon(const char* path)
 // oracle vs GP/host work so the actual wall bottleneck is measured, not
 // assumed. Printed at the end of a writer-rank-0 run.
 double g_oracle_seconds = 0.0;
-
-// Unknown values error out instead of silently mapping to the default:
-// a misspelled mode running the wrong arm wastes an entire campaign
-// before anyone notices (the --acquisition parser has the same policy).
-[[noreturn]] void rejectFlagValue(const char* flag, const std::string& value)
-{
-    std::cerr << "Unknown value for " << flag << ": '" << value << "'\n";
-    std::exit(1);
-}
 
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {

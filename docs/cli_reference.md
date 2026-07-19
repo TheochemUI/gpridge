@@ -9,13 +9,22 @@ meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
 ```
 
-Every flag is read from `CliArgs` in `main_neb.cpp` and its parsing block
-(`parseCli`). Defaults are the field initializers in that struct, verified
-against the source, not guessed. Boolean flags take an explicit value: `true`, `1`, `yes`, or `on`
-count as true, anything else (including a bare omission of the flag) is
-false; `--no-three-phase-picker` and `--no-seed-full-chain` and
+Every flag is read from `CliArgs` in `main_neb.cpp` and parsed declaratively
+against an `Argum::Parser` (vendored at `thirdparty/argum.h`, the same
+header-only parser eOn's client uses). Defaults are the field initializers in
+that struct, verified against the source, not guessed. `--help` / `-h` prints
+the same grouping as this reference, generated from the same table this
+document is written from. Boolean flags take an explicit value: `true`, `1`,
+`yes`, or `on` count as true, anything else (including a bare omission of the
+flag) is false; `--no-three-phase-picker` and `--no-seed-full-chain` and
 `--no-trace-band-history` and `--no-prune` are the only flags that force
 `false` without taking a value.
+
+Every GP-related option -- every `--gp-*` flag plus the GP-adjacent knobs
+that pick the acquisition function, the uncertainty/hyperparameter modes,
+the trust metric, and the training-chain seeding policy -- lives together
+under "GP model" below, so the GP configuration reads as one section instead
+of being scattered across "Acquisition / OIE" and "Trust / certificates".
 
 A `params.capnp` config file (`--config`) can override many of the flags in
 the "NEB core", "Path initialization", "OCINEB / MMF burst", and part of the
@@ -67,8 +76,10 @@ precedence rules and the exact field list.
 | `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
-| `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--seed <N>` | uint | 42 | RNG seed. |
+
+`--seed-full-chain` lives under "GP model" below (it decides how the GP
+training set is seeded, not how the path is initialized).
 
 ## L-BFGS inner relaxation
 
@@ -108,14 +119,13 @@ eOn's `OCINEBController`.
 
 ## Acquisition / OIE
 
+`--acquisition`, `--uncertainty-mode`, and `--hyperparameter-mode` /
+`--hyperparameter-objective` live under "GP model" below.
+
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
 | `--three-phase-picker <bool>` / `--no-three-phase-picker` | bool | true | Use the three-phase acquisition picker. |
 | `--oie-evals N` | int | 1 | Oracle evaluations requested per OIE iteration. |
-| `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
-| `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
 | `--use-psis-laplace <bool>` | bool | false | Use Pareto-smoothed importance sampling for the Laplace posterior. |
 | `--use-psis-deterministic <bool>` | bool | true | Use deterministic PSIS resampling. |
 | `--use-delta-method <bool>` | bool | false | Use the delta-method correction for the Laplace posterior. |
@@ -123,8 +133,19 @@ eOn's `OCINEBController`.
 
 ## GP model
 
+Every `--gp-*` flag plus the GP-adjacent knobs (`--acquisition`,
+`--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`,
+`--trust-metric`, `--seed-full-chain`) that together decide how the GP
+surrogate is built, trained, and trusted.
+
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
+| `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
+| `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
+| `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
+| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
+| `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
 | `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see [theory/README.md](theory/README.md)). |
 | `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
@@ -152,9 +173,10 @@ eOn's `OCINEBController`.
 
 ## Trust / certificates
 
+`--trust-metric` lives under "GP model" above.
+
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--use-adaptive-trust <bool>` | bool | false | Enable the adaptive trust-radius controller. Off by default: on the hardest Baker probe, the adaptive controller strangled the inner relaxation to 1-2 GP steps per round (112 vs 29 oracle calls at the same barrier). |
 | `--rho-trust <bool>` | bool | false | Log the rho-trust (CGT agreement) radius alongside the trust radius. |
 | `--trust-radius <r>` | double | 0.5 | Fixed trust radius (used unless adaptive trust is enabled). |
