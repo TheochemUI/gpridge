@@ -1695,6 +1695,98 @@ void GaussianProcessRegression::optimizeFactorized(
     updateModelWithFullData(observation);
 }
 
+bool GaussianProcessRegression::observationBandInfluence(
+    const Observation& observation, const Coord& band_positions,
+    Eigen::VectorXd& influence)
+{
+    // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
+    // removing observation j shifts the posterior mean at query x* by
+    //   k(x*,X) P E_j (E_j^T P E_j)^{-1} E_j^T alpha,   P = C^{-1},
+    // whose first factor is the block leave-one-out residual and whose
+    // second is the smoother's reliance on j at x*. Reported per
+    // observation as the worst shift over the band's energy channel, in
+    // the model's own target units.
+    const Eigen::Index n_obs = observation.R.rows();
+    const Eigen::Index dim = observation.R.cols();
+    if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
+        band_positions.cols() != dim || observation.E.rows() != n_obs ||
+        observation.G.rows() != n_obs || observation.G.cols() != dim) {
+        return false;
+    }
+    const Eigen::Index block = dim + 1;
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, x, x_ind);
+    Eigen::VectorXd y;
+    aux_func.assembleVectorFromEnergyAndGradient(observation, y);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(), y);
+    // No standardizeTargets: the classic profile runs normalization-free,
+    // so raw targets already are the frame the likelihood noise lives in
+    // and the caller compares influences against that noise directly.
+
+    EigenMatrix C;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true);
+    if (C.rows() != y.size()) return false;
+    if (jitter_sigma2 > 0.0) C.diagonal().array() += jitter_sigma2;
+
+    Eigen::LLT<EigenMatrix> llt(C);
+    if (llt.info() != Eigen::Success) return false;
+    const Eigen::VectorXd alpha = llt.solve(y);
+
+    // Band queries on the energy channel only: the pruning question is
+    // how far the reported energy profile moves.
+    const Eigen::Index n_band = band_positions.rows();
+    EigenMatrix xq(n_band, dim + 1);
+    xq.leftCols(dim) = band_positions;
+    xq.col(dim).setZero();
+    const Eigen::VectorXd xq_ind = Eigen::VectorXd::Zero(n_band);
+    EigenMatrix K_qt;
+    evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
+                             /*serial_per_rank=*/true);
+    if (K_qt.rows() != n_band || K_qt.cols() != C.rows()) return false;
+
+    // One explicit inverse: every block needs its own diagonal slice of
+    // P, so the total solve work equals a full inverse anyway. Paid once
+    // per prune, and the prune shrinks every later O(n^3) refit.
+    const EigenMatrix P =
+        llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
+    const EigenMatrix W = K_qt * P;  // n_band x n smoother weights
+
+    influence.resize(n_obs);
+    Eigen::VectorXi idx(block);
+    EigenMatrix gram(block, block);
+    Eigen::VectorXd alpha_block(block);
+    for (Eigen::Index j = 0; j < n_obs; ++j) {
+        for (Eigen::Index b = 0; b < block; ++b)
+            idx(b) = static_cast<int>(j + b * n_obs);
+        for (Eigen::Index r = 0; r < block; ++r) {
+            alpha_block(r) = alpha(idx(r));
+            for (Eigen::Index c = 0; c < block; ++c)
+                gram(r, c) = P(idx(r), idx(c));
+        }
+        const Eigen::LDLT<EigenMatrix> gram_solver(gram);
+        if (gram_solver.info() != Eigen::Success) {
+            // Undecidable: never prune on a failed downdate.
+            influence(j) = std::numeric_limits<double>::infinity();
+            continue;
+        }
+        const Eigen::VectorXd u = gram_solver.solve(alpha_block);
+        double worst = 0.0;
+        for (Eigen::Index i = 0; i < n_band; ++i) {
+            double shift = 0.0;
+            for (Eigen::Index r = 0; r < block; ++r)
+                shift += W(i, idx(r)) * u(r);
+            worst = std::max(worst, std::abs(shift));
+        }
+        influence(j) = std::isfinite(worst)
+                           ? worst
+                           : std::numeric_limits<double>::infinity();
+    }
+    return true;
+}
+
 void GaussianProcessRegression::optimizeChemistryFactorized(
     const Observation& observation)
 {
