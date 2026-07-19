@@ -105,6 +105,41 @@ struct CusolverEighLib::Impl {
     cublasHandle_t cublas_ctx = nullptr;
     bool cublas_ctx_failed = false;
 
+    // Grow-only device scratch pool. Every solve/product previously
+    // paired a cudaMalloc with a cudaFree, so a run issued one
+    // allocation per buffer per call (measured: 14347 cudaMalloc plus
+    // 19796 cudaFree on one Baker cell). The buffers hold no state
+    // between calls -- each is fully overwritten by the host-to-device
+    // copy or by the kernel that writes it -- so a buffer large enough
+    // for the current call can simply be reused. Freed by the driver at
+    // process exit.
+    struct Scratch {
+        double* ptr = nullptr;
+        std::size_t bytes = 0;
+    };
+    Scratch eig_a, eig_w, eig_work, eig_info;
+    Scratch gemm_a, gemm_b, gemm_c;
+
+    /// Ensure @p s holds at least @p bytes of device memory. Returns
+    /// false (leaving the pool consistent) when the allocation fails.
+    bool reserve(Scratch& s, std::size_t bytes)
+    {
+        if (bytes == 0) return true;
+        if (s.ptr != nullptr && s.bytes >= bytes) return true;
+        if (s.ptr != nullptr) {
+            cudaFree(s.ptr);
+            s.ptr = nullptr;
+            s.bytes = 0;
+        }
+        void* raw = nullptr;
+        if (cudaMalloc(&raw, bytes) != kCudaSuccess || raw == nullptr) {
+            return false;
+        }
+        s.ptr = static_cast<double*>(raw);
+        s.bytes = bytes;
+        return true;
+    }
+
     bool symbols_loaded = false;
     bool device_present = false;
 
@@ -287,10 +322,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     bool ok = false;
 
     auto cleanup = [&]() {
-        if (d_a != nullptr) d.cudaFree(d_a);
-        if (d_w != nullptr) d.cudaFree(d_w);
-        if (d_work != nullptr) d.cudaFree(d_work);
-        if (d_info != nullptr) d.cudaFree(d_info);
+        // Scratch buffers are pooled and deliberately outlive the call;
+        // only the solver handle is per-call.
         if (handle != nullptr) d.cusolverDnDestroy(handle);
     };
 
@@ -315,18 +348,14 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         if (!chk("cusolverDnCreate", d.cusolverDnCreate(&handle),
                  kCusolverStatusSuccess))
             break;
-        if (!chk("cudaMalloc(A)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_a), bytes_a),
-                 kCudaSuccess))
+        if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
+        if (!chk("reserve(W)", d.reserve(d.eig_w, bytes_w) ? 0 : 1, 0)) break;
+        if (!chk("reserve(info)",
+                 d.reserve(d.eig_info, sizeof(int)) ? 0 : 1, 0))
             break;
-        if (!chk("cudaMalloc(W)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_w), bytes_w),
-                 kCudaSuccess))
-            break;
-        if (!chk("cudaMalloc(info)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_info), sizeof(int)),
-                 kCudaSuccess))
-            break;
+        d_a = d.eig_a.ptr;
+        d_w = d.eig_w.ptr;
+        d_info = reinterpret_cast<int*>(d.eig_info.ptr);
         if (!chk("cudaMemcpy(A,HtoD)",
                  d.cudaMemcpy(d_a, a.data(), bytes_a, kCudaMemcpyHostToDevice),
                  kCudaSuccess))
@@ -344,11 +373,14 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
             fail_rc = lwork;
             break;
         }
-        if (!chk("cudaMalloc(work)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_work),
-                              static_cast<std::size_t>(lwork) * sizeof(double)),
-                 kCudaSuccess))
+        if (!chk("reserve(work)",
+                 d.reserve(d.eig_work,
+                           static_cast<std::size_t>(lwork) * sizeof(double))
+                     ? 0
+                     : 1,
+                 0))
             break;
+        d_work = d.eig_work.ptr;
 
         if (!chk("cusolverDnDsyevd",
                  d.cusolverDnDsyevd(handle, kCusolverEigModeVector,
@@ -452,11 +484,8 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     double* d_c = nullptr;
     bool ok = false;
 
-    auto cleanup = [&]() {
-        if (d_a != nullptr) d.cudaFree(d_a);
-        if (d_b != nullptr) d.cudaFree(d_b);
-        if (d_c != nullptr) d.cudaFree(d_c);
-    };
+    // Scratch is pooled across calls; nothing to release here.
+    auto cleanup = [] {};
 
     const char* fail_step = nullptr;
     int fail_rc = 0;
@@ -480,18 +509,12 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
                 break;
             }
         }
-        if (!chk("cudaMalloc(A)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_a), bytes_a),
-                 kCudaSuccess))
-            break;
-        if (!chk("cudaMalloc(B)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_b), bytes_b),
-                 kCudaSuccess))
-            break;
-        if (!chk("cudaMalloc(C)",
-                 d.cudaMalloc(reinterpret_cast<void**>(&d_c), bytes_c),
-                 kCudaSuccess))
-            break;
+        if (!chk("reserve(A)", d.reserve(d.gemm_a, bytes_a) ? 0 : 1, 0)) break;
+        if (!chk("reserve(B)", d.reserve(d.gemm_b, bytes_b) ? 0 : 1, 0)) break;
+        if (!chk("reserve(C)", d.reserve(d.gemm_c, bytes_c) ? 0 : 1, 0)) break;
+        d_a = d.gemm_a.ptr;
+        d_b = d.gemm_b.ptr;
+        d_c = d.gemm_c.ptr;
         if (!chk("cudaMemcpy(A,HtoD)",
                  d.cudaMemcpy(d_a, A.data(), bytes_a, kCudaMemcpyHostToDevice),
                  kCudaSuccess))
