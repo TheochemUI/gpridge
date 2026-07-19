@@ -84,6 +84,29 @@ public:
         return optimize_sigma2_;
     }
 
+    /**
+     * @brief Register virtual (conditioning-only) geometries whose
+     *        covariance rows carry extra heteroscedastic noise.
+     *
+     * evaluateTrainingCovarianceMatrix matches assembly rows against
+     * these geometries by bitwise coordinate equality (both sides are
+     * pure copies of the same observation rows), so the tag survives
+     * row permutation, tiled layouts, and subset assemblies without
+     * index bookkeeping. Assemblies that contain none of the
+     * geometries (hyperparameter fitting on real rows only) are
+     * untouched. An empty matrix clears the tag.
+     */
+    inline void setVirtualGeometryNoise(const Coord& geometries,
+                                        double extra_sigma2)
+    {
+        virtual_geometries_ = geometries;
+        virtual_noise_sigma2_ = extra_sigma2;
+    }
+    [[nodiscard]] inline Eigen::Index virtualGeometryCount() const noexcept
+    {
+        return virtual_geometries_.rows();
+    }
+
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
     inline void setPriorParametersSqrtt(const PriorBase& prior);
@@ -99,6 +122,8 @@ public:
 private:
     double sigma2;
     bool optimize_sigma2_ = false;
+    Coord virtual_geometries_;
+    double virtual_noise_sigma2_ = 0.0;
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 };

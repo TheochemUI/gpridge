@@ -205,6 +205,14 @@ struct ActiveLearningSession {
     gpr::Observation virtual_obs;
     /// Per-row coordinate-norm retire radii, aligned with ~virtual_obs~.
     std::vector<double> virtual_retire_radii;
+    /// Extra heteroscedastic noise sigma^2 on virtual rows (energy in
+    /// eV^2, forces in (eV/A)^2 under the raw-target classic stack).
+    /// Soft pins: large against the learned data noise (~1e-3) so a
+    /// pin biases the posterior toward the prior without forcing an
+    /// interpolation constraint through it; hard pins bend the
+    /// posterior violently between nearby data and the pin (measured:
+    /// max_gp_F 27 -> 175 on 17_claisen when pinned at shared noise).
+    double virtual_obs_noise_sigma2 = 0.04;
 
     /// CI already active when the current GP-NEB outer began. OCINEB uses
     /// this so force-only Helped after same-outer CI activation restores
@@ -844,6 +852,7 @@ struct ActiveLearningSession {
         detail::appendObservationRow(virtual_obs, positions, prior_energy,
                                      prior_gradient);
         virtual_retire_radii.push_back(retire_radius);
+        syncVirtualNoiseTag();
         return true;
     }
 
@@ -852,6 +861,7 @@ struct ActiveLearningSession {
     /// the prior pin in its neighbourhood.
     void retireVirtualObservationsNear(const Eigen::VectorXd& positions)
     {
+        bool changed = false;
         for (Eigen::Index r = virtual_obs.R.rows() - 1; r >= 0; --r) {
             const double d =
                 (virtual_obs.R.row(r).transpose() - positions).norm();
@@ -859,8 +869,20 @@ struct ActiveLearningSession {
                 detail::eraseObservationRow(virtual_obs, r);
                 virtual_retire_radii.erase(virtual_retire_radii.begin() +
                                            static_cast<std::ptrdiff_t>(r));
+                changed = true;
             }
         }
+        if (changed) syncVirtualNoiseTag();
+    }
+
+    /// Push the current virtual-geometry set and its noise into the
+    /// likelihood so every subsequent covariance assembly tags the
+    /// matching rows. Real-only assemblies contain no matching
+    /// geometry and stay bit-identical.
+    void syncVirtualNoiseTag()
+    {
+        gp.getLikGaussian().setVirtualGeometryNoise(virtual_obs.R,
+                                                    virtual_obs_noise_sigma2);
     }
 
     /// ~training_obs~ with the virtual rows appended, for covariance

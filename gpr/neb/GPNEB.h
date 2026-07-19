@@ -405,6 +405,10 @@ struct GPNEBConfig {
     // enter hyperparameter fitting and retire when real data arrives
     // nearby. --gp-virtual-obs.
     bool use_virtual_observations = false;
+    // Extra noise sigma^2 on virtual rows (raw target units). Soft
+    // against the learned data noise so pins bias without forcing
+    // interpolation. --gp-virtual-obs-noise.
+    double virtual_obs_noise = 0.04;
     // Coherent GP model family. Classic profiles (CHEMGP, GPRD_ZBL) override
     // independent solver/objective/normalization knobs in applyConfigToGP.
     // EXTENDED leaves those knobs under their own controls.
