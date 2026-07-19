@@ -66,19 +66,7 @@ public:
                               const Eigen::MatrixXd& B,
                               Eigen::MatrixXd& C) const;
 
-    /// C = A^T * B via cublasDgemm with transa, avoiding the host-side
-    /// transpose copy. Same dispatch floor and fallback contract as
-    /// gemmNN.
-    [[nodiscard]] bool gemmTN(const Eigen::MatrixXd& A,
-                              const Eigen::MatrixXd& B,
-                              Eigen::MatrixXd& C) const;
-
 private:
-    [[nodiscard]] bool gemmDispatch(const Eigen::MatrixXd& A,
-                                    const Eigen::MatrixXd& B,
-                                    Eigen::MatrixXd& C,
-                                    bool transpose_a) const;
-
     CusolverEighLib();
     ~CusolverEighLib();
     CusolverEighLib(const CusolverEighLib&) = delete;
