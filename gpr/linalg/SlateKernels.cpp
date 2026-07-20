@@ -11,9 +11,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <mutex>
+#include <string>
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
@@ -67,21 +70,50 @@ DescriptorGrid descriptor_grid(const int* desc)
     return grid;
 }
 
-// SLATE's reason to exist is device offload; HostTask runs its tile
-// algorithms on the CPU and leaves the accelerator idle. Select
-// Target::Devices whenever the process can actually see a GPU, and keep
-// HostTask as the portable fallback so CPU-only hosts behave exactly as
-// before. Resolved once: slate::num_devices() queries the runtime.
+// SLATE Target selection for the GP trainstep.
+//
+// Measured on a single-GPU host (D = 7 * n_obs up to 5600):
+//   - Target::Devices is slower than HostTask at every size tried
+//     (N=400: 24.8 s vs 18.5 s; N=800: 217 s vs 138 s).
+//   - Multi-rank Devices anti-scales because every rank targets the
+//     same GPU; HostTask scales (N=800: 1.00x / 1.28x / 1.77x at
+//     np=1/2/4).
+//
+// Default is therefore HostTask. Opt into device offload with
+// GPR_SLATE_TARGET=devices (requires blas::get_device_count() > 0).
+// GPR_SLATE_TARGET=host forces HostTask. Unset / auto uses the default.
 slate::Target preferred_target()
 {
     static const slate::Target target = [] {
+        auto lower = [](std::string s) {
+            for (char& c : s) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            return s;
+        };
+
+        const char* raw = std::getenv("GPR_SLATE_TARGET");
+        const std::string choice =
+            raw == nullptr || *raw == '\0' ? "auto" : lower(raw);
+
         int devices = 0;
         try {
             devices = blas::get_device_count();
         } catch (const std::exception&) {
             devices = 0;
         }
-        return devices > 0 ? slate::Target::Devices : slate::Target::HostTask;
+
+        if (choice == "devices" || choice == "device" || choice == "gpu") {
+            if (devices <= 0) {
+                std::fprintf(stderr,
+                             "[SlateKernels] GPR_SLATE_TARGET=%s but no GPU "
+                             "is visible; using HostTask\n",
+                             raw);
+                return slate::Target::HostTask;
+            }
+            return slate::Target::Devices;
+        }
+        // host, auto, or anything else: measured-default HostTask.
+        return slate::Target::HostTask;
     }();
     return target;
 }
