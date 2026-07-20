@@ -93,7 +93,7 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
             f"-DCMAKE_INSTALL_PREFIX={args.prefix}",
             "-DBUILD_TESTING=off",
             "-Dbuild_tests=off",
-            "-Dgpu_backend=none",
+            f"-Dgpu_backend={args.gpu_backend}",
             "-Dblas=openblas",
             "-DCMAKE_CXX_COMPILER=mpicxx",
             "-DCMAKE_Fortran_COMPILER=mpifort",
@@ -133,6 +133,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--env-prefix", type=Path, default=None)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    # SLATE's device offload is the reason to prefer it over ScaLAPACK;
+    # a "none" build makes slate::num_devices() report 0 and every
+    # Target::Devices request silently degrade to host execution.
+    parser.add_argument(
+        "--gpu-backend",
+        default="none",
+        choices=["none", "cuda", "hip", "sycl"],
+        help="SLATE device backend (default none; use cuda for GPU offload)",
+    )
     return parser.parse_args()
 
 
