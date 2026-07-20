@@ -77,7 +77,7 @@ slate::Target preferred_target()
     static const slate::Target target = [] {
         int devices = 0;
         try {
-            devices = slate::num_devices();
+            devices = blas::get_device_count();
         } catch (const std::exception&) {
             devices = 0;
         }
