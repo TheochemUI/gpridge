@@ -491,6 +491,18 @@ endif
 if get_option('use_rgpot_metatomic')
     _rgpot_opts += ['with_metatomic=true']
 endif
+# NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
+# + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
+# public switch until rgpot exposes a lighter client-only recipe that still
+# links the full potential library.
+if get_option('use_rgpot_nwchem')
+    _rgpot_opts += ['with_rpc=true']
+    if not get_option('use_capnp')
+        warning(
+            'use_rgpot_nwchem=true but use_capnp=false: gprd/gprn --potential nwchem needs Cap\'n Proto params; enable -Duse_capnp=true',
+        )
+    endif
+endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep

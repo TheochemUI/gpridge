@@ -1,0 +1,66 @@
+# Hermes dimer smoke on NWChem via libnwchemc (rgpot NWChemPot).
+#
+# Build: meson setup ... -Duse_rgpot_nwchem=true -Duse_capnp=true \
+#   -Duse_readcon=true  (and scalapack/slate if you want MPI)
+# Runtime: export NWCHEMC_LIBRARY=/path/to/libnwchemc.so
+#   (or RGPOT_NWCHEMC_ENGINE). Dual-RRR is auto-disabled for --potential nwchem.
+#
+# Fixtures: same Hermes pos/orient/params.bin as hermes_smoke (prep-hermes-smoke).
+# Open-shell doublets use DFT B3LYP + multiplicity 2; singlets use closed-shell HF.
+#
+# Run (example cell):
+#   gprd --pos .../doublet/001/pos.con --orient .../direction.dat \
+#     --config .../params.bin --potential nwchem \
+#     --nwchem-basis sto-3g --nwchem-theory dft --nwchem-dft-xc b3lyp \
+#     --nwchem-multiplicity 2 --uncertainty-mode map --hyperparameter-mode scg
+
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+    notes: "MAP+SCG; dual-RRR forced off for nwchem inside gprd/gprn."
+
+ranks: [1]
+trials: 1
+
+restrict_configs: [map_scg]
+restrict_systems:
+  - hermes_singlet_000
+  - hermes_doublet_000
+  - hermes_doublet_001
+
+systems:
+  hermes_singlet_000:
+    kind: dimer
+    pos: ../hermes_dimer_fixtures/singlet/000/pos.con
+    orient: ../hermes_dimer_fixtures/singlet/000/direction.dat
+    config_bin: ../hermes_dimer_fixtures/singlet/000/params.bin
+    potential: nwchem
+    nwchem_basis: sto-3g
+    nwchem_theory: scf
+    nwchem_scf_type: rhf
+    nwchem_charge: 0
+    nwchem_multiplicity: 1
+  hermes_doublet_000:
+    kind: dimer
+    pos: ../hermes_dimer_fixtures/doublet/000/pos.con
+    orient: ../hermes_dimer_fixtures/doublet/000/direction.dat
+    config_bin: ../hermes_dimer_fixtures/doublet/000/params.bin
+    potential: nwchem
+    nwchem_basis: sto-3g
+    nwchem_theory: dft
+    nwchem_dft_xc: b3lyp
+    nwchem_charge: 0
+    nwchem_multiplicity: 2
+  hermes_doublet_001:
+    kind: dimer
+    pos: ../hermes_dimer_fixtures/doublet/001/pos.con
+    orient: ../hermes_dimer_fixtures/doublet/001/direction.dat
+    config_bin: ../hermes_dimer_fixtures/doublet/001/params.bin
+    potential: nwchem
+    nwchem_basis: sto-3g
+    nwchem_theory: dft
+    nwchem_dft_xc: b3lyp
+    nwchem_charge: 0
+    nwchem_multiplicity: 2
