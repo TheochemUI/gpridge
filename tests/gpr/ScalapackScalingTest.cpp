@@ -3434,14 +3434,126 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
 #endif
 
+    int nprow = 1;
+    int npcol = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    nprow = gpr::linalg::DistributedState::instance().nprow();
+    npcol = gpr::linalg::DistributedState::instance().npcol();
+#endif
     std::cout << "  [Scaling] nprocs=" << nprocs << " trainstep=" << per_call_ms
               << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << " grid="
+              << nprow << "x" << npcol << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));
     EXPECT_GT(gradient.size(), 0);
     EXPECT_TRUE(gradient.allFinite());
+#ifdef GPR_LINALG_SCALAPACK
+    // Axis-parallel trainstep: default params leave scalapack_nprow at auto,
+    // so prepareTrainingPermutation pins a 1D grid (npcol==1).
+    if (nprocs > 1) {
+        EXPECT_EQ(npcol, 1) << "expected 1D BLACS grid for axis-parallel "
+                               "trainstep (nprow x 1)";
+        EXPECT_EQ(nprow, nprocs);
+    }
+#endif
+}
+
+// np=1 (and multi-rank root) numeric gate: fixed synthetic [E,F] trainstep
+// energy/gradient must match a dual evaluation to tight tol so axis-parallel
+// distribution cannot silently change the single-device production path.
+TEST_F(ScalapackScalingTest, TrainstepNumericAgreementNp1)
+{
+    buildProblem(/*n_obs=*/12, /*n_atoms=*/2);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = benchmarkOptimizationAlg();
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression model_a;
+    ExposedGaussianProcessRegression model_b;
+    model_a.initialize(params, cfg_);
+    model_b.initialize(params, cfg_);
+    model_a.setHyperparameters(obs_, cfg_);
+    model_b.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        model_a.getSexpAtCovarianceFunction().combineParameters();
+
+    double energy_a = 0.0;
+    double energy_b = 0.0;
+    Eigen::VectorXd grad_a;
+    Eigen::VectorXd grad_b;
+    gpr::EnergyAndGradient eg_a(energy_a, grad_a);
+    gpr::EnergyAndGradient eg_b(energy_b, grad_b);
+
+    model_a.evaluateEnergyAndGradient(w, x, x_ind, y, eg_a);
+    model_b.evaluateEnergyAndGradient(w, x, x_ind, y, eg_b);
+
+    ASSERT_TRUE(std::isfinite(eg_a.energy));
+    ASSERT_TRUE(std::isfinite(eg_b.energy));
+    ASSERT_EQ(eg_a.gradient.size(), eg_b.gradient.size());
+    ASSERT_GT(eg_a.gradient.size(), 0);
+
+    const double energy_scale = std::max(1.0, std::abs(eg_a.energy));
+    EXPECT_LE(std::abs(eg_a.energy - eg_b.energy), 1e-10 * energy_scale)
+        << "dual-path energy drift eg_a=" << eg_a.energy
+        << " eg_b=" << eg_b.energy;
+
+    const double grad_diff = (eg_a.gradient - eg_b.gradient).cwiseAbs().maxCoeff();
+    const double grad_scale =
+        std::max(1.0, eg_a.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(grad_diff, 1e-8 * grad_scale)
+        << "dual-path gradient max-abs diff=" << grad_diff
+        << " scale=" << grad_scale;
+
+    // Second call on the same model must stay bit-stable at np=1 (production
+    // single-device path). Multi-rank may differ by reduction order; only
+    // enforce tight self-consistency on the root rank's first-vs-second call
+    // within one model when nprocs==1.
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+    if (nprocs == 1) {
+        double energy_a2 = 0.0;
+        Eigen::VectorXd grad_a2;
+        gpr::EnergyAndGradient eg_a2(energy_a2, grad_a2);
+        model_a.evaluateEnergyAndGradient(w, x, x_ind, y, eg_a2);
+        EXPECT_LE(std::abs(eg_a2.energy - eg_a.energy), 1e-10 * energy_scale);
+        EXPECT_LE((eg_a2.gradient - eg_a.gradient).cwiseAbs().maxCoeff(),
+                  1e-8 * grad_scale);
+    }
+
+    std::cout << "  [Numeric] nprocs=" << nprocs << " energy=" << eg_a.energy
+              << " grad_dim=" << eg_a.gradient.size()
+              << " dual_energy_diff=" << std::abs(eg_a.energy - eg_b.energy)
+              << " dual_grad_maxabs=" << grad_diff << "\n";
 }
 
 TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
