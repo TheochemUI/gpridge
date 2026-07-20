@@ -1,0 +1,18 @@
+#+TITLE: Hermes NWChem smoke reference measurements
+
+Measured on a ScaLAPACK-linked =gprd= with =-Duse_rgpot_nwchem=true=,
+B3LYP/sto-3g for doublets and RHF/sto-3g for singlets, after the
+=RTLD_LOCAL|RTLD_DEEPBIND= engine load fix.
+
+* Gate cells (clean process exit)
+| system             | converged | rc | wall_s | evals | notes |
+|--------------------+-----------+----+--------+-------+-------|
+| hermes_doublet_000 | yes       |  0 |    152 |    19 | open-shell DFT |
+| hermes_singlet_001 | yes       |  0 |    582 |       | closed-shell HF |
+
+See =partial_summary.tsv=. Full ten-system =summary.tsv= replaces this
+when the parallel smoke finishes under
+=scripts/run_hermes_nwchem_smoke.sh= / the paper parallel driver.
+
+No cell shows =mpi_after_finalize= or SCF/task_gradient abort on the
+post-fix binary.
