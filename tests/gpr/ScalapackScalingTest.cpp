@@ -3405,6 +3405,16 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHyperparameters(obs_, cfg_);
+    const bool profile_splits =
+        readEnvInt("GPR_SCALAPACK_SCALING_PROFILE", 1) != 0;
+    if (profile_splits) {
+        gpr_model.setProfileEnergySplit(true);
+        gpr_model.setProfileGradientSplit(true);
+        gpr_model.resetProfileSplitTotals();
+    }
+    // Optional matrix-free Hutchinson trace (skips dense potri). 0 = exact.
+    const int hutch_probes = readEnvInt("GPR_SCALAPACK_SCALING_HUTCH", 0);
+    if (hutch_probes > 0) gpr_model.setHutchinsonProbes(hutch_probes);
 
     aux::AuxiliaryFunctionality aux;
     gpr::EigenMatrix x;
@@ -3420,6 +3430,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     gpr::EnergyAndGradient eg(energy, gradient);
 
     gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+    if (profile_splits) gpr_model.resetProfileSplitTotals();
 
     const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
     auto t0 = std::chrono::high_resolution_clock::now();
@@ -3444,6 +3455,26 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
               << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << " grid="
               << nprow << "x" << npcol << "\n";
+    if (profile_splits) {
+        const auto& p = gpr_model.profileSplitTotals();
+        const double inv_calls =
+            p.energy_calls > 0 ? 1.0 / static_cast<double>(p.energy_calls)
+                               : 1.0;
+        const double inv_g =
+            p.gradient_calls > 0 ? 1.0 / static_cast<double>(p.gradient_calls)
+                                 : 1.0;
+        std::cout << "  [Profile] energy_ms cov="
+                  << 1000.0 * p.energy_covariance_seconds * inv_calls
+                  << " factor=" << 1000.0 * p.energy_factor_seconds * inv_calls
+                  << " posterior="
+                  << 1000.0 * p.energy_posterior_seconds * inv_calls
+                  << " | gradient_ms alpha="
+                  << 1000.0 * p.gradient_alpha_seconds * inv_g
+                  << " inverse=" << 1000.0 * p.gradient_inverse_seconds * inv_g
+                  << " const=" << 1000.0 * p.gradient_const_seconds * inv_g
+                  << " sexpat=" << 1000.0 * p.gradient_sexpat_seconds * inv_g
+                  << "\n";
+    }
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));
