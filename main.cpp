@@ -33,6 +33,16 @@
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 
+#if defined(RGPOT_HAS_NWCHEM_FRONTEND) && \
+    __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
+    __has_include("rgpot/rpc/Potentials.capnp.h")
+#define GPRD_HAS_RGPOT_NWCHEM 1
+#endif
+
+#ifdef GPRD_HAS_RGPOT_NWCHEM
+#include "rgpot/NWChemPot/NWChemPot.hpp"
+#endif
+
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
@@ -318,8 +328,16 @@ struct CliArgs {
     std::string orient_file;  // --orient direction.dat
     std::string model_path;   // --model path/to/model.pt
     std::string potential =
-        "xtb";                   // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
+        "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem
     std::string device = "cpu";  // --device cpu|cuda  (metatomic backend)
+    std::string nwchem_basis = "sto-3g";  // --nwchem-basis
+    std::string nwchem_theory = "scf";    // --nwchem-theory
+    std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
+    std::string nwchem_dft_xc;            // --nwchem-dft-xc
+    double nwchem_dft_energy_convergence =
+        0.0;                      // --nwchem-dft-energy-convergence
+    int nwchem_charge = 0;        // --nwchem-charge
+    int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     std::string curvature_mode;  // --curvature-mode exact|finite_difference
     double actdist_fro =
         30.3;  // --actdist-fro <A>: frozen-atom activation radius
@@ -474,13 +492,56 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic")
+            .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem")
             .handler([&](std::string_view value) { args.potential = value; }));
     parser.add(
         Option("--device")
             .argName("DEV")
             .help("device cpu|cuda")
             .handler([&](std::string_view value) { args.device = value; }));
+    parser.add(Option("--nwchem-basis")
+                   .argName("NAME")
+                   .help("NWChem basis set (default sto-3g)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_basis = value;
+                   }));
+    parser.add(Option("--nwchem-theory")
+                   .argName("NAME")
+                   .help("NWChem theory level (default scf)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_theory = value;
+                   }));
+    parser.add(Option("--nwchem-scf-type")
+                   .argName("NAME")
+                   .help("NWChem SCF type (default rhf)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_scf_type = value;
+                   }));
+    parser.add(Option("--nwchem-dft-xc")
+                   .argName("NAME")
+                   .help("NWChem DFT exchange-correlation functional")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_dft_xc = value;
+                   }));
+    parser.add(Option("--nwchem-dft-energy-convergence")
+                   .argName("TOL")
+                   .help("NWChem DFT energy convergence (0 = NWChem default)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_dft_energy_convergence =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--nwchem-charge")
+                   .argName("N")
+                   .help("NWChem total charge (default 0)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_charge = parseCliInt(value);
+                   }));
+    parser.add(Option("--nwchem-multiplicity")
+                   .argName("N")
+                   .help("NWChem spin multiplicity (default 1)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_multiplicity = parseCliInt(value);
+                   }));
     parser.add(Option("--curvature-mode")
                    .argName("MODE")
                    .help("curvature-mode exact|finite_difference")
@@ -1052,6 +1113,40 @@ int main(int argc, char** argv)
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
             atomic_dimer.execute(potential);
+#endif
+#ifdef GPRD_HAS_RGPOT_NWCHEM
+        } else if (cli.potential == "nwchem") {
+#ifndef USE_CAPNP
+            std::cerr << "Error: --potential nwchem requires -Duse_capnp=true\n";
+            return 1;
+#else
+            ::capnp::MallocMessageBuilder msg;
+            auto params = msg.initRoot<::NWChemParams>();
+            params.setBasis(cli.nwchem_basis);
+            params.setTheory(cli.nwchem_theory);
+            params.setScfType(cli.nwchem_scf_type);
+            params.setCharge(cli.nwchem_charge);
+            params.setMultiplicity(cli.nwchem_multiplicity);
+            // DFT XC only when requested; schema has no separate energy-conv
+            // field on NWChemDftStanza (use NWChem defaults for convergence).
+            if (!cli.nwchem_dft_xc.empty()) {
+                auto stanzas = params.initInputStanzas(1);
+                auto stanza = stanzas[0];
+                stanza.setKind(::NWChemInputStanza::Kind::DFT);
+                auto dft = stanza.initDft();
+                dft.setXc(cli.nwchem_dft_xc);
+            }
+            (void)cli.nwchem_dft_energy_convergence;
+            rgpot::NWChemPot nwp(params.asReader());
+            if (!nwp.available()) {
+                std::cerr
+                    << "Error: NWChemPot unavailable; set NWCHEMC_LIBRARY "
+                       "(or RGPOT_NWCHEMC_ENGINE) to libnwchemc.so\n";
+                return 1;
+            }
+            auto potential = pot::PotentialWrapper::from_rgpot(nwp);
+            atomic_dimer.execute(potential);
+#endif
 #endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
