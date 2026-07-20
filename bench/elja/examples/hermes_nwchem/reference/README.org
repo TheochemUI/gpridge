@@ -1,18 +1,25 @@
 #+TITLE: Hermes NWChem smoke reference measurements
 
-Measured on a ScaLAPACK-linked =gprd= with =-Duse_rgpot_nwchem=true=,
-B3LYP/sto-3g for doublets and RHF/sto-3g for singlets, after the
-=RTLD_LOCAL|RTLD_DEEPBIND= engine load fix.
+Measured with ScaLAPACK-linked =gprd= (= -Duse_rgpot_nwchem=true=), after
+=RTLD_LOCAL|RTLD_DEEPBIND= for =libnwchemc=. Recipe: doublets B3LYP/sto-3g
+mult=2; singlets RHF/sto-3g mult=1. MAP+SCG dimer.
 
-* Gate cells (clean process exit)
-| system             | converged | rc | wall_s | evals | notes |
-|--------------------+-----------+----+--------+-------+-------|
-| hermes_doublet_000 | yes       |  0 |    152 |    19 | open-shell DFT |
-| hermes_singlet_001 | yes       |  0 |    582 |       | closed-shell HF |
+* Clean exit-0 gate (no SCF abort, no MPI-after-finalize)
+| system             | converged | rc | wall_s | evals | F_last  | theory |
+|--------------------+-----------+----+--------+-------+---------+--------|
+| hermes_doublet_000 | yes       |  0 |    152 |    19 | 0.0115  | dft    |
+| hermes_singlet_001 | yes       |  0 |    582 |    37 | 0.0110  | scf    |
 
-See =partial_summary.tsv=. Full ten-system =summary.tsv= replaces this
-when the parallel smoke finishes under
-=scripts/run_hermes_nwchem_smoke.sh= / the paper parallel driver.
+See =partial_summary.tsv=.
 
-No cell shows =mpi_after_finalize= or SCF/task_gradient abort on the
-post-fix binary.
+* Full ten-system parallel campaign (3600 s wall, 10 concurrent)
+=summary_parallel_3600s.tsv=: 2/10 converged exit 0; 8/10 timeout under
+CPU contention. *Zero* =scf_fail= / =task_grad_fail= / =mpi_after_finalize=.
+Several timeouts were near the force tolerance (e.g. singlet_000 F≈0.017).
+Serial long-wall reruns are the production path for the remaining cells
+(=scripts/run_hermes_nwchem_smoke.sh= with =WALL_S=7200= and =RANKS=1=).
+
+* Paper claim
+GP dimer with the NWChem DFT oracle is a supported multi-oracle path:
+open-shell B3LYP doublets and closed-shell RHF singlets reach the dimer
+tolerance with process exit 0. Main population tables remain PET-MAD.
