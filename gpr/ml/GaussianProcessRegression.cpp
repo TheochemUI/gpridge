@@ -255,26 +255,13 @@ void GaussianProcessRegression::prepareTrainingPermutation(
     const Eigen::VectorXd& x_ind)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    // Axis-parallel trainstep (1D block-row ownership): when the caller left
-    // scalapack_nprow at auto (0), pin a 1-column BLACS grid so each rank owns
-    // full observation-block rows. Square grids cut row ownership (npcol>1)
-    // and plateaus the pure-CPU HostTask trainstep near ~2x. User-set nprow
-    // is preserved. np=1 is unchanged (nprocs==1 keeps a 1x1 grid).
+    // Match the observation-tile size so the trainstep gradient can take the
+    // observation-tiled fast path (block_size == 1 + max pair index). Grid
+    // shape stays the DistributedState default (near-square): a forced 1D
+    // nprow=nprocs grid was measured to anti-scale the pure-CPU HostTask
+    // trainstep at np>=8 relative to the square grid.
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    auto& st = linalg::DistributedState::instance();
-    if (st.configured_nprow() <= 0) {
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        int nprocs = 1;
-        if (mpi_up) MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        if (nprocs > 1) {
-            const int block =
-                st.configured_block_size() > 0 ? st.configured_block_size()
-                                               : tile_size;
-            st.configure(block, nprocs);
-        }
-    }
-    st.initialize(tile_size);
+    linalg::DistributedState::instance().initialize(tile_size);
     prepareTrainingPermutationLocal(x_ind);
 #else
     prepareTrainingPermutationLocal(x_ind);

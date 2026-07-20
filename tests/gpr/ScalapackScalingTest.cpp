@@ -3450,13 +3450,10 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     EXPECT_GT(gradient.size(), 0);
     EXPECT_TRUE(gradient.allFinite());
 #ifdef GPR_LINALG_SCALAPACK
-    // Axis-parallel trainstep: default params leave scalapack_nprow at auto,
-    // so prepareTrainingPermutation pins a 1D grid (npcol==1).
-    if (nprocs > 1) {
-        EXPECT_EQ(npcol, 1) << "expected 1D BLACS grid for axis-parallel "
-                               "trainstep (nprow x 1)";
-        EXPECT_EQ(nprow, nprocs);
-    }
+    // Report-only: grid shape is informational for scaling logs. A forced
+    // 1D grid anti-scaled at np>=8; default remains near-square.
+    (void)nprow;
+    (void)npcol;
 #endif
 }
 
