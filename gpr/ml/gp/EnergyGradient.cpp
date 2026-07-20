@@ -1365,10 +1365,17 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
     }
-    const double inverse_seconds = 0.0;
+    // potri wall is measured inside cache_cholesky_inverse (called from the
+    // sexpat/const gradient paths). Capture after those run; zeroed below if
+    // the inverse path is unused.
+    double inverse_seconds = 0.0;
 #else
+    const auto inverse_start = std::chrono::steady_clock::now();
     if (!use_hssvd_gradient) invC = linalg::cholesky_inverse(L);
-    const double inverse_seconds = 0.0;
+    const double inverse_seconds =
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(inverse_start))
+            : 0.0;
 #endif
 
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
@@ -1388,24 +1395,42 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // accumulateBlockContribution estimates the trace from {w_j, z_j} instead
     // of contracting the full dense inverse, leaving the quadratic (alpha-K)
     // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
-    // across NLML evaluations. Active only when a dense inverse is available
-    // (serial / non-distributed path); the distributed path leaves invC empty
-    // and keeps the exact trace. This stage forms w_j = invC*z_j to validate
-    // the estimator against the exact trace; the matrix-free w_j (solve via
-    // the Cholesky factor, no O(N^3) inverse) is the follow-up speed step.
+    // across NLML evaluations.
+    //
+    // Two formation paths for W = K^{-1} Z:
+    //   1. Dense invC * Z when a serial inverse is already in hand.
+    //   2. Matrix-free multi-RHS TRSM via the cached Cholesky factor
+    //      (L^{-T} L^{-1} Z). Avoids the O(N^3) potri that dominates the
+    //      exact distributed trainstep (measured ~62% of N=400 np=1 wall).
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
-        if (!use_hssvd_gradient && hutch_m > 0 && invC.size() > 0) {
-            const Eigen::Index N = invC.rows();
+        if (!use_hssvd_gradient && hutch_m > 0) {
+            const Eigen::Index N = static_cast<Eigen::Index>(x.rows());
             std::mt19937 rng(0x9E3779B9u);
             hutch_Z.resize(N, hutch_m);
             for (Eigen::Index a = 0; a < N; ++a)
                 for (int j = 0; j < hutch_m; ++j)
                     hutch_Z(a, j) = (rng() & 1u) ? 1.0 : -1.0;
-            hutch_W.noalias() = invC * hutch_Z;
-            hutch_trace_W_ = &hutch_W;
-            hutch_trace_Z_ = &hutch_Z;
+            if (invC.size() > 0 && invC.rows() == N) {
+                hutch_W.noalias() = invC * hutch_Z;
+            } else {
+#ifdef GPR_LINALG_SCALAPACK
+                // W = L^{-T} (L^{-1} Z) using the active distributed factor.
+                EigenMatrix Y = linalg::forward_solve_mat(L, hutch_Z);
+                hutch_W = linalg::back_solve_mat(L, Y);
+#else
+                // Serial: two triangular multi-RHS solves on the dense factor.
+                hutch_W = hutch_Z;
+                L.triangularView<Eigen::Lower>().solveInPlace(hutch_W);
+                L.triangularView<Eigen::Lower>().transpose().solveInPlace(
+                    hutch_W);
+#endif
+            }
+            if (hutch_W.rows() == N && hutch_W.cols() == hutch_m) {
+                hutch_trace_W_ = &hutch_W;
+                hutch_trace_Z_ = &hutch_Z;
+            }
         }
     }
 
@@ -1428,6 +1453,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))
             : 0.0;
+#ifdef GPR_LINALG_SCALAPACK
+    // Most recent potri in cache_cholesky_inverse (const or sexpat path).
+    inverse_seconds =
+        profile_gradient_split
+            ? reduce_max_seconds(st.last_cache_inv_seconds())
+            : 0.0;
+#endif
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
