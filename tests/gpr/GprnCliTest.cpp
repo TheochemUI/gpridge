@@ -225,17 +225,20 @@ TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
 
     EXPECT_EQ(std::string(restored.getTheory().cStr()), "dft");
     EXPECT_EQ(std::string(restored.getBasis().cStr()), "def2-tzvp");
+    EXPECT_EQ(std::string(restored.getScfType().cStr()),
+              "hyb_gga_xc_wb97x_v");
     EXPECT_EQ(restored.getCharge(), -1);
     EXPECT_EQ(restored.getMultiplicity(), 2);
 
-    const auto stanzas = restored.getInputStanzas();
-    ASSERT_EQ(stanzas.size(), 1u);
-    EXPECT_EQ(stanzas[0].getKind(), ::NWChemInputStanza::Kind::DFT);
-
-    const auto dft = stanzas[0].getDft();
-    EXPECT_EQ(std::string(dft.getXc().cStr()), "hyb_gga_xc_wb97x_v");
-    EXPECT_DOUBLE_EQ(dft.getEnergyConv(), 1e-6);
-    EXPECT_EQ(dft.getDirectives().size(), 0u);
+    // DFT recipe is a raw inputBlocks stanza so XC + iterations + odft
+    // reach libnwchemc (typed inputStanzas alone were not enough).
+    const auto blocks = restored.getInputBlocks();
+    ASSERT_EQ(blocks.size(), 1u);
+    const std::string block(blocks[0].cStr());
+    EXPECT_NE(block.find("xc hyb_gga_xc_wb97x_v"), std::string::npos);
+    EXPECT_NE(block.find("iterations 200"), std::string::npos);
+    EXPECT_NE(block.find("odft"), std::string::npos);
+    EXPECT_NE(block.find("convergence energy"), std::string::npos);
 }
 #endif
 

@@ -135,6 +135,19 @@ Every flag, its default, and its type are listed in
 flags and a `params.capnp` config file (`--config`) is in
 [docs/configuration.md](docs/configuration.md).
 
+Optional NWChem oracle (libnwchemc via rgpot NWChemPot), shared by `gprd`
+and `gprn`:
+
+    meson setup builddir -Duse_rgpot_nwchem=true -Duse_capnp=true -Duse_readcon=true
+    export NWCHEMC_LIBRARY=/path/to/libnwchemc.so   # or RGPOT_NWCHEMC_ENGINE
+    ./builddir/gprd --pos pos.con --orient dir.dat --config params.bin \
+      --potential nwchem --nwchem-basis sto-3g --nwchem-theory dft \
+      --nwchem-dft-xc b3lyp --nwchem-multiplicity 2
+
+DFT open-shell runs need `--nwchem-multiplicity` (not `scf-type uhf`); dual-RRR
+is disabled automatically for this potential. See `docs/cli_reference.md` and
+`bench/elja/examples/hermes_nwchem/`.
+
 
 <a id="sec:standalone-gp"></a>
 

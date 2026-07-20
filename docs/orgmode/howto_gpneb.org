@@ -257,7 +257,9 @@ that need them:
 
 Build =gprn= with =readcon-core= input support. The =build-gprn-external=
 task also enables the explicit rgpot provider options =use_rgpot_xtb= and
-=use_rgpot_metatomic=:
+=use_rgpot_metatomic=. Optional NWChemPot: set =GPR_GPRN_ENABLE_NWCHEM=1=
+(or reconfigure with =-Duse_rgpot_nwchem=true=) and point
+=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at =libnwchemc.so= at runtime:
 
 The environment name is historical: use it for dependencies, then select
 =linalg_backend= explicitly. The paper benchmark build uses =slate=; ScaLAPACK
@@ -297,12 +299,21 @@ bld-gprn/gprn --reactant reactant.con --product product.con \
     --nimages 7 --potential metatomic \
     --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
     --nebmode oie
+
+# NWChem (libnwchemc): needs -Duse_rgpot_nwchem=true and NWCHEMC_LIBRARY
+export NWCHEMC_LIBRARY=/path/to/libnwchemc.so
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential nwchem \
+    --nwchem-basis sto-3g --nwchem-theory dft --nwchem-dft-xc b3lyp \
+    --nwchem-multiplicity 1 --nebmode oie
 #+END_SRC
 
 Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
-=gfnff=, and =metatomic=. =metatomic= requires =--model=; =xtb=,
-=gfn2=, and =gfnff= require the =scalapack= pixi environment or an
-equivalent build environment with the rgpot xTB backend available.
+=gfnff=, =metatomic=, and =nwchem= (build-dependent). =metatomic=
+requires =--model=; =xtb=, =gfn2=, and =gfnff= require the
+=scalapack= pixi environment or an equivalent build with the rgpot xTB
+backend; =nwchem= requires =-Duse_rgpot_nwchem=true= and
+=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at runtime.
 
 For setup checks:
 
