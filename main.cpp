@@ -1120,23 +1120,65 @@ int main(int argc, char** argv)
             std::cerr << "Error: --potential nwchem requires -Duse_capnp=true\n";
             return 1;
 #else
+            // libnwchemc DFT path: scfType is XC when not rhf/uhf/rohf
+            // (see nwchemc_apply_method_state). Open shell is mult, not uhf.
+            std::string theory = cli.nwchem_theory;
+            std::string scf_type = cli.nwchem_scf_type;
+            std::string xc = cli.nwchem_dft_xc;
+            const bool dft_theory =
+                (theory == "dft" || theory == "sodft" || theory == "b3lyp" ||
+                 theory == "blyp" || theory == "pbe0" || theory == "pbe");
+            if (dft_theory && !xc.empty()) {
+                if (scf_type == "rhf" || scf_type == "uhf" ||
+                    scf_type == "rohf" || scf_type.empty()) {
+                    scf_type = xc;
+                }
+            } else if (dft_theory && xc.empty() && scf_type != "rhf" &&
+                       scf_type != "uhf" && scf_type != "rohf" &&
+                       !scf_type.empty()) {
+                xc = scf_type;
+            } else if (!dft_theory && theory == "scf" && !xc.empty()) {
+                // Caller asked for DFT XC with theory still "scf": promote.
+                theory = "dft";
+                if (scf_type == "rhf" || scf_type == "uhf" ||
+                    scf_type == "rohf" || scf_type.empty()) {
+                    scf_type = xc;
+                }
+            }
+
             ::capnp::MallocMessageBuilder msg;
             auto params = msg.initRoot<::NWChemParams>();
             params.setBasis(cli.nwchem_basis);
-            params.setTheory(cli.nwchem_theory);
-            params.setScfType(cli.nwchem_scf_type);
+            params.setTheory(theory);
+            params.setScfType(scf_type);
             params.setCharge(cli.nwchem_charge);
             params.setMultiplicity(cli.nwchem_multiplicity);
-            // DFT XC only when requested; schema has no separate energy-conv
-            // field on NWChemDftStanza (use NWChem defaults for convergence).
-            if (!cli.nwchem_dft_xc.empty()) {
-                auto stanzas = params.initInputStanzas(1);
-                auto stanza = stanzas[0];
-                stanza.setKind(::NWChemInputStanza::Kind::DFT);
-                auto dft = stanza.initDft();
-                dft.setXc(cli.nwchem_dft_xc);
+
+            // Raw DFT block: guarantee XC + higher maxiter (default 50
+            // non-converges open-shell sto-3g on larger Hermes doublets).
+            if (theory == "dft" || theory == "sodft" || !xc.empty()) {
+                std::string block = "dft\n";
+                const std::string& xc_out =
+                    !xc.empty() ? xc
+                                : ((scf_type != "rhf" && scf_type != "uhf" &&
+                                    scf_type != "rohf")
+                                       ? scf_type
+                                       : std::string("b3lyp"));
+                block += "  xc " + xc_out + "\n";
+                block += "  iterations 200\n";
+                if (cli.nwchem_multiplicity > 1) {
+                    block += "  odft\n";
+                }
+                if (cli.nwchem_dft_energy_convergence > 0.0) {
+                    block += "  convergence energy " +
+                             std::to_string(cli.nwchem_dft_energy_convergence) +
+                             "\n";
+                }
+                block += "end\n";
+                auto blocks = params.initInputBlocks(1);
+                blocks.set(0, block);
             }
-            (void)cli.nwchem_dft_energy_convergence;
+
             rgpot::NWChemPot nwp(params.asReader());
             if (!nwp.available()) {
                 std::cerr
@@ -1145,7 +1187,13 @@ int main(int argc, char** argv)
                 return 1;
             }
             auto potential = pot::PotentialWrapper::from_rgpot(nwp);
-            atomic_dimer.execute(potential);
+            try {
+                atomic_dimer.execute(potential);
+            } catch (const std::exception& ex) {
+                std::cerr << "Error: NWChem potential evaluation failed: "
+                          << ex.what() << '\n';
+                return 2;
+            }
 #endif
 #endif
         } else {
@@ -1163,8 +1211,17 @@ int main(int argc, char** argv)
         applyDimerCliOptions(cli, atomic_dimer);
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
-        atomic_dimer.execute(potential);
+        try {
+            atomic_dimer.execute(potential);
+        } catch (const std::exception& ex) {
+            std::cerr << "Error: potential evaluation failed: " << ex.what()
+                      << '\n';
+            return 2;
+        }
     }
+
+    // Other potential branches already returned or executed; wrap remaining
+    // exit path only. (NWChem execute is try/catch above.)
 
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
     if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
