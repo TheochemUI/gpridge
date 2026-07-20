@@ -120,8 +120,20 @@ slate::Target preferred_target()
 
 slate::Options host_task_options()
 {
+    slate::Target target = preferred_target();
+    // nsys (N=400, np=1, GPR_SLATE_TARGET=devices): Devices spent ~65% of
+    // CUDA mem time on H2D and issued ~10k cudaMemcpy2DAsync tile copies
+    // for a single-rank matrix that already lives in host memory. HostTask
+    // wins by a wide margin on that shape (baseline Devices ~11 s vs
+    // HostTask ~6-7 s). Keep Devices for multi-rank offload experiments.
+    if (target == slate::Target::Devices) {
+        auto& st = DistributedState::instance();
+        if (st.nprocs() <= 1) {
+            target = slate::Target::HostTask;
+        }
+    }
     return {
-        {slate::Option::Target, preferred_target()},
+        {slate::Option::Target, target},
     };
 }
 
