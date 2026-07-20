@@ -492,53 +492,58 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem")
+            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem (build-dependent)")
             .handler([&](std::string_view value) { args.potential = value; }));
     parser.add(
         Option("--device")
             .argName("DEV")
-            .help("device cpu|cuda")
+            .help("metatomic device: cpu|cuda")
             .handler([&](std::string_view value) { args.device = value; }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
-                   .help("NWChem basis set (default sto-3g)")
+                   .help("NWChem Gaussian basis (default sto-3g)")
                    .handler([&](std::string_view value) {
                        args.nwchem_basis = value;
                    }));
-    parser.add(Option("--nwchem-theory")
-                   .argName("NAME")
-                   .help("NWChem theory level (default scf)")
-                   .handler([&](std::string_view value) {
-                       args.nwchem_theory = value;
-                   }));
+    parser.add(
+        Option("--nwchem-theory")
+            .argName("NAME")
+            .help("NWChem theory: scf|dft|b3lyp|blyp|... (default scf)")
+            .handler([&](std::string_view value) {
+                args.nwchem_theory = value;
+            }));
     parser.add(Option("--nwchem-scf-type")
                    .argName("NAME")
-                   .help("NWChem SCF type (default rhf)")
+                   .help("HF: rhf|uhf|rohf; DFT: XC name e.g. b3lyp "
+                         "(not uhf). Default rhf")
                    .handler([&](std::string_view value) {
                        args.nwchem_scf_type = value;
                    }));
     parser.add(Option("--nwchem-dft-xc")
                    .argName("NAME")
-                   .help("NWChem DFT exchange-correlation functional")
+                   .help("DFT XC (e.g. b3lyp); promoted into scf-type when "
+                         "scf-type is still rhf|uhf|rohf")
                    .handler([&](std::string_view value) {
                        args.nwchem_dft_xc = value;
                    }));
     parser.add(Option("--nwchem-dft-energy-convergence")
                    .argName("TOL")
-                   .help("NWChem DFT energy convergence (0 = NWChem default)")
+                   .help("optional DFT energy convergence in Hartree "
+                         "(0 = NWChem default)")
                    .handler([&](std::string_view value) {
                        args.nwchem_dft_energy_convergence =
                            parseCliDouble(value);
                    }));
     parser.add(Option("--nwchem-charge")
                    .argName("N")
-                   .help("NWChem total charge (default 0)")
+                   .help("total charge (default 0)")
                    .handler([&](std::string_view value) {
                        args.nwchem_charge = parseCliInt(value);
                    }));
     parser.add(Option("--nwchem-multiplicity")
                    .argName("N")
-                   .help("NWChem spin multiplicity (default 1)")
+                   .help("spin multiplicity 2S+1 (default 1; use 2 for "
+                         "doublets). Open shell is mult, not scf-type uhf")
                    .handler([&](std::string_view value) {
                        args.nwchem_multiplicity = parseCliInt(value);
                    }));
@@ -1006,6 +1011,87 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 }
 
 // ---------------------------------------------------------------------------
+// NWChem recipe helpers (tested via GprdCliTest)
+// ---------------------------------------------------------------------------
+
+// libnwchemc maps scfType to dft:xc when theory is DFT and scfType is not
+// rhf/uhf/rohf. Open shell is multiplicity, not uhf.
+struct NwchemNormalizedRecipe {
+    std::string theory;
+    std::string scf_type;
+    std::string xc;
+    std::string dft_input_block;  // empty when not DFT
+};
+
+bool isNwchemDftTheory(const std::string& theory)
+{
+    return theory == "dft" || theory == "sodft" || theory == "b3lyp" ||
+           theory == "blyp" || theory == "pbe0" || theory == "pbe" ||
+           theory == "hf" || theory == "svwn";
+}
+
+bool isNwchemHfScfType(const std::string& scf_type)
+{
+    return scf_type == "rhf" || scf_type == "uhf" || scf_type == "rohf" ||
+           scf_type.empty();
+}
+
+NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
+{
+    NwchemNormalizedRecipe out;
+    out.theory = cli.nwchem_theory;
+    out.scf_type = cli.nwchem_scf_type;
+    out.xc = cli.nwchem_dft_xc;
+
+    if (isNwchemDftTheory(out.theory) && !out.xc.empty()) {
+        if (isNwchemHfScfType(out.scf_type)) out.scf_type = out.xc;
+    } else if (isNwchemDftTheory(out.theory) && out.xc.empty() &&
+               !isNwchemHfScfType(out.scf_type)) {
+        out.xc = out.scf_type;
+    } else if (!isNwchemDftTheory(out.theory) && out.theory == "scf" &&
+               !out.xc.empty()) {
+        out.theory = "dft";
+        if (isNwchemHfScfType(out.scf_type)) out.scf_type = out.xc;
+    }
+
+    if (out.theory == "dft" || out.theory == "sodft" || !out.xc.empty()) {
+        const std::string xc_out =
+            !out.xc.empty()
+                ? out.xc
+                : (!isNwchemHfScfType(out.scf_type) ? out.scf_type
+                                                    : std::string("b3lyp"));
+        std::string block = "dft\n  xc " + xc_out + "\n  iterations 200\n";
+        if (cli.nwchem_multiplicity > 1) block += "  odft\n";
+        if (cli.nwchem_dft_energy_convergence > 0.0) {
+            block += "  convergence energy " +
+                     std::to_string(cli.nwchem_dft_energy_convergence) + "\n";
+        }
+        block += "end\n";
+        out.dft_input_block = std::move(block);
+        if (out.xc.empty()) out.xc = xc_out;
+    }
+    return out;
+}
+
+// libnwchemc ships LAPACK symbols that clash with the dual-RRR eigensolve.
+void applyNwchemSafeGpDefaults(CliArgs& cli)
+{
+    if (cli.potential != "nwchem") return;
+    cli.hssvd_dual_lapack_rrr = false;
+}
+
+void finalizeMpiIfNeeded()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    int finalized = 0;
+    MPI_Finalized(&finalized);
+    if (finalized == 0) {
+        MPI_Finalize();
+    }
+#endif
+}
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 
@@ -1026,6 +1112,7 @@ int main(int argc, char** argv)
 #endif
 
     auto cli = parseCli(argc, argv);
+    applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
 
     if (!cli.pos_file.empty()) {
@@ -1118,65 +1205,20 @@ int main(int argc, char** argv)
         } else if (cli.potential == "nwchem") {
 #ifndef USE_CAPNP
             std::cerr << "Error: --potential nwchem requires -Duse_capnp=true\n";
+            finalizeMpiIfNeeded();
             return 1;
 #else
-            // libnwchemc DFT path: scfType is XC when not rhf/uhf/rohf
-            // (see nwchemc_apply_method_state). Open shell is mult, not uhf.
-            std::string theory = cli.nwchem_theory;
-            std::string scf_type = cli.nwchem_scf_type;
-            std::string xc = cli.nwchem_dft_xc;
-            const bool dft_theory =
-                (theory == "dft" || theory == "sodft" || theory == "b3lyp" ||
-                 theory == "blyp" || theory == "pbe0" || theory == "pbe");
-            if (dft_theory && !xc.empty()) {
-                if (scf_type == "rhf" || scf_type == "uhf" ||
-                    scf_type == "rohf" || scf_type.empty()) {
-                    scf_type = xc;
-                }
-            } else if (dft_theory && xc.empty() && scf_type != "rhf" &&
-                       scf_type != "uhf" && scf_type != "rohf" &&
-                       !scf_type.empty()) {
-                xc = scf_type;
-            } else if (!dft_theory && theory == "scf" && !xc.empty()) {
-                // Caller asked for DFT XC with theory still "scf": promote.
-                theory = "dft";
-                if (scf_type == "rhf" || scf_type == "uhf" ||
-                    scf_type == "rohf" || scf_type.empty()) {
-                    scf_type = xc;
-                }
-            }
-
+            const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
             ::capnp::MallocMessageBuilder msg;
             auto params = msg.initRoot<::NWChemParams>();
             params.setBasis(cli.nwchem_basis);
-            params.setTheory(theory);
-            params.setScfType(scf_type);
+            params.setTheory(recipe.theory);
+            params.setScfType(recipe.scf_type);
             params.setCharge(cli.nwchem_charge);
             params.setMultiplicity(cli.nwchem_multiplicity);
-
-            // Raw DFT block: guarantee XC + higher maxiter (default 50
-            // non-converges open-shell sto-3g on larger Hermes doublets).
-            if (theory == "dft" || theory == "sodft" || !xc.empty()) {
-                std::string block = "dft\n";
-                const std::string& xc_out =
-                    !xc.empty() ? xc
-                                : ((scf_type != "rhf" && scf_type != "uhf" &&
-                                    scf_type != "rohf")
-                                       ? scf_type
-                                       : std::string("b3lyp"));
-                block += "  xc " + xc_out + "\n";
-                block += "  iterations 200\n";
-                if (cli.nwchem_multiplicity > 1) {
-                    block += "  odft\n";
-                }
-                if (cli.nwchem_dft_energy_convergence > 0.0) {
-                    block += "  convergence energy " +
-                             std::to_string(cli.nwchem_dft_energy_convergence) +
-                             "\n";
-                }
-                block += "end\n";
+            if (!recipe.dft_input_block.empty()) {
                 auto blocks = params.initInputBlocks(1);
-                blocks.set(0, block);
+                blocks.set(0, recipe.dft_input_block);
             }
 
             rgpot::NWChemPot nwp(params.asReader());
@@ -1184,6 +1226,7 @@ int main(int argc, char** argv)
                 std::cerr
                     << "Error: NWChemPot unavailable; set NWCHEMC_LIBRARY "
                        "(or RGPOT_NWCHEMC_ENGINE) to libnwchemc.so\n";
+                finalizeMpiIfNeeded();
                 return 1;
             }
             auto potential = pot::PotentialWrapper::from_rgpot(nwp);
@@ -1192,12 +1235,14 @@ int main(int argc, char** argv)
             } catch (const std::exception& ex) {
                 std::cerr << "Error: NWChem potential evaluation failed: "
                           << ex.what() << '\n';
+                finalizeMpiIfNeeded();
                 return 2;
             }
 #endif
 #endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
+            finalizeMpiIfNeeded();
             return 1;
         }
 #else
@@ -1216,12 +1261,10 @@ int main(int argc, char** argv)
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
+            finalizeMpiIfNeeded();
             return 2;
         }
     }
-
-    // Other potential branches already returned or executed; wrap remaining
-    // exit path only. (NWChem execute is try/catch above.)
 
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
     if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
@@ -1231,9 +1274,6 @@ int main(int argc, char** argv)
                   << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
-#ifdef GPR_LINALG_SCALAPACK
-    MPI_Finalize();
-#endif
-
+    finalizeMpiIfNeeded();
     return exit_code;
 }

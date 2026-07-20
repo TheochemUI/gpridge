@@ -493,23 +493,51 @@ NwchemPotentialConfig makeNwchemPotentialConfig(const CliArgs& cli)
 }
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
+// Mirrors gprd: libnwchemc treats scfType as XC for DFT when it is not
+// rhf/uhf/rohf; open shell is multiplicity. Prefer a raw dft inputBlocks
+// stanza so XC + iterations 200 + odft actually reach the engine.
 void populateNwchemParams(::NWChemParams::Builder params,
                           const NwchemPotentialConfig& config)
 {
+    std::string theory = config.theory;
+    std::string scf_type = config.scf_type;
+    std::string xc = config.dft_xc;
+    const auto is_dft = [](const std::string& t) {
+        return t == "dft" || t == "sodft" || t == "b3lyp" || t == "blyp" ||
+               t == "pbe0" || t == "pbe" || t == "hf" || t == "svwn";
+    };
+    const auto is_hf_scf = [](const std::string& s) {
+        return s == "rhf" || s == "uhf" || s == "rohf" || s.empty();
+    };
+    if (is_dft(theory) && !xc.empty() && is_hf_scf(scf_type)) {
+        scf_type = xc;
+    } else if (is_dft(theory) && xc.empty() && !is_hf_scf(scf_type)) {
+        xc = scf_type;
+    } else if (!is_dft(theory) && theory == "scf" && !xc.empty()) {
+        theory = "dft";
+        if (is_hf_scf(scf_type)) scf_type = xc;
+    }
+
     params.setBasis(config.basis);
-    params.setTheory(config.theory);
-    params.setScfType(config.scf_type);
+    params.setTheory(theory);
+    params.setScfType(scf_type);
     params.setCharge(config.charge);
     params.setMultiplicity(config.multiplicity);
-    if (config.dft_xc.empty() && config.dft_energy_convergence <= 0.0) return;
 
-    auto stanzas = params.initInputStanzas(1);
-    auto stanza = stanzas[0];
-    stanza.setKind(::NWChemInputStanza::Kind::DFT);
-    auto dft = stanza.initDft();
-    if (!config.dft_xc.empty()) dft.setXc(config.dft_xc);
-    if (config.dft_energy_convergence > 0.0) {
-        dft.setEnergyConv(config.dft_energy_convergence);
+    if (theory == "dft" || theory == "sodft" || !xc.empty()) {
+        const std::string xc_out =
+            !xc.empty() ? xc
+                        : (!is_hf_scf(scf_type) ? scf_type
+                                                : std::string("b3lyp"));
+        std::string block = "dft\n  xc " + xc_out + "\n  iterations 200\n";
+        if (config.multiplicity > 1) block += "  odft\n";
+        if (config.dft_energy_convergence > 0.0) {
+            block += "  convergence energy " +
+                     std::to_string(config.dft_energy_convergence) + "\n";
+        }
+        block += "end\n";
+        auto blocks = params.initInputBlocks(1);
+        blocks.set(0, block);
     }
 }
 #endif
@@ -873,20 +901,25 @@ constexpr FlagDoc kFlagDocs[] = {
      "Independent-restart wall-clock budget; 0 disables restarts. "
      "Default 0."},
     {"Oracle / potential", "--nwchem-basis <name>",
-     "NWChem basis set. Default sto-3g."},
+     "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
+     "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
     {"Oracle / potential", "--nwchem-theory <name>",
-     "NWChem theory level. Default scf."},
+     "NWChem theory: scf|dft|b3lyp|blyp|pbe0|pbe|... Default scf. DFT "
+     "paths emit a dft input block with iterations 200."},
     {"Oracle / potential", "--nwchem-scf-type <name>",
-     "NWChem SCF type. Default rhf."},
+     "HF: rhf|uhf|rohf. DFT: pass the XC name here (e.g. b3lyp), not uhf; "
+     "open shell is --nwchem-multiplicity. Default rhf."},
     {"Oracle / potential", "--nwchem-dft-xc <name>",
-     "NWChem DFT exchange-correlation functional."},
+     "DFT XC (e.g. b3lyp). Promoted into scf-type when scf-type is still "
+     "rhf|uhf|rohf; with theory scf, theory is promoted to dft."},
     {"Oracle / potential", "--nwchem-dft-energy-convergence <tol>",
-     "NWChem DFT energy convergence; 0 uses the NWChem default. Default "
-     "0."},
+     "Optional DFT energy convergence in Hartree; 0 keeps the NWChem "
+     "default. Default 0."},
     {"Oracle / potential", "--nwchem-charge N",
-     "NWChem total charge. Default 0."},
+     "Total molecular charge. Default 0."},
     {"Oracle / potential", "--nwchem-multiplicity N",
-     "NWChem spin multiplicity. Default 1."},
+     "Spin multiplicity 2S+1 (default 1; use 2 for doublets). Open shell "
+     "is mult, not scf-type uhf; mult>1 adds odft to the dft block."},
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
@@ -1230,10 +1263,12 @@ CliArgs parseCli(int argc, char** argv)
                "[--scalefree-trust true|false] [--scalefree-tau <double>] "
                "[--ls-prior true|false] [--principled-nugget true|false] "
                "[--kappa-max <double>] "
-               "[--nwchem-basis <basis>] [--nwchem-theory <theory>] "
-               "[--nwchem-scf-type <rhf|uhf|xc>] [--nwchem-dft-xc <xc>] "
+               "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
+               "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
+               "[--nwchem-dft-xc <xc>] "
                "[--nwchem-dft-energy-convergence <hartree>] "
-               "[--nwchem-charge <integer>] [--nwchem-multiplicity <2S+1>] "
+               "[--nwchem-charge <integer>] "
+               "[--nwchem-multiplicity <2S+1>] "
                "[--config params.bin]\n";
         std::exit(1);
     }
@@ -2017,11 +2052,20 @@ int main(int argc, char** argv)
 #endif
 
     auto cli = parseCli(argc, argv);
+    // libnwchemc ships LAPACK symbols that clash with the dual-RRR
+    // eigensolve; force the Eigen dual path when the oracle is NWChem.
+    if (cli.potential == "nwchem") {
+        cli.hssvd_dual_lapack_rrr = false;
+    }
 
     if (cli.dump_cli_args) {
         dumpCliArgs(cli);
 #ifdef GPR_LINALG_SCALAPACK
-        MPI_Finalize();
+        {
+            int finalized = 0;
+            MPI_Finalized(&finalized);
+            if (finalized == 0) MPI_Finalize();
+        }
 #endif
         return 0;
     }
@@ -2855,7 +2899,13 @@ int main(int argc, char** argv)
     (void)oracle_calls;
 
 #ifdef GPR_LINALG_SCALAPACK
-    MPI_Finalize();
+    {
+        // NWChem (libnwchemc) may already have finalized MPI; re-calling
+        // MPI_Finalize yields OpenMPI rc=14 after a successful search.
+        int finalized = 0;
+        MPI_Finalized(&finalized);
+        if (finalized == 0) MPI_Finalize();
+    }
 #endif
     const int exit_code = overall_converged ? 0 : 2;
     // All results are computed, written, and the HDF5 file is closed (the

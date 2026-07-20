@@ -204,7 +204,7 @@ surrogate is built, trained, and trusted.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `GPRN_HAS_RGPOT_NWCHEM`). Unavailable or unknown names exit with an error. |
+| `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
 | `--model <path.pt>` | path | none | Model checkpoint path; required when `--potential metatomic`. |
 | `--device <dev>` | string | `cpu` | Metatomic execution device, `cpu` or `cuda`. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
@@ -213,13 +213,15 @@ surrogate is built, trained, and trusted.
 | `--metatomic-so3-policy <policy>` | enum | `adaptive` | One of `raw`, `adaptive`, `always`. Invalid values exit with an error. |
 | `--metatomic-uncertainty <eV>` | double | 1.0 | Per-atom energy-uncertainty threshold requested from the model's own uncertainty head, when available; the reported mean feeds the oracle noise RMS used for model-noise-floor certification. |
 | `--max-wall-seconds S` | double | 0.0 | Independent-restart wall-clock budget; 0 disables restarts (single attempt). An unconverged run that ends with budget remaining restarts the whole search (fresh session, fresh GP, shifted acquisition seeds). |
-| `--nwchem-basis <name>` | string | `sto-3g` | NWChem basis set. |
-| `--nwchem-theory <name>` | string | `scf` | NWChem theory level. |
-| `--nwchem-scf-type <name>` | string | `rhf` | NWChem SCF type. |
-| `--nwchem-dft-xc <name>` | string | none | NWChem DFT exchange-correlation functional. |
-| `--nwchem-dft-energy-convergence <tol>` | double | 0.0 | NWChem DFT energy convergence; 0 uses the NWChem default. |
-| `--nwchem-charge N` | int | 0 | NWChem total charge. |
-| `--nwchem-multiplicity N` | int | 1 | NWChem spin multiplicity. |
+| `--nwchem-basis <name>` | string | `sto-3g` | NWChem Gaussian basis set. |
+| `--nwchem-theory <name>` | string | `scf` | Theory: `scf`, `dft`, or an XC alias (`b3lyp`, `blyp`, `pbe0`, `pbe`, ...). DFT paths emit a raw `dft` input block with `iterations 200`. |
+| `--nwchem-scf-type <name>` | string | `rhf` | For HF: `rhf`/`uhf`/`rohf`. For DFT: put the XC name here (e.g. `b3lyp`), **not** `uhf`; open shell is `--nwchem-multiplicity`. When theory is DFT and this is still an HF token while `--nwchem-dft-xc` is set, XC is promoted into scf-type. |
+| `--nwchem-dft-xc <name>` | string | none | DFT XC functional (e.g. `b3lyp`). Promoted into scf-type when scf-type is still `rhf`/`uhf`/`rohf`; with theory still `scf`, theory is promoted to `dft`. |
+| `--nwchem-dft-energy-convergence <tol>` | double | 0.0 | Optional DFT energy convergence in Hartree; 0 keeps the NWChem default. |
+| `--nwchem-charge N` | int | 0 | Total molecular charge. |
+| `--nwchem-multiplicity N` | int | 1 | Spin multiplicity `2S+1` (use `2` for doublets). Open shell is multiplicity, not scf-type `uhf`; `mult>1` adds `odft` to the DFT block. |
+
+**NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path. Oracle failures throw into the CLI and exit with code 2 (not SIGABRT). After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
 
 ## Output / report
 

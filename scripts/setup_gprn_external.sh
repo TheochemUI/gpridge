@@ -23,18 +23,24 @@ fi
 
 enable_xtb=0
 enable_metatomic=0
+# NWChemPot is optional: needs libnwchemc at runtime (NWCHEMC_LIBRARY).
+# Opt in with GPR_GPRN_ENABLE_NWCHEM=1; meson -Duse_rgpot_nwchem=true.
+enable_nwchem=0
 case "$mode" in
     setup|build)
         enable_xtb="${GPR_GPRN_ENABLE_XTB:-1}"
         enable_metatomic="${GPR_GPRN_ENABLE_METATOMIC:-1}"
+        enable_nwchem="${GPR_GPRN_ENABLE_NWCHEM:-0}"
         ;;
     smoke-lj)
         enable_xtb="${GPR_GPRN_ENABLE_XTB:-0}"
         enable_metatomic="${GPR_GPRN_ENABLE_METATOMIC:-0}"
+        enable_nwchem="${GPR_GPRN_ENABLE_NWCHEM:-0}"
         ;;
     smoke-xtb)
         enable_xtb="${GPR_GPRN_ENABLE_XTB:-1}"
         enable_metatomic="${GPR_GPRN_ENABLE_METATOMIC:-0}"
+        enable_nwchem="${GPR_GPRN_ENABLE_NWCHEM:-0}"
         ;;
     *)
         echo "usage: $0 [setup|build|smoke-lj|smoke-xtb]" >&2
@@ -92,6 +98,7 @@ meson setup "$build_dir" "${setup_args[@]}" \
     -Duse_readcon=true \
     -Duse_rgpot_xtb="$(meson_bool "$enable_xtb")" \
     -Duse_rgpot_metatomic="$(meson_bool "$enable_metatomic")" \
+    -Duse_rgpot_nwchem="$(meson_bool "$enable_nwchem")" \
     -Duse_capnp=true \
     -Dwith_tests=true \
     -Duse_hdf5=true \

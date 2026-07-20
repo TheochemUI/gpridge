@@ -53,22 +53,48 @@ def _parity_flags(wc):
     return " ".join(parts)
 
 
+def _nwchem_args(s):
+    """Optional NWChem DFT/HF flags from the system dict (no model path)."""
+    parts = []
+    mapping = [
+        ("nwchem_basis", "--nwchem-basis"),
+        ("nwchem_theory", "--nwchem-theory"),
+        ("nwchem_scf_type", "--nwchem-scf-type"),
+        ("nwchem_dft_xc", "--nwchem-dft-xc"),
+        ("nwchem_dft_energy_convergence", "--nwchem-dft-energy-convergence"),
+        ("nwchem_charge", "--nwchem-charge"),
+        ("nwchem_multiplicity", "--nwchem-multiplicity"),
+    ]
+    for key, flag in mapping:
+        if key not in s or s[key] is None or s[key] == "":
+            continue
+        parts.extend([flag, str(s[key])])
+    return parts
+
+
 def _sys_args(wc):
     """Build the binary-specific CLI args for `system`. The kind field
     (dimer | neb) dispatches between gprd and gprn shapes."""
     s = config["systems"][wc.system]
     repo = _repo_root()
     kind = s.get("kind", "dimer")
+    potential = s.get("potential", "metatomic")
     if kind == "dimer":
         parts = [
             "--pos",       f"{repo}/{s['pos']}",
             "--orient",    f"{repo}/{s['orient']}",
             "--config",    f"{repo}/{s['config_bin']}",
-            "--potential", s["potential"],
-            "--model",     f"{repo}/{s['model']}",
+            "--potential", potential,
         ]
+        if "model" in s and s["model"]:
+            parts.extend(["--model", f"{repo}/{s['model']}"])
+        elif potential == "metatomic":
+            raise ValueError(
+                f"system {wc.system!r}: metatomic requires model path")
         if "convergence_force_norm" in s:
-            parts.extend(["--convergence-force-norm", str(s["convergence_force_norm"])])
+            parts.extend(["--convergence-force-norm",
+                          str(s["convergence_force_norm"])])
+        parts.extend(_nwchem_args(s))
     elif kind == "neb":
         parts = [
             "--reactant",        f"{repo}/{s['reactant']}",
@@ -82,14 +108,19 @@ def _sys_args(wc):
             "--sidpp-geodesic",  str(s.get("sidpp_geodesic", False)).lower(),
             "--geometric-spring", str(s.get("geometric_spring", False)).lower(),
             "--use-mmf",         str(s.get("use_mmf", True)).lower(),
-            "--potential",       s["potential"],
-            "--model",           f"{repo}/{s['model']}",
+            "--potential",       potential,
         ]
+        if "model" in s and s["model"]:
+            parts.extend(["--model", f"{repo}/{s['model']}"])
+        elif potential == "metatomic":
+            raise ValueError(
+                f"system {wc.system!r}: metatomic requires model path")
         if "spring_constant" in s:
             parts.extend(["--spring-constant", str(s["spring_constant"])])
         if "spring_constant_min" in s:
             parts.extend(["--spring-constant-min",
                           str(s["spring_constant_min"])])
+        parts.extend(_nwchem_args(s))
     else:
         raise ValueError(f"system {wc.system!r}: unknown kind {kind!r}")
     return " ".join(parts)
