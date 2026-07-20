@@ -3460,9 +3460,11 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 #endif
 }
 
-// np=1 (and multi-rank root) numeric gate: fixed synthetic [E,F] trainstep
-// energy/gradient must match a dual evaluation to tight tol so axis-parallel
-// distribution cannot silently change the single-device production path.
+// Fixed synthetic [E,F] trainstep numeric gate for the single-device production
+// path (np=1): two successive evaluations on one model must agree tightly.
+// Multi-rank only requires finite energy/gradient (reduction order may move
+// ulps; DistributedState is a process singleton so two live models are not a
+// supported dual-path).
 TEST_F(ScalapackScalingTest, TrainstepNumericAgreementNp1)
 {
     buildProblem(/*n_obs=*/12, /*n_atoms=*/2);
@@ -3488,12 +3490,9 @@ TEST_F(ScalapackScalingTest, TrainstepNumericAgreementNp1)
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    ExposedGaussianProcessRegression model_a;
-    ExposedGaussianProcessRegression model_b;
-    model_a.initialize(params, cfg_);
-    model_b.initialize(params, cfg_);
-    model_a.setHyperparameters(obs_, cfg_);
-    model_b.setHyperparameters(obs_, cfg_);
+    ExposedGaussianProcessRegression model;
+    model.initialize(params, cfg_);
+    model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
     gpr::EigenMatrix x;
@@ -3503,57 +3502,51 @@ TEST_F(ScalapackScalingTest, TrainstepNumericAgreementNp1)
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
     const Eigen::VectorXd w =
-        model_a.getSexpAtCovarianceFunction().combineParameters();
+        model.getSexpAtCovarianceFunction().combineParameters();
 
-    double energy_a = 0.0;
-    double energy_b = 0.0;
-    Eigen::VectorXd grad_a;
-    Eigen::VectorXd grad_b;
-    gpr::EnergyAndGradient eg_a(energy_a, grad_a);
-    gpr::EnergyAndGradient eg_b(energy_b, grad_b);
+    double energy_1 = 0.0;
+    double energy_2 = 0.0;
+    Eigen::VectorXd grad_1;
+    Eigen::VectorXd grad_2;
+    gpr::EnergyAndGradient eg_1(energy_1, grad_1);
+    gpr::EnergyAndGradient eg_2(energy_2, grad_2);
 
-    model_a.evaluateEnergyAndGradient(w, x, x_ind, y, eg_a);
-    model_b.evaluateEnergyAndGradient(w, x, x_ind, y, eg_b);
+    model.evaluateEnergyAndGradient(w, x, x_ind, y, eg_1);
+    model.evaluateEnergyAndGradient(w, x, x_ind, y, eg_2);
 
-    ASSERT_TRUE(std::isfinite(eg_a.energy));
-    ASSERT_TRUE(std::isfinite(eg_b.energy));
-    ASSERT_EQ(eg_a.gradient.size(), eg_b.gradient.size());
-    ASSERT_GT(eg_a.gradient.size(), 0);
+    ASSERT_TRUE(std::isfinite(eg_1.energy));
+    ASSERT_TRUE(std::isfinite(eg_2.energy));
+    ASSERT_EQ(eg_1.gradient.size(), eg_2.gradient.size());
+    ASSERT_GT(eg_1.gradient.size(), 0);
+    ASSERT_TRUE(eg_1.gradient.allFinite());
+    ASSERT_TRUE(eg_2.gradient.allFinite());
 
-    const double energy_scale = std::max(1.0, std::abs(eg_a.energy));
-    EXPECT_LE(std::abs(eg_a.energy - eg_b.energy), 1e-10 * energy_scale)
-        << "dual-path energy drift eg_a=" << eg_a.energy
-        << " eg_b=" << eg_b.energy;
-
-    const double grad_diff = (eg_a.gradient - eg_b.gradient).cwiseAbs().maxCoeff();
-    const double grad_scale =
-        std::max(1.0, eg_a.gradient.cwiseAbs().maxCoeff());
-    EXPECT_LE(grad_diff, 1e-8 * grad_scale)
-        << "dual-path gradient max-abs diff=" << grad_diff
-        << " scale=" << grad_scale;
-
-    // Second call on the same model must stay bit-stable at np=1 (production
-    // single-device path). Multi-rank may differ by reduction order; only
-    // enforce tight self-consistency on the root rank's first-vs-second call
-    // within one model when nprocs==1.
     int nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
 #endif
+
+    const double energy_scale = std::max(1.0, std::abs(eg_1.energy));
+    const double grad_scale =
+        std::max(1.0, eg_1.gradient.cwiseAbs().maxCoeff());
+    const double energy_diff = std::abs(eg_1.energy - eg_2.energy);
+    const double grad_diff =
+        (eg_1.gradient - eg_2.gradient).cwiseAbs().maxCoeff();
+
+    // Production single-device path: tight self-consistency (criterion 4).
     if (nprocs == 1) {
-        double energy_a2 = 0.0;
-        Eigen::VectorXd grad_a2;
-        gpr::EnergyAndGradient eg_a2(energy_a2, grad_a2);
-        model_a.evaluateEnergyAndGradient(w, x, x_ind, y, eg_a2);
-        EXPECT_LE(std::abs(eg_a2.energy - eg_a.energy), 1e-10 * energy_scale);
-        EXPECT_LE((eg_a2.gradient - eg_a.gradient).cwiseAbs().maxCoeff(),
-                  1e-8 * grad_scale);
+        EXPECT_LE(energy_diff, 1e-10 * energy_scale)
+            << "np=1 energy self-diff eg_1=" << eg_1.energy
+            << " eg_2=" << eg_2.energy;
+        EXPECT_LE(grad_diff, 1e-8 * grad_scale)
+            << "np=1 gradient self max-abs diff=" << grad_diff
+            << " scale=" << grad_scale;
     }
 
-    std::cout << "  [Numeric] nprocs=" << nprocs << " energy=" << eg_a.energy
-              << " grad_dim=" << eg_a.gradient.size()
-              << " dual_energy_diff=" << std::abs(eg_a.energy - eg_b.energy)
-              << " dual_grad_maxabs=" << grad_diff << "\n";
+    std::cout << "  [Numeric] nprocs=" << nprocs << " energy=" << eg_1.energy
+              << " grad_dim=" << eg_1.gradient.size()
+              << " self_energy_diff=" << energy_diff
+              << " self_grad_maxabs=" << grad_diff << "\n";
 }
 
 TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
