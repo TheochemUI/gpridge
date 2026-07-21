@@ -23,9 +23,26 @@ WALL=${FLUX_SBATCH_TIME:-04:00:00}
 MEM=${FLUX_SBATCH_MEM:-32G}
 SNAKE_JOBS=${FLUX_SNAKE_JOBS:-4}
 
+# Workdir must not depend on $0: sbatch copies the script into the spool
+# tree, so dirname "$0" is not the repo. Prefer SLURM_SUBMIT_DIR (cwd at
+# sbatch time) or an explicit FLUX_BENCH_ROOT.
+bench_root() {
+  if [[ -n "${FLUX_BENCH_ROOT:-}" ]]; then
+    cd "$FLUX_BENCH_ROOT" && pwd
+  elif [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then
+    cd "$SLURM_SUBMIT_DIR" && pwd
+  else
+    cd "$(dirname "$0")/.." && pwd
+  fi
+}
+
 # When already inside a batch job, run directly; otherwise re-exec under sbatch.
 if [[ -z "${SLURM_JOB_ID:-}" ]]; then
-  HERE=$(cd "$(dirname "$0")/.." && pwd)
+  HERE=$(bench_root)
+  mkdir -p "${HERE}/results_flux_smoke"
+  export FLUX_BENCH_ROOT="$HERE"
+  # Absolute path to this launcher so the batch step re-execs the same file.
+  SELF=$(readlink -f "$0")
   exec sbatch \
     --job-name=baker-flux \
     --partition="$PARTITION" \
@@ -33,12 +50,14 @@ if [[ -z "${SLURM_JOB_ID:-}" ]]; then
     --cpus-per-task=1 \
     --mem="$MEM" \
     --time="$WALL" \
+    --chdir="$HERE" \
+    --export=ALL,FLUX_BENCH_ROOT="$HERE" \
     --output="${HERE}/results_flux_smoke/slurm-%j.out" \
     --error="${HERE}/results_flux_smoke/slurm-%j.err" \
-    "$0" "$CONFIG" "${EXTRA_SNAKE[@]}"
+    "$SELF" "$CONFIG" "${EXTRA_SNAKE[@]}"
 fi
 
-HERE=$(cd "$(dirname "$0")/.." && pwd)
+HERE=$(bench_root)
 cd "$HERE"
 mkdir -p results_flux_smoke
 
