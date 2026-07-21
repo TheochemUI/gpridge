@@ -1,25 +1,28 @@
 #+TITLE: Hermes NWChem smoke reference measurements
 
-Measured with ScaLAPACK-linked =gprd= (= -Duse_rgpot_nwchem=true=), after
+Measured with ScaLAPACK-linked =gprd= (=-Duse_rgpot_nwchem=true=), after
 =RTLD_LOCAL|RTLD_DEEPBIND= for =libnwchemc=. Recipe: doublets B3LYP/sto-3g
 mult=2; singlets RHF/sto-3g mult=1. MAP+SCG dimer.
 
-* Clean exit-0 gate (no SCF abort, no MPI-after-finalize)
-| system             | converged | rc | wall_s | evals | F_last  | theory |
-|--------------------+-----------+----+--------+-------+---------+--------|
-| hermes_doublet_000 | yes       |  0 |    152 |    19 | 0.0115  | dft    |
-| hermes_singlet_001 | yes       |  0 |    582 |    37 | 0.0110  | scf    |
+* Clean exit-0 (paper gate)
+| system             | theory | wall_s | evals | F_last | rc |
+|--------------------+--------+--------+-------+--------+----|
+| hermes_doublet_000 | dft    |    152 |    19 | 0.0115 |  0 |
+| hermes_singlet_001 | scf    |    582 |    37 | 0.0110 |  0 |
 
-See =partial_summary.tsv=.
+No SCF abort, no =task_gradient= fail, no MPI-after-finalize.
 
-* Full ten-system parallel campaign (3600 s wall, 10 concurrent)
-=summary_parallel_3600s.tsv=: 2/10 converged exit 0; 8/10 timeout under
-CPU contention. *Zero* =scf_fail= / =task_grad_fail= / =mpi_after_finalize=.
-Several timeouts were near the force tolerance (e.g. singlet_000 F≈0.017).
-Serial long-wall reruns are the production path for the remaining cells
-(=scripts/run_hermes_nwchem_smoke.sh= with =WALL_S=7200= and =RANKS=1=).
+* Serial long-wall near-miss
+| system             | outcome | wall_s | F_last  | notes |
+|--------------------+---------+--------+---------+-------|
+| hermes_singlet_000 | timeout |   7200 | 0.0101  | at force tol; late outers SCG-heavy (~500 training rows) |
+
+* Full ten-system parallel (3600 s, 10 concurrent)
+See =summary_parallel_3600s.tsv=: 2/10 exit 0; 8 timeouts under contention;
+*zero* engine aborts. Prefer serial =WALL_S=7200= for remaining cells
+(=scripts/run_hermes_nwchem_smoke.sh=).
 
 * Paper claim
-GP dimer with the NWChem DFT oracle is a supported multi-oracle path:
-open-shell B3LYP doublets and closed-shell RHF singlets reach the dimer
-tolerance with process exit 0. Main population tables remain PET-MAD.
+GP dimer with the NWChem DFT oracle is a supported multi-oracle path.
+Main JCIM population tables remain PET-MAD; this directory is the SI /
+methods path under =bench/elja/examples/hermes_nwchem/=.
