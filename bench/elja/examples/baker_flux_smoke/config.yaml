@@ -54,5 +54,6 @@ paths:
   pixi_env: "gpu-scalapack"
 
 resources:
-  default_runtime: 90
+  # Flux plugin: rule runtime is Jobspec duration in seconds (not minutes).
+  default_runtime: 5400
   default_mem_mb: 8000
