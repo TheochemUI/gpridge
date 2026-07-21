@@ -27,7 +27,11 @@ configs:
     flags: [--sidpp, "true"]
     notes: "CCD-INLA + half-Cauchy/Student-t priors + SIDPP initial path."
 
-ranks: [8]
+# ranks=1: multi-rank (np=8) deadlocks on terra flux-in-slurm when
+# Laplace CCD (ordered_sum_bcast/Gather) desyncs from gpNEB Allreduce
+# within the same communicator. Serial path matches production Baker
+# np1 timings and exercises the residual demotion planner.
+ranks: [1]
 trials: 1
 
 parity:
