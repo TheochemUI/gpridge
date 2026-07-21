@@ -12,15 +12,16 @@ mult=2; singlets RHF/sto-3g mult=1. MAP+SCG dimer.
 
 No SCF abort, no =task_gradient= fail, no MPI-after-finalize.
 
-* Serial long-wall near-miss (7200 s wall)
-| system             | F_last | notes |
-|--------------------+--------+-------|
-| hermes_singlet_000 | 0.0101 | at force tol; late SCG heavy |
-| hermes_singlet_003 | 0.0113 | same pattern |
+* Serial long-wall near-miss (7200 s wall, force near tol)
+| system             | F_last |
+|--------------------+--------|
+| hermes_singlet_000 | 0.0101 |
+| hermes_singlet_003 | 0.0113 |
+| hermes_singlet_004 | 0.0149 |
 
-* Full ten-system parallel (3600 s, 10 concurrent)
-See =summary_parallel_3600s.tsv=: 2/10 exit 0; 8 timeouts under contention;
-*zero* engine aborts.
+Late outers are SCG-heavy (~500 training rows). Prefer serial runs for
+remaining doublets; =hermes_doublet_001= previously finished exit-0 in ~11 min
+when run alone on the fixed binary.
 
 * Paper claim
 GP dimer with the NWChem DFT oracle is a supported multi-oracle path.
