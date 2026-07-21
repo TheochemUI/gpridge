@@ -18,10 +18,16 @@ shift || true
 EXTRA_SNAKE=("$@")
 
 PARTITION=${FLUX_SBATCH_PARTITION:-cpu}
-NTASKS=${FLUX_SBATCH_NTASKS:-16}
+# Allocation size in *slots* for Flux to farm. One Slurm task owns the
+# flux broker; do not set ntasks==slots or srun will start one flux per rank.
+CPUS=${FLUX_SBATCH_CPUS:-16}
 WALL=${FLUX_SBATCH_TIME:-04:00:00}
 MEM=${FLUX_SBATCH_MEM:-32G}
 SNAKE_JOBS=${FLUX_SNAKE_JOBS:-4}
+# Back-compat alias
+if [[ -n "${FLUX_SBATCH_NTASKS:-}" ]]; then
+  CPUS=$FLUX_SBATCH_NTASKS
+fi
 
 # Workdir must not depend on $0: sbatch copies the script into the spool
 # tree, so dirname "$0" is not the repo. Prefer SLURM_SUBMIT_DIR (cwd at
@@ -46,12 +52,13 @@ if [[ -z "${SLURM_JOB_ID:-}" ]]; then
   exec sbatch \
     --job-name=baker-flux \
     --partition="$PARTITION" \
-    --ntasks="$NTASKS" \
-    --cpus-per-task=1 \
+    --nodes=1 \
+    --ntasks=1 \
+    --cpus-per-task="$CPUS" \
     --mem="$MEM" \
     --time="$WALL" \
     --chdir="$HERE" \
-    --export=ALL,FLUX_BENCH_ROOT="$HERE" \
+    --export=ALL,FLUX_BENCH_ROOT="$HERE",FLUX_SBATCH_CPUS="$CPUS" \
     --output="${HERE}/results_flux_smoke/slurm-%j.out" \
     --error="${HERE}/results_flux_smoke/slurm-%j.err" \
     "$SELF" "$CONFIG" "${EXTRA_SNAKE[@]}"
@@ -78,49 +85,41 @@ if ! command -v flux >/dev/null 2>&1; then
   fi
 fi
 
-echo "=== flux-in-slurm start $(date -Iseconds) job=${SLURM_JOB_ID} ntasks=${SLURM_NTASKS:-?} ==="
+SLOTS=${FLUX_SBATCH_CPUS:-${SLURM_CPUS_ON_NODE:-${SLURM_CPUS_PER_TASK:-4}}}
+echo "=== flux-in-slurm start $(date -Iseconds) job=${SLURM_JOB_ID} cpus=${SLOTS} ==="
 echo "CONFIG=$CONFIG SNAKE_JOBS=$SNAKE_JOBS"
 command -v flux
 command -v snakemake
 flux --version || true
 
-# Start a Flux instance over the Slurm allocation and run Snakemake as the
-# initial program. Each Snakemake rule becomes a flux job (not a new sbatch).
-# --exclusive avoids fighting other steps; --mpi=none lets flux own PMI.
+# Drop stale locks from prior kill/power-loss / multi-rank races.
+snakemake --unlock --configfile "$CONFIG" >/dev/null 2>&1 || true
+
+# One Flux broker for the whole allocation. Do NOT srun across --ntasks>1
+# with flux start as the command: that starts one snakemake per rank and
+# deadlocks on .snakemake locks. Single-node: flux --test-size=SLOTS.
+# Multi-node (later): srun --ntasks-per-node=1 flux start ...
 export FLUX_F58_FORCE_ASCII=1
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export TORCH_NUM_THREADS=1
 
-# flux start reaps the child; on some sites srun is required to bind ranks.
-if command -v srun >/dev/null 2>&1; then
-  srun --mpi=none --cpu-bind=none --overlap \
-    flux start \
-    snakemake all \
-      --configfile "$CONFIG" \
-      --executor flux \
-      --jobs "$SNAKE_JOBS" \
-      --latency-wait 10 \
-      --restart-times 0 \
-      --rerun-incomplete \
-      --keep-going \
-      --keep-incomplete \
-      --printshellcmds \
-      "${EXTRA_SNAKE[@]}"
-else
-  flux start \
-    snakemake all \
-      --configfile "$CONFIG" \
-      --executor flux \
-      --jobs "$SNAKE_JOBS" \
-      --latency-wait 10 \
-      --restart-times 0 \
-      --rerun-incomplete \
-      --keep-going \
-      --keep-incomplete \
-      --printshellcmds \
-      "${EXTRA_SNAKE[@]}"
-fi
+set +e
+flux start --test-size="$SLOTS" \
+  snakemake all \
+    --configfile "$CONFIG" \
+    --executor flux \
+    --jobs "$SNAKE_JOBS" \
+    --latency-wait 10 \
+    --restart-times 0 \
+    --rerun-incomplete \
+    --keep-going \
+    --keep-incomplete \
+    --printshellcmds \
+    "${EXTRA_SNAKE[@]}"
+rc=$?
+set -e
 
-echo "=== flux-in-slurm end $(date -Iseconds) rc=$? ==="
+echo "=== flux-in-slurm end $(date -Iseconds) rc=$rc ==="
+exit "$rc"
