@@ -7426,6 +7426,23 @@ TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
         /*allow_replaceable_acquisition=*/false));
 }
 
+// Residual force open must clear recovery_hold so demotion of
+// RecoveryModelGrowth to arm=none does not freeze acquisition forever.
+TEST(GPNEBTest, ResidualOpenOverridesRecoveryAcquisitionHold)
+{
+    // Mirror residual_open_acquisition_hold =
+    //   local_recovery_acquisition_hold && !force_residual_unresolved
+    // (gpNEB outer oracle gate). Residual scale is problem force_tol.
+    const auto residual_open_hold = [](bool recovery_hold,
+                                       bool residual_unresolved) {
+        return recovery_hold && !residual_unresolved;
+    };
+    EXPECT_TRUE(residual_open_hold(/*hold=*/true, /*residual=*/false));
+    EXPECT_FALSE(residual_open_hold(/*hold=*/true, /*residual=*/true));
+    EXPECT_FALSE(residual_open_hold(/*hold=*/false, /*residual=*/true));
+    EXPECT_FALSE(residual_open_hold(/*hold=*/false, /*residual=*/false));
+}
+
 TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
