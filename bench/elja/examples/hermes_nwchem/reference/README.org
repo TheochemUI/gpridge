@@ -1,8 +1,7 @@
 #+TITLE: Hermes NWChem smoke reference measurements
 
-Measured with ScaLAPACK-linked =gprd= (=-Duse_rgpot_nwchem=true=), after
-=RTLD_LOCAL|RTLD_DEEPBIND= for =libnwchemc=. Recipe: doublets B3LYP/sto-3g
-mult=2; singlets RHF/sto-3g mult=1. MAP+SCG dimer.
+ScaLAPACK =gprd= with =-Duse_rgpot_nwchem=true= after =RTLD_LOCAL|RTLD_DEEPBIND=.
+Doublets: B3LYP/sto-3g mult=2. Singlets: RHF/sto-3g mult=1. MAP+SCG.
 
 * Clean exit-0 (paper gate)
 | system             | theory | wall_s | evals | F_last | rc |
@@ -10,20 +9,13 @@ mult=2; singlets RHF/sto-3g mult=1. MAP+SCG dimer.
 | hermes_doublet_000 | dft    |    152 |    19 | 0.0115 |  0 |
 | hermes_singlet_001 | scf    |    582 |    37 | 0.0110 |  0 |
 
-No SCF abort, no =task_gradient= fail, no MPI-after-finalize.
+Zero SCF abort / task_gradient / MPI-after-finalize on the fixed binary.
 
-* Serial long-wall near-miss (7200 s wall, force near tol)
-| system             | F_last |
-|--------------------+--------|
-| hermes_singlet_000 | 0.0101 |
-| hermes_singlet_003 | 0.0113 |
-| hermes_singlet_004 | 0.0149 |
-
-Late outers are SCG-heavy (~500 training rows). Prefer serial runs for
-remaining doublets; =hermes_doublet_001= previously finished exit-0 in ~11 min
-when run alone on the fixed binary.
+* Serial long-wall cells (see =summary_measured.tsv=)
+Most remaining singlets hit 7200 s near F≈0.01–0.05 (SCG cost grows with
+training size). =hermes_doublet_001= timed out at F≈0.052. =hermes_singlet_002=
+was killed mid-run by host outage (retry running).
 
 * Paper claim
-GP dimer with the NWChem DFT oracle is a supported multi-oracle path.
-Main JCIM population tables remain PET-MAD; this directory is the SI /
-methods path under =bench/elja/examples/hermes_nwchem/=.
+GP dimer + NWChem (libnwchemc) is a supported multi-oracle path. Main JCIM
+tables remain PET-MAD; this directory is the SI/methods smoke.
