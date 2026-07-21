@@ -34,7 +34,7 @@ systems:
     idpp: true
     use_mmf: true
     potential: metatomic
-    model: bench_data/petmad/pet-mad-xs-v1.5.0.pt
+    model: bench_data/petmad/pet-mad-s-v1.5.0.pt
   baker_02_hcch:
     kind: neb
     reactant: ../baker_neb_fixtures/02_hcch/reactant.con
@@ -45,7 +45,7 @@ systems:
     idpp: true
     use_mmf: true
     potential: metatomic
-    model: bench_data/petmad/pet-mad-xs-v1.5.0.pt
+    model: bench_data/petmad/pet-mad-s-v1.5.0.pt
 
 paths:
   repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
