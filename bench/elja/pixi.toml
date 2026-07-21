@@ -40,7 +40,12 @@ elja-hermes-nwchem = "snakemake all --configfile examples/hermes_nwchem/config.y
 summary      = "snakemake results/summary.md --configfile config/config.yaml"
 history      = "python workflow/scripts/benchmark_history.py --output benchmark_history.org --csv benchmark_history.csv"
 clean        = "rm -rf results/ .snakemake/"
-lint         = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml"
+lint         = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml profile/flux/config.yaml"
+# Flux-under-Slurm: one outer sbatch, Flux farms Snakemake leaves.
+# Requires a Slurm host with flux-core in the flux env (pixi install -e flux).
+flux-baker-smoke = "bash scripts/sbatch_flux_in_slurm.sh examples/baker_flux_smoke/config.yaml"
+flux-baker = "bash scripts/sbatch_flux_in_slurm.sh examples/baker/config.yaml"
+validate-flux-baker-smoke = "snakemake -n --configfile examples/baker_flux_smoke/config.yaml --printshellcmds"
 
 [dependencies]
 python = ">=3.11,<3.13"
@@ -50,3 +55,20 @@ yamllint = "*"
 snakemake = ">=9.0"
 snakemake-executor-plugin-slurm = "*"
 polars = "*"
+
+# Flux step manager for flux-in-Slurm launches (see profile/flux + scripts/).
+[feature.flux.dependencies]
+python = ">=3.11,<3.13"
+flux-core = ">=0.80"
+flux-sched = ">=0.40"
+yamllint = "*"
+
+[feature.flux.pypi-dependencies]
+snakemake = ">=9.0"
+snakemake-executor-plugin-flux = "*"
+snakemake-executor-plugin-slurm = "*"
+polars = "*"
+
+[environments]
+default = { solve-group = "default" }
+flux = { features = ["flux"], solve-group = "flux" }
