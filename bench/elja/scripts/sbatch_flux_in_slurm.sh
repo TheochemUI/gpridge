@@ -62,9 +62,20 @@ cd "$HERE"
 mkdir -p results_flux_smoke
 
 # Prefer orchestrator pixi env (flux + snakemake), fall back to PATH.
+# shell-hook sources bash completions that reference unset zsh vars; drop
+# nounset only around the hook so `set -euo pipefail` stays for the rest.
 if command -v pixi >/dev/null 2>&1; then
+  set +u
   # shellcheck disable=SC1091
   eval "$(pixi shell-hook -e flux 2>/dev/null || pixi shell-hook 2>/dev/null || true)"
+  set -u
+fi
+# Absolute fallback if shell-hook failed to put flux/snakemake on PATH.
+if ! command -v flux >/dev/null 2>&1; then
+  PIXI_FLUX="${HERE}/.pixi/envs/flux/bin"
+  if [[ -x "${PIXI_FLUX}/flux" ]]; then
+    export PATH="${PIXI_FLUX}:${PATH}"
+  fi
 fi
 
 echo "=== flux-in-slurm start $(date -Iseconds) job=${SLURM_JOB_ID} ntasks=${SLURM_NTASKS:-?} ==="
