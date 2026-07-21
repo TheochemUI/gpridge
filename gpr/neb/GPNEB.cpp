@@ -10097,13 +10097,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Force residual is handled above (remeasure once, else idle→OCI).
             // When residual force is open under rejected thrash, allow TPE if
             // replaceable or idle so unobserved picks can still run.
+            //
+            // Residual open also clears recovery_hold for residual-reducing
+            // acquisition. Residual demotion of RecoveryModelGrowth leaves
+            // arm=none; without this override recovery_suppress freezes
+            // arm=none until max_iterations (Baker 13/25 flux full: 100+
+            // identical gate-skip outers with recovery_growth proposed but
+            // never ready, F stuck). Residual > force_tol is the scale.
+            const bool residual_overrides_recovery_hold =
+                force_residual_unresolved;
+            const bool residual_open_acquisition_hold =
+                local_recovery_acquisition_hold &&
+                !residual_overrides_recovery_hold;
             const bool tpe_open_under_residual =
                 force_residual_unresolved &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
                  local_oracle_decision.image_index < 0 ||
                  local_oracle_decision.selectedByRejectedProposal());
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
-                !local_recovery_acquisition_hold &&
+                !residual_open_acquisition_hold &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
                  tpe_open_under_residual)) {
                 const int n_im_tpe = path.numImages();
@@ -10161,7 +10173,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force readiness is not required: the sampled action itself
             // identifies the unresolved trust-certified output.
             if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
-                !frozen_sweep && !local_recovery_acquisition_hold &&
+                !frozen_sweep && !residual_open_acquisition_hold &&
                 local_oracle_decision
                     .replaceableByPosteriorActionAcquisition()) {
                 if (!psbax_action.target) {
