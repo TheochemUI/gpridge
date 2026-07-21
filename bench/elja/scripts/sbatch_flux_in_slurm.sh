@@ -24,6 +24,7 @@ CPUS=${FLUX_SBATCH_CPUS:-16}
 WALL=${FLUX_SBATCH_TIME:-04:00:00}
 MEM=${FLUX_SBATCH_MEM:-32G}
 SNAKE_JOBS=${FLUX_SNAKE_JOBS:-4}
+RESULTS_DIR=${FLUX_RESULTS_DIR:-results_flux_smoke}
 # Back-compat alias
 if [[ -n "${FLUX_SBATCH_NTASKS:-}" ]]; then
   CPUS=$FLUX_SBATCH_NTASKS
@@ -45,8 +46,9 @@ bench_root() {
 # When already inside a batch job, run directly; otherwise re-exec under sbatch.
 if [[ -z "${SLURM_JOB_ID:-}" ]]; then
   HERE=$(bench_root)
-  mkdir -p "${HERE}/results_flux_smoke"
+  mkdir -p "${HERE}/${RESULTS_DIR}"
   export FLUX_BENCH_ROOT="$HERE"
+  export FLUX_RESULTS_DIR="$RESULTS_DIR"
   # Absolute path to this launcher so the batch step re-execs the same file.
   SELF=$(readlink -f "$0")
   exec sbatch \
@@ -58,15 +60,16 @@ if [[ -z "${SLURM_JOB_ID:-}" ]]; then
     --mem="$MEM" \
     --time="$WALL" \
     --chdir="$HERE" \
-    --export=ALL,FLUX_BENCH_ROOT="$HERE",FLUX_SBATCH_CPUS="$CPUS" \
-    --output="${HERE}/results_flux_smoke/slurm-%j.out" \
-    --error="${HERE}/results_flux_smoke/slurm-%j.err" \
+    --export=ALL,FLUX_BENCH_ROOT="$HERE",FLUX_SBATCH_CPUS="$CPUS",FLUX_RESULTS_DIR="$RESULTS_DIR" \
+    --output="${HERE}/${RESULTS_DIR}/slurm-%j.out" \
+    --error="${HERE}/${RESULTS_DIR}/slurm-%j.err" \
     "$SELF" "$CONFIG" "${EXTRA_SNAKE[@]}"
 fi
 
 HERE=$(bench_root)
 cd "$HERE"
-mkdir -p results_flux_smoke
+RESULTS_DIR=${FLUX_RESULTS_DIR:-results_flux_smoke}
+mkdir -p "$RESULTS_DIR"
 
 # Prefer orchestrator pixi env (flux + snakemake), fall back to PATH.
 # shell-hook sources bash completions that reference unset zsh vars; drop

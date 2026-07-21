@@ -4154,6 +4154,50 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
         EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
         EXPECT_TRUE(residual.requires_force_quality);
     }
+
+    // Residual open, residual image already true: RecoveryModelGrowth has
+    // zero expected residual reduction — demote (no free outer count).
+    {
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            evaluated, observed, certified, vars);
+        OieOracleTargetDecision recovery_fallback;
+        recovery_fallback.image_index = 2;
+        recovery_fallback.arm = OieOracleSelectionArm::RecoveryModelGrowth;
+        EXPECT_TRUE(shouldPreferForceResidualRemeasure(recovery_fallback, 1.0,
+                                                       0.05));
+        const auto demote = planner.selectForceResidualRemeasureTarget(
+            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/1.0,
+            /*force_tolerance=*/0.05);
+        EXPECT_LT(demote.image_index, 0);
+        EXPECT_EQ(demote.arm, OieOracleSelectionArm::None);
+        // Residual closed: recovery growth is not demoted by residual law.
+        const auto keep = planner.selectForceResidualRemeasureTarget(
+            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/0.01,
+            /*force_tolerance=*/0.05);
+        EXPECT_EQ(keep.image_index, 2);
+        EXPECT_EQ(keep.arm, OieOracleSelectionArm::RecoveryModelGrowth);
+    }
+
+    // Residual open, residual image unobserved: measure residual image
+    // instead of keeping recovery growth.
+    {
+        std::vector<char> eval_missing = evaluated;
+        std::vector<char> obs_missing = observed;
+        eval_missing[3] = 0;
+        obs_missing[3] = 0;
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            eval_missing, obs_missing, certified, vars);
+        OieOracleTargetDecision recovery_fallback;
+        recovery_fallback.image_index = 2;
+        recovery_fallback.arm = OieOracleSelectionArm::RecoveryModelGrowth;
+        const auto residual = planner.selectForceResidualRemeasureTarget(
+            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/2.0,
+            /*force_tolerance=*/0.05);
+        EXPECT_EQ(residual.image_index, 3);
+        EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
+    }
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)

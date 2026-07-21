@@ -45,6 +45,7 @@ lint         = "yamllint config/config.yaml examples/*/config.yaml profile/elja/
 # Requires a Slurm host with flux-core in the flux env (pixi install -e flux).
 flux-baker-smoke = "bash scripts/sbatch_flux_in_slurm.sh examples/baker_flux_smoke/config.yaml"
 flux-baker = "bash scripts/sbatch_flux_in_slurm.sh examples/baker/config.yaml"
+flux-baker-full = "bash scripts/sbatch_flux_in_slurm.sh examples/baker_flux_full/config.yaml"
 validate-flux-baker-smoke = "snakemake -n --configfile examples/baker_flux_smoke/config.yaml --printshellcmds"
 
 [dependencies]
