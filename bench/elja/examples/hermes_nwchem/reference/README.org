@@ -13,10 +13,10 @@ Zero SCF abort / task_gradient / MPI-after-finalize on the fixed binary.
 
 * Serial long-wall cells (see =summary_measured.tsv=)
 Most remaining singlets hit 7200 s near F≈0.01–0.05 (SCG cost grows with
-training size). =hermes_doublet_001= timed out at F≈0.052. =hermes_doublet_003=
-timed out at F≈0.017 (45 outers). =hermes_singlet_002= retry finished timeout at
-F≈0.025 (49 outers; prior host-outage kill). =hermes_doublet_002= still running
-on terra.
+training size). =hermes_doublet_001= timed out at F≈0.052. =hermes_doublet_002=
+timed out at F≈0.38 (45 outers). =hermes_doublet_003= timed out at F≈0.017
+(45 outers). =hermes_singlet_002= retry finished timeout at F≈0.025 (49 outers;
+prior host-outage kill). =hermes_doublet_004= still running on terra.
 
 * Paper claim
 GP dimer + NWChem (libnwchemc) is a supported multi-oracle path. Main JCIM
