@@ -154,3 +154,21 @@ visible for supplementary tables.
 =profile_history.csv= records profiler rows such as cachegrind instruction and
 cache-miss counts. The history generator appends those rows to the org ledger's
 profile table.
+
+* Flux-under-Slurm (Baker pilot)
+
+Outer =sbatch= allocates the node; =flux start= farms Snakemake rule jobs
+with =--executor flux= (no per-leaf =sbatch=).
+
+#+begin_src bash
+cd bench/elja
+pixi install -e flux
+# host needs PET-MAD-xs at bench_data/petmad/pet-mad-xs-v1.5.0.pt
+# and gprn in paths.build_dir (terra: build-terra-current)
+pixi run -e flux flux-baker-smoke
+# full baker matrix under flux (same chemistry as elja-baker):
+# FLUX_SBATCH_NTASKS=32 FLUX_SNAKE_JOBS=8 pixi run -e flux flux-baker
+#+end_src
+
+Profile: =profile/flux/config.yaml=. Launcher: =scripts/sbatch_flux_in_slurm.sh=.
+Smoke config: =examples/baker_flux_smoke/= (2 systems, np=2).

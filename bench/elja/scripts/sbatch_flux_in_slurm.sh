@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Outer Slurm allocation + Flux instance + Snakemake flux executor.
+#
+# Usage (from bench/elja on a Slurm host):
+#   sbatch scripts/sbatch_flux_in_slurm.sh [CONFIG.yaml] [extra snakemake args...]
+#
+# Default config: examples/baker_flux_smoke/config.yaml
+# Environment overrides:
+#   FLUX_SBATCH_PARTITION  (default: cpu)
+#   FLUX_SBATCH_NTASKS     (default: 16)
+#   FLUX_SBATCH_TIME       (default: 04:00:00)
+#   FLUX_SBATCH_MEM        (default: 32G)
+#   FLUX_SNAKE_JOBS        (default: 4)  -- concurrent flux jobs
+set -euo pipefail
+
+CONFIG=${1:-examples/baker_flux_smoke/config.yaml}
+shift || true
+EXTRA_SNAKE=("$@")
+
+PARTITION=${FLUX_SBATCH_PARTITION:-cpu}
+NTASKS=${FLUX_SBATCH_NTASKS:-16}
+WALL=${FLUX_SBATCH_TIME:-04:00:00}
+MEM=${FLUX_SBATCH_MEM:-32G}
+SNAKE_JOBS=${FLUX_SNAKE_JOBS:-4}
+
+# When already inside a batch job, run directly; otherwise re-exec under sbatch.
+if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+  HERE=$(cd "$(dirname "$0")/.." && pwd)
+  exec sbatch \
+    --job-name=baker-flux \
+    --partition="$PARTITION" \
+    --ntasks="$NTASKS" \
+    --cpus-per-task=1 \
+    --mem="$MEM" \
+    --time="$WALL" \
+    --output="${HERE}/results_flux_smoke/slurm-%j.out" \
+    --error="${HERE}/results_flux_smoke/slurm-%j.err" \
+    "$0" "$CONFIG" "${EXTRA_SNAKE[@]}"
+fi
+
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+cd "$HERE"
+mkdir -p results_flux_smoke
+
+# Prefer orchestrator pixi env (flux + snakemake), fall back to PATH.
+if command -v pixi >/dev/null 2>&1; then
+  # shellcheck disable=SC1091
+  eval "$(pixi shell-hook -e flux 2>/dev/null || pixi shell-hook 2>/dev/null || true)"
+fi
+
+echo "=== flux-in-slurm start $(date -Iseconds) job=${SLURM_JOB_ID} ntasks=${SLURM_NTASKS:-?} ==="
+echo "CONFIG=$CONFIG SNAKE_JOBS=$SNAKE_JOBS"
+command -v flux
+command -v snakemake
+flux --version || true
+
+# Start a Flux instance over the Slurm allocation and run Snakemake as the
+# initial program. Each Snakemake rule becomes a flux job (not a new sbatch).
+# --exclusive avoids fighting other steps; --mpi=none lets flux own PMI.
+export FLUX_F58_FORCE_ASCII=1
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export TORCH_NUM_THREADS=1
+
+# flux start reaps the child; on some sites srun is required to bind ranks.
+if command -v srun >/dev/null 2>&1; then
+  srun --mpi=none --cpu-bind=none --overlap \
+    flux start \
+    snakemake all \
+      --configfile "$CONFIG" \
+      --executor flux \
+      --jobs "$SNAKE_JOBS" \
+      --latency-wait 10 \
+      --restart-times 0 \
+      --rerun-incomplete \
+      --keep-going \
+      --keep-incomplete \
+      --printshellcmds \
+      "${EXTRA_SNAKE[@]}"
+else
+  flux start \
+    snakemake all \
+      --configfile "$CONFIG" \
+      --executor flux \
+      --jobs "$SNAKE_JOBS" \
+      --latency-wait 10 \
+      --restart-times 0 \
+      --rerun-incomplete \
+      --keep-going \
+      --keep-incomplete \
+      --printshellcmds \
+      "${EXTRA_SNAKE[@]}"
+fi
+
+echo "=== flux-in-slurm end $(date -Iseconds) rc=$? ==="
