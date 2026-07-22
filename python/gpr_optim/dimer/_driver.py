@@ -78,17 +78,11 @@ class GPDimer:
         return bool(self.gp.is_fit)
 
     def _make_force_callback(self):
-        def _force_callback(positions, atomic_numbers, forces, box):
-            local_atoms = self.atoms.copy()
-            local_atoms.set_positions(np.asarray(positions, dtype=np.float64))
-            local_atoms.calc = self.oracle
-            energy = float(local_atoms.get_potential_energy())
-            force_values = local_atoms.get_forces()
-            forces[...] = force_values
-            self.gp.add_evaluated_observation(local_atoms, energy, force_values)
-            return energy
+        from gpr_optim.ase_bridge import dimer_force_fn_from_calculator
 
-        return _force_callback
+        return dimer_force_fn_from_calculator(
+            self.atoms, self.oracle, gp=self.gp
+        )
 
     def run(self, fmax: float = 0.05, steps: int = 200) -> bool:
         """Run dimer until convergence or step cap.
