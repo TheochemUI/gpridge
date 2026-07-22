@@ -47,10 +47,17 @@ class UncertaintyMode(IntEnum):
 class HyperparameterOptimizationMode(IntEnum):
     SCG: HyperparameterOptimizationMode
     INLA: HyperparameterOptimizationMode
+    MAP_LBFGS: HyperparameterOptimizationMode
 
 class HyperparameterObjectiveMode(IntEnum):
     NLML: HyperparameterObjectiveMode
     LOO: HyperparameterObjectiveMode
+    LOCAL_LOO: HyperparameterObjectiveMode
+
+class GPModelProfile(IntEnum):
+    CHEMGP: GPModelProfile
+    GPRD_ZBL: GPModelProfile
+    EXTENDED: GPModelProfile
 
 class NEBMode(IntEnum):
     Standard: NEBMode
@@ -270,6 +277,8 @@ class GPNEBConfig:
     theta_shift_skip_auto: bool
     hyperparameter_mode: HyperparameterOptimizationMode
     hyperparameter_objective: HyperparameterObjectiveMode
+    model_profile: GPModelProfile
+    seed_full_chain: bool
     gp_warm_start_max_iter: int
     max_inner_iter_gp: int
     lbfgs_max_move: float

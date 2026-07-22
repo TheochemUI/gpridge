@@ -47,6 +47,10 @@ class GPNEB:
     spring_constant : float, default 0.1
     seed : int, default 42
     use_idpp : bool, default True
+    acquisition : str, default ``ucb``
+        Library-historical default. For the recorded Baker-24 board use
+        ``gpr_optim.production_baker_high_level_kwargs()`` (max_variance,
+        use_mmf=False).
     """
 
     def __init__(
@@ -60,7 +64,7 @@ class GPNEB:
         seed: int = 42,
         use_idpp: bool = True,
         verbose: bool = True,
-        acquisition: str = "ucb",
+        acquisition: str = "ucb",  # library default; production board uses max_variance
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,

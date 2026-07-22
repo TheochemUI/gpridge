@@ -377,13 +377,22 @@ NB_MODULE(_core, m) {
       m, "HyperparameterOptimizationMode", nb::is_arithmetic(),
       "Hyperparameter optimiser the GP runs to fit theta.")
       .value("SCG", gpr::HyperparameterOptimizationMode::SCG)
-      .value("INLA", gpr::HyperparameterOptimizationMode::INLA);
+      .value("INLA", gpr::HyperparameterOptimizationMode::INLA)
+      .value("MAP_LBFGS", gpr::HyperparameterOptimizationMode::MAP_LBFGS);
 
   nb::enum_<gpr::HyperparameterObjectiveMode>(
       m, "HyperparameterObjectiveMode", nb::is_arithmetic(),
       "Hyperparameter objective used to score theta.")
       .value("NLML", gpr::HyperparameterObjectiveMode::NLML)
-      .value("LOO", gpr::HyperparameterObjectiveMode::LOO);
+      .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
+      .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+
+  nb::enum_<gpr::GPModelProfile>(
+      m, "GPModelProfile", nb::is_arithmetic(),
+      "Coherent GP model family (prior, objective, solver contract).")
+      .value("CHEMGP", gpr::GPModelProfile::CHEMGP)
+      .value("GPRD_ZBL", gpr::GPModelProfile::GPRD_ZBL)
+      .value("EXTENDED", gpr::GPModelProfile::EXTENDED);
 
   // --- Observation ---
   nb::class_<gpr::Observation>(
@@ -983,6 +992,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("hyperparameter_objective",
               &gpr::neb::GPNEBConfig::hyperparameter_objective)
+      .def_rw("model_profile", &gpr::neb::GPNEBConfig::model_profile,
+              "GP model profile (CHEMGP / GPRD_ZBL / EXTENDED). Production "
+              "Baker board uses GPRD_ZBL.")
+      .def_rw("seed_full_chain", &gpr::neb::GPNEBConfig::seed_full_chain,
+              "Seed the GP from the full initial chain (classic board option).")
       .def_rw("gp_warm_start_max_iter",
               &gpr::neb::GPNEBConfig::gp_warm_start_max_iter)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)

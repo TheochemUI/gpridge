@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+"""Parity checks for Python bindings vs C++ public enums / board helpers.
+
+No PES evaluation. Skips only if the extension module is missing.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("gpr_optim._core")
+
+import gpr_optim
+from gpr_optim import (
+    AcquisitionType,
+    GPModelProfile,
+    HyperparameterObjectiveMode,
+    HyperparameterOptimizationMode,
+    production_baker_gpneb_config,
+    production_baker_high_level_kwargs,
+    production_baker_nimages,
+)
+
+
+def test_hyperparameter_enums_include_c_plus_plus_values():
+    assert hasattr(HyperparameterOptimizationMode, "SCG")
+    assert hasattr(HyperparameterOptimizationMode, "INLA")
+    assert hasattr(HyperparameterOptimizationMode, "MAP_LBFGS")
+    assert hasattr(HyperparameterObjectiveMode, "NLML")
+    assert hasattr(HyperparameterObjectiveMode, "LOO")
+    assert hasattr(HyperparameterObjectiveMode, "LOCAL_LOO")
+
+
+def test_gp_model_profile_enum():
+    assert hasattr(GPModelProfile, "CHEMGP")
+    assert hasattr(GPModelProfile, "GPRD_ZBL")
+    assert hasattr(GPModelProfile, "EXTENDED")
+
+
+def test_acquisition_type_includes_production_board():
+    assert hasattr(AcquisitionType, "MaxVariance")
+    assert hasattr(AcquisitionType, "TPE")
+    assert hasattr(AcquisitionType, "PSBAX")
+
+
+def test_production_baker_config_pins():
+    cfg = production_baker_gpneb_config()
+    assert cfg.model_profile == GPModelProfile.GPRD_ZBL
+    assert cfg.acquisition == AcquisitionType.MaxVariance
+    assert cfg.verbose is False
+    assert production_baker_nimages() == 8
+    hl = production_baker_high_level_kwargs()
+    assert hl["acquisition"] == "max_variance"
+    assert hl["use_mmf"] is False
+
+
+def test_gpneb_config_exposes_verbose_and_model_profile():
+    cfg = gpr_optim.GPNEBConfig()
+    assert hasattr(cfg, "verbose")
+    assert hasattr(cfg, "model_profile")
+    assert hasattr(cfg, "seed_full_chain")
+    cfg.verbose = False
+    cfg.seed_full_chain = True
+    cfg.model_profile = GPModelProfile.GPRD_ZBL
+    assert cfg.verbose is False
+    assert cfg.seed_full_chain is True
+    assert cfg.model_profile == GPModelProfile.GPRD_ZBL
