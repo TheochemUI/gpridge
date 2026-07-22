@@ -4198,6 +4198,36 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
         EXPECT_EQ(residual.image_index, 3);
         EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
     }
+
+    // Residual open, residual image already true, idle after demotion:
+    // force-certificate image (unobserved) must still be measurable via
+    // required current-chain measurement (Baker 13 freeze path).
+    {
+        const OieOracleTargetPlanner planner(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            evaluated, observed, certified, vars);
+        OieOracleTargetDecision idle;
+        idle.image_index = -1;
+        idle.arm = OieOracleSelectionArm::None;
+        // residual image 3 is observed; force-cert image 1 is not.
+        std::vector<char> eval_fc = evaluated;
+        std::vector<char> obs_fc = observed;
+        eval_fc[1] = 0;
+        obs_fc[1] = 0;
+        const OieOracleTargetPlanner planner_fc(
+            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
+            eval_fc, obs_fc, certified, vars);
+        const auto demote = planner_fc.selectForceResidualRemeasureTarget(
+            idle, /*max_force_image=*/3, /*max_band_force=*/1.0,
+            /*force_tolerance=*/0.05);
+        EXPECT_LT(demote.image_index, 0);
+        EXPECT_EQ(demote.arm, OieOracleSelectionArm::None);
+        const auto force_cert =
+            planner_fc.selectRequiredCurrentChainMeasurementTarget(demote,
+                                                                   /*image=*/1);
+        EXPECT_EQ(force_cert.image_index, 1);
+        EXPECT_EQ(force_cert.arm, OieOracleSelectionArm::CurrentChainPriority);
+    }
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
