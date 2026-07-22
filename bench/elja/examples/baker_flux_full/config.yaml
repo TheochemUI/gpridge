@@ -1,3 +1,10 @@
+# EXPERIMENTAL HARNESS — not the production Baker-24 board.
+# Quality reference for Baker remains classic GP-OIE (gprd_zbl, nimages 8,
+# use-mmf false, acquisition max_variance): see docs/orgmode/howto_gpneb.org
+# and README.md section "Baker-24 production board".
+# This file exercises Flux-in-Slurm + lslice_delta + pet-mad-s + nimages 18;
+# do not cite its results as the recorded best board.
+#
 # Full Baker 24 under Flux-in-Slurm (terra pilot / Elja-capable).
 # Model: pet-mad-s (vault 2026-06-13: xs PES too rough for GP-OIE Baker).
 # max_iterations: 200 (CLI default scale; 70 was Phase-1 thrash cap).

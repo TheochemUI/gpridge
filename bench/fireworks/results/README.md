@@ -28,7 +28,7 @@ The exact records are
 
 ## Complete run ledger
 
-[`baker_campaign_runs.json`](baker_campaign_runs.json) inventories every
+[`baker_campaign_runs.json.gz`](baker_campaign_runs.json.gz) (gzip; see `.sha256`) inventories every
 launch directory associated with a canonical Baker label in the Terra campaign
 store, independent of pass naming. It contains 1,714 attempts: 1,634 complete
 summary records and 80 incomplete attempts. Complete records embed the exact
@@ -38,7 +38,7 @@ path, byte size, and SHA-256 hash.
 
 The ledger SHA-256 is
 `5a11791c8ae69efb1630ecfcdd2cb4599f09bbf7004f3977e3b9052c26e1ee6d`.
-Regenerate it with `../scripts/index_campaign_runs.py`; the command and the
+Regenerate the uncompressed JSON with `../scripts/index_campaign_runs.py`, then `gzip -n -9 baker_campaign_runs.json` and refresh the `.sha256` sidecar; the command and the
 separate roles of run ledgers and acceptance manifests are documented in
 [`../README.md`](../README.md).
 
