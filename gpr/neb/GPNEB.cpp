@@ -4470,23 +4470,12 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarg
     // current true row (or is the residual image). Fixed-point / rejected
     // targets that still need measurement must be preserved.
     //
-    // RecoveryModelGrowth is the MMF joint-[E,F] evidence campaign. When the
-    // residual image already carries true force and residual still exceeds
-    // tolerance, that arm's expected residual reduction is zero: further
-    // growth oracles do not reduce the known max residual (Baker 01 flux
-    // smoke: arm=recovery_growth for tens of outers with band F~0.72 while
-    // ntrain climbed and MMF rejected). Demote so residual-open idle can
-    // hand off to OCI residual lease / residual-reducing arms. Do not use a
-    // free outer count; residual > force_tolerance is the decision scale.
-    //
-    // Prior freeze (arm=none with recovery_proposal sticky while residual
-    // was only "trust-like" thrash) was residual-closed or unobserved
-    // residual-image thrash; residual-open demotion of recovery is the
-    // opposite regime and is required for residual optimality.
+    // Never clear RecoveryModelGrowth here: that arm is the MMF recovery
+    // off-path growth campaign. Clearing it while residual force is open
+    // freezes exhausted-recovery OCI (Baker 01 under trust-only residual:
+    // 952 identical outers at F=1.78, recovery_proposal=proposed but
+    // arm=none, final extractable F stuck at dimer handback 0.109718).
     if (hasTrueCurrentOracleData(max_force_image)) {
-        if (fallback.arm == OieOracleSelectionArm::RecoveryModelGrowth) {
-            return decision(-1, OieOracleSelectionArm::None);
-        }
         if (fallback.selectedByRejectedProposal()) {
             const int thrash_idx = fallback.image_index;
             if (thrash_idx < 0 || thrash_idx == max_force_image ||
@@ -4498,7 +4487,6 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectForceResidualRemeasureTarg
         return fallback;
     }
     // Missing current-chain true force at the residual image: measure it once.
-    // Prefer residual measurement over recovery growth (residual objective).
     return selectRequiredCurrentChainMeasurementTarget(fallback,
                                                        max_force_image);
 }
@@ -10083,24 +10071,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
                     residual_max_band_force, force_residual_tol);
-            // Residual open and still idle after residual demotion: measure
-            // the joint force-certificate image if it lacks a current true
-            // row. Residual demotion of RecoveryModelGrowth returns arm=none
-            // when the band-max residual image is already observed; TPE then
-            // finds tpe_eligible=0 and freezes (Baker 13 flux: force_cert=6
-            // unobserved, residual F~2.45, arm=none for 180 outers). Force
-            // certificate scale is the residual objective.
-            if (force_residual_unresolved &&
-                local_oracle_decision.image_index < 0) {
-                const int force_cert_idx =
-                    variance_probe.max_gradient_trace.second;
-                if (force_cert_idx > 0) {
-                    local_oracle_decision =
-                        oracle_target_planner
-                            .selectRequiredCurrentChainMeasurementTarget(
-                                local_oracle_decision, force_cert_idx);
-                }
-            }
             int tpe_candidate_idx = -1;
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective = oie::TpeObjective::ForceAccuracy;
@@ -10115,25 +10085,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Force residual is handled above (remeasure once, else idle→OCI).
             // When residual force is open under rejected thrash, allow TPE if
             // replaceable or idle so unobserved picks can still run.
-            //
-            // Residual open also clears recovery_hold for residual-reducing
-            // acquisition. Residual demotion of RecoveryModelGrowth leaves
-            // arm=none; without this override recovery_suppress freezes
-            // arm=none until max_iterations (Baker 13/25 flux full: 100+
-            // identical gate-skip outers with recovery_growth proposed but
-            // never ready, F stuck). Residual > force_tol is the scale.
-            const bool residual_overrides_recovery_hold =
-                force_residual_unresolved;
-            const bool residual_open_acquisition_hold =
-                local_recovery_acquisition_hold &&
-                !residual_overrides_recovery_hold;
             const bool tpe_open_under_residual =
                 force_residual_unresolved &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
                  local_oracle_decision.image_index < 0 ||
                  local_oracle_decision.selectedByRejectedProposal());
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
-                !residual_open_acquisition_hold &&
+                !local_recovery_acquisition_hold &&
                 (local_oracle_decision.replaceableByPosteriorAcquisition() ||
                  tpe_open_under_residual)) {
                 const int n_im_tpe = path.numImages();
@@ -10191,7 +10149,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force readiness is not required: the sampled action itself
             // identifies the unresolved trust-certified output.
             if (config.acquisition == AcquisitionType::PSBAX && ci_active &&
-                !frozen_sweep && !residual_open_acquisition_hold &&
+                !frozen_sweep && !local_recovery_acquisition_hold &&
                 local_oracle_decision
                     .replaceableByPosteriorActionAcquisition()) {
                 if (!psbax_action.target) {
