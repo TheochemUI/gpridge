@@ -51,6 +51,11 @@ The low-level nanobind objects (``GaussianProcessRegression``,
 who need direct C++ access; see the ``_core`` module.
 """
 
+from gpr_optim.baker_board import (
+    production_baker_gpneb_config,
+    production_baker_high_level_kwargs,
+    production_baker_nimages,
+)
 from gpr_optim._core import (
     AtomicDimer,
     AtomsConfiguration,
@@ -62,6 +67,7 @@ from gpr_optim._core import (
     GPNEBConfig,
     HyperparameterObjectiveMode,
     HyperparameterOptimizationMode,
+    GPModelProfile,
     NEBMode,
     OCINEBConfig,
     Observation,
@@ -121,6 +127,10 @@ __all__ = [
     "GPNEBConfig",
     "HyperparameterObjectiveMode",
     "HyperparameterOptimizationMode",
+    "GPModelProfile",
+    "production_baker_gpneb_config",
+    "production_baker_high_level_kwargs",
+    "production_baker_nimages",
     "NEBMode",
     "OCINEBConfig",
     "Observation",

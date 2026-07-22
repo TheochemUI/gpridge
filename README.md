@@ -111,6 +111,21 @@ Or from source:
 
 ## Baker-24 production board
 
+### Python production board defaults
+
+```python
+from gpr_optim import production_baker_gpneb_config, production_baker_high_level_kwargs
+from gpr_optim.neb import GPNEB
+
+cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
+# High-level driver (pass kwargs; driver default acquisition is historical):
+neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
+```
+
+Package version tracks the C++ project (`0.3.0`). Build wheels with
+`pixi run -e python build` (see also `build-slate` for native `gprn`).
+
+
 The recorded quality board is **classic Cartesian joint [E,F] GP-OIE**, not
 the Flux residual / MMF / nimages-18 harness under `bench/elja/examples/baker_flux_full/`.
 

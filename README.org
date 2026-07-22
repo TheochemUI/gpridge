@@ -106,6 +106,19 @@ pixi run -e scalapack build-slate
 Alternate builds (~meson setup builddir~, CMake) are supported for library
 work; for board-comparable ~gprn~ results use ~pixi run -e scalapack build-slate~.
 
+*** Python production board defaults
+#+begin_src python
+from gpr_optim import production_baker_gpneb_config, production_baker_high_level_kwargs
+from gpr_optim.neb import GPNEB
+
+cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
+neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
+#+end_src
+
+Package version tracks the C++ project (~0.3.0~). Build wheels with
+~pixi run -e python build~.
+
+
 ** NEB Command-Line Driver
 :PROPERTIES:
 :CUSTOM_ID: sec:neb-cli
