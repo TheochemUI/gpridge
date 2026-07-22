@@ -10083,6 +10083,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
                     residual_max_band_force, force_residual_tol);
+            // Residual open and still idle after residual demotion: measure
+            // the joint force-certificate image if it lacks a current true
+            // row. Residual demotion of RecoveryModelGrowth returns arm=none
+            // when the band-max residual image is already observed; TPE then
+            // finds tpe_eligible=0 and freezes (Baker 13 flux: force_cert=6
+            // unobserved, residual F~2.45, arm=none for 180 outers). Force
+            // certificate scale is the residual objective.
+            if (force_residual_unresolved &&
+                local_oracle_decision.image_index < 0) {
+                const int force_cert_idx =
+                    variance_probe.max_gradient_trace.second;
+                if (force_cert_idx > 0) {
+                    local_oracle_decision =
+                        oracle_target_planner
+                            .selectRequiredCurrentChainMeasurementTarget(
+                                local_oracle_decision, force_cert_idx);
+                }
+            }
             int tpe_candidate_idx = -1;
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective = oie::TpeObjective::ForceAccuracy;
