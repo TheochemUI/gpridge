@@ -52,7 +52,20 @@ test_array = [  #
     ['test_neb_ps_bax_acquisition', files('gpr/neb/PsBaxAcquisitionTest.cpp')],
     ['test_scalefree_trust', files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
-    ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
+    [
+        'test_gpneb',
+        files(
+            'gpr/neb/GPNEBConfigTest.cpp',
+            'gpr/neb/GPNEBDiagnosticsTest.cpp',
+            'gpr/neb/ParameterDefaultsTest.cpp',
+            'gpr/neb/GPNEBAcquisitionTest.cpp',
+            'gpr/neb/GPNEBCoreTest.cpp',
+            'gpr/neb/GPNEBIntegrationTest.cpp',
+            'gpr/neb/GPNEBOieTest.cpp',
+            'gpr/neb/GPNEBSessionTest.cpp',
+            'gpr/neb/OCINEBControllerTest.cpp',
+        ),
+    ],
     [
         'test_outer_iter_composition_trace',
         files('gpr/neb/OuterIterCompositionTraceTest.cpp'),
@@ -73,6 +86,7 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
