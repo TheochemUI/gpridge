@@ -188,3 +188,72 @@ def test_smoke_compat_reaches_main(extra_argv):
     # For extra strictness, a zero return would also be surprising for incomplete argv,
     # but do not hard-require nonzero (some minimal paths might early-exit).
     # The invariant preserved is "no parse rejection for these flags".
+
+
+# ---------------------------------------------------------------------------
+# Production Baker-24 classic board argv contract (docs + dump-cli-args).
+# No PES evaluation: only parse + dump. Skips if gprn is not built.
+# ---------------------------------------------------------------------------
+
+
+def test_gprn_production_baker_board_cli_args():
+    """Classic board flags dump to the values documented in howto_gpneb.
+
+    Stack: gprd_zbl, max_variance, use-mmf false, nimages 8. This is the
+    recorded production board (goalBN / docs), not the residual flux harness.
+    """
+    ep = REPO_ROOT / "bench_data" / "baker" / "endpoints" / "01_hcn"
+    reactant = ep / "reactant.con"
+    product = ep / "product.con"
+    if not reactant.is_file() or not product.is_file():
+        pytest.skip("bench_data/baker/endpoints/01_hcn missing")
+    result = _invoke(
+        "gprn",
+        [
+            "--reactant",
+            str(reactant),
+            "--product",
+            str(product),
+            "--dump-cli-args",
+            "--nimages",
+            "8",
+            "--gp-model-profile",
+            "gprd_zbl",
+            "--acquisition",
+            "max_variance",
+            "--use-mmf",
+            "false",
+            "--quiet",
+        ],
+        timeout=30.0,
+    )
+    # dump-cli-args may exit 0 before needing reactant, or fail if required.
+    # Accept either successful dump or a clear missing-path error after dump.
+    out = (result.stdout or "") + (result.stderr or "")
+    if result.returncode != 0 and "gp_model_profile" not in out and "acquisition" not in out:
+        # Older binary without dump content on error path
+        if "dump-cli-args" in out or "unknown" in out.lower():
+            pytest.fail(f"unexpected CLI failure: rc={result.returncode}\n{out}")
+        pytest.skip(
+            f"gprn could not dump args (rc={result.returncode}); "
+            "rebuild with current main_neb.cpp"
+        )
+    # Key production pins (dumpCliArgs uses magic_enum names + n_images)
+    lowered = out.lower()
+    assert "acquisition=maxvariance" in lowered or "maxvariance" in lowered
+    assert "model_profile=gprd_zbl" in lowered
+    assert "use_mmf=false" in lowered
+    assert "n_images=8" in lowered or "nimages=8" in lowered
+    assert "quiet=true" in lowered
+    assert "verbose=false" in lowered
+
+
+def test_gprn_rejects_unknown_acquisition():
+    result = _invoke(
+        "gprn",
+        ["--acquisition", "not_a_real_strategy", "--dump-cli-args"],
+        timeout=15.0,
+    )
+    assert result.returncode != 0
+    err = (result.stderr or "") + (result.stdout or "")
+    assert "unknown" in err.lower() or "acquisition" in err.lower()
