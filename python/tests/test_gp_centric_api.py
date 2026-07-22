@@ -681,22 +681,22 @@ def test_gpneb_initial_path_matrix_keeps_intermediates():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
-def test_gpneb_interpolate_uses_ase_neb(monkeypatch):
+def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
+    """Path init goes through nanobind free functions, not ASE NEB."""
     from ase import Atoms
-    import ase.mep
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
+    import gpr_optim.ase_bridge as ase_bridge
 
     calls = {}
+    real = ase_bridge.images_from_endpoints
 
-    class FakeNEB:
-        def __init__(self, images, k, method):
-            calls["init"] = (images, k, method)
+    def spy(*args, **kwargs):
+        calls["method"] = kwargs.get("path_method", args[3] if len(args) > 3 else None)
+        calls["spring"] = kwargs.get("spring_constant")
+        return real(*args, **kwargs)
 
-        def interpolate(self, method):
-            calls["interpolate"] = method
-
-    monkeypatch.setattr(ase.mep, "NEB", FakeNEB)
+    monkeypatch.setattr(ase_bridge, "images_from_endpoints", spy)
 
     images = [
         Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
@@ -707,8 +707,10 @@ def test_gpneb_interpolate_uses_ase_neb(monkeypatch):
 
     neb.interpolate("linear")
 
-    assert calls["init"] == (images, 0.25, "improvedtangent")
-    assert calls["interpolate"] == "linear"
+    assert calls.get("method") == "linear"
+    assert calls.get("spring") == 0.25
+    np.testing.assert_allclose(neb.images[0].positions, [[0, 0, 0]])
+    np.testing.assert_allclose(neb.images[-1].positions, [[1.0, 0, 0]])
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")

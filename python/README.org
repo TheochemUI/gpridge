@@ -51,6 +51,39 @@ tau = band.tangent_at(1)
 # GPNEB.interpolate("idpp"|"linear"|"sidpp"|...) calls the C++ helpers above
 #+end_src
 
+** ASE + pyeonclient overlay
+
+Step session (prepare / compute / apply)::
+
+#+begin_src python
+from ase.calculators.emt import EMT
+from gpr_optim import GaussianProcess, GPNEBSession, production_baker_high_level_kwargs
+
+gp = GaussianProcess(uncertainty="map")
+sess = GPNEBSession.from_endpoints(
+    reactant, product, n_intermediate=8,
+    oracle=EMT(), gp=gp,
+    **production_baker_high_level_kwargs(),
+)
+# sess.interpolate("idpp")  # already done by from_endpoints when path_method set
+ok = sess.compute(fmax=0.05, steps=500)
+# sess.images updated; sess.result has barrier / oracle counters
+#+end_src
+
+Matter endpoints (optional pyeonclient)::
+
+#+begin_src python
+from gpr_optim.session import GPNEBSession
+# or: from pyeonclient import gpneb_session_from_matters  # eOn overlay helper
+sess = GPNEBSession.from_matters(
+    initial_matter, final_matter, n_intermediate=8,
+    oracle=ase_calculator, gp=gp,
+)
+sess.compute(fmax=0.05)
+#+end_src
+
+High-level =GPNEB= remains a facade over =GPNEBSession= (=run= == =compute=).
+
 * Installation
 
 ** With pixi (recommended)
