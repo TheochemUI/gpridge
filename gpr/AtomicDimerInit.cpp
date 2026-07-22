@@ -14,7 +14,7 @@
 #include <limits>
 
 #include "AtomicDimer.h"
-#include "Enums.h"
+#include "gpr/Enums.h"
 
 namespace atmd {
 
