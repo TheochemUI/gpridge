@@ -4,15 +4,15 @@
 
 """Python API for gpr_optim.
 
-Three idiomatic ASE-style entrypoints:
+ASE / pyeonclient overlay entrypoints:
 
-  - ``gpr_optim.gp.GaussianProcess`` -- the first-class GP surrogate.
-    ASE Calculator, trainable model, and handoff token in one.
-  - ``gpr_optim.neb.GPNEB`` -- list-of-images driver. Mirrors
-    ``ase.mep.NEB``'s constructor, takes a shared ``GaussianProcess``.
-  - ``gpr_optim.dimer.GPDimer`` -- single-saddle driver. Same shape;
-    accepts the same ``GaussianProcess`` for warm-start handoff
-    after a NEB run.
+  - ``gpr_optim.gp.GaussianProcess`` -- GP surrogate (ASE Calculator-shaped).
+  - ``gpr_optim.session.GPNEBSession`` -- step surface: interpolate /
+    prepare / compute / apply (mirrors pyeonclient NEB composition).
+  - ``gpr_optim.neb.GPNEB`` -- list-of-images driver (facade over Session).
+  - ``gpr_optim.dimer.GPDimer`` -- single-saddle driver.
+  - ``gpr_optim.ase_bridge`` / ``gpr_optim.pyeon_bridge`` -- Atoms and
+    optional Matter path-matrix + oracle wiring.
 
 Layered-chain configuration lives on the GP via
 ``gpr_optim.surrogate.Surrogate`` (immutable fluent builder).
@@ -103,6 +103,15 @@ from gpr_optim._adapters import (
     atoms_config_from_ase,
     observation_from_ase,
 )
+from gpr_optim.ase_bridge import (
+    apply_gpneb_result,
+    apply_path_matrix,
+    images_from_endpoints,
+    make_atoms_configuration,
+    neb_oracle_from_calculator,
+    path_matrix_from_images,
+)
+from gpr_optim.session import GPNEBSession, map_acquisition
 
 # Public class-based API
 from gpr_optim.surrogate import Surrogate
@@ -120,7 +129,9 @@ __all__ = [
     "Prediction",
     "GPDimer",
     "GPNEB",
+    "GPNEBSession",
     "Surrogate",
+    "map_acquisition",
     # Legacy
     "GPRCalculator",
     # Low-level nanobind bindings
@@ -160,9 +171,15 @@ __all__ = [
     "neb_idpp_collective_path",
     "neb_sidpp_path",
     "neb_sidpp_geodesic_path",
-    # Functional helpers
+    # Functional helpers + ASE overlay
     "ase_potential",
     "atoms_config_from_ase",
+    "path_matrix_from_images",
+    "apply_path_matrix",
+    "images_from_endpoints",
+    "neb_oracle_from_calculator",
+    "apply_gpneb_result",
+    "make_atoms_configuration",
     "default_gpr_parameters",
     "default_parameters",
     "initialize_atoms_config",
