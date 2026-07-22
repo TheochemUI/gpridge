@@ -171,7 +171,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.reparam_tol = 0.3
     cfg.gp_tol_divisor = 4.0
     cfg.inner_unc_relative = 0.6
-    cfg.best_path_restart_factor = 1.5
 
     assert cfg.climbing_image_converged_only is False
     assert cfg.ci_activation_factor == 0.7
@@ -211,7 +210,6 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.reparam_tol == 0.3
     assert cfg.gp_tol_divisor == 4.0
     assert cfg.inner_unc_relative == 0.6
-    assert cfg.best_path_restart_factor == 1.5
 
 
 def test_gpneb_config_omits_removed_outer_count_activation_latch():

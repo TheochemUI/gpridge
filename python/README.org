@@ -15,7 +15,41 @@ gpr_optim/
   _core.cpython-*.so  # nanobind C++ extension
   _api.py           # run_dimer(), default_parameters()
   _adapters.py      # ase_potential()
+  neb/_driver.py    # GPNEB high-level (uses C++ path steps)
+  dimer/_driver.py  # GPDimer high-level
 #+end_example
+
+** Step-level NEB surface (nanobind, pyeonclient-style)
+
+Path construction and band steps are bound C++ (see eOn
+~client/python/bind/bind_neb.cpp~), not ASE-only or pure-Python recipes.
+
+#+begin_src python
+import numpy as np
+import gpr_optim as go
+
+# endpoints: flat 3*N
+R0 = ...
+R1 = ...
+n_inter, n_atoms = 5, len(R0) // 3
+
+# free-function path init (same engines as gprn / NEBPath)
+path_M = go.neb_idpp_path(R0, R1, n_inter, n_atoms)
+# also: neb_linear_path, neb_idpp_collective_path,
+#       neb_sidpp_path, neb_sidpp_geodesic_path
+
+# object steps
+band = go.NEBPath(R0, R1, n_inter, spring_constant=0.1)
+band.initialize_idpp(n_atoms)          # or initialize_sidpp / _geodesic
+# set band.image(i).energy / .gradient from oracle or GP
+band.compute_neb_forces()
+band.enable_climbing_image()
+F = band.neb_force(band.highest_energy_image_index())
+tau = band.tangent_at(1)
+
+# full outer loop remains gp_neb / run_ocineb (or gpr_optim.neb.GPNEB)
+# GPNEB.interpolate("idpp"|"linear"|"sidpp"|...) calls the C++ helpers above
+#+end_src
 
 * Installation
 
