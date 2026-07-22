@@ -20,6 +20,7 @@ py.install_sources(
     'gpr_optim/_adapters.py',
     'gpr_optim/_calculator.py',
     'gpr_optim/_core.pyi',
+    'gpr_optim/baker_board.py',
     'gpr_optim/py.typed',
     'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
