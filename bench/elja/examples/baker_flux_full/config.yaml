@@ -101,5 +101,8 @@ paths:
 
 resources:
   # Flux plugin duration is seconds (not Slurm minutes).
-  default_runtime: 7200
+  # pet-mad-s + max_iter 200 + Laplace CCD can run many hours per system
+  # (easy green ~1.5h; hard systems still advancing past 3h). 7200 killed
+  # the 2026-07-21 job 2001 mid-flight with only 1/24 complete.
+  default_runtime: 72000
   default_mem_mb: 12000

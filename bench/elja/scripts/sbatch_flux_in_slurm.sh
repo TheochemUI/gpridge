@@ -110,8 +110,12 @@ export TORCH_NUM_THREADS=1
 
 set +e
 # Flux plugin maps resources.runtime -> Jobspec duration in *seconds*
-# (Slurm plugin uses minutes). Force a multi-hour default so rule
-# runtime=90 from Slurm-oriented configs is not interpreted as 90 s.
+# (Slurm plugin uses minutes). Default 20h so pet-mad-s Baker trials are
+# not killed mid-flight (7200s expired job 2001 after only 1/24 complete).
+# Override via FLUX_DEFAULT_RUNTIME (seconds) when the config rule runtime
+# is absent; rule-level resources.default_runtime still wins when present.
+DEF_RUNTIME=${FLUX_DEFAULT_RUNTIME:-72000}
+DEF_MEM=${FLUX_DEFAULT_MEM_MB:-8000}
 flux start --test-size="$SLOTS" \
   snakemake all \
     --configfile "$CONFIG" \
@@ -123,7 +127,7 @@ flux start --test-size="$SLOTS" \
     --keep-going \
     --keep-incomplete \
     --printshellcmds \
-    --default-resources "runtime=7200" "mem_mb=8000" \
+    --default-resources "runtime=${DEF_RUNTIME}" "mem_mb=${DEF_MEM}" \
     "${EXTRA_SNAKE[@]}"
 rc=$?
 set -e
