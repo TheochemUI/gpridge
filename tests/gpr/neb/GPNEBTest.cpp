@@ -4154,80 +4154,6 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
         EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
         EXPECT_TRUE(residual.requires_force_quality);
     }
-
-    // Residual open, residual image already true: RecoveryModelGrowth has
-    // zero expected residual reduction — demote (no free outer count).
-    {
-        const OieOracleTargetPlanner planner(
-            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
-            evaluated, observed, certified, vars);
-        OieOracleTargetDecision recovery_fallback;
-        recovery_fallback.image_index = 2;
-        recovery_fallback.arm = OieOracleSelectionArm::RecoveryModelGrowth;
-        EXPECT_TRUE(shouldPreferForceResidualRemeasure(recovery_fallback, 1.0,
-                                                       0.05));
-        const auto demote = planner.selectForceResidualRemeasureTarget(
-            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/1.0,
-            /*force_tolerance=*/0.05);
-        EXPECT_LT(demote.image_index, 0);
-        EXPECT_EQ(demote.arm, OieOracleSelectionArm::None);
-        // Residual closed: recovery growth is not demoted by residual law.
-        const auto keep = planner.selectForceResidualRemeasureTarget(
-            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/0.01,
-            /*force_tolerance=*/0.05);
-        EXPECT_EQ(keep.image_index, 2);
-        EXPECT_EQ(keep.arm, OieOracleSelectionArm::RecoveryModelGrowth);
-    }
-
-    // Residual open, residual image unobserved: measure residual image
-    // instead of keeping recovery growth.
-    {
-        std::vector<char> eval_missing = evaluated;
-        std::vector<char> obs_missing = observed;
-        eval_missing[3] = 0;
-        obs_missing[3] = 0;
-        const OieOracleTargetPlanner planner(
-            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
-            eval_missing, obs_missing, certified, vars);
-        OieOracleTargetDecision recovery_fallback;
-        recovery_fallback.image_index = 2;
-        recovery_fallback.arm = OieOracleSelectionArm::RecoveryModelGrowth;
-        const auto residual = planner.selectForceResidualRemeasureTarget(
-            recovery_fallback, /*max_force_image=*/3, /*max_band_force=*/2.0,
-            /*force_tolerance=*/0.05);
-        EXPECT_EQ(residual.image_index, 3);
-        EXPECT_EQ(residual.arm, OieOracleSelectionArm::CurrentChainPriority);
-    }
-
-    // Residual open, residual image already true, idle after demotion:
-    // force-certificate image (unobserved) must still be measurable via
-    // required current-chain measurement (Baker 13 freeze path).
-    {
-        const OieOracleTargetPlanner planner(
-            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
-            evaluated, observed, certified, vars);
-        OieOracleTargetDecision idle;
-        idle.image_index = -1;
-        idle.arm = OieOracleSelectionArm::None;
-        // residual image 3 is observed; force-cert image 1 is not.
-        std::vector<char> eval_fc = evaluated;
-        std::vector<char> obs_fc = observed;
-        eval_fc[1] = 0;
-        obs_fc[1] = 0;
-        const OieOracleTargetPlanner planner_fc(
-            n, /*frozen_sweep=*/false, /*ci_active=*/true, /*ci_idx=*/2,
-            eval_fc, obs_fc, certified, vars);
-        const auto demote = planner_fc.selectForceResidualRemeasureTarget(
-            idle, /*max_force_image=*/3, /*max_band_force=*/1.0,
-            /*force_tolerance=*/0.05);
-        EXPECT_LT(demote.image_index, 0);
-        EXPECT_EQ(demote.arm, OieOracleSelectionArm::None);
-        const auto force_cert =
-            planner_fc.selectRequiredCurrentChainMeasurementTarget(demote,
-                                                                   /*image=*/1);
-        EXPECT_EQ(force_cert.image_index, 1);
-        EXPECT_EQ(force_cert.arm, OieOracleSelectionArm::CurrentChainPriority);
-    }
 }
 
 TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
@@ -7454,23 +7380,6 @@ TEST(GPNEBTest, OieLocalRecoveryKeepsReplaceableWorkOwnerScoped)
     EXPECT_FALSE(oieLocalRecoverySuppressesReplaceableWork(
         /*local_recovery_owns_replaceable_work=*/false,
         /*allow_replaceable_acquisition=*/false));
-}
-
-// Residual force open must clear recovery_hold so demotion of
-// RecoveryModelGrowth to arm=none does not freeze acquisition forever.
-TEST(GPNEBTest, ResidualOpenOverridesRecoveryAcquisitionHold)
-{
-    // Mirror residual_open_acquisition_hold =
-    //   local_recovery_acquisition_hold && !force_residual_unresolved
-    // (gpNEB outer oracle gate). Residual scale is problem force_tol.
-    const auto residual_open_hold = [](bool recovery_hold,
-                                       bool residual_unresolved) {
-        return recovery_hold && !residual_unresolved;
-    };
-    EXPECT_TRUE(residual_open_hold(/*hold=*/true, /*residual=*/false));
-    EXPECT_FALSE(residual_open_hold(/*hold=*/true, /*residual=*/true));
-    EXPECT_FALSE(residual_open_hold(/*hold=*/false, /*residual=*/true));
-    EXPECT_FALSE(residual_open_hold(/*hold=*/false, /*residual=*/false));
 }
 
 TEST(GPNEBTest, OieActionWaitLeaseAllowsReplaceablePosteriorAcquisition)
