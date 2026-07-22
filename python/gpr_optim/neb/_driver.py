@@ -142,15 +142,77 @@ class GPNEB:
         return len(self.images) - 2
 
     def interpolate(self, method: str = "idpp") -> None:
-        """Replace intermediate images with interpolated chain.
+        """Replace intermediate images with a C++ path-init step.
 
-        Wraps ``ase.mep.NEB.interpolate``. Same vocabulary
-        (``'linear'`` or ``'idpp'``).
+        Methods (nanobind free functions / NEBPath steps)::
+
+            linear              -> neb_linear_path
+            idpp                -> neb_idpp_path
+            idpp_collective     -> neb_idpp_collective_path
+            sidpp               -> neb_sidpp_path
+            sidpp_geodesic      -> neb_sidpp_geodesic_path
+
+        ``idpp`` is the production default. ASE is not used for path
+        construction (same rule as pyeonclient: eOn-native path engines).
         """
-        from ase.mep import NEB
+        from gpr_optim._core import (
+            neb_idpp_collective_path,
+            neb_idpp_path,
+            neb_linear_path,
+            neb_sidpp_geodesic_path,
+            neb_sidpp_path,
+        )
 
-        ase_neb = NEB(self.images, k=self.spring_constant, method="improvedtangent")
-        ase_neb.interpolate(method=method)
+        method_key = str(method).strip().lower().replace("-", "_")
+        if method_key in ("", "idpp"):
+            method_key = "idpp"
+        n_atoms = len(self.images[0])
+        n_intermediate = self.n_intermediate
+        R0 = self.images[0].get_positions().reshape(-1).astype(np.float64)
+        R1 = self.images[-1].get_positions().reshape(-1).astype(np.float64)
+
+        if method_key == "linear":
+            path = neb_linear_path(
+                R0, R1, n_intermediate, float(self.spring_constant)
+            )
+        elif method_key == "idpp":
+            path = neb_idpp_path(R0, R1, n_intermediate, n_atoms)
+        elif method_key in ("idpp_collective", "collective_idpp", "s_idpp"):
+            path = neb_idpp_collective_path(
+                R0, R1, n_intermediate, n_atoms, float(self.spring_constant)
+            )
+        elif method_key == "sidpp":
+            path = neb_sidpp_path(
+                R0,
+                R1,
+                n_intermediate,
+                n_atoms,
+                float(self.spring_constant),
+                float(self.sidpp_alpha),
+            )
+        elif method_key in ("sidpp_geodesic", "geodesic_sidpp", "geodesic"):
+            path = neb_sidpp_geodesic_path(
+                R0,
+                R1,
+                n_intermediate,
+                n_atoms,
+                float(self.spring_constant),
+                float(self.sidpp_alpha),
+            )
+        else:
+            raise ValueError(
+                f"unknown path init method {method!r}; expected "
+                "linear|idpp|idpp_collective|sidpp|sidpp_geodesic"
+            )
+
+        path = np.asarray(path, dtype=np.float64)
+        if path.shape[0] != self.n_images:
+            raise RuntimeError(
+                f"path init returned {path.shape[0]} frames, "
+                f"driver has {self.n_images} images"
+            )
+        for i, atoms in enumerate(self.images):
+            atoms.set_positions(path[i].reshape(n_atoms, 3))
 
     def _initial_path_matrix(self) -> np.ndarray:
         return np.vstack(

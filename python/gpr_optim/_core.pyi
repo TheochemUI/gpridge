@@ -77,6 +77,125 @@ class AcquisitionType(IntEnum):
     TPE: AcquisitionType
     PSBAX: AcquisitionType
 
+# ---------- NEB path steps (nanobind; pyeonclient-style) ------------
+
+class Image:
+    """One image in a NEB path: positions, energy, gradient."""
+
+    positions: NDArray[np.float64]
+    energy: float
+    gradient: NDArray[np.float64]
+    is_endpoint: bool
+    is_climbing: bool
+    evaluated: bool
+    posterior_variance: float
+
+    def __init__(self) -> None: ...
+
+class NEBPath:
+    """NEB chain of images. Step surface: init path, forces, CI, reparam."""
+
+    def __init__(
+        self,
+        initial: NDArray[np.float64],
+        final_state: NDArray[np.float64],
+        n_images: int,
+        spring_constant: float = 0.1,
+    ) -> None: ...
+    # overload: from explicit image_positions matrix
+    # def __init__(self, image_positions: NDArray[np.float64], spring_constant: float = 0.1) -> None: ...
+    def num_images(self) -> int: ...
+    def num_intermediate(self) -> int: ...
+    def image(self, i: int) -> Image: ...
+    def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None: ...
+    def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None: ...
+    def initialize_sidpp_geodesic(
+        self, n_atoms: int, alpha: float = 0.33
+    ) -> None: ...
+    def compute_neb_forces(self) -> None: ...
+    def enable_climbing_image(self) -> None: ...
+    def highest_energy_image_index(self) -> int: ...
+    def highest_energy_image_index_preferring(self, preferred: int) -> int: ...
+    def neb_force(self, i: int) -> NDArray[np.float64]: ...
+    def tangent_at(self, i: int) -> NDArray[np.float64]: ...
+    def intermediate_positions(self) -> NDArray[np.float64]: ...
+    def set_from_observation(
+        self, obs: "Observation", start_image: int = 1
+    ) -> None: ...
+    def set_spring_bounds(self, k_max: float, k_min: float) -> None: ...
+    def set_geometric_spring(self, on: bool) -> None: ...
+    def geometric_spring(self) -> bool: ...
+    def max_spacing_deviation(self) -> float: ...
+    def reparametrize_by_arc_length(self) -> float: ...
+    def reparametrize_by_arc_length_keeping_image(
+        self, anchor_index: int
+    ) -> float: ...
+    def positions_matrix(self) -> NDArray[np.float64]: ...
+
+def neb_linear_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    spring_constant: float = 0.1,
+) -> NDArray[np.float64]:
+    """Linear path matrix (n_intermediate+2, 3*n_atoms)."""
+    ...
+
+def neb_idpp_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    max_iter: int = 200,
+    force_tol: float = 0.01,
+    step_size: float = 0.1,
+) -> NDArray[np.float64]:
+    """Per-image IDPP full path matrix."""
+    ...
+
+def neb_idpp_collective_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Collective IDPP full path matrix."""
+    ...
+
+def neb_sidpp_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    alpha: float = 0.33,
+    relax_steps: int = 100,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Sequential IDPP full path matrix."""
+    ...
+
+def neb_sidpp_geodesic_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    alpha: float = 0.33,
+    relax_steps: int = 100,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Geodesic-SIDPP full path matrix."""
+    ...
+
 # ---------- Containers ----------------------------------------------
 
 class Observation:
@@ -293,7 +412,6 @@ class GPNEBConfig:
     inner_conv_tol: float
     gp_tol_divisor: float
     inner_unc_relative: float
-    best_path_restart_factor: float
     trust_metric: DistanceMetricType
     use_adaptive_trust: bool
     trust_radius: float

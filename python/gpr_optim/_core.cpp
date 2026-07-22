@@ -17,6 +17,7 @@
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/IDPP.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/Session.h"
@@ -1020,8 +1021,6 @@ NB_MODULE(_core, m) {
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
       .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
       .def_rw("inner_unc_relative", &gpr::neb::GPNEBConfig::inner_unc_relative)
-      .def_rw("best_path_restart_factor",
-              &gpr::neb::GPNEBConfig::best_path_restart_factor)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)
       .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
@@ -1045,9 +1044,9 @@ NB_MODULE(_core, m) {
               "initialize() the GP for the GP-OIE branch. When unset (None), "
               "GP-OIE uses the acquisition branch without an internal GP.");
 
-  // Image and NEBPath are returned by reference inside GPNEBResult.path;
-  // we expose just enough API for users to extract per-image energies +
-  // positions after the run.
+  // Image / NEBPath / path-init free functions: step-level surface
+  // (mirrors eOn pyeonclient bind_neb.cpp: construct path, init IDPP/SIDPP,
+  // compute forces, climb, reparam -- not only black-box gp_neb).
   nb::class_<gpr::neb::Image>(
       m, "Image", "One image in a NEB path: positions, energy, gradient.")
       .def(nb::init<>())
@@ -1056,16 +1055,28 @@ NB_MODULE(_core, m) {
       .def_rw("gradient", &gpr::neb::Image::gradient)
       .def_rw("is_endpoint", &gpr::neb::Image::is_endpoint)
       .def_rw("is_climbing", &gpr::neb::Image::is_climbing)
-      .def_rw("evaluated", &gpr::neb::Image::evaluated);
+      .def_rw("evaluated", &gpr::neb::Image::evaluated)
+      .def_rw("posterior_variance", &gpr::neb::Image::posterior_variance,
+              "GP posterior energy variance at this image (GP-OIE).");
 
-  nb::class_<gpr::neb::NEBPath>(m, "NEBPath",
-                                "NEB chain of images between two endpoints.")
+  nb::class_<gpr::neb::NEBPath>(
+      m, "NEBPath",
+      "NEB chain of images between two endpoints.\n\n"
+      "Step surface (pyeonclient-style):\n"
+      "  path = NEBPath(R0, R1, n_inter)\n"
+      "  path.initialize_idpp(n_atoms)\n"
+      "  # set image energies/gradients from oracle or GP\n"
+      "  path.compute_neb_forces()\n"
+      "  path.enable_climbing_image()\n")
       .def(nb::init<const Eigen::VectorXd &, const Eigen::VectorXd &, int,
                     double>(),
            "initial"_a, "final_state"_a, "n_images"_a,
-           "spring_constant"_a = 0.1)
+           "spring_constant"_a = 0.1,
+           "Linear path: n_images intermediate images between endpoints.")
       .def(nb::init<const gpr::EigenMatrix &, double>(), "image_positions"_a,
-           "spring_constant"_a = 0.1)
+           "spring_constant"_a = 0.1,
+           "Path from explicit positions (one image per row, endpoints "
+           "included).")
       .def("num_images", &gpr::neb::NEBPath::numImages)
       .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
       .def(
@@ -1075,13 +1086,232 @@ NB_MODULE(_core, m) {
           },
           "i"_a, nb::rv_policy::reference_internal,
           "Get image i (0 = reactant, num_images-1 = product).")
+      // --- path-init steps (C++ IDPP / SIDPP / geodesic) ---
+      .def(
+          "initialize_idpp",
+          [](gpr::neb::NEBPath &self, int n_atoms, bool collective) {
+            nb::gil_scoped_release release;
+            self.initializeIDPP(n_atoms, collective);
+          },
+          "n_atoms"_a, "collective"_a = false,
+          "Step: replace intermediates with per-image (or collective) IDPP.")
+      .def(
+          "initialize_sidpp",
+          [](gpr::neb::NEBPath &self, int n_atoms, double alpha) {
+            nb::gil_scoped_release release;
+            self.initializeSIDPP(n_atoms, alpha);
+          },
+          "n_atoms"_a, "alpha"_a = 0.33,
+          "Step: Sequential IDPP path growth (SIDPP).")
+      .def(
+          "initialize_sidpp_geodesic",
+          [](gpr::neb::NEBPath &self, int n_atoms, double alpha) {
+            nb::gil_scoped_release release;
+            self.initializeSIDPPGeodesic(n_atoms, alpha);
+          },
+          "n_atoms"_a, "alpha"_a = 0.33,
+          "Step: Geodesic-SIDPP (inverse-distance target interpolation).")
+      // --- force / climbing steps ---
       .def(
           "compute_neb_forces",
-          [](gpr::neb::NEBPath &self) { self.computeNEBForces(); },
-          "Recompute spring + tangent + climbing forces given current "
+          [](gpr::neb::NEBPath &self) {
+            nb::gil_scoped_release release;
+            self.computeNEBForces();
+          },
+          "Step: recompute spring + tangent + climbing forces from current "
           "image energies/gradients.")
+      .def(
+          "enable_climbing_image",
+          [](gpr::neb::NEBPath &self) { self.enableClimbingImage(); },
+          "Step: mark the highest-energy intermediate as climbing image.")
       .def("highest_energy_image_index",
-           &gpr::neb::NEBPath::highestEnergyImageIndex);
+           &gpr::neb::NEBPath::highestEnergyImageIndex)
+      .def("highest_energy_image_index_preferring",
+           &gpr::neb::NEBPath::highestEnergyImageIndexPreferring,
+           "preferred"_a,
+           "Highest interior energy image, keeping preferred if still a local "
+           "max.")
+      .def(
+          "neb_force",
+          [](const gpr::neb::NEBPath &self, int i) -> Eigen::VectorXd {
+            return self.nebForce(i);
+          },
+          "i"_a, "NEB force vector for image i (after compute_neb_forces).")
+      .def(
+          "tangent_at",
+          [](const gpr::neb::NEBPath &self, int i) -> Eigen::VectorXd {
+            return self.tangentAt(i);
+          },
+          "i"_a, "Improved (energy-weighted) unit tangent at image i.")
+      .def("intermediate_positions", &gpr::neb::NEBPath::intermediatePositions,
+           "Matrix (n_intermediate, n_coords) of interior image positions.")
+      .def(
+          "set_from_observation",
+          [](gpr::neb::NEBPath &self, const gpr::Observation &obs,
+             int start_image) { self.setFromObservation(obs, start_image); },
+          "obs"_a, "start_image"_a = 1,
+          "Step: load energies/gradients from an Observation into images.")
+      .def(
+          "set_spring_bounds",
+          [](gpr::neb::NEBPath &self, double k_max, double k_min) {
+            self.setSpringBounds(k_max, k_min);
+          },
+          "k_max"_a, "k_min"_a,
+          "Energy-weighted spring bounds (k_max at saddle, k_min in basins).")
+      .def(
+          "set_geometric_spring",
+          [](gpr::neb::NEBPath &self, bool on) { self.setGeometricSpring(on); },
+          "on"_a, "Toggle geometric (cubic-potential) spring force.")
+      .def(
+          "geometric_spring",
+          [](const gpr::neb::NEBPath &self) { return self.geometricSpring(); },
+          "Whether geometric spring mode is on.")
+      .def("max_spacing_deviation", &gpr::neb::NEBPath::maxSpacingDeviation,
+           "Max relative spacing deviation from uniform arc length.")
+      .def(
+          "reparametrize_by_arc_length",
+          [](gpr::neb::NEBPath &self) {
+            nb::gil_scoped_release release;
+            return self.reparametrizeByArcLength();
+          },
+          "Step: redistribute interiors uniformly along arc length; returns "
+          "pre-reparam max_spacing_deviation. Invalidates energies/grads.")
+      .def(
+          "reparametrize_by_arc_length_keeping_image",
+          [](gpr::neb::NEBPath &self, int anchor_index) {
+            nb::gil_scoped_release release;
+            return self.reparametrizeByArcLengthKeepingImage(anchor_index);
+          },
+          "anchor_index"_a,
+          "Step: reparam subchains while preserving one anchor image.")
+      .def(
+          "positions_matrix",
+          [](const gpr::neb::NEBPath &self) -> gpr::EigenMatrix {
+            const int n = self.numImages();
+            if (n == 0)
+              return gpr::EigenMatrix();
+            const int d = static_cast<int>(self.image(0).positions.size());
+            gpr::EigenMatrix M(n, d);
+            for (int i = 0; i < n; ++i)
+              M.row(i) = self.image(i).positions.transpose();
+            return M;
+          },
+          "All image positions as matrix (n_images, 3*n_atoms), endpoints "
+          "included.");
+
+  // --- free functions: path init (same engines NEBPath / gprn use) ---
+  auto stack_full_path = [](const Eigen::VectorXd &initial,
+                            const Eigen::VectorXd &final_state,
+                            const std::vector<Eigen::VectorXd> &mids)
+      -> gpr::EigenMatrix {
+    const int n = static_cast<int>(mids.size()) + 2;
+    const int d = static_cast<int>(initial.size());
+    gpr::EigenMatrix M(n, d);
+    M.row(0) = initial.transpose();
+    for (int i = 0; i < static_cast<int>(mids.size()); ++i)
+      M.row(i + 1) = mids[static_cast<size_t>(i)].transpose();
+    M.row(n - 1) = final_state.transpose();
+    return M;
+  };
+
+  m.def(
+      "neb_linear_path",
+      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+         int n_intermediate, double spring_constant) -> gpr::EigenMatrix {
+        gpr::neb::NEBPath path(initial, final_state, n_intermediate,
+                               spring_constant);
+        const int n = path.numImages();
+        const int d = static_cast<int>(initial.size());
+        gpr::EigenMatrix M(n, d);
+        for (int i = 0; i < n; ++i)
+          M.row(i) = path.image(i).positions.transpose();
+        return M;
+      },
+      "initial"_a, "final_state"_a, "n_intermediate"_a,
+      "spring_constant"_a = 0.1,
+      "Step: linear interpolate n_intermediate images between endpoints.\n"
+      "Returns positions matrix shape (n_intermediate+2, 3*n_atoms).");
+
+  m.def(
+      "neb_idpp_path",
+      [stack_full_path](const Eigen::VectorXd &initial,
+                        const Eigen::VectorXd &final_state, int n_intermediate,
+                        int n_atoms, int max_iter, double force_tol,
+                        double step_size) -> gpr::EigenMatrix {
+        std::vector<Eigen::VectorXd> mids;
+        {
+          nb::gil_scoped_release release;
+          mids = gpr::neb::idppInterpolation(initial, final_state,
+                                              n_intermediate, n_atoms, max_iter,
+                                              force_tol, step_size);
+        }
+        return stack_full_path(initial, final_state, mids);
+      },
+      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "max_iter"_a = 200, "force_tol"_a = 0.01, "step_size"_a = 0.1,
+      "Step: per-image IDPP path (eOn NEBInit.IDPP). Returns full path matrix.");
+
+  m.def(
+      "neb_idpp_collective_path",
+      [stack_full_path](const Eigen::VectorXd &initial,
+                        const Eigen::VectorXd &final_state, int n_intermediate,
+                        int n_atoms, double spring_constant, int max_iter,
+                        double force_tol, double step_size) -> gpr::EigenMatrix {
+        std::vector<Eigen::VectorXd> mids;
+        {
+          nb::gil_scoped_release release;
+          mids = gpr::neb::collectiveIdppInterpolation(
+              initial, final_state, n_intermediate, n_atoms, spring_constant,
+              max_iter, force_tol, step_size);
+        }
+        return stack_full_path(initial, final_state, mids);
+      },
+      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "spring_constant"_a = 0.1, "max_iter"_a = 500, "force_tol"_a = 0.01,
+      "step_size"_a = 0.05,
+      "Step: collective IDPP (S-IDPP collective). Full path matrix.");
+
+  m.def(
+      "neb_sidpp_path",
+      [stack_full_path](const Eigen::VectorXd &initial,
+                        const Eigen::VectorXd &final_state, int n_intermediate,
+                        int n_atoms, double spring_constant, double alpha,
+                        int relax_steps, int max_iter, double force_tol,
+                        double step_size) -> gpr::EigenMatrix {
+        std::vector<Eigen::VectorXd> mids;
+        {
+          nb::gil_scoped_release release;
+          mids = gpr::neb::sidppInterpolation(
+              initial, final_state, n_intermediate, n_atoms, spring_constant,
+              alpha, relax_steps, max_iter, force_tol, step_size);
+        }
+        return stack_full_path(initial, final_state, mids);
+      },
+      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
+      "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
+      "Step: Sequential IDPP path growth (SIDPP). Full path matrix.");
+
+  m.def(
+      "neb_sidpp_geodesic_path",
+      [stack_full_path](const Eigen::VectorXd &initial,
+                        const Eigen::VectorXd &final_state, int n_intermediate,
+                        int n_atoms, double spring_constant, double alpha,
+                        int relax_steps, int max_iter, double force_tol,
+                        double step_size) -> gpr::EigenMatrix {
+        std::vector<Eigen::VectorXd> mids;
+        {
+          nb::gil_scoped_release release;
+          mids = gpr::neb::geodesicSidppInterpolation(
+              initial, final_state, n_intermediate, n_atoms, spring_constant,
+              alpha, relax_steps, max_iter, force_tol, step_size);
+        }
+        return stack_full_path(initial, final_state, mids);
+      },
+      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
+      "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
+      "Step: Geodesic-SIDPP (inverse-distance targets). Full path matrix.");
 
   // GPNEBResult holds a unique_ptr<NEBPath>; expose the relevant
   // getters and a helper that materialises the per-image energies as
