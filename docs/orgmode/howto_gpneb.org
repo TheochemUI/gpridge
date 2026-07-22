@@ -74,7 +74,8 @@ config.mode = gpr::neb::NEBMode::OIE;
 config.max_outer_iter = 50;
 config.conv_tol = 0.01;
 config.evals_per_iter = 1;
-config.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
+config.acquisition = gpr::neb::AcquisitionType::MaxVariance;  // production Baker board
+// CLI default is TPE; production board uses max_variance + gprd_zbl (see README).
 config.climbing_image = true;
 
 Eigen::VectorXd min1(2), min2(2);

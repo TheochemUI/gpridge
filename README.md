@@ -105,6 +105,38 @@ Or from source:
 
 <a id="sec:bench"></a>
 
+
+
+<a id="sec:baker-production"></a>
+
+## Baker-24 production board
+
+The recorded quality board is **classic Cartesian joint [E,F] GP-OIE**, not
+the Flux residual / MMF / nimages-18 harness under `bench/elja/examples/baker_flux_full/`.
+
+```bash
+# Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
+pixi run -e scalapack build-slate
+# Binary: build-slate-real/gprn
+
+# Production cell (swap 01_hcn for any of the 24 labels):
+./build-slate-real/gprn \
+    --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
+    --product bench_data/baker/endpoints/01_hcn/product.con \
+    --nimages 8 \
+    --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode gp_oie \
+    --gp-model-profile gprd_zbl \
+    --acquisition max_variance \
+    --use-mmf false \
+    --quiet
+```
+
+Alternate builds (`meson setup builddir`, CMake) are supported for library
+work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
+so the SLATE + metatomic stack matches the documented production path.
+
 ## Benchmarking
 
 An A/B benchmark comparison script compares the current branch against a base
