@@ -467,6 +467,8 @@ struct CliArgs {
     // listing, then exit 0. Parity harness for the argum CLI port: the
     // listing must be byte-identical before and after the parser rewrite.
     bool dump_cli_args = false;  // --dump-cli-args
+    bool quiet = false;  // --quiet (GPNEBConfig::verbose = false)
+    bool verbose = true;  // --verbose (default; cancels --quiet)
 };
 
 struct NwchemPotentialConfig {
@@ -1060,6 +1062,14 @@ CliArgs parseCli(int argc, char** argv)
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
         std::exit(0);
     }));
+    parser.add(Option("--quiet").handler([&] {
+        a.quiet = true;
+        a.verbose = false;
+    }));
+    parser.add(Option("--verbose").handler([&] {
+        a.verbose = true;
+        a.quiet = false;
+    }));
     parser.add(Option("--dump-cli-args").handler(
         [&] { a.dump_cli_args = true; }));
 
@@ -1439,6 +1449,8 @@ void dumpCliArgs(const CliArgs& a)
     add("nwchem_charge", std::to_string(a.nwchem_charge));
     add("nwchem_multiplicity", std::to_string(a.nwchem_multiplicity));
     add("dump_cli_args", bstr(a.dump_cli_args));
+    add("quiet", bstr(a.quiet));
+    add("verbose", bstr(a.verbose));
 
     std::sort(lines.begin(), lines.end());
     for (const auto& line: lines) std::cout << line << "\n";
@@ -2395,6 +2407,7 @@ int main(int argc, char** argv)
     auto oracle = make_oracle();
 
     gpr::neb::GPNEBConfig config;
+    config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
