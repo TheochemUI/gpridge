@@ -4,8 +4,9 @@
 # Paths default to terra; override --config paths.repo=... on Elja.
 #
 # Launch:
-#   FLUX_SBATCH_CPUS=32 FLUX_SBATCH_TIME=24:00:00 FLUX_SBATCH_MEM=40G \
-#   FLUX_SNAKE_JOBS=3 FLUX_SBATCH_PARTITION=cpu \
+#   FLUX_SBATCH_CPUS=32 FLUX_SBATCH_TIME=2-00:00:00 FLUX_SBATCH_MEM=40G \
+#   FLUX_SNAKE_JOBS=8 FLUX_SBATCH_PARTITION=long \
+#   FLUX_RESULTS_DIR=results_flux_baker24 \
 #   pixi run -e flux flux-baker-full
 
 configs:
