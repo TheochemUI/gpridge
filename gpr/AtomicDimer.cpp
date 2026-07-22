@@ -25,7 +25,7 @@
 #include <numeric>
 
 #include "../managers/io/FileManager.h"
-#include "Enums.h"
+#include "gpr/Enums.h"
 #include "auxiliary/Distance.h"
 #include "dimer/Dimer.h"
 #include "linalg/RayleighRitz.h"
