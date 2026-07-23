@@ -11283,11 +11283,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
             auto refreshAdjacentMepRecovery = [&]() {
-                if (classic_oie_relaxation &&
-                    config.climbing_image_converged_only) {
-                    adjacent_mep_recovery.clear();
-                    return false;
-                }
+                // The CI-only accept path owes the adjacent perpendicular MEP
+                // certificate, and this recovery is what measures and relaxes
+                // the stencil that carries it, so the classic relaxation runs
+                // it too.
                 const int target = detail::selectOieAdjacentMepRecoveryTarget(
                     ci_active, fixed_image > 0, path, conv_ci_idx,
                     config.conv_tol, model_noise_tol);
