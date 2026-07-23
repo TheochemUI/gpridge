@@ -1076,6 +1076,10 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] Eigen::VectorXd ciPerpendicularForceVector(const NEBPath& path,
                                                          int image_idx);
 
+/// First CI-adjacent interior image carrying no true-PES gradient, or -1.
+[[nodiscard]] int selectUnmeasuredCiAdjacentImage(const NEBPath& path,
+                                                  int ci_idx);
+
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 

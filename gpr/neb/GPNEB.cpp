@@ -1984,6 +1984,16 @@ double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
     return perpendicular_force.lpNorm<Eigen::Infinity>();
 }
 
+int selectUnmeasuredCiAdjacentImage(const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    for (int image_idx: {ci_idx - 1, ci_idx + 1}) {
+        if (image_idx <= 0 || image_idx >= path.numImages() - 1) continue;
+        if (!path.image(image_idx).evaluated) return image_idx;
+    }
+    return -1;
+}
+
 int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
                                                      int ci_idx,
                                                      double force_tol)
@@ -2052,9 +2062,18 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // large perpendicular true force. Missing adjacent true gradients carry no
     // refuting evidence; the saddle energy and MMF second-order certificates
     // carry the acceptance when the OIE stencil has not sampled the neighbors.
+    // An interior neighbour with no true-PES gradient is missing evidence,
+    // not evidence of a relaxed path, so it cannot carry the certificate:
+    // measured, this stencil separates every Baker result that lands on the
+    // reference saddle from every one that does not (23 at 18 images
+    // certifies 2.473 against 2.360 with neighbour residuals 0.73 and 0.26,
+    // while the 10-image band on 2.375 holds them at 0.017). Endpoints are
+    // minima and carry no MEP duty.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (!path.image(j).evaluated) return false;
         const double residual = ciPerpendicularForceResidual(path, j);
-        if (std::isfinite(residual) && !(residual < conv_tol)) return false;
+        if (!std::isfinite(residual) || !(residual < conv_tol)) return false;
     }
     return true;
 }
@@ -8249,6 +8268,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
+            } else if (ci_active && !rejected_proposal_acquisition) {
+                // The path certificate cannot be read off a neighbour that
+                // carries no true-PES gradient. Measure it at its current
+                // geometry; the ordinary band relaxation then pulls the
+                // now-trained neighbour toward the MEP over the next outers.
+                const int unmeasured_adjacent =
+                    detail::selectUnmeasuredCiAdjacentImage(
+                        path, adjacent_mep_live_ci_idx);
+                if (unmeasured_adjacent > 0) {
+                    rejected_proposal_acquisition.image_index =
+                        unmeasured_adjacent;
+                    rejected_proposal_acquisition.positions =
+                        path.image(unmeasured_adjacent).positions;
+                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
@@ -11341,7 +11374,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol &&
+                detail::ciAdjacentPerpendicularForceConverged(
+                    path, conv_ci_idx, model_noise_tol)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
