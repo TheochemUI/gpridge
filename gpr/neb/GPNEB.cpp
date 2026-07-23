@@ -11343,11 +11343,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            // The CI-only criterion still owes the path certificate: a
+            // climbing image quiet at a true-PES saddle is the right saddle
+            // only when the band runs through it, which the CI stencil
+            // measures as the neighbours' perpendicular true force.
+            const bool ci_only_adjacent_mep_ok =
+                detail::ciAdjacentPerpendicularForceConverged(
+                    path, conv_ci_idx, model_noise_tol);
             if (!pending_band_action.active() && ci_active &&
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol && ci_only_adjacent_mep_ok) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
