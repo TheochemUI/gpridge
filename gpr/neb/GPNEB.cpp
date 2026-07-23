@@ -4657,6 +4657,19 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
 {
 }
 
+void NEBBandObjective::freezeImage(int image_idx)
+{
+    if (image_idx <= 0 || image_idx >= path_.numImages() - 1) return;
+    if (active_images_.empty()) {
+        active_images_.assign(static_cast<std::size_t>(path_.numImages()), 1);
+        active_images_.front() = 0;
+        active_images_.back() = 0;
+    }
+    if (image_idx < static_cast<int>(active_images_.size())) {
+        active_images_[static_cast<std::size_t>(image_idx)] = 0;
+    }
+}
+
 bool NEBBandObjective::imageIsActive(int image_idx) const
 {
     if (image_idx == fixed_image_index_) return false;
@@ -9207,6 +9220,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
                     inner_exit = drift_break ? "drift" : "trust_cert";
+                    // A trust violation belongs to the image that committed
+                    // it. Ending the whole relaxation on a neighbour's budget
+                    // starves the climbing image, which then never reaches the
+                    // force criterion however many outers run: 17 alternates
+                    // its break between images 4 and 6 for 108 outers while
+                    // the climbing image at 5 holds a 0.4 eV/A true force and
+                    // a barrier already within 0.01 eV of the reference. Hold
+                    // the offending image at its accepted geometry and relax
+                    // the rest; its acquisition target is recorded above, and
+                    // a certified step is the evidence the rest of the band
+                    // is still moving on a surface the certifier trusts.
+                    if (drift_break && certified && max_drift_image > 0 &&
+                        max_drift_image != adjacent_mep_live_ci_idx &&
+                        band_objective.imageIsActive(max_drift_image)) {
+                        band_objective.freezeImage(max_drift_image);
+                        continue;
+                    }
                     break;
                 }
                 ++accepted_inner_steps;
