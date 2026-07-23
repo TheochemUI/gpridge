@@ -653,13 +653,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
-        const bool use_hutchinson_trace =
-            hutch_trace_W_ != nullptr && hutch_trace_Z_ != nullptr &&
-            hutch_trace_W_->rows() == static_cast<Eigen::Index>(dk_n) &&
-            hutch_trace_Z_->rows() == static_cast<Eigen::Index>(dk_n) &&
-            hutch_trace_W_->cols() == hutch_trace_Z_->cols() &&
-            hutch_trace_W_->cols() > 0;
-        if (use_observation_tile_fast_path && !use_hutchinson_trace) {
+        if (use_observation_tile_fast_path) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             linalg::cache_cholesky_inverse(L);
@@ -669,8 +663,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 use_cached_inverse_trace && !had_usable_cached_inverse;
         }
         std::vector<std::vector<double>> DKdist;
-        if (!serial_per_rank && !use_cached_inverse_trace &&
-            !use_hutchinson_trace) {
+        if (!serial_per_rank && !use_cached_inverse_trace) {
             DKdist.assign(n_hp, std::vector<double>(
                                     static_cast<size_t>(dk_local_rows) *
                                         static_cast<size_t>(dk_local_cols),
@@ -699,35 +692,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                    const Index_t global_row,
                                                    const Index_t global_col,
                                                    const double value) {
-            if (use_hutchinson_trace) {
-                // Unnormalized Hutchinson contribution of one lower-triangle
-                // dK entry to sum_j w_j^T dK z_j. Diagonal: w_i dK_ii z_i.
-                // Off-diagonal with symmetric dK: dK_ij (w_i z_j + w_j z_i).
-                // Ownership stays on the ScaLAPACK owner of (row,col).
-                if (global_row < global_col) return;
-                if (!_mpi_st.owns_global_entry(static_cast<int>(global_row),
-                                               static_cast<int>(global_col)))
-                    return;
-                const Eigen::Index m = hutch_trace_W_->cols();
-                double probe_dot = 0.0;
-                if (global_row == global_col) {
-                    for (Eigen::Index j = 0; j < m; ++j) {
-                        probe_dot += (*hutch_trace_W_)(global_row, j) * value *
-                                     (*hutch_trace_Z_)(global_col, j);
-                    }
-                } else {
-                    for (Eigen::Index j = 0; j < m; ++j) {
-                        probe_dot +=
-                            value *
-                            ((*hutch_trace_W_)(global_row, j) *
-                                 (*hutch_trace_Z_)(global_col, j) +
-                             (*hutch_trace_W_)(global_col, j) *
-                                 (*hutch_trace_Z_)(global_row, j));
-                    }
-                }
-                Cdl[elt] += probe_dot;
-                return;
-            }
             if (use_cached_inverse_trace) {
                 if (global_row < global_col) return;
                 if (!_mpi_st.owns_global_entry(static_cast<int>(global_row),
@@ -1215,8 +1179,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
 
-        if (!serial_per_rank && !use_cached_inverse_trace &&
-            !use_hutchinson_trace) {
+        if (!serial_per_rank && !use_cached_inverse_trace) {
             for (Index_t elt = 0; elt < n_hp; ++elt) {
                 Cdl[elt] =
                     linalg::trace_cholesky_solve_scalapack_distributed_local(
