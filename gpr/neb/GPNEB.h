@@ -2032,6 +2032,13 @@ public:
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const override;
 
+    /// Hold an interior image at its current geometry for the rest of this
+    /// relaxation: it takes zero force and every trial step preserves it.
+    void freezeImage(int image_idx);
+
+    /// Whether an interior image still carries force in this relaxation.
+    [[nodiscard]] bool imageIsActive(int image_idx) const;
+
 private:
     NEBPath& path_;
     std::function<bool()> refresh_;
@@ -2039,8 +2046,6 @@ private:
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;
-
-    [[nodiscard]] bool imageIsActive(int image_idx) const;
 };
 
 class GlobalLBFGSOptimizer {
