@@ -544,6 +544,25 @@ void NEBPath::computeNEBForces()
     }
 }
 
+void NEBPath::computeMepPerpendicularForces()
+{
+    const int n = numImages();
+    for (int i = 1; i < n - 1; ++i) {
+        if (images_[i].is_climbing) {
+            neb_forces_[i].setZero(images_[i].positions.size());
+            continue;
+        }
+        Eigen::VectorXd tau = tangent(i);
+        const double tau_norm = tau.norm();
+        Eigen::VectorXd F = -images_[i].gradient;
+        if (tau_norm > 0.0) {
+            tau /= tau_norm;
+            F -= F.dot(tau) * tau;
+        }
+        neb_forces_[i] = F;
+    }
+}
+
 void NEBPath::enableClimbingImage()
 {
     for (auto& img: images_) {
