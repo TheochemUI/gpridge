@@ -815,17 +815,6 @@ public:
         has_inv_ = false;
     }
 
-    // Wall seconds for the most recent cache_cholesky_inverse call that
-    // actually ran pdpotri/slate::potri (0 if the cache was already warm).
-    void set_last_cache_inv_seconds(double seconds) noexcept
-    {
-        last_cache_inv_seconds_ = seconds;
-    }
-    [[nodiscard]] double last_cache_inv_seconds() const noexcept
-    {
-        return last_cache_inv_seconds_;
-    }
-
     bool owns_global_entry(int global_row, int global_col) const
     {
         const int owner_row = (global_row / mb_) % nprow_;
@@ -959,7 +948,6 @@ private:
     int Inv_desc_[9] = {};
     int Inv_n_ = 0;
     bool has_inv_ = false;
-    double last_cache_inv_seconds_ = 0.0;
 
     // Cached BLACS descriptors keyed on (m, n). descinit_ depends only on
     // (m, n, mb_, ictxt_) which are stable between initialize()

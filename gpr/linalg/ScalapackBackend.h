@@ -10,7 +10,6 @@
 #define GPR_LINALG_SCALAPACKBACKEND_H_
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -898,56 +897,7 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
 {
     auto& st = DistributedState::instance();
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
-    if (st.has_cached_inv() && st.cached_inv_n() == n) {
-        st.set_last_cache_inv_seconds(0.0);
-        return;
-    }
-
-    const auto t0 = std::chrono::steady_clock::now();
-
-    // Single-rank: Eigen triangular inverse beats SLATE/ScaLAPACK potri for
-    // the GP trainstep sizes (measured N=400 D=2800 HostTask: ~10 s SLATE
-    // potri vs ~2-3 s Eigen). Multi-rank keeps the distributed path.
-    if (st.nprocs() == 1 && n > 0) {
-        Eigen::MatrixXd Ldense(n, n);
-        Ldense.setZero();
-        if (st.has_cached_L() && st.cached_n() == n) {
-            // 1x1 grid: local buffer is the full lower triangle, column-major.
-            const double* src = st.cached_L();
-            const int lda = st.local_rows(n);
-            for (int j = 0; j < n; ++j)
-                for (int i = j; i < n; ++i)
-                    Ldense(i, j) = src[static_cast<size_t>(i) +
-                                       static_cast<size_t>(j) * lda];
-        } else if (L.rows() == n && L.cols() == n) {
-            Ldense = L;
-        } else {
-            st.set_last_cache_inv_seconds(
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t0)
-                    .count());
-            return;
-        }
-        // inv = (L L^T)^{-1} = L^{-T} L^{-1} via two triangular solves on I.
-        Eigen::MatrixXd inv = Eigen::MatrixXd::Identity(n, n);
-        Ldense.triangularView<Eigen::Lower>().solveInPlace(inv);
-        Ldense.triangularView<Eigen::Lower>().transpose().solveInPlace(inv);
-        // Cache lower triangle in ScaLAPACK column-major layout (full local).
-        int desc[9];
-        st.make_desc(n, n, desc);
-        const int lr = st.local_rows(n);
-        const int lc = st.local_cols(n);
-        std::vector<double> work(static_cast<size_t>(lr) * lc, 0.0);
-        for (int j = 0; j < n; ++j)
-            for (int i = j; i < n; ++i)
-                work[static_cast<size_t>(i) +
-                     static_cast<size_t>(j) * lr] = inv(i, j);
-        st.cache_inv(std::move(work), desc, n);
-        st.set_last_cache_inv_seconds(
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-                .count());
-        return;
-    }
+    if (st.has_cached_inv() && st.cached_inv_n() == n) return;
 
     std::vector<double> work;
     int desc[9];
@@ -962,9 +912,6 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
 
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potri_lower(work.data(), desc, n)) {
-        st.set_last_cache_inv_seconds(
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-                .count());
         return;
     }
 #else
@@ -974,16 +921,10 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
         // pdpotri failed; do not cache a bogus inverse. The callers
         // (laplace + variance paths) inspect has_cached_inv() before
         // reading, so leaving the cache empty fails closed.
-        st.set_last_cache_inv_seconds(
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-                .count());
         return;
     }
 #endif
     st.cache_inv(std::move(work), desc, n);
-    st.set_last_cache_inv_seconds(
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-            .count());
 }
 
 inline double observation_tile_lower_trace_colmajor_unchecked(
