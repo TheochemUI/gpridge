@@ -125,22 +125,6 @@ public:
     void computeNEBForces();
 
     /**
-     * @brief Band force for a pure MEP relaxation: the perpendicular true
-     * force at every interior image, with no spring and no climbing-image
-     * inversion.
-     *
-     * On the MEP the perpendicular force vanishes at every image, so this is
-     * the force whose fixed point is the path certificate that CI-only
-     * convergence owes (see ciAdjacentPerpendicularForceConverged). Dropping
-     * the spring is what makes it a certificate driver rather than a second
-     * band relaxation: F_perp carries no tangential component, so the
-     * parametrization drifts only through path curvature, and the climbing
-     * image is excluded so a certificate pass cannot move the saddle it is
-     * certifying.
-     */
-    void computeMepPerpendicularForces();
-
-    /**
      * @brief Enable climbing image on the highest-energy intermediate image.
      */
     void enableClimbingImage();
