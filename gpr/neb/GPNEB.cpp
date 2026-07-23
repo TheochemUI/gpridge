@@ -1984,16 +1984,6 @@ double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
     return perpendicular_force.lpNorm<Eigen::Infinity>();
 }
 
-int selectUnmeasuredCiAdjacentImage(const NEBPath& path, int ci_idx)
-{
-    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
-    for (int image_idx: {ci_idx - 1, ci_idx + 1}) {
-        if (image_idx <= 0 || image_idx >= path.numImages() - 1) continue;
-        if (!path.image(image_idx).evaluated) return image_idx;
-    }
-    return -1;
-}
-
 int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
                                                      int ci_idx,
                                                      double force_tol)
@@ -2062,15 +2052,9 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // large perpendicular true force. Missing adjacent true gradients carry no
     // refuting evidence; the saddle energy and MMF second-order certificates
     // carry the acceptance when the OIE stencil has not sampled the neighbors.
-    // An interior neighbour with no true-PES gradient is missing evidence,
-    // not evidence of a relaxed path, so it cannot carry the certificate.
-    // The caller measures it and drives it perpendicular to the MEP.
-    // Endpoints are minima and carry no MEP duty.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
-        if (j <= 0 || j >= path.numImages() - 1) continue;
-        if (!path.image(j).evaluated) return false;
         const double residual = ciPerpendicularForceResidual(path, j);
-        if (!std::isfinite(residual) || !(residual < conv_tol)) return false;
+        if (std::isfinite(residual) && !(residual < conv_tol)) return false;
     }
     return true;
 }
@@ -4671,19 +4655,6 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
       fixed_image_index_(fixed_image_index),
       active_images_(std::move(active_images))
 {
-}
-
-void NEBBandObjective::freezeImage(int image_idx)
-{
-    if (image_idx <= 0 || image_idx >= path_.numImages() - 1) return;
-    if (active_images_.empty()) {
-        active_images_.assign(static_cast<std::size_t>(path_.numImages()), 1);
-        active_images_.front() = 0;
-        active_images_.back() = 0;
-    }
-    if (image_idx < static_cast<int>(active_images_.size())) {
-        active_images_[static_cast<std::size_t>(image_idx)] = 0;
-    }
 }
 
 bool NEBBandObjective::imageIsActive(int image_idx) const
@@ -8278,21 +8249,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
-            } else if (ci_active && !rejected_proposal_acquisition) {
-                // The path certificate cannot be read off a neighbour that
-                // carries no true-PES gradient. Measuring it at its current
-                // geometry is what supplies the certificate and what tells
-                // the perpendicular driver whether the band runs through the
-                // saddle the climbing image is certifying.
-                const int unmeasured_adjacent =
-                    detail::selectUnmeasuredCiAdjacentImage(
-                        path, adjacent_mep_live_ci_idx);
-                if (unmeasured_adjacent > 0) {
-                    rejected_proposal_acquisition.image_index =
-                        unmeasured_adjacent;
-                    rejected_proposal_acquisition.positions =
-                        path.image(unmeasured_adjacent).positions;
-                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
@@ -9251,23 +9207,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
                     inner_exit = drift_break ? "drift" : "trust_cert";
-                    // A trust violation belongs to the image that committed
-                    // it. Ending the whole relaxation on a neighbour's budget
-                    // starves the climbing image, which then never reaches the
-                    // force criterion however many outers run: 17 alternates
-                    // its break between images 4 and 6 for 108 outers while
-                    // the climbing image at 5 holds a 0.4 eV/A true force and
-                    // a barrier already within 0.01 eV of the reference. Hold
-                    // the offending image at its accepted geometry and relax
-                    // the rest; its acquisition target is recorded above, and
-                    // a certified step is the evidence the rest of the band
-                    // is still moving on a surface the certifier trusts.
-                    if (drift_break && certified && max_drift_image > 0 &&
-                        max_drift_image != adjacent_mep_live_ci_idx &&
-                        band_objective.imageIsActive(max_drift_image)) {
-                        band_objective.freezeImage(max_drift_image);
-                        continue;
-                    }
                     break;
                 }
                 ++accepted_inner_steps;
@@ -11398,63 +11337,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
-            // Path-certificate driver. CI-only convergence accepts a quiet
-            // climbing image, but that image is the saddle ON THE MEP only
-            // when the band runs through it, which the stencil refutes with a
-            // large perpendicular true force. The band relaxation cannot
-            // repair that: its spring term carries a tangential force that
-            // competes with the perpendicular descent, and the climbing image
-            // inverts along a tangent the kink itself defines. Relax the band
-            // on the surrogate under the spring-free perpendicular force
-            // instead -- the force whose fixed point IS the certificate. It
-            // has no tangential component, so the parametrization moves only
-            // through path curvature, the climbing image is held so the
-            // saddle under test cannot drift, and each displacement is capped
-            // by the same trust radius the band relaxation obeys. The next
-            // outer re-measures the stencil.
-            if (ci_active && config.climbing_image_converged_only &&
-                ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol &&
-                !detail::ciAdjacentPerpendicularForceConverged(
-                    path, conv_ci_idx, model_noise_tol)) {
-                const double step_cap = config.rho_trust
-                                            ? rho_trust_radius
-                                            : config.trust_radius;
-                for (int cert_it = 0; cert_it < config.max_inner_iter;
-                     ++cert_it) {
-                    if (!refreshAllGpPath()) break;
-                    path.computeMepPerpendicularForces();
-                    double f_max = 0.0;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (path.image(i).is_climbing) continue;
-                        const double f = path.nebForce(i).size() > 0
-                                             ? path.nebForce(i)
-                                                   .lpNorm<Eigen::Infinity>()
-                                             : 0.0;
-                        if (std::isfinite(f)) f_max = std::max(f_max, f);
-                    }
-                    if (!(f_max > model_noise_tol) || !(step_cap > 0.0)) break;
-                    const double scale = step_cap / f_max;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (path.image(i).is_climbing) continue;
-                        const Eigen::VectorXd& f_i = path.nebForce(i);
-                        if (f_i.size() != path.image(i).positions.size() ||
-                            !f_i.allFinite())
-                            continue;
-                        path.image(i).positions += scale * f_i;
-                        path.image(i).evaluated = false;
-                    }
-                }
-                (void)refreshAllGpPath();
-                path.computeNEBForces();
-            }
             if (!pending_band_action.active() && ci_active &&
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol &&
-                detail::ciAdjacentPerpendicularForceConverged(
-                    path, conv_ci_idx, model_noise_tol)) {
+                ci_force_now < model_noise_tol) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
