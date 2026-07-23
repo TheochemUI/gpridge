@@ -1984,6 +1984,16 @@ double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
     return perpendicular_force.lpNorm<Eigen::Infinity>();
 }
 
+int selectUnmeasuredCiAdjacentImage(const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    for (int image_idx: {ci_idx - 1, ci_idx + 1}) {
+        if (image_idx <= 0 || image_idx >= path.numImages() - 1) continue;
+        if (!path.image(image_idx).evaluated) return image_idx;
+    }
+    return -1;
+}
+
 int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
                                                      int ci_idx,
                                                      double force_tol)
@@ -8255,6 +8265,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
+            } else if (ci_active && !rejected_proposal_acquisition) {
+                // The CI-only accept path owes the adjacent perpendicular MEP
+                // certificate, and an unmeasured neighbour carries no
+                // perpendicular force to read it from. Measuring the neighbour
+                // at its current geometry is what both supplies the
+                // certificate and arms the perpendicular recovery that clears
+                // it; without it a band kinked at the climbing image pins the
+                // image on whichever ridge the kink points at and certifies a
+                // first-order saddle that is not the one on the MEP.
+                const int unmeasured_adjacent =
+                    detail::selectUnmeasuredCiAdjacentImage(
+                        path, adjacent_mep_live_ci_idx);
+                if (unmeasured_adjacent > 0) {
+                    rejected_proposal_acquisition.image_index =
+                        unmeasured_adjacent;
+                    rejected_proposal_acquisition.positions =
+                        path.image(unmeasured_adjacent).positions;
+                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
