@@ -1995,6 +1995,11 @@ int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
     int selected = -1;
     double selected_residual = force_tol;
     for (int image_idx: {ci_idx - 1, ci_idx + 1}) {
+        if (image_idx <= 0 || image_idx >= path.numImages() - 1) continue;
+        // An unmeasured neighbour holds no perpendicular residual to rank, and
+        // measuring it is the first step of this same recovery, so it outranks
+        // every measured candidate.
+        if (!path.image(image_idx).evaluated) return image_idx;
         const double residual = ciPerpendicularForceResidual(path, image_idx);
         if (!std::isfinite(residual) || residual < force_tol) continue;
         if (selected < 0 || residual > selected_residual) {
@@ -2029,6 +2034,9 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
                                    ? ci_force.lpNorm<Eigen::Infinity>()
                                    : std::numeric_limits<double>::infinity();
     if (local_recovery_owner && ci_residual >= mep_force_tol) return -1;
+    // The unmeasured target carries no residual to compare; the recovery
+    // measures it, and the comparison applies on the next pass.
+    if (!path.image(target).evaluated) return target;
     const double adjacent_residual = ciPerpendicularForceResidual(path, target);
     return std::isfinite(adjacent_residual) && adjacent_residual > ci_residual
                ? target
