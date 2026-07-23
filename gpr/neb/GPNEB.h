@@ -1076,6 +1076,12 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] Eigen::VectorXd ciPerpendicularForceVector(const NEBPath& path,
                                                          int image_idx);
 
+/// First CI-adjacent interior image carrying no true-PES gradient, or -1.
+/// The adjacent perpendicular MEP certificate cannot be read off an
+/// unmeasured neighbour, so it is the acquisition target that unblocks it.
+[[nodiscard]] int selectUnmeasuredCiAdjacentImage(const NEBPath& path,
+                                                  int ci_idx);
+
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 
