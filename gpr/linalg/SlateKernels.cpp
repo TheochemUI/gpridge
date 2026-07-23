@@ -11,12 +11,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <mutex>
-#include <string>
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
@@ -70,70 +67,19 @@ DescriptorGrid descriptor_grid(const int* desc)
     return grid;
 }
 
-// SLATE Target selection for the GP trainstep.
+// SLATE runs the GP trainstep on the host task queue.
 //
-// Measured on a single-GPU host (D = 7 * n_obs up to 5600):
-//   - Target::Devices is slower than HostTask at every size tried
-//     (N=400: 24.8 s vs 18.5 s; N=800: 217 s vs 138 s).
-//   - Multi-rank Devices anti-scales because every rank targets the
-//     same GPU; HostTask scales (N=800: 1.00x / 1.28x / 1.77x at
-//     np=1/2/4).
-//
-// Default is therefore HostTask. Opt into device offload with
-// GPR_SLATE_TARGET=devices (requires blas::get_device_count() > 0).
-// GPR_SLATE_TARGET=host forces HostTask. Unset / auto uses the default.
-slate::Target preferred_target()
-{
-    static const slate::Target target = [] {
-        auto lower = [](std::string s) {
-            for (char& c : s) c = static_cast<char>(std::tolower(
-                static_cast<unsigned char>(c)));
-            return s;
-        };
-
-        const char* raw = std::getenv("GPR_SLATE_TARGET");
-        const std::string choice =
-            raw == nullptr || *raw == '\0' ? "auto" : lower(raw);
-
-        int devices = 0;
-        try {
-            devices = blas::get_device_count();
-        } catch (const std::exception&) {
-            devices = 0;
-        }
-
-        if (choice == "devices" || choice == "device" || choice == "gpu") {
-            if (devices <= 0) {
-                std::fprintf(stderr,
-                             "[SlateKernels] GPR_SLATE_TARGET=%s but no GPU "
-                             "is visible; using HostTask\n",
-                             raw);
-                return slate::Target::HostTask;
-            }
-            return slate::Target::Devices;
-        }
-        // host, auto, or anything else: measured-default HostTask.
-        return slate::Target::HostTask;
-    }();
-    return target;
-}
-
+// Measured on a single-GPU host (D = 7 * n_obs up to 5600), Target::Devices
+// loses at every size tried: 24.8 s vs 18.5 s at n_obs=400 and 217 s vs 138 s
+// at n_obs=800, with ~65% of CUDA memory time spent on H2D and ~10k
+// cudaMemcpy2DAsync tile copies for a matrix that already lives in host
+// memory. Multi-rank Devices also anti-scales, since every rank targets the
+// one GPU, while HostTask reaches 1.28x/1.77x at np=2/4 on n_obs=800.
+// The cuSOLVER eigensolve dispatch is separate and still uses the GPU.
 slate::Options host_task_options()
 {
-    slate::Target target = preferred_target();
-    // nsys (N=400, np=1, GPR_SLATE_TARGET=devices): Devices spent ~65% of
-    // CUDA mem time on H2D and issued ~10k cudaMemcpy2DAsync tile copies
-    // for a single-rank matrix that already lives in host memory. HostTask
-    // wins by a wide margin on that shape (baseline Devices ~11 s vs
-    // HostTask ~6-7 s). Keep Devices for multi-rank offload experiments.
-    if (target == slate::Target::Devices) {
-        auto& st = DistributedState::instance();
-        if (st.nprocs() <= 1) {
-            target = slate::Target::HostTask;
-        }
-    }
     return {
-        {slate::Option::Target, target},
+        {slate::Option::Target, slate::Target::HostTask},
     };
 }
 
