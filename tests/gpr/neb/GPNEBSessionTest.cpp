@@ -22,6 +22,7 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "BandObjectiveHelpers.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -1817,7 +1818,6 @@ TEST(GPNEBTest, OieLocalRecoveryLeaseReacquiresRequiredChainMeasurement)
     EXPECT_TRUE(decision.requires_force_quality);
 }
 
-static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2);
 
 
 TEST(GPNEBTest, OieRecoveryStencilAnchorReleasesWithLease)

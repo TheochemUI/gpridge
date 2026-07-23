@@ -22,6 +22,7 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "BandObjectiveHelpers.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -1241,24 +1242,6 @@ TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
     EXPECT_LT(optimizer.lastCurvatureDot(), 0.0);
 }
 
-// Build a 3-interior-image NEB path on a 1D harmonic-like surface
-// and seed image energies + gradients so computeNEBForces() produces
-// a deterministic non-zero band force for the band objective adapter.
-static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof)
-{
-    Eigen::VectorXd initial = Eigen::VectorXd::Zero(dof);
-    initial(0) = -1.0;
-    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(dof);
-    final_state(0) = 1.0;
-    gpr::neb::NEBPath path(initial, final_state, n_interior, 0.1);
-    for (int i = 0; i < path.numImages(); ++i) {
-        path.image(i).energy = 0.5 * path.image(i).positions.squaredNorm();
-        path.image(i).gradient = path.image(i).positions;
-        path.image(i).evaluated = true;
-    }
-    path.computeNEBForces();
-    return path;
-}
 
 
 TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)

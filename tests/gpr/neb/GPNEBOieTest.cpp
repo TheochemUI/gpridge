@@ -22,6 +22,7 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "BandObjectiveHelpers.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -5832,52 +5833,6 @@ TEST(GPNEBTest, OracleCallsOIELessThanStandard)
         << "OIE should use fewer oracle calls than standard NEB";
 }
 
-class QuadraticBandObjective final
-    : public gpr::neb::detail::GlobalLBFGSObjective {
-public:
-    QuadraticBandObjective(Eigen::VectorXd positions, Eigen::VectorXd stiffness,
-                           Eigen::Index image_dof)
-        : positions_(std::move(positions)),
-          force_(Eigen::VectorXd::Zero(positions_.size())),
-          stiffness_(std::move(stiffness)),
-          image_dof_(image_dof)
-    {
-        refresh(false);
-    }
-
-    Eigen::VectorXd positions() const override
-    {
-        return positions_;
-    }
-    Eigen::VectorXd force() const override
-    {
-        return force_;
-    }
-    void setPositions(const Eigen::VectorXd& positions) override
-    {
-        positions_ = positions;
-    }
-    bool refresh(bool finite_difference_step) override
-    {
-        ++refresh_count;
-        if (finite_difference_step) ++fd_refresh_count;
-        force_ = -stiffness_.cwiseProduct(positions_);
-        return true;
-    }
-    Eigen::Index imageDof() const override
-    {
-        return image_dof_;
-    }
-
-    int refresh_count = 0;
-    int fd_refresh_count = 0;
-
-private:
-    Eigen::VectorXd positions_;
-    Eigen::VectorXd force_;
-    Eigen::VectorXd stiffness_;
-    Eigen::Index image_dof_;
-};
 
 
 TEST(GPNEBTest, OieMarkerFlipResetsInnerLbfgsHistory)
@@ -5964,56 +5919,6 @@ TEST(GPNEBTest, OieProtectedMarkerRetainsInnerLbfgsHistory)
     EXPECT_FALSE(path.image(3).is_climbing);
 }
 
-class ScriptedBandObjective final
-    : public gpr::neb::detail::GlobalLBFGSObjective {
-public:
-    ScriptedBandObjective(Eigen::VectorXd positions,
-                          std::vector<Eigen::VectorXd> forces,
-                          Eigen::Index image_dof)
-        : positions_(std::move(positions)),
-          forces_(std::move(forces)),
-          image_dof_(image_dof)
-    {
-        if (forces_.empty()) {
-            forces_.push_back(Eigen::VectorXd::Zero(positions_.size()));
-        }
-        force_ = Eigen::VectorXd::Zero(positions_.size());
-    }
-
-    Eigen::VectorXd positions() const override
-    {
-        return positions_;
-    }
-    Eigen::VectorXd force() const override
-    {
-        return force_;
-    }
-    void setPositions(const Eigen::VectorXd& positions) override
-    {
-        positions_ = positions;
-    }
-    bool refresh(bool finite_difference_step) override
-    {
-        (void)finite_difference_step;
-        const std::size_t idx =
-            std::min(refresh_count, forces_.size() - std::size_t{1});
-        force_ = forces_[idx];
-        ++refresh_count;
-        return true;
-    }
-    Eigen::Index imageDof() const override
-    {
-        return image_dof_;
-    }
-
-    std::size_t refresh_count = 0;
-
-private:
-    Eigen::VectorXd positions_;
-    Eigen::VectorXd force_;
-    std::vector<Eigen::VectorXd> forces_;
-    Eigen::Index image_dof_;
-};
 
 
 TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
