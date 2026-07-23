@@ -11367,6 +11367,56 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            // Path-certificate driver. CI-only convergence accepts a quiet
+            // climbing image, but that image is the saddle ON THE MEP only
+            // when the band runs through it, which the stencil refutes with a
+            // large perpendicular true force. The band relaxation cannot
+            // repair that: its spring term carries a tangential force that
+            // competes with the perpendicular descent, and the climbing image
+            // inverts along a tangent the kink itself defines. Relax the band
+            // on the surrogate under the spring-free perpendicular force
+            // instead -- the force whose fixed point IS the certificate. It
+            // has no tangential component, so the parametrization moves only
+            // through path curvature, the climbing image is held so the
+            // saddle under test cannot drift, and each displacement is capped
+            // by the same trust radius the band relaxation obeys. The next
+            // outer re-measures the stencil.
+            if (ci_active && config.climbing_image_converged_only &&
+                ci_true_saddle_energy_ok && std::isfinite(ci_force_now) &&
+                ci_force_now < model_noise_tol &&
+                !detail::ciAdjacentPerpendicularForceConverged(
+                    path, conv_ci_idx, model_noise_tol)) {
+                const double step_cap = config.rho_trust
+                                            ? rho_trust_radius
+                                            : config.trust_radius;
+                for (int cert_it = 0; cert_it < config.max_inner_iter;
+                     ++cert_it) {
+                    if (!refreshAllGpPath()) break;
+                    path.computeMepPerpendicularForces();
+                    double f_max = 0.0;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (path.image(i).is_climbing) continue;
+                        const double f = path.nebForce(i).size() > 0
+                                             ? path.nebForce(i)
+                                                   .lpNorm<Eigen::Infinity>()
+                                             : 0.0;
+                        if (std::isfinite(f)) f_max = std::max(f_max, f);
+                    }
+                    if (!(f_max > model_noise_tol) || !(step_cap > 0.0)) break;
+                    const double scale = step_cap / f_max;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (path.image(i).is_climbing) continue;
+                        const Eigen::VectorXd& f_i = path.nebForce(i);
+                        if (f_i.size() != path.image(i).positions.size() ||
+                            !f_i.allFinite())
+                            continue;
+                        path.image(i).positions += scale * f_i;
+                        path.image(i).evaluated = false;
+                    }
+                }
+                (void)refreshAllGpPath();
+                path.computeNEBForces();
+            }
             if (!pending_band_action.active() && ci_active &&
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
