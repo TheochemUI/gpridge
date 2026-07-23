@@ -2048,13 +2048,19 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // not re-introduce the image-count-dependent whole-band spring stranding
     // (01_hcn).
     //
-    // Evaluated CI-adjacent images may refute the path certificate with a
-    // large perpendicular true force. Missing adjacent true gradients carry no
-    // refuting evidence; the saddle energy and MMF second-order certificates
-    // carry the acceptance when the OIE stencil has not sampled the neighbors.
+    // An interior neighbour with no true-PES gradient is missing evidence, not
+    // evidence of a relaxed path, so it cannot carry the certificate: a kinked
+    // band pins the climbing image on whichever ridge the kink points at, and
+    // the resulting saddle is a genuine first-order point that is not the one
+    // on the MEP (03: unmeasured neighbours certify 3.391 against the 3.133
+    // reference on the same channel, and the two saddles sit 0.146 A apart).
+    // The caller measures a failing neighbour and relaxes it perpendicular.
+    // Endpoints are minima and carry no MEP duty.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (!path.image(j).evaluated) return false;
         const double residual = ciPerpendicularForceResidual(path, j);
-        if (std::isfinite(residual) && !(residual < conv_tol)) return false;
+        if (!std::isfinite(residual) || !(residual < conv_tol)) return false;
     }
     return true;
 }
