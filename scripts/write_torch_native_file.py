@@ -70,6 +70,14 @@ def _choose_torch_extension(
     return candidates[0] if candidates else None
 
 
+def _env_lib_dir(site_packages: pathlib.Path) -> pathlib.Path | None:
+    # <prefix>/lib/python3.x/site-packages -> <prefix>/lib
+    for parent in site_packages.parents:
+        if parent.name == "lib":
+            return parent if parent.is_dir() else None
+    return None
+
+
 def _require_dirs(paths: Iterable[pathlib.Path]) -> None:
     missing = [path for path in paths if not path.is_dir()]
     if not missing:
@@ -194,6 +202,13 @@ def main() -> int:
     link_args: list[str] = []
     for path in library_dirs:
         link_args.extend([f"-L{path}", f"-Wl,-rpath,{path}"])
+
+    # Shared libraries the link pulls in transitively (libfortcuh2 -> libgfortran)
+    # are looked up through -rpath-link, not -L, and the toolchain runtime lives
+    # in the environment prefix rather than in any of the library_dirs above.
+    env_lib = _env_lib_dir(sp)
+    if env_lib is not None:
+        link_args.append(f"-Wl,-rpath-link,{env_lib}")
 
     args.native_file.parent.mkdir(parents=True, exist_ok=True)
     args.native_file.write_text(
