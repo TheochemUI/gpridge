@@ -248,6 +248,28 @@ def test_gprn_production_baker_board_cli_args():
     assert "verbose=false" in lowered
 
 
+def test_gprn_band_refinement_cli_args():
+    """Certificate-driven band-refinement flags dump to their values."""
+    result = _invoke(
+        "gprn",
+        [
+            "--dump-cli-args",
+            "--band-refinements",
+            "1",
+            "--band-certificate-force-scale",
+            "1.0",
+            "--first-attempt-wall-seconds",
+            "180",
+        ],
+        timeout=15.0,
+    )
+    out = ((result.stdout or "") + (result.stderr or "")).lower()
+    if "band_refinements" not in out:
+        pytest.skip("gprn without band-refinement flags; rebuild main_neb.cpp")
+    assert "band_refinements=1" in out
+    assert "first_attempt_wall_seconds=180" in out
+
+
 def test_gprn_rejects_unknown_acquisition():
     result = _invoke(
         "gprn",
