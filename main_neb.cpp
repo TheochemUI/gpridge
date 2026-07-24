@@ -2824,8 +2824,22 @@ int main(int argc, char** argv)
         double worst = 0.0;
         for (const int j: {ci - 1, ci + 1}) {
             if (j <= 0 || j >= path->numImages() - 1) continue;
-            const double residual =
-                gpr::neb::detail::ciPerpendicularForceResidual(*path, j);
+            // Read the residual off the stored gradient rather than through
+            // the detail helper: that one gates on Image::evaluated, which the
+            // inner relaxation clears, so the returned band reports NaN and
+            // the certificate would pass vacuously on exactly the bands it
+            // exists to refuse.
+            const auto& image = path->image(j);
+            if (image.gradient.size() == 0 || !image.gradient.allFinite())
+                continue;
+            Eigen::VectorXd tangent = path->tangentAt(j);
+            Eigen::VectorXd force = -image.gradient;
+            const double tangent_norm = tangent.norm();
+            if (tangent_norm > 0.0 && tangent.size() == force.size()) {
+                tangent /= tangent_norm;
+                force -= force.dot(tangent) * tangent;
+            }
+            const double residual = force.lpNorm<Eigen::Infinity>();
             if (std::isfinite(residual)) worst = std::max(worst, residual);
         }
         return worst <= kMepBandForceScale;
