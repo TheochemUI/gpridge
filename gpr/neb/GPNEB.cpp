@@ -3842,6 +3842,50 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+// CI neighbour holding no measured row at its current geometry, or -1.
+int ciAdjacentImageMissingMeasuredRow(const gpr::Observation& obs,
+                                      const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    for (int j: {ci_idx - 1, ci_idx + 1}) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (findRestorableObservationRow(obs, path.image(j)) < 0) return j;
+    }
+    return -1;
+}
+
+// True-PES path certificate for CI-only convergence.
+//
+// Band readiness cannot serve as this test: it excludes observed images by
+// construction, so the moment a neighbour is measured it stops blocking and
+// the same off-MEP band is accepted. Certification is precisely the question
+// readiness discards -- what the MEASURED gradient at an observed neighbour
+// says -- so it is read here off the training rows.
+//
+// The tier is the climbing image's own perpendicular residual, the force floor
+// this fidelity and discretization achieve, plus the MEP band scale. Measured
+// over 71 converged Baker bands across three boards, the 68 landing on the
+// reference saddle hold their worst CI neighbour at or below 0.775 eV/A while
+// all three certifying an off-MEP saddle carry 1.72 to 2.39 there. The
+// convergence tolerance cannot serve as the tier: 03 lands on the reference
+// saddle holding 0.379.
+bool ciAdjacentMepCertifiedOnMeasuredRows(const gpr::Observation& obs,
+                                          const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    if (ciAdjacentImageMissingMeasuredRow(obs, path, ci_idx) > 0) return false;
+    NEBPath measured = path;
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    (void)restoreObservedImagesAndRefreshForces(obs, measured,
+                                                observed_current, evaluated);
+    const double ci_residual = ciPerpendicularForceResidual(measured, ci_idx);
+    if (!std::isfinite(ci_residual)) return false;
+    constexpr double kMepBandForceScale = 1.0;
+    return ciAdjacentPerpendicularForceConverged(
+        measured, ci_idx, ci_residual + kMepBandForceScale);
+}
+
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
                                              int candidate_idx,
                                              double force_tolerance =
@@ -11337,11 +11381,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            // A quiet climbing image is the saddle ON the path only when the
+            // band's force posterior has resolved AND the measured gradient at
+            // its neighbours agrees. Readiness drives the acquisition that
+            // creates the neighbour row; the certificate reads that row. Either
+            // alone fails: readiness accepts as soon as the neighbour is
+            // observed, because observed images stop blocking it, and the
+            // certificate never finds a row to read without the acquisition.
             if (!pending_band_action.active() && ci_active &&
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol &&
+                joint_readiness.force_resolved &&
+                detail::ciAdjacentMepCertifiedOnMeasuredRows(
+                    training_obs, path, conv_ci_idx)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
