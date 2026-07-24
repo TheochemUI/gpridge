@@ -1087,6 +1087,21 @@ enum class OieRelaxationRestartSource {
                                                          int ci_idx,
                                                          double conv_tol);
 
+/// CI-adjacent interior image whose geometry carries no training row within
+/// trust_radius, or -1 when both do.
+[[nodiscard]] int ciAdjacentImageOutsideTrainedTrust(const gpr::Observation& obs,
+                                                     const NEBPath& path,
+                                                     int ci_idx,
+                                                     double trust_radius);
+
+/// True-PES path certificate for CI-only convergence: both CI neighbours sit
+/// within trust of training data and their perpendicular force sits under the
+/// climbing image's own residual plus the MEP band scale.
+[[nodiscard]] bool ciAdjacentMepCertifiedWithinTrust(const gpr::Observation& obs,
+                                                     const NEBPath& path,
+                                                     int ci_idx,
+                                                     double trust_radius);
+
 /// Whole-band MEP certificate: every interior image holds true-PES data
 /// and its perpendicular force residual sits under force_tol (the
 /// reference CI-NEB convergence criterion).

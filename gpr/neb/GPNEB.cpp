@@ -3842,6 +3842,68 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+// Distance from an image's current geometry to the nearest training row.
+double distanceToNearestTrainingRow(const gpr::Observation& obs,
+                                    const Eigen::VectorXd& positions)
+{
+    if (obs.R.rows() <= 0 || obs.R.cols() != positions.size()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    double best = std::numeric_limits<double>::infinity();
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        const double d = (obs.R.row(row).transpose() - positions).norm();
+        if (std::isfinite(d)) best = std::min(best, d);
+    }
+    return best;
+}
+
+// CI neighbour whose geometry carries no training row within trust, or -1.
+// Matching on the exact geometry instead makes the measurement chase a band
+// that moves every outer, so the certificate is never satisfiable while the
+// path is still relaxing; within trust the surrogate gradient IS the measured
+// one, which is the property the certificate needs.
+int ciAdjacentImageOutsideTrainedTrust(const gpr::Observation& obs,
+                                       const NEBPath& path, int ci_idx,
+                                       double trust_radius)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    if (!(std::isfinite(trust_radius) && trust_radius > 0.0)) return -1;
+    for (int j: {ci_idx - 1, ci_idx + 1}) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (distanceToNearestTrainingRow(obs, path.image(j).positions) >
+            trust_radius) {
+            return j;
+        }
+    }
+    return -1;
+}
+
+// True-PES path certificate for CI-only convergence. Final convergence is
+// confirmed for the climbing image AND its neighbours, not the climbing image
+// alone, and the band carries a looser tier than the climbing image
+// (Koistinen, Vehtari, Jonsson).
+//
+// The tier is the climbing image's own perpendicular residual -- the force
+// floor this fidelity and discretization achieve -- plus the MEP band scale,
+// calibrated on 71 converged Baker bands across three boards: the 68 that land
+// on the reference saddle hold their worst CI neighbour at or below 0.775
+// eV/A, while all three certifying an off-MEP saddle carry 1.72 to 2.39 there.
+// The convergence tolerance cannot serve as the tier: 03 lands on the
+// reference saddle holding 0.379.
+bool ciAdjacentMepCertifiedWithinTrust(const gpr::Observation& obs,
+                                       const NEBPath& path, int ci_idx,
+                                       double trust_radius)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    if (ciAdjacentImageOutsideTrainedTrust(obs, path, ci_idx, trust_radius) > 0)
+        return false;
+    const double ci_residual = ciPerpendicularForceResidual(path, ci_idx);
+    if (!std::isfinite(ci_residual)) return false;
+    constexpr double kMepBandForceScale = 1.0;
+    return ciAdjacentPerpendicularForceConverged(
+        path, ci_idx, ci_residual + kMepBandForceScale);
+}
+
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
                                              int candidate_idx,
                                              double force_tolerance =
@@ -8249,6 +8311,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
+            } else if (ci_active && !rejected_proposal_acquisition) {
+                // A CI neighbour with no training row within trust is where
+                // the path certificate has no evidence to read.
+                const int untrusted_adjacent =
+                    detail::ciAdjacentImageOutsideTrainedTrust(
+                        training_obs, path, adjacent_mep_live_ci_idx,
+                        config.trust_radius);
+                if (untrusted_adjacent > 0) {
+                    rejected_proposal_acquisition.image_index =
+                        untrusted_adjacent;
+                    rejected_proposal_acquisition.positions =
+                        path.image(untrusted_adjacent).positions;
+                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
@@ -11341,7 +11416,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol &&
+                detail::ciAdjacentMepCertifiedWithinTrust(
+                    training_obs, path, conv_ci_idx, config.trust_radius)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
