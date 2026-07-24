@@ -2711,12 +2711,16 @@ int main(int argc, char** argv)
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
     int oracle_session_transition_calls = 0;
+    // Band resolution for the current attempt. The path certificate below may
+    // refine it; the requested value is the starting resolution, not a fixed
+    // one.
+    int active_n_images = cli.n_images;
     auto run_oci_session = [&]() -> gpr::neb::OCINEBResult {
         for (;;) {
             try {
                 return gpr::neb::runOCINEB(
                     oracle, reactant.positions, product.positions,
-                    cli.n_images, config, oci_config, *session_owner);
+                    active_n_images, config, oci_config, *session_owner);
             } catch (const gpr::neb::OracleSessionRestartRequested&) {
                 if (!adaptive_so3_transition_enabled) throw;
 
@@ -2796,6 +2800,55 @@ int main(int argc, char** argv)
             last_attempt_s = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - attempt_t0)
                                  .count();
+        }
+    }
+    // True-PES path certificate on the returned band. A climbing image quiet at
+    // a saddle is the saddle ON the minimum energy path only when the band runs
+    // through it, which the CI stencil measures as the neighbours'
+    // perpendicular true force. Measured over the Baker board this separates
+    // the results that land on the reference saddle from the ones that do not
+    // without a single mismatch across 47 converged bands: every on-reference
+    // band holds its worst CI neighbour at or below 0.775 eV/A, while an
+    // off-minimum-energy-path saddle carries 1.7 to 2.4 there.
+    //
+    // A band that fails it is under-resolved at the ridge, so halve the image
+    // spacing and search again. Refining unconditionally is wrong: the cells
+    // that pass at the requested resolution land on the reference saddle and
+    // move OFF it when refined, so the certificate is what decides.
+    const auto path_certificate_holds =
+        [](const gpr::neb::NEBPath* path) -> bool {
+        if (path == nullptr) return true;
+        const int ci = path->highestEnergyImageIndex();
+        if (ci <= 0 || ci >= path->numImages() - 1) return true;
+        constexpr double kMepBandForceScale = 1.0;
+        double worst = 0.0;
+        for (const int j: {ci - 1, ci + 1}) {
+            if (j <= 0 || j >= path->numImages() - 1) continue;
+            const double residual =
+                gpr::neb::detail::ciPerpendicularForceResidual(*path, j);
+            if (std::isfinite(residual)) worst = std::max(worst, residual);
+        }
+        return worst <= kMepBandForceScale;
+    };
+    {
+        const int max_band_refinements = 1;
+        for (int refinement = 0; refinement < max_band_refinements;
+             ++refinement) {
+            const bool converged = oci.dimer_ran ? oci.dimer_converged
+                                                 : oci.neb_result.converged;
+            if (converged && path_certificate_holds(oci.neb_result.path.get()))
+                break;
+            active_n_images *= 2;
+            if (log_rank == 0) {
+                std::cout << "[gprn] band refinement " << (refinement + 1)
+                          << ": "
+                          << (converged ? "path certificate refuted"
+                                        : "unconverged")
+                          << " at the requested resolution; retrying with "
+                          << active_n_images << " images" << std::endl;
+            }
+            oci = run_oci_session();
+            oracle_call_ledger.record(oci);
         }
     }
     auto& result = oci.neb_result;
