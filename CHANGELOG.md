@@ -8,10 +8,42 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [Unreleased] - 2026-06
+## [0.3.0](https://github.com/theochemui/gpr_optim/tree/0.3.0) - 2026-07-24
+
+Baker-24 reaches **24/24 barriers on reference on both CPU and CUDA** under the
+classic Cartesian joint [E,F] GP-OIE stack.
+
+### Added
+
+- Certificate-driven band refinement (`gpr::neb::runOCINEBRefined`, CLI
+  `--band-refinements` / `--band-certificate-force-scale` /
+  `--first-attempt-wall-seconds`, `GPNEBConfig` fields of the same names). The
+  climbing-image criterion certifies the climbing image alone, so a band
+  kinked at the ridge can settle on a first-order saddle that is not the one on
+  the minimum energy path. After convergence the CI-adjacent perpendicular true
+  force is checked against a measured tier (`detail::bandPathCertificateHolds`,
+  1.0 eV/A default); a band that fails it is under-resolved and is searched
+  again at double the image count. The tier is calibrated, not tuned: across 47
+  converged Baker bands it separates every on-reference saddle (worst CI
+  neighbour <= 0.775 eV/A) from every off-minimum-energy-path one (>= 1.7),
+  with zero mismatches. This closes 03_h2co (was 3.391, the wrong saddle -> 3.145)
+  and 17_claisen (never converged at 8 images -> 0.646 at 16). The Python
+  bindings and the `gprn` CLI share the library function, so both get it; the
+  `production_baker_gpneb_config()` helper enables the board's 1-pass, 180 s
+  defaults.
 
 ### Fixed
 
+- Off-band rejected proposals are no longer swept by the force-residual
+  thrash-clear: it read the band geometry and could not see that an adjacent-MEP
+  trial requests a different, never-measured position, which livelocked the
+  whole recovery (994 of 1000 outers doing nothing) and made
+  `--climbing-image-converged-only false` unusable.
+- Leave-one-out objective groups by geometry, not derivative channel: `x_ind`
+  tags the channel (0 = energy, 1..D = gradient component), and the targets are
+  laid out channel-major, so grouping on it held out a whole channel and left
+  the other channels at the held-out geometry in the training set -- the same
+  pinning the grouping exists to remove.
 - Lengthscale-derivative sign in `calculateGradOfCovMatrix`: `dK/dlog(l) = +K * r^2/l^2`
   (the energy block carried the negated value, verified against 60-digit FD evaluation to
   8 digits on both hyperparameter dimensions).
@@ -35,7 +67,7 @@ changelog management.
 - `assembleExactHessian` clears `hssvd_objective_basis_valid_` on exit so every fit
   pays the same objective build and the SVGD per-call wall stays flat.
 
-### Added
+### Added (evaluated during 0.3.0 development)
 
 - Evaluated and reverted: a symmetric data-anchored lengthscale prior (faithful-band location anchor) cost 48 vs 29 oracle calls on the HCN probe; the one-sided lengthscale floor remains the open design.
 - Evaluated and reverted: uncertainty-aware oblique projection (--ua-projection) and whitened-fingerprint band relaxation (FingerprintBand, --band-space) -- both measured against the fixed-EMD certificate on the Baker probes and rejected; source files removed.
