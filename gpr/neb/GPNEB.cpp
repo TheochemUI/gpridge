@@ -11337,11 +11337,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 composition_trace_pushed = true;
                 result.composition_trace.push_back(composition_rec);
             };
+            // The CI-only criterion accepts a quiet climbing image, but a
+            // quiet climbing image is the saddle ON the path only if the band
+            // posterior is resolved: the model's own force ratio is the scale-
+            // free statement of that, and accepting past it certifies a saddle
+            // the path does not run through. 03 accepts its off-MEP saddle at
+            // joint_force_ratio 28.4 on an unobserved neighbour whose measured
+            // perpendicular force is 2.2 eV/A, while the energy variance the
+            // acquisition gate watches sits at 0.0056 under a 0.0525 ceiling --
+            // the saddle is a true stationary point, so its ENERGY is modelled
+            // well and only the gradient posterior carries the refutation.
             if (!pending_band_action.active() && ci_active &&
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol &&
+                joint_readiness.force_resolved) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
