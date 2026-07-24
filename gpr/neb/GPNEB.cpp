@@ -3842,6 +3842,59 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+// CI-adjacent MEP certificate read off the TRAINING ROWS rather than the
+// path's transient evaluated flag, which the inner relaxation clears every
+// outer even when the geometry has not moved -- keying on the flag re-proposes
+// an already-measured geometry, whose duplicate row is discarded, so the band
+// spends oracle calls without the training set growing. Returns the interior
+// neighbour carrying no measured row at its current geometry, or -1.
+int ciAdjacentImageMissingMeasuredRow(const gpr::Observation& obs,
+                                      const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    for (int j: {ci_idx - 1, ci_idx + 1}) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (findRestorableObservationRow(obs, path.image(j)) < 0) return j;
+    }
+    return -1;
+}
+
+// True-PES path certificate for CI-only convergence. Final convergence is
+// confirmed on the true potential for the climbing image AND its neighbours,
+// not the climbing image alone, and the band carries a looser tier than the
+// climbing image (Koistinen, Vehtari, Jonsson).
+//
+// The band tier is the climbing image's OWN perpendicular residual plus the
+// force tolerance: the climbing image sits at a certified saddle, so its
+// residual is the force floor this model fidelity and band discretization
+// actually achieve, and the tolerance is the admissible slack on top of it.
+// No absolute band constant survives -- an absolute 0.05 tier rejects a band
+// that lands on the reference saddle (03 holds its neighbours at 0.057 and
+// 0.085 around a climbing image at 0.033). Measured, this separates every
+// Baker result that lands on the reference saddle from every one that does
+// not: 23 and 25 certify 2.473 and 2.607 against 2.360 and 2.348 references
+// with neighbour residuals from 0.16 to 2.39 around climbing images at 0.046
+// and 0.049.
+bool ciAdjacentMepCertifiedOnMeasuredRows(const gpr::Observation& obs,
+                                          const NEBPath& path, int ci_idx,
+                                          double force_tol)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    if (!(std::isfinite(force_tol) && force_tol > 0.0)) return false;
+    if (ciAdjacentImageMissingMeasuredRow(obs, path, ci_idx) > 0) return false;
+
+    NEBPath measured = path;
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    (void)restoreObservedImagesAndRefreshForces(obs, measured,
+                                                observed_current, evaluated);
+
+    const double ci_residual = ciPerpendicularForceResidual(measured, ci_idx);
+    if (!std::isfinite(ci_residual)) return false;
+    return ciAdjacentPerpendicularForceConverged(measured, ci_idx,
+                                                 ci_residual + force_tol);
+}
+
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
                                              int candidate_idx,
                                              double force_tolerance =
@@ -8249,6 +8302,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
+            } else if (ci_active && !rejected_proposal_acquisition) {
+                // The certificate is read off measured rows, so a CI
+                // neighbour without one is the acquisition target.
+                const int unmeasured_adjacent =
+                    detail::ciAdjacentImageMissingMeasuredRow(
+                        training_obs, path, adjacent_mep_live_ci_idx);
+                if (unmeasured_adjacent > 0) {
+                    rejected_proposal_acquisition.image_index =
+                        unmeasured_adjacent;
+                    rejected_proposal_acquisition.positions =
+                        path.image(unmeasured_adjacent).positions;
+                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
@@ -11341,7 +11406,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < model_noise_tol) {
+                ci_force_now < model_noise_tol &&
+                detail::ciAdjacentMepCertifiedOnMeasuredRows(
+                    training_obs, path, conv_ci_idx, model_noise_tol)) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
