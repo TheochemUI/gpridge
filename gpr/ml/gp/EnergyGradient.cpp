@@ -808,20 +808,43 @@ void GaussianProcessRegression::
     stampHssvdObjective();
 
     const Eigen::Index n = y.size();
-    // Per-geometry blocks: rows sharing an x_ind value are one geometry's joint
-    // observations (energy + all gradient rows). Leaving out a whole geometry
-    // is the correct derivative-GP LOO; a per-row LOO is blind to length-scale
+    // Per-geometry blocks: one geometry's joint observations are its energy
+    // row and all of its gradient rows. Leaving out a whole geometry is the
+    // correct derivative-GP LOO; a per-row LOO is blind to length-scale
     // collapse (same-geometry rows pin the held-out row), which lets ls -> 0
-    // and blows up the dimer Hessian (~1/ls^4). x_ind is permuted into the
+    // and blows up the dimer Hessian (~1/ls^4). The key is permuted into the
     // factor layout to match the basis rows.
-    const Eigen::VectorXd x_ind_factor =
-        permuted_factor_layout ? permuteTrainingVector(x_ind) : x_ind;
+    //
+    // x_ind is NOT a geometry handle: it tags the derivative CHANNEL of a row
+    // (0 = energy, 1..D = gradient component).
+    // assembleMatrixOfRepetitiveCoordinates replicates the coordinate block
+    // once per channel and assembleVectorFromEnergyAndGradient lays the
+    // targets out channel-major (all energies, then all dE/dx, then dE/dy),
+    // so rows sharing an x_ind value are one channel across EVERY geometry.
+    // Grouping on it holds out a whole channel and leaves the remaining
+    // channels at the held-out geometry in the training set -- which is the
+    // same-geometry pinning this grouping exists to remove, so the length-
+    // scale collapse it guards against survives it. Geometry g owns row
+    // g + c * n_geom for channel c.
+    const Eigen::Index n_channels =
+        x_ind.size() > 0
+            ? static_cast<Eigen::Index>(std::llround(x_ind.maxCoeff())) + 1
+            : 1;
+    const Eigen::Index n_geom =
+        (n_channels > 0 && n % n_channels == 0) ? n / n_channels : n;
+    Eigen::VectorXd geometry_id(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        geometry_id(i) = static_cast<double>(n_geom > 0 ? i % n_geom : i);
+    }
+    const Eigen::VectorXd geometry_id_factor =
+        permuted_factor_layout ? permuteTrainingVector(geometry_id)
+                               : geometry_id;
     std::vector<std::vector<Eigen::Index>> loo_groups;
     {
         std::unordered_map<long long, std::size_t> geom_to_group;
-        for (Eigen::Index i = 0; i < x_ind_factor.size(); ++i) {
+        for (Eigen::Index i = 0; i < geometry_id_factor.size(); ++i) {
             const long long gid =
-                static_cast<long long>(std::llround(x_ind_factor(i)));
+                static_cast<long long>(std::llround(geometry_id_factor(i)));
             auto it = geom_to_group.find(gid);
             if (it == geom_to_group.end()) {
                 geom_to_group.emplace(gid, loo_groups.size());
