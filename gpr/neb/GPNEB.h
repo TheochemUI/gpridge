@@ -1087,6 +1087,18 @@ enum class OieRelaxationRestartSource {
                                                          int ci_idx,
                                                          double conv_tol);
 
+/// CI-adjacent interior image carrying no measured row at its current
+/// geometry, or -1 when both do.
+[[nodiscard]] int ciAdjacentImageMissingMeasuredRow(
+    const gpr::Observation& obs, const NEBPath& path, int ci_idx);
+
+/// True-PES path certificate for CI-only convergence: both CI neighbours
+/// carry measured rows and their perpendicular true force sits under the
+/// climbing image's own residual plus force_tol.
+[[nodiscard]] bool ciAdjacentMepCertifiedOnMeasuredRows(
+    const gpr::Observation& obs, const NEBPath& path, int ci_idx,
+    double force_tol);
+
 /// Whole-band MEP certificate: every interior image holds true-PES data
 /// and its perpendicular force residual sits under force_tol (the
 /// reference CI-NEB convergence criterion).
