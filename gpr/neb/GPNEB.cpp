@@ -2632,8 +2632,14 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
         clear();
         return false;
     }
-    if (target_idx_ == target_idx && hasPendingTrial() &&
-        activeFor(path, ci_idx)) {
+    // A staged trial is a measurement request that has not been served yet.
+    // Re-arming must not destroy it: the trial is staged at the end of one
+    // inner loop and consumed as an acquisition at the start of the next, and
+    // this refresh runs in between. Requiring activeFor here dropped the
+    // request whenever the band moved after staging, so the recovery restaged
+    // forever and never measured anything -- 994 of 1000 outers exit
+    // "mep_trial" on 23 oracle calls with the planner reporting arm=none.
+    if (target_idx_ == target_idx && hasPendingTrial()) {
         force_tol_ = force_tol;
         return true;
     }
