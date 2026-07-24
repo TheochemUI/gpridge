@@ -205,8 +205,19 @@ bld-gprn/gprn \
     --nebmode gp_oie \
     --gp-model-profile gprd_zbl \
     --acquisition max_variance \
-    --use-mmf false
+    --use-mmf false \
+    --band-refinements 1 \
+    --first-attempt-wall-seconds 180
 #+END_SRC
+
+=--band-refinements 1= drives the board to 24/24 on reference on both CPU and
+CUDA. The climbing-image criterion certifies the climbing image alone, so at 8
+images a band kinked at the ridge can settle on a first-order saddle off the
+minimum energy path. After convergence the CI-adjacent perpendicular true
+force is checked against the =--band-certificate-force-scale= tier (1.0 eV/A);
+a band that fails it is retried at 16 images, and
+=--first-attempt-wall-seconds 180= lets a non-converging coarse band yield to
+that refinement.
 
 =--nimages 8=, =--climbing-image true=, and =--converged-force 0.05= are
 the =gprn= defaults and match the values recorded in
