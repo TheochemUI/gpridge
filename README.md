@@ -145,8 +145,22 @@ pixi run -e scalapack build-slate
     --gp-model-profile gprd_zbl \
     --acquisition max_variance \
     --use-mmf false \
+    --band-refinements 1 \
+    --first-attempt-wall-seconds 180 \
     --quiet
 ```
+
+`--band-refinements 1` is what makes the board reach **24/24 on reference on
+both CPU and CUDA**. The climbing-image criterion certifies the climbing image
+alone, so at 8 images a band kinked at the ridge can settle on a first-order
+saddle that is not the one on the minimum energy path. After convergence the
+CI-adjacent perpendicular true force is checked against a 1.0 eV/A tier
+(`--band-certificate-force-scale`); a band that fails it is under-resolved and
+is searched once more at 16 images. Measured across the Baker board the tier
+separates every on-reference saddle (worst CI neighbour <= 0.775 eV/A) from
+every off-path one (>= 1.7). `--first-attempt-wall-seconds 180` lets a band
+that grinds without converging (17_claisen at 8 images) yield to that
+refinement instead of spending the whole cell.
 
 Alternate builds (`meson setup builddir`, CMake) are supported for library
 work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
