@@ -2853,6 +2853,12 @@ int main(int argc, char** argv)
             if (converged && path_certificate_holds(oci.neb_result.path.get()))
                 break;
             active_n_images *= 2;
+            // Fresh session for the refined band: the active-learning session
+            // carries per-image models indexed to the previous image count, so
+            // a refined band mismatches them and the climbing image never
+            // activates (1004 outers exiting activation_acquisition on 23
+            // oracle calls). The surface is unchanged, only its discretization.
+            session_owner = make_session();
             if (log_rank == 0) {
                 std::cout << "[gprn] band refinement " << (refinement + 1)
                           << ": "
