@@ -340,6 +340,15 @@ struct CliArgs {
     // session, fresh GP, shifted acquisition seeds) until the budget is
     // spent or an attempt converges. 0 disables (single attempt).
     double max_wall_seconds = 0.0;
+    // Certificate-driven band refinement. A converged band whose CI-adjacent
+    // perpendicular true force exceeds --band-certificate-force-scale is
+    // under-resolved at the ridge and is searched again at double the image
+    // count, up to --band-refinements times. --first-attempt-wall-seconds caps
+    // the coarsest attempt so a band that grinds without converging yields to
+    // refinement instead of spending the whole cell.
+    int band_refinements = 0;             // --band-refinements
+    double band_certificate_force_scale = 1.0;  // --band-certificate-force-scale
+    double first_attempt_wall_seconds = 0.0;    // --first-attempt-wall-seconds
     // --metatomic-uncertainty thr (eV). Any value > 0 requests the model's
     // own per-atom energy_uncertainty head (silently disabled when the model
     // lacks that output); the reported mean feeds the oracle noise RMS used
@@ -902,6 +911,16 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--max-wall-seconds S",
      "Independent-restart wall-clock budget; 0 disables restarts. "
      "Default 0."},
+    {"NEB core", "--band-refinements N",
+     "Certificate-driven band refinement passes; a converged band failing the "
+     "CI-adjacent MEP certificate is retried at double the image count. 0 "
+     "disables. Default 0."},
+    {"NEB core", "--band-certificate-force-scale F",
+     "Perpendicular true-force tier (eV/A) for the CI-adjacent MEP "
+     "certificate. Default 1."},
+    {"NEB core", "--first-attempt-wall-seconds S",
+     "Wall budget for the coarsest refinement attempt so a grinding band "
+     "yields to refinement. 0 uses --max-wall-seconds unchanged. Default 0."},
     {"Oracle / potential", "--nwchem-basis <name>",
      "NWChem Gaussian basis (default sto-3g). Needs -Duse_rgpot_nwchem=true "
      "and NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE at runtime."},
@@ -1229,6 +1248,10 @@ CliArgs parseCli(int argc, char** argv)
             a.metatomic_so3_policy = parseMetatomicSO3Policy(v);
         }));
     doubleOpt("--max-wall-seconds", a.max_wall_seconds);
+    intOpt("--band-refinements", a.band_refinements);
+    doubleOpt("--band-certificate-force-scale",
+              a.band_certificate_force_scale);
+    doubleOpt("--first-attempt-wall-seconds", a.first_attempt_wall_seconds);
     doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
@@ -1374,6 +1397,10 @@ void dumpCliArgs(const CliArgs& a)
     add("metatomic_so3_policy",
         std::string(magic_enum::enum_name(a.metatomic_so3_policy)));
     add("max_wall_seconds", dstr(a.max_wall_seconds));
+    add("band_refinements", std::to_string(a.band_refinements));
+    add("band_certificate_force_scale",
+        dstr(a.band_certificate_force_scale));
+    add("first_attempt_wall_seconds", dstr(a.first_attempt_wall_seconds));
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
@@ -2442,6 +2469,9 @@ int main(int argc, char** argv)
         };
     }
     config.max_outer_iter = cli.max_iterations;
+    config.band_refinement_max = cli.band_refinements;
+    config.band_certificate_force_scale = cli.band_certificate_force_scale;
+    config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
@@ -2711,16 +2741,16 @@ int main(int argc, char** argv)
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
     int oracle_session_transition_calls = 0;
-    // Band resolution for the current attempt. The path certificate below may
-    // refine it; the requested value is the starting resolution, not a fixed
-    // one.
-    int active_n_images = cli.n_images;
     auto run_oci_session = [&]() -> gpr::neb::OCINEBResult {
         for (;;) {
             try {
-                return gpr::neb::runOCINEB(
+                // Certificate-driven band refinement lives in the library so
+                // the gprn CLI and the Python bindings share it. Config carries
+                // band_refinement_max / band_certificate_force_scale /
+                // first_attempt_wall_seconds, set from the CLI below.
+                return gpr::neb::runOCINEBRefined(
                     oracle, reactant.positions, product.positions,
-                    active_n_images, config, oci_config, *session_owner);
+                    cli.n_images, config, oci_config, *session_owner);
             } catch (const gpr::neb::OracleSessionRestartRequested&) {
                 if (!adaptive_so3_transition_enabled) throw;
 
@@ -2768,35 +2798,8 @@ int main(int argc, char** argv)
         }
     };
     gpr::neb::OCINEBOracleCallLedger oracle_call_ledger;
-    // A band that cannot converge at the requested resolution should yield to
-    // refinement rather than spend the whole budget failing at it. Cap the
-    // first attempt's outer iterations; the refined attempt below restores the
-    // full budget. 17_claisen is the case: it does not converge at 8 images in
-    // any budget but converges at 16.
-    const int refinement_max = 1;
-    // Give the first (coarsest) attempt a wall budget so a band that grinds
-    // without converging at the requested resolution yields to refinement
-    // instead of consuming the whole cell. 17_claisen is the case: it does not
-    // converge at 8 images in any budget but converges at 16, and each coarse
-    // outer is expensive, so the yield must be wall-based, not outer-count
-    // based. The budget comes from GPRN_FIRST_ATTEMPT_WALL_SECONDS when set
-    // (the board runner passes the per-cell cap); the attempt exits honestly
-    // and the refinement below runs on the finer band with the full budget.
-    const double saved_attempt_wall = config.attempt_wall_seconds;
-    if (refinement_max > 0) {
-        const char* budget_env = std::getenv("GPRN_FIRST_ATTEMPT_WALL_SECONDS");
-        double first_attempt_wall = 0.0;
-        if (budget_env != nullptr) first_attempt_wall = std::atof(budget_env);
-        if (first_attempt_wall > 0.0) {
-            config.attempt_wall_seconds =
-                (saved_attempt_wall > 0.0)
-                    ? std::min(saved_attempt_wall, first_attempt_wall)
-                    : first_attempt_wall;
-        }
-    }
     auto oci = run_oci_session();
     oracle_call_ledger.record(oci);
-    config.attempt_wall_seconds = saved_attempt_wall;
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
         double last_attempt_s = std::chrono::duration<double>(
@@ -2827,75 +2830,6 @@ int main(int argc, char** argv)
             last_attempt_s = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - attempt_t0)
                                  .count();
-        }
-    }
-    // True-PES path certificate on the returned band. A climbing image quiet at
-    // a saddle is the saddle ON the minimum energy path only when the band runs
-    // through it, which the CI stencil measures as the neighbours'
-    // perpendicular true force. Measured over the Baker board this separates
-    // the results that land on the reference saddle from the ones that do not
-    // without a single mismatch across 47 converged bands: every on-reference
-    // band holds its worst CI neighbour at or below 0.775 eV/A, while an
-    // off-minimum-energy-path saddle carries 1.7 to 2.4 there.
-    //
-    // A band that fails it is under-resolved at the ridge, so halve the image
-    // spacing and search again. Refining unconditionally is wrong: the cells
-    // that pass at the requested resolution land on the reference saddle and
-    // move OFF it when refined, so the certificate is what decides.
-    const auto path_certificate_holds =
-        [](const gpr::neb::NEBPath* path) -> bool {
-        if (path == nullptr) return true;
-        const int ci = path->highestEnergyImageIndex();
-        if (ci <= 0 || ci >= path->numImages() - 1) return true;
-        constexpr double kMepBandForceScale = 1.0;
-        double worst = 0.0;
-        for (const int j: {ci - 1, ci + 1}) {
-            if (j <= 0 || j >= path->numImages() - 1) continue;
-            // Read the residual off the stored gradient rather than through
-            // the detail helper: that one gates on Image::evaluated, which the
-            // inner relaxation clears, so the returned band reports NaN and
-            // the certificate would pass vacuously on exactly the bands it
-            // exists to refuse.
-            const auto& image = path->image(j);
-            if (image.gradient.size() == 0 || !image.gradient.allFinite())
-                continue;
-            Eigen::VectorXd tangent = path->tangentAt(j);
-            Eigen::VectorXd force = -image.gradient;
-            const double tangent_norm = tangent.norm();
-            if (tangent_norm > 0.0 && tangent.size() == force.size()) {
-                tangent /= tangent_norm;
-                force -= force.dot(tangent) * tangent;
-            }
-            const double residual = force.lpNorm<Eigen::Infinity>();
-            if (std::isfinite(residual)) worst = std::max(worst, residual);
-        }
-        return worst <= kMepBandForceScale;
-    };
-    {
-        const int max_band_refinements = refinement_max;
-        for (int refinement = 0; refinement < max_band_refinements;
-             ++refinement) {
-            const bool converged = oci.dimer_ran ? oci.dimer_converged
-                                                 : oci.neb_result.converged;
-            if (converged && path_certificate_holds(oci.neb_result.path.get()))
-                break;
-            active_n_images *= 2;
-            // Fresh session for the refined band: the active-learning session
-            // carries per-image models indexed to the previous image count, so
-            // a refined band mismatches them and the climbing image never
-            // activates (1004 outers exiting activation_acquisition on 23
-            // oracle calls). The surface is unchanged, only its discretization.
-            session_owner = make_session();
-            if (log_rank == 0) {
-                std::cout << "[gprn] band refinement " << (refinement + 1)
-                          << ": "
-                          << (converged ? "path certificate refuted"
-                                        : "unconverged")
-                          << " at the requested resolution; retrying with "
-                          << active_n_images << " images" << std::endl;
-            }
-            oci = run_oci_session();
-            oracle_call_ledger.record(oci);
         }
     }
     auto& result = oci.neb_result;

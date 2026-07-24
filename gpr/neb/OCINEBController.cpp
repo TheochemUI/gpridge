@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -4553,6 +4554,58 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.ci_final_position =
             result.neb_result.path->image(result.neb_result.max_energy_image)
                 .positions;
+    }
+    return result;
+}
+
+OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
+                              const Eigen::VectorXd& final_state, int n_images,
+                              GPNEBConfig neb_config,
+                              const OCINEBConfig& oci_config,
+                              ActiveLearningSession& session)
+{
+    const int max_refinements = std::max(0, neb_config.band_refinement_max);
+
+    // Give the first (coarsest) attempt a wall budget so a band that grinds
+    // without converging at the requested resolution yields to refinement
+    // instead of consuming the whole cell. 17_claisen is the case: it does not
+    // converge at 8 images in any budget but converges at 16, and each coarse
+    // outer is expensive, so the yield must be wall-based, not outer-count
+    // based.
+    const double saved_attempt_wall = neb_config.attempt_wall_seconds;
+    if (max_refinements > 0 && neb_config.first_attempt_wall_seconds > 0.0) {
+        neb_config.attempt_wall_seconds =
+            (saved_attempt_wall > 0.0)
+                ? std::min(saved_attempt_wall,
+                           neb_config.first_attempt_wall_seconds)
+                : neb_config.first_attempt_wall_seconds;
+    }
+
+    OCINEBResult result =
+        runOCINEB(oracle, initial, final_state, n_images, neb_config,
+                  oci_config, session);
+    neb_config.attempt_wall_seconds = saved_attempt_wall;
+
+    const double band_scale = neb_config.band_certificate_force_scale;
+    int active_n_images = n_images;
+    for (int refinement = 0; refinement < max_refinements; ++refinement) {
+        const bool converged = result.dimer_ran ? result.dimer_converged
+                                                 : result.neb_result.converged;
+        const bool certificate_holds =
+            result.neb_result.path == nullptr ||
+            detail::bandPathCertificateHolds(*result.neb_result.path,
+                                             band_scale);
+        if (converged && certificate_holds) break;
+
+        active_n_images *= 2;
+        // Fresh session for the refined band: the active-learning session
+        // carries per-image models indexed to the previous image count, so a
+        // refined band mismatches them and the climbing image never activates.
+        // The surface is unchanged, only its discretization.
+        ActiveLearningSession refined_session;
+        refined_session.gp_setup = neb_config.gp_setup;
+        result = runOCINEB(oracle, initial, final_state, active_n_images,
+                           neb_config, oci_config, refined_session);
     }
     return result;
 }
