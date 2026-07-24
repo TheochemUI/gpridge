@@ -3897,11 +3897,21 @@ bool ciAdjacentMepCertifiedWithinTrust(const gpr::Observation& obs,
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
     if (ciAdjacentImageOutsideTrainedTrust(obs, path, ci_idx, trust_radius) > 0)
         return false;
-    const double ci_residual = ciPerpendicularForceResidual(path, ci_idx);
+    // Read the residual off measured rows wherever the band holds one: within
+    // trust the surrogate is data-backed, but the trust ball is wide enough
+    // for the posterior mean to claim a vanishing perpendicular force at a
+    // geometry whose measured force is 2.2 eV/A, which is exactly the off-MEP
+    // saddle this certificate exists to refuse.
+    NEBPath measured = path;
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    (void)restoreObservedImagesAndRefreshForces(obs, measured,
+                                                observed_current, evaluated);
+    const double ci_residual = ciPerpendicularForceResidual(measured, ci_idx);
     if (!std::isfinite(ci_residual)) return false;
     constexpr double kMepBandForceScale = 1.0;
     return ciAdjacentPerpendicularForceConverged(
-        path, ci_idx, ci_residual + kMepBandForceScale);
+        measured, ci_idx, ci_residual + kMepBandForceScale);
 }
 
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
