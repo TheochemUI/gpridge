@@ -1332,6 +1332,20 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        const OCINEBConfig& oci_config,
                        ActiveLearningSession& session);
 
+/// runOCINEB with certificate-driven band refinement (GPNEBConfig::
+/// band_refinement_max, band_certificate_force_scale,
+/// first_attempt_wall_seconds). The first attempt uses @p session; each
+/// refinement doubles the image count and runs on a fresh session rebuilt from
+/// neb_config.gp_setup, since the per-image models are indexed to the image
+/// count. With band_refinement_max == 0 this is exactly runOCINEB. Shared by
+/// the gprn CLI and the Python bindings so both get the same acceptance
+/// behaviour.
+OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
+                              const Eigen::VectorXd& final_state, int n_images,
+                              GPNEBConfig neb_config,
+                              const OCINEBConfig& oci_config,
+                              ActiveLearningSession& session);
+
 }  // namespace neb
 }  // namespace gpr
 

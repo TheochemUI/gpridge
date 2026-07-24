@@ -929,6 +929,12 @@ NB_MODULE(_core, m) {
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
       .def_rw("max_outer_iter", &gpr::neb::GPNEBConfig::max_outer_iter)
+      .def_rw("band_refinement_max",
+              &gpr::neb::GPNEBConfig::band_refinement_max)
+      .def_rw("band_certificate_force_scale",
+              &gpr::neb::GPNEBConfig::band_certificate_force_scale)
+      .def_rw("first_attempt_wall_seconds",
+              &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
       .def_rw("max_inner_iter", &gpr::neb::GPNEBConfig::max_inner_iter)
       .def_rw("inner_step_size", &gpr::neb::GPNEBConfig::inner_step_size)
       .def_rw("spring_constant", &gpr::neb::GPNEBConfig::spring_constant)
@@ -1515,8 +1521,12 @@ NB_MODULE(_core, m) {
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
         nb::gil_scoped_release release;
-        return gpr::neb::runOCINEB(cpp_oracle, initial, final_state, n_images,
-                                   config, oci_config, session);
+        // Refined variant so the bindings share the CLI's certificate-driven
+        // band refinement; with config.band_refinement_max == 0 (default) it
+        // is exactly runOCINEB.
+        return gpr::neb::runOCINEBRefined(cpp_oracle, initial, final_state,
+                                          n_images, config, oci_config,
+                                          session);
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
       "config"_a = gpr::neb::GPNEBConfig(),
