@@ -11291,11 +11291,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
             auto refreshAdjacentMepRecovery = [&]() {
-                if (classic_oie_relaxation &&
-                    config.climbing_image_converged_only) {
-                    adjacent_mep_recovery.clear();
-                    return false;
-                }
+                // The CI-only criterion certifies the climbing image alone, so
+                // a band kinked at the climbing image pins it on whichever
+                // ridge the kink points at. This recovery measures and relaxes
+                // that stencil, which is the only mechanism that repairs it,
+                // so the classic relaxation runs it too.
                 const int target = detail::selectOieAdjacentMepRecoveryTarget(
                     ci_active, fixed_image > 0, path, conv_ci_idx,
                     config.conv_tol, model_noise_tol);
