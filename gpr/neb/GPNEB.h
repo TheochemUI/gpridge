@@ -343,6 +343,21 @@ struct GPNEBConfig {
     /// budget to the caller's restart loop instead of being killed
     /// verdict-less from outside. Non-positive disables.
     double attempt_wall_seconds = 0.0;
+    /// Certificate-driven band refinement (runOCINEBRefined). A converged band
+    /// whose CI-adjacent perpendicular true force exceeds
+    /// band_certificate_force_scale is under-resolved at the ridge and is
+    /// searched again at double the image count, up to band_refinement_max
+    /// times. 0 disables (plain runOCINEB behaviour). The band tier is
+    /// measured, not tuned: across the Baker board every path landing on the
+    /// reference saddle holds its worst CI neighbour <= 0.775 eV/A while an
+    /// off-minimum-energy-path saddle carries >= 1.7.
+    int band_refinement_max = 0;
+    double band_certificate_force_scale = 1.0;
+    /// Wall budget for the first (coarsest) refinement attempt so a band that
+    /// cannot converge at the requested resolution yields to refinement
+    /// instead of consuming the whole cell. Non-positive uses
+    /// attempt_wall_seconds unchanged.
+    double first_attempt_wall_seconds = 0.0;
     int evals_per_iter = 1;    // OIE: images per outer iteration
     bool use_triplet = false;  // evaluate i-1, i, i+1
     unsigned int seed = 42;
@@ -1075,6 +1090,16 @@ enum class OieRelaxationRestartSource {
 
 [[nodiscard]] Eigen::VectorXd ciPerpendicularForceVector(const NEBPath& path,
                                                          int image_idx);
+
+/// True-PES path certificate on a returned band: the climbing image's two
+/// interior neighbours each carry a perpendicular true force below
+/// band_force_scale. Read off the stored gradients, not Image::evaluated,
+/// which the inner relaxation clears. A quiet climbing image is the saddle ON
+/// the minimum energy path only when the band runs through it; measured over
+/// the Baker board this separates every on-reference saddle (worst neighbour
+/// <= 0.775 eV/A) from every off-minimum-energy-path one (>= 1.7).
+[[nodiscard]] bool bandPathCertificateHolds(const NEBPath& path,
+                                            double band_force_scale);
 
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
