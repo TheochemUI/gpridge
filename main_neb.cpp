@@ -2768,8 +2768,19 @@ int main(int argc, char** argv)
         }
     };
     gpr::neb::OCINEBOracleCallLedger oracle_call_ledger;
+    // A band that cannot converge at the requested resolution should yield to
+    // refinement rather than spend the whole budget failing at it. Cap the
+    // first attempt's outer iterations; the refined attempt below restores the
+    // full budget. 17_claisen is the case: it does not converge at 8 images in
+    // any budget but converges at 16.
+    const int full_outer_iter = config.max_outer_iter;
+    const int refinement_max = 1;
+    if (refinement_max > 0 && config.max_outer_iter > 200) {
+        config.max_outer_iter = 200;
+    }
     auto oci = run_oci_session();
     oracle_call_ledger.record(oci);
+    config.max_outer_iter = full_outer_iter;
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
         double last_attempt_s = std::chrono::duration<double>(
@@ -2845,7 +2856,7 @@ int main(int argc, char** argv)
         return worst <= kMepBandForceScale;
     };
     {
-        const int max_band_refinements = 1;
+        const int max_band_refinements = refinement_max;
         for (int refinement = 0; refinement < max_band_refinements;
              ++refinement) {
             const bool converged = oci.dimer_ran ? oci.dimer_converged
