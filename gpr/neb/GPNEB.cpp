@@ -10096,10 +10096,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 residual_max_force_image > 0 &&
                 std::isfinite(force_residual_tol) && force_residual_tol > 0.0 &&
                 residual_max_band_force > force_residual_tol;
-            local_oracle_decision =
-                oracle_target_planner.selectForceResidualRemeasureTarget(
-                    local_oracle_decision, residual_max_force_image,
-                    residual_max_band_force, force_residual_tol);
+            // The force-residual remeasure carries an anti-thrash rule that
+            // drops a rejected proposal whose image already holds current
+            // true data. That rule reasons about the band geometry, so it
+            // cannot see that an off-band proposal asks for a DIFFERENT,
+            // never-measured position: the adjacent-MEP recovery stages a
+            // trial away from the band and restores the band to its measured
+            // source, so the image reads as known while the requested
+            // geometry is not. Letting it fire there discards the trial every
+            // outer and the recovery restages forever, which is what makes
+            // climbing_image_converged_only=false hang (994 of 1000 outers
+            // exit "mep_trial" on 23 oracle calls with arm=none).
+            const int rejected_decision_idx = local_oracle_decision.image_index;
+            const bool rejected_targets_off_band_position =
+                local_oracle_decision.selectedByRejectedProposal() &&
+                rejected_proposal_acquisition.positions.size() > 0 &&
+                rejected_decision_idx > 0 &&
+                rejected_decision_idx < path.numImages() - 1 &&
+                !detail::positionsCoincide(
+                    rejected_proposal_acquisition.positions,
+                    path.image(rejected_decision_idx).positions);
+            if (!rejected_targets_off_band_position) {
+                local_oracle_decision =
+                    oracle_target_planner.selectForceResidualRemeasureTarget(
+                        local_oracle_decision, residual_max_force_image,
+                        residual_max_band_force, force_residual_tol);
+            }
             int tpe_candidate_idx = -1;
             int tpe_eligible_count = 0;
             oie::TpeObjective tpe_objective = oie::TpeObjective::ForceAccuracy;
