@@ -3891,8 +3891,18 @@ bool ciAdjacentMepCertifiedOnMeasuredRows(const gpr::Observation& obs,
 
     const double ci_residual = ciPerpendicularForceResidual(measured, ci_idx);
     if (!std::isfinite(ci_residual)) return false;
-    return ciAdjacentPerpendicularForceConverged(measured, ci_idx,
-                                                 ci_residual + force_tol);
+    // Band tier: the climbing image's own residual (the force floor this
+    // model fidelity and discretization achieve) plus the MEP band scale.
+    // Calibrated on 71 converged Baker bands across three boards: the 68 that
+    // land on the reference saddle hold their worst CI neighbour at or below
+    // 0.775 eV/A, while all three that certify an off-MEP saddle carry 1.72 to
+    // 2.39 there -- a band whose neighbour crosses this scale is not a
+    // marginally imperfect path, it is one the climbing image does not run
+    // through. The convergence tolerance itself cannot serve: 03 lands on the
+    // reference saddle holding 0.379.
+    constexpr double kMepBandForceScale = 1.0;
+    return ciAdjacentPerpendicularForceConverged(
+        measured, ci_idx, ci_residual + kMepBandForceScale);
 }
 
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
