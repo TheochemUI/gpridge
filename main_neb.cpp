@@ -2773,14 +2773,30 @@ int main(int argc, char** argv)
     // first attempt's outer iterations; the refined attempt below restores the
     // full budget. 17_claisen is the case: it does not converge at 8 images in
     // any budget but converges at 16.
-    const int full_outer_iter = config.max_outer_iter;
     const int refinement_max = 1;
-    if (refinement_max > 0 && config.max_outer_iter > 200) {
-        config.max_outer_iter = 200;
+    // Give the first (coarsest) attempt a wall budget so a band that grinds
+    // without converging at the requested resolution yields to refinement
+    // instead of consuming the whole cell. 17_claisen is the case: it does not
+    // converge at 8 images in any budget but converges at 16, and each coarse
+    // outer is expensive, so the yield must be wall-based, not outer-count
+    // based. The budget comes from GPRN_FIRST_ATTEMPT_WALL_SECONDS when set
+    // (the board runner passes the per-cell cap); the attempt exits honestly
+    // and the refinement below runs on the finer band with the full budget.
+    const double saved_attempt_wall = config.attempt_wall_seconds;
+    if (refinement_max > 0) {
+        const char* budget_env = std::getenv("GPRN_FIRST_ATTEMPT_WALL_SECONDS");
+        double first_attempt_wall = 0.0;
+        if (budget_env != nullptr) first_attempt_wall = std::atof(budget_env);
+        if (first_attempt_wall > 0.0) {
+            config.attempt_wall_seconds =
+                (saved_attempt_wall > 0.0)
+                    ? std::min(saved_attempt_wall, first_attempt_wall)
+                    : first_attempt_wall;
+        }
     }
     auto oci = run_oci_session();
     oracle_call_ledger.record(oci);
-    config.max_outer_iter = full_outer_iter;
+    config.attempt_wall_seconds = saved_attempt_wall;
     if (cli.max_wall_seconds > 0.0) {
         int restart_attempt = 0;
         double last_attempt_s = std::chrono::duration<double>(
