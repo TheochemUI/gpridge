@@ -3842,6 +3842,22 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+// CI-adjacent interior image holding no measured row at its current geometry,
+// or -1 when both do. Keyed on the training rows rather than the image's
+// evaluated flag, which the inner relaxation clears every outer even when the
+// geometry has not moved -- keying on the flag re-proposes an already-measured
+// geometry whose duplicate row is then discarded.
+int ciAdjacentImageMissingMeasuredRow(const gpr::Observation& obs,
+                                      const NEBPath& path, int ci_idx)
+{
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return -1;
+    for (int j: {ci_idx - 1, ci_idx + 1}) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        if (findRestorableObservationRow(obs, path.image(j)) < 0) return j;
+    }
+    return -1;
+}
+
 bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
                                              int candidate_idx,
                                              double force_tolerance =
@@ -8249,6 +8265,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     adjacent_mep_recovery.targetImage();
                 rejected_proposal_acquisition.positions =
                     adjacent_mep_recovery.pendingTrialPosition();
+            } else if (ci_active && !rejected_proposal_acquisition) {
+                // The adjacent-MEP recovery ranks its target by the neighbour's
+                // perpendicular TRUE force and skips a neighbour that carries
+                // none, so an unmeasured stencil leaves the recovery unarmed
+                // and the kink it exists to repair in place. Measure that
+                // neighbour at its current geometry to arm it.
+                const int unmeasured_adjacent =
+                    detail::ciAdjacentImageMissingMeasuredRow(
+                        training_obs, path, adjacent_mep_live_ci_idx);
+                if (unmeasured_adjacent > 0) {
+                    rejected_proposal_acquisition.image_index =
+                        unmeasured_adjacent;
+                    rejected_proposal_acquisition.positions =
+                        path.image(unmeasured_adjacent).positions;
+                }
             }
             std::optional<ChainObservationVarianceProbe>
                 pre_inner_variance_probe;
