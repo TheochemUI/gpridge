@@ -6524,5 +6524,71 @@ TEST(GPNEBTest, MolecularGpChartDoesNotRequireGeodesicBandRetraction)
     EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 1);
 }
 
+// bandPathCertificateHolds is the acceptance test driving certificate-driven
+// band refinement (runOCINEBRefined). It reads the climbing image's two
+// neighbours' perpendicular true force off the STORED gradients, so it must
+// hold on a band whose neighbours sit on the minimum energy path and refuse a
+// band whose neighbour carries a large perpendicular force -- even when the
+// evaluated flag is cleared, which is the state a returned band is in.
+namespace {
+
+gpr::neb::NEBPath makeCertificateBand(double neighbour_perp_force)
+{
+    // 5 interior images on a 1D coordinate; a strict interior energy maximum at
+    // image 3 is the climbing image. Every image carries a gradient; the two CI
+    // neighbours (2 and 4) get a transverse (perpendicular) component of the
+    // requested magnitude.
+    const int dof = 2;
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(dof);
+    initial(0) = -1.0;
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(dof);
+    final_state(0) = 1.0;
+    gpr::neb::NEBPath path(initial, final_state, 5, 0.1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        const double s = path.image(i).positions(0);
+        path.image(i).energy = -(s * s);  // peak at s = 0 (interior)
+        path.image(i).gradient = Eigen::VectorXd::Zero(dof);
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    const int ci = path.highestEnergyImageIndex();
+    for (const int j: {ci - 1, ci + 1}) {
+        if (j > 0 && j < path.numImages() - 1) {
+            // Transverse to the 1D reaction coordinate => perpendicular.
+            path.image(j).gradient(1) = neighbour_perp_force;
+        }
+    }
+    return path;
+}
+
+}  // namespace
+
+TEST(GPNEBTest, BandPathCertificateHoldsOnRelaxedNeighbours)
+{
+    gpr::neb::NEBPath path = makeCertificateBand(/*neighbour_perp_force=*/0.01);
+    EXPECT_TRUE(
+        gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
+}
+
+TEST(GPNEBTest, BandPathCertificateRefusesOffMepNeighbour)
+{
+    gpr::neb::NEBPath path = makeCertificateBand(/*neighbour_perp_force=*/2.2);
+    EXPECT_FALSE(
+        gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
+}
+
+TEST(GPNEBTest, BandPathCertificateReadsClearedEvaluatedFlag)
+{
+    // A returned band has evaluated=false even though the gradients are stored;
+    // the certificate must still read them (else it passes vacuously on exactly
+    // the bands it exists to refuse).
+    gpr::neb::NEBPath path = makeCertificateBand(/*neighbour_perp_force=*/2.2);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).evaluated = false;
+    }
+    EXPECT_FALSE(
+        gpr::neb::detail::bandPathCertificateHolds(path, /*scale=*/1.0));
+}
+
 
 }  // namespace
