@@ -3566,10 +3566,11 @@ TEST(DimerRelaxationProgressCertificateTest,
 {
     using Action = atmd::DimerProposalGlobalizationAction;
     constexpr double force_tolerance = 0.01;
-    // Same per-component posterior spread and same per-component residual;
-    // only the number of degrees of freedom differs.
-    constexpr double component_variance = 4e-6;   // component std 2e-3
-    constexpr double component_residual = 2e-2;
+    // Component std 2e-3 against a 1.2e-2 component residual: comfortably
+    // resolved. The same model summed over 48 components has std
+    // sqrt(48 * 4e-6) = 1.39e-2, which exceeds that residual.
+    constexpr double component_variance = 4e-6;
+    constexpr double component_residual = 1.2e-2;
 
     const double scale = atmd::dimerPosteriorActionForceScale(
         component_residual, force_tolerance);
@@ -3583,9 +3584,9 @@ TEST(DimerRelaxationProgressCertificateTest,
     EXPECT_EQ(small_system, large_system);
     EXPECT_EQ(small_system, Action::AcceptTrustedTrial);
 
-    // The same model expressed as a 48-component trace would be
-    // 48 * 4e-6 = 1.92e-4, whose square root (0.0139) exceeds the residual,
-    // and the step would be refused purely because the molecule is bigger.
+    // The same model expressed as a 48-component trace is 1.92e-4, whose
+    // square root (1.39e-2) exceeds the 1.2e-2 residual, so the step is
+    // refused purely because the molecule has more atoms.
     constexpr double trace_variance = 48.0 * component_variance;
     EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
                   /*curvature=*/-3.0, component_residual, force_tolerance,
