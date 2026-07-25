@@ -945,6 +945,15 @@ TEST_F(GaussianProcessRegressionTest, OutputTransformFreezesAfterFirstFit)
         EXPECT_DOUBLE_EQ(model.outputScale(), frozen_scale)
             << "disable_output_normalization="
             << disable_output_normalization;
+
+        // Re-initializing defines a new system: the latch is released so the
+        // next fit does not inherit the previous system's target scale.
+        model.initialize(input_parameters, conf_info);
+        model.setDisableOutputNormalization(disable_output_normalization);
+        model.setHyperparameters(grown, conf_info, false, false, false);
+        if (!disable_output_normalization) {
+            EXPECT_NE(model.outputMean(), frozen_mean);
+        }
     }
 }
 

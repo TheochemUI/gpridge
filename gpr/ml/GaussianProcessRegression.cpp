@@ -486,6 +486,12 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    // Re-initializing defines a new system, so the latched output transform
+    // from any previous one is released here; the next data-bearing fit
+    // defines it afresh.
+    y_mean_ = 0.0;
+    y_scale_ = 1.0;
+    y_transform_frozen_ = false;
     configureZBLPriorMean(conf_info);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
