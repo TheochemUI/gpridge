@@ -76,9 +76,7 @@ A release build:
 
 ### Python
 
-    pip install gpr_optim
-
-Or from source:
+Not yet on PyPI; build the wheel from source:
 
     pixi run -e python build
 
