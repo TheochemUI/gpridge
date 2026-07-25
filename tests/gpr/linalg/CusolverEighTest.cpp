@@ -8,7 +8,7 @@
 // per-outer campaign bottleneck (gpr_optim-13rv). It is dlopen-based: where the
 // CUDA runtime + a device are present (build-gpu-scalapack on an A100 node)
 // available() is true and allEigenpairs() runs on the GPU; on a CPU-only host
-// (CI / cosmolab without a device) available() is false and allEigenpairs()
+// (CI or any host without a device) available() is false and allEigenpairs()
 // returns false so the caller falls through to LAPACK MRRR / Eigen.
 //
 // The numeric correctness assertions (eigenvalues + eigenvectors vs Eigen

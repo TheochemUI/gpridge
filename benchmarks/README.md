@@ -69,8 +69,6 @@ and fails on any flag. Add new scenarios as classes following the same
 
 ## See also
 
-- `~/Git/Gitlab/obsidian-notes/Software/GPOptim/ASV_Benchmarking.org` --
-  asv config, asv-spyglass quirks, invocations.
 - `eOn/benchmarks/bench_eonclient.py` -- pattern this is modelled on.
 - `scripts/bench_modes.sh` -- shell driver that produces the summary
   tables.

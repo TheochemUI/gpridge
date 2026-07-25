@@ -31,7 +31,7 @@ def find_libfortcuh2(explicit: str | None = None) -> Path:
         return Path(explicit)
     repo = Path(__file__).resolve().parents[4]
     cands = sorted(repo.glob("**/subprojects/fortcuh2/libfortcuh2.so"))
-    cands = [c for c in cands if ".claude" not in c.parts]
+    cands = [c for c in cands if not any(p.startswith(".") for p in c.parts)]
     if not cands:
         raise FileNotFoundError(
             "libfortcuh2.so not found; build a meson dir or pass --lib"
