@@ -336,6 +336,9 @@ struct CliArgs {
     std::string nwchem_dft_xc;            // --nwchem-dft-xc
     double nwchem_dft_energy_convergence =
         0.0;                      // --nwchem-dft-energy-convergence
+    // SCF convergence threshold on the HF path; non-positive leaves the
+    // engine default in place.
+    double nwchem_scf_thresh = 0.0;  // --nwchem-scf-thresh
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     std::string curvature_mode;  // --curvature-mode exact|finite_difference
@@ -533,6 +536,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.nwchem_dft_energy_convergence =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--nwchem-scf-thresh")
+                   .argName("THRESH")
+                   .help("nwchem-scf-thresh <float> (HF SCF convergence)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_scf_thresh = parseCliDouble(value);
                    }));
     parser.add(Option("--nwchem-charge")
                    .argName("N")
@@ -1076,6 +1085,9 @@ NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
         // libnwchemc answers a non-convergent SCF with MPI_ABORT, which kills
         // the whole search. Both theories now carry the same cap.
         std::string block = "scf\n  maxiter 200\n";
+        if (cli.nwchem_scf_thresh > 0.0) {
+            block += "  thresh " + std::to_string(cli.nwchem_scf_thresh) + "\n";
+        }
         if (cli.nwchem_multiplicity > 1) {
             block += "  uhf\n  nopen " +
                      std::to_string(cli.nwchem_multiplicity - 1) + "\n";
