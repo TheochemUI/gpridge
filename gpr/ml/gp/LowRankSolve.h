@@ -3,7 +3,7 @@
 //
 // Low-rank solver for the gradient-enhanced GP: pivoted partial Cholesky of the
 // (PSD, numerically low-rank) training kernel K + a Woodbury noisy solve. This
-// is the fast np=1 GP core (#88, vissue GPOptim-nzih): O(nobs^2 r) instead of
+// is the fast np=1 GP core (#88): O(nobs^2 r) instead of
 // the HS-SVD eigen-form's O(nobs * N_modes * r) (N_modes = 2925 Mercer
 // functions at degree 24), since it works on the nobs x nobs kernel directly --
 // no Mercer modes. It never factors the full ill-conditioned K to completion:

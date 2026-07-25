@@ -15,11 +15,11 @@
 # The header row is written once at TSV creation; subsequent runs append.
 set -e
 
-cd "${GPR_OPTIM_ROOT:-/home/goswami/gpr_optim}"
+cd ""
 
 HIST="${GPR_SCALING_HIST:-/tmp/scaling_history.tsv}"
 BUILD_DIR="${GPR_SCALAPACK_REAL_BUILD_DIR:-build-scalapack-real}"
-PIXI="${PIXI_BIN:-/home/goswami/.pixi/bin/pixi}"
+PIXI=""
 
 [[ -f "$HIST" ]] || \
     printf 'ts\tcommit\tranks\telapsed_s\twall_s\touter_iters\n' > "$HIST"

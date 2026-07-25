@@ -420,8 +420,12 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     } while (false);
 
     // A GPU eigensolve failure silently degrading to the CPU path is a
-    // wall-time cliff worth one line every time, not a debug detail.
-    if (!ok) {
+    // wall-time cliff worth surfacing, but gated behind the same verbose flag
+    // as the availability probes above: on a device where the dlopen'd cuSOLVER
+    // interop is unreliable (tracked-separately defect) it fires on EVERY
+    // eigensolve, which spams a production run and its captured stderr. The CPU
+    // fallback produces correct results either way; set verbose to trace it.
+    if (!ok && g_cusolver_eigh_verbose) {
         std::fprintf(stderr,
                      "[CusolverEigh] GPU eigensolve FAILED at %s rc=%d (n=%d) "
                      "-> CPU fallback\n",
