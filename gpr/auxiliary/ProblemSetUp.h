@@ -55,7 +55,6 @@ public:
      *                     configurations necessary for the GP model
      * @return True if new active frozen atoms included, False if not
      */
-    // used to be update_active_fro
     bool activateFrozenAtoms(const gpr::Coord& R,
                              const double activation_distance,
                              gpr::AtomsConfiguration& atoms_config);

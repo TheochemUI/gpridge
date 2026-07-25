@@ -15,7 +15,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "../../../gpr/linalg/ScalapackState.h"
+#include "../../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {
@@ -25,7 +25,10 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Probe lambda fixture: f(idx) = idx * idx. Used by the local-context test
 // and the np=4 round-robin / Distributed tests so the expected vector is
 // {0, 1, 4, 9, ..., (n-1)^2} on every rank regardless of dispatch policy.
-double square_probe(int idx) { return static_cast<double>(idx) * idx; }
+double square_probe(int idx)
+{
+    return static_cast<double>(idx) * idx;
+}
 
 }  // namespace
 
@@ -43,9 +46,8 @@ TEST(ProbeExecutorTest, LocalContextSequential)
         EXPECT_DOUBLE_EQ(out_rl(i), static_cast<double>(i) * i);
     }
 
-    auto out_dist = exec.run(21, square_probe,
-                             gpr::linalg::KernelInverse::Kind::Distributed,
-                             ctx);
+    auto out_dist = exec.run(
+        21, square_probe, gpr::linalg::KernelInverse::Kind::Distributed, ctx);
     ASSERT_EQ(out_dist.size(), 21);
     for (int i = 0; i < 21; ++i) {
         EXPECT_DOUBLE_EQ(out_dist(i), static_cast<double>(i) * i);
@@ -77,13 +79,13 @@ TEST(ProbeExecutorTest, RoundRobinDistinctNp4)
     // After Allreduce-SUM every rank holds the full {0, 1, 4, ..., 400}.
     // Track per-rank execution count via a local atomic to verify that
     // partitioning actually happened (no rank ran all probes).
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     int rank = 0;
@@ -126,13 +128,13 @@ TEST(ProbeExecutorTest, DistributedKindRunsEveryProbeOnEveryRank)
     // solve is itself collective; partitioning would deadlock). No
     // Allreduce on the result vector. Track the per-rank call count
     // and confirm it equals N on every rank.
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
@@ -164,13 +166,13 @@ TEST(ProbeExecutorTest, NaNFailurePropagatesAcrossRanks)
     // round-robin). The OR-Allreduce should flip the global outcome
     // to NaN-vector on every rank, including ranks 0..2 which never
     // saw a NaN locally.
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
@@ -189,8 +191,7 @@ TEST(ProbeExecutorTest, NaNFailurePropagatesAcrossRanks)
                         gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
     ASSERT_EQ(out.size(), N);
     for (int i = 0; i < N; ++i) {
-        EXPECT_TRUE(std::isnan(out(i)))
-            << "expected NaN at idx " << i;
+        EXPECT_TRUE(std::isnan(out(i))) << "expected NaN at idx " << i;
     }
 }
 

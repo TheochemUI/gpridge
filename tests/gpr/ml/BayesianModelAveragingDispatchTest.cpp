@@ -66,12 +66,10 @@ void setupBmaFixture(BmaFixture& data)
         -3.44764255084076e+000;
 
     data.y << 0.00000000000000e+000, 370.498489473903e-006,
-        22.2174753484639e-003, 21.4452456338877e-003,
-        -22.2402530044595e-003, -33.1231900862804e-003,
-        18.5353722102027e-003, 28.3157675762483e-003,
-        -17.3837548235882e-003, -15.8030003032378e-003,
-        21.9137885404279e-003, 20.8628464314946e-003,
-        -25.8161071576406e-003, -38.3251019392285e-003;
+        22.2174753484639e-003, 21.4452456338877e-003, -22.2402530044595e-003,
+        -33.1231900862804e-003, 18.5353722102027e-003, 28.3157675762483e-003,
+        -17.3837548235882e-003, -15.8030003032378e-003, 21.9137885404279e-003,
+        20.8628464314946e-003, -25.8161071576406e-003, -38.3251019392285e-003;
 
     tmp.resize(static_cast<Index_t>(tmp_matrix.rows()),
                static_cast<Index_t>(tmp_matrix.cols()));
@@ -132,7 +130,7 @@ void setupBmaFixture(BmaFixture& data)
 
 }  // namespace
 
-class BMADispatchTest : public ::testing::Test {};
+class BMADispatchTest : public ::testing::Test { };
 
 TEST_F(BMADispatchTest, PotentialBMAWritesFiniteOutput)
 {
@@ -218,8 +216,8 @@ TEST_F(BMADispatchTest, BMAMeanAgreesWithLaplaceWithinCalibratedBand)
             std::sqrt(std::max(static_cast<double>(img_var.E(i)), 0.0));
         const double tol = 2.0 * std::max(sigma, 1e-9);
         EXPECT_NEAR(img_bma.E(i), img_lap.E(i), tol)
-            << "BMA mean outside 2-sigma band of LAPLACE mean at idx "
-            << i << " (sigma_lap = " << sigma << ").";
+            << "BMA mean outside 2-sigma band of LAPLACE mean at idx " << i
+            << " (sigma_lap = " << sigma << ").";
     }
 }
 

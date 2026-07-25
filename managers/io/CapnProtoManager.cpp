@@ -44,8 +44,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     capnp::FlatArrayMessageReader reader(wordPtr);
     auto paramsReader = reader.getRoot<::InputParameters>();
 
-    // --- Adapt from Cap'n Proto Reader to legacy gpr::InputParameters struct
-    // ---
+    // --- Adapt from Cap'n Proto reader to gpr::InputParameters ---
 
     // --- Run Selector ---
     auto runSelectorReader = paramsReader.getRunSelector();
@@ -95,14 +94,11 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         relaxationReader.getWarmupFromInitHyperparameters();
     parameters.islarge_num_iter.value =
         relaxationReader.getAssumeManyIterations() ? 1 : 0;
-    // Note: 'inittrans_nogp' is not present in the legacy struct, but if it
-    // were, the logic would be:
-    // !relaxationReader.getUseGprForInitialTranslation()
+    // 'inittrans_nogp' has no gpr::InputParameters field.
 
     auto relaxationConvergenceReader = relaxationReader.getConvergence();
     parameters.T_anglerot_gp.value = relaxationConvergenceReader.getAngle();
-    // The legacy code re-used T_dimer for the relaxation force criterion.
-    // If you had a separate legacy variable, you'd map `getForce()` to it here.
+    // gpr::InputParameters uses T_dimer for the relaxation force criterion.
 
     // Other problem parameters
     parameters.divisor_T_dimer_gp.value = problemReader.getDivisorTdimerGP();
@@ -127,6 +123,21 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.gp_sigma2.value = gprReader.getGpSigma2();
     parameters.jitter_sigma2.value = gprReader.getJitterSigma2();
     parameters.sigma2.value = gprReader.getNoiseSigma2();
+    parameters.use_alpha_k_predict_mean.value =
+        gprReader.getUseAlphaKPredictMean();
+    parameters.use_alpha_k_laplace_mean.value =
+        gprReader.getUseAlphaKLaplaceMean();
+    parameters.laplace_skip_scg_threshold.value =
+        gprReader.getSkipScgThreshold();
+    parameters.use_training_geometry_handle.value =
+        gprReader.getUseTrainingGeometryHandle();
+    parameters.profile_predict_mean.value = gprReader.getProfilePredictMean();
+    parameters.profile_energy_split.value = gprReader.getProfileEnergySplit();
+    parameters.profile_gradient_split.value =
+        gprReader.getProfileGradientSplit();
+    parameters.log_training_geometry.value = gprReader.getLogTrainingGeometry();
+    parameters.log_rank_block_cholesky.value =
+        gprReader.getLogRankBlockCholesky();
     auto priorReader = gprReader.getPrior();
     parameters.prior_mu.value = priorReader.getMu();
     parameters.prior_nu.value = priorReader.getNu();
@@ -151,6 +162,13 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             throw("Shouldn't be here");
     }
     parameters.es_threshold.value = earlyStoppingReader.getThreshold();
+    parameters.es_use_adaptive_threshold.value =
+        earlyStoppingReader.getUseAdaptiveThreshold();
+    parameters.es_adaptive_A.value = earlyStoppingReader.getAdaptiveA();
+    parameters.es_adaptive_floor.value = earlyStoppingReader.getAdaptiveFloor();
+    parameters.es_t_min.value = earlyStoppingReader.getTMin();
+    parameters.es_delta_explore.value = earlyStoppingReader.getDeltaExplore();
+    parameters.es_half_life.value = earlyStoppingReader.getHalfLife();
 
     // --- Hyperparameter Optimizer ---
     auto optimizerReader = paramsReader.getOptimizer();
@@ -177,8 +195,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             break;
         }
         case HyperparameterOptimizer::ADAM: {
-            parameters.optimization_alg.value =
-                "ADAM_opt";  // Assuming this legacy string
+            parameters.optimization_alg.value = "ADAM_opt";
             auto adamReader = optimizerReader.getAdam();
             parameters.learning_rate.value = adamReader.getLr();
             parameters.learning_rate_decay.value = adamReader.getLrd();
@@ -214,6 +231,15 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         debugReader.getDebugOffsetMidPoint();
     parameters.debug_dy.value = debugReader.getDebugDy();
     parameters.debug_dz.value = debugReader.getDebugDz();
+    parameters.profile_dimer_times.value = debugReader.getProfileDimerTimes();
+
+    // --- Linear algebra ---
+    auto linalgReader = paramsReader.getLinearAlgebra();
+    parameters.scalapack_block_size.value =
+        linalgReader.getScalapackBlockSize();
+    parameters.scalapack_nprow.value = linalgReader.getScalapackNprow();
+    parameters.cutlass_plugin_path.value =
+        linalgReader.getCutlassPluginPath().cStr();
 
     // --- Cell Dimensions ---
     auto cellDimsReader = paramsReader.getCellDimensions();

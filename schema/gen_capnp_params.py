@@ -167,6 +167,17 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.gpSigma2 = cfg.get("gpSigma2", 0.0)
         params.gpr.jitterSigma2 = cfg.get("jitterSigma2", 0.0)
         params.gpr.noiseSigma2 = cfg.get("noiseSigma2", 0.0)
+        params.gpr.useAlphaKPredictMean = cfg.get("useAlphaKPredictMean", True)
+        params.gpr.useAlphaKLaplaceMean = cfg.get("useAlphaKLaplaceMean", True)
+        params.gpr.skipScgThreshold = cfg.get("skipScgThreshold", 0.0)
+        params.gpr.useTrainingGeometryHandle = cfg.get(
+            "useTrainingGeometryHandle", True
+        )
+        params.gpr.profilePredictMean = cfg.get("profilePredictMean", False)
+        params.gpr.profileEnergySplit = cfg.get("profileEnergySplit", False)
+        params.gpr.profileGradientSplit = cfg.get("profileGradientSplit", False)
+        params.gpr.logTrainingGeometry = cfg.get("logTrainingGeometry", False)
+        params.gpr.logRankBlockCholesky = cfg.get("logRankBlockCholesky", False)
         if "prior" in cfg:
             params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
             params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
@@ -176,6 +187,14 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         cfg = config["early_stopping"]
         params.earlyStopping.distMetric = cfg.get("dist_metric", "emd")
         params.earlyStopping.threshold = cfg.get("threshold", 1.2)
+        params.earlyStopping.useAdaptiveThreshold = cfg.get(
+            "use_adaptive_threshold", False
+        )
+        params.earlyStopping.adaptiveA = cfg.get("adaptive_A", 1.3)
+        params.earlyStopping.adaptiveFloor = cfg.get("adaptive_floor", 0.25)
+        params.earlyStopping.tMin = cfg.get("t_min", 0.15)
+        params.earlyStopping.deltaExplore = cfg.get("delta_explore", 0.35)
+        params.earlyStopping.halfLife = cfg.get("half_life", 50)
 
     if "pruning" in config:
         cfg = config["pruning"]
@@ -197,6 +216,13 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         debug.debugOffsetMidPoint = cfg.get("debugOffsetMidPoint", 0.0)
         debug.debugDy = cfg.get("debugDy", 0.1)
         debug.debugDz = cfg.get("debugDz", 0.1)
+        debug.profileDimerTimes = cfg.get("profileDimerTimes", False)
+
+    if "linearAlgebra" in config:
+        cfg = config["linearAlgebra"]
+        params.linearAlgebra.scalapackBlockSize = cfg.get("scalapackBlockSize", 0)
+        params.linearAlgebra.scalapackNprow = cfg.get("scalapackNprow", 0)
+        params.linearAlgebra.cutlassPluginPath = cfg.get("cutlassPluginPath", "")
 
     if "problem" in config:
         cfg = config["problem"]

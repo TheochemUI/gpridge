@@ -12,6 +12,10 @@
 
 #include "Gradient.h"
 
+#ifdef USE_HIGHWAY
+#include "GradientHwy.h"
+#endif
+
 namespace aux {
 
 // calculateDerivative and evaluateValueInDerivativeField were moved to the
@@ -57,33 +61,151 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
 
-    const double length_scale =
-        lengthScale.size() == 1 ? lengthScale(0, 0)
-                                : *(lengthScale.data() + pt);
+    const double length_scale = lengthScale.size() == 1
+                                    ? lengthScale(0, 0)
+                                    : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
+
+    // Direct pointer arithmetic instead of gpr::coord::at-returns-
+    // Vector3d-by-value chains. gpr::coord storage is
+    // row-major-of-packed-3D, so &mat.data()[row * mat.cols() + 3 * col]
+    // points at the (x, y, z) triple for row=row, atom=col.
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+    const Eigen::Index x2_off_j = 3 * static_cast<Eigen::Index>(ind.j);
+    const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const Eigen::Index x1_off_j = 3 * static_cast<Eigen::Index>(ind.j);
+    const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const int dx2 = static_cast<int>(direction_x2);
+    const int dx1 = static_cast<int>(direction_x1);
 
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
     deriv2.resize(n2);
+    // Scalar gather (strided coords): stage r^2 in invr2 and the deriv
+    // numerator in deriv2, then transform in place with the vectorized
+    // 1/sqrt + cube (the expensive transcendental, SIMD-wide). Bit-identical
+    // to r=sqrt(r2); invr=1/r; deriv=num*invr^3.
     for (Eigen::Index m = 0; m < n2; ++m) {
-        double r_ij_2 =
-            (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i))
-                .norm();
-        double r_ij_2_inv = 1.0 / r_ij_2;
-        invr2[m] = r_ij_2_inv;
-        deriv2[m] = (gpr::coord::at(x2, m, ind.i)(direction_x2) -
-                     gpr::coord::at(x2, m, ind.j)(direction_x2)) *
-                    r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
+        const double* p2j = x2_data + m * x2_cols + x2_off_j;
+        const double* p2i = x2_data + m * x2_cols + x2_off_i;
+        const double dx = p2j[0] - p2i[0];
+        const double dy = p2j[1] - p2i[1];
+        const double dz = p2j[2] - p2i[2];
+        invr2[m] = dx * dx + dy * dy + dz * dz;  // r^2
+        deriv2[m] = p2i[dx2] - p2j[dx2];         // numerator
     }
+#ifdef USE_HIGHWAY
+    gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
+                                      deriv2.data(), static_cast<int64_t>(n2));
+#else
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        const double invr = 1.0 / std::sqrt(invr2[m]);
+        invr2[m] = invr;
+        deriv2[m] = deriv2[m] * invr * invr * invr;
+    }
+#endif
+
+    // SIMD fast path for aggregate derivative fields. Pairtype-active calls
+    // keep scalar x1 inverse-distance arithmetic and vectorize the inner
+    // accumulation over x2 rows, preserving the reference row trajectory while
+    // removing the compute-bound per-entry field updates.
+#ifdef USE_HIGHWAY
+    // Any subset of D1/D2/D12 may be active; nullable pointers select the
+    // active aggregate and pairtype rows in the batched kernel.
+    constexpr uint8_t kAnyD = OptionsForGradCalculation::D1 |
+                              OptionsForGradCalculation::D2 |
+                              OptionsForGradCalculation::D12;
+    constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
+                               OptionsForGradCalculation::D2_pt |
+                               OptionsForGradCalculation::D12_pt;
+    const bool hwy_fast = (calc_options & kAnyD) != 0 && n2 > 0;
+    const bool hwy_pairtype = hwy_fast && (calc_options & kAnyPt) != 0;
+    const bool hwy_d1 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D1);
+    const bool hwy_d2 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D2);
+    const bool hwy_d12 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D12);
+    const bool hwy_d1pt =
+        hwy_d1 && (calc_options & OptionsForGradCalculation::D1_pt);
+    const bool hwy_d2pt =
+        hwy_d2 && (calc_options & OptionsForGradCalculation::D2_pt);
+    const bool hwy_d12pt =
+        hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
+    double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
+    double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
+    double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+    double* const d1pt_data = hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
+    double* const d2pt_data = hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
+    double* const d12pt_data =
+        hwy_d12pt ? derivatives_pt.D12[pt].data() : nullptr;
+    const Eigen::Index d_cols =
+        hwy_d1 ? derivatives.D1->cols()
+               : (hwy_d2 ? derivatives.D2->cols()
+                         : (hwy_d12 ? derivatives.D12->cols() : 0));
+    const double hwy_c = -4. * lengtScale2_rec;
+#endif
+
+#ifdef USE_HIGHWAY
+    if (hwy_fast) {
+        // Precompute the per-row invr1 / deriv_x1, then accumulate the whole
+        // n1 x n2 block in ONE batched SIMD call -- amortizes the per-row
+        // cross-TU dispatch/call overhead (perf: per-row wrapper 3.5% > 2.0%
+        // AVX2 work).
+        thread_local std::vector<double> invr1_arr;
+        thread_local std::vector<double> deriv_x1_arr;
+        invr1_arr.resize(static_cast<size_t>(n1));
+        deriv_x1_arr.resize(static_cast<size_t>(n1));
+        // Scalar gather -> stage r^2 / numerator. Pairtype-active calls keep
+        // the scalar inverse-distance arithmetic because these rows feed
+        // trajectory-sensitive derivative fields; aggregate-only calls use the
+        // vectorized 1/sqrt + cube path.
+        for (Eigen::Index n = 0; n < n1; ++n) {
+            const double* p1j = x1_data + n * x1_cols + x1_off_j;
+            const double* p1i = x1_data + n * x1_cols + x1_off_i;
+            const double dx = p1j[0] - p1i[0];
+            const double dy = p1j[1] - p1i[1];
+            const double dz = p1j[2] - p1i[2];
+            invr1_arr[static_cast<size_t>(n)] = dx * dx + dy * dy + dz * dz;
+            deriv_x1_arr[static_cast<size_t>(n)] = p1i[dx1] - p1j[dx1];
+        }
+        if (hwy_pairtype) {
+            for (Eigen::Index n = 0; n < n1; ++n) {
+                const size_t idx = static_cast<size_t>(n);
+                const double invr1 = 1.0 / std::sqrt(invr1_arr[idx]);
+                invr1_arr[idx] = invr1;
+                deriv_x1_arr[idx] = deriv_x1_arr[idx] * invr1 * invr1 * invr1;
+            }
+            gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
+                d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
+                static_cast<int64_t>(d_cols), static_cast<int64_t>(n1),
+                invr1_arr.data(), deriv_x1_arr.data(), invr2.data(),
+                deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        } else {
+            gpr::hwy_kernels::recip_sqrt_cube(
+                invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
+                deriv_x1_arr.data(), static_cast<int64_t>(n1));
+            gpr::hwy_kernels::accumulate_gradient_blocks_batched(
+                d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
+                static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
+                invr2.data(), deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        }
+        return;
+    }
+#endif
 
     for (Eigen::Index n = 0; n < n1; ++n) {
-        double r_ij_1 =
-            (gpr::coord::at(x1, n, ind.j) - gpr::coord::at(x1, n, ind.i))
-                .norm();
-        double invr1 = 1.0 / r_ij_1;
-        double deriv_x1 = (gpr::coord::at(x1, n, ind.i)(direction_x1) -
-                           gpr::coord::at(x1, n, ind.j)(direction_x1)) *
-                          invr1 * invr1 * invr1;
+        const double* p1j = x1_data + n * x1_cols + x1_off_j;
+        const double* p1i = x1_data + n * x1_cols + x1_off_i;
+        const double dx = p1j[0] - p1i[0];
+        const double dy = p1j[1] - p1i[1];
+        const double dz = p1j[2] - p1i[2];
+        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double invr1 = 1.0 / r_ij_1;
+        const double deriv_x1 = (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
@@ -121,34 +243,55 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
 
-    const double length_scale =
-        lengthScale.size() == 1 ? lengthScale(0, 0)
-                                : *(lengthScale.data() + pt);
+    const double length_scale = lengthScale.size() == 1
+                                    ? lengthScale(0, 0)
+                                    : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
 
-    Eigen::Vector3d froz_active_pos =
-        gpr::coord::at(conf_info.atoms_froz_active.positions, 0, ind.j);
-    double coord_x1 = froz_active_pos(direction_x1);
-    double coord_x2 = froz_active_pos(direction_x2);
+    // Direct pointer arithmetic; matches the Distance::dist_at /
+    // calculateGradientBetweenMovingAtoms rewrite. Frozen position is
+    // taken from atoms_froz_active.positions at row 0, column ind.j.
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+    const double* const froz_pos =
+        conf_info.atoms_froz_active.positions.data() +
+        3 * static_cast<Eigen::Index>(ind.j);
+    const double fx = froz_pos[0];
+    const double fy = froz_pos[1];
+    const double fz = froz_pos[2];
+    const int dx1 = static_cast<int>(direction_x1);
+    const int dx2 = static_cast<int>(direction_x2);
+    const double coord_x1 = froz_pos[dx1];
+    const double coord_x2 = froz_pos[dx2];
+
+    const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
 
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
     deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
-        Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
-        double r_ij_2 = (x2_vec - froz_active_pos).norm();
-        double r_ij_2_rec = 1. / r_ij_2;
+        const double* p2 = x2_data + m * x2_cols + x2_off_i;
+        const double dx = p2[0] - fx;
+        const double dy = p2[1] - fy;
+        const double dz = p2[2] - fz;
+        const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double r_ij_2_rec = 1.0 / r_ij_2;
         invr2[m] = r_ij_2_rec;
-        deriv2[m] = (x2_vec(direction_x2) - coord_x2) * r_ij_2_rec *
-                    r_ij_2_rec * r_ij_2_rec;
+        deriv2[m] = (p2[dx2] - coord_x2) * r_ij_2_rec * r_ij_2_rec * r_ij_2_rec;
     }
 
     for (Eigen::Index n = 0; n < n1; ++n) {
-        Eigen::Vector3d x1_vec = gpr::coord::at(x1, n, ind.i);
-        double r_ij_1 = (x1_vec - froz_active_pos).norm();
-        double r_ij_1_rec = 1. / r_ij_1;
-        double deriv_x1 = (x1_vec(direction_x1) - coord_x1) * r_ij_1_rec *
-                          r_ij_1_rec * r_ij_1_rec;
+        const double* p1 = x1_data + n * x1_cols + x1_off_i;
+        const double dx = p1[0] - fx;
+        const double dy = p1[1] - fy;
+        const double dz = p1[2] - fz;
+        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double r_ij_1_rec = 1.0 / r_ij_1;
+        const double deriv_x1 =
+            (p1[dx1] - coord_x1) * r_ij_1_rec * r_ij_1_rec * r_ij_1_rec;
 
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = r_ij_1_rec - invr2[m];
@@ -179,11 +322,18 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
-    gpr::FieldMatrixd D1;
-    gpr::FieldMatrixd D2;
-    gpr::FieldMatrixd D12;
-    std::vector<double> invr2_scratch;
-    std::vector<double> deriv2_scratch;
+    // thread_local scratch: the accumulator matrices and the per-x2
+    // distance/derivative vectors are resized + zeroed on every call
+    // below (via resizeDerivativeFields and the pre-x1 loop in
+    // calculateGradientBetweenMovingAtoms), so reusing their Eigen/std
+    // storage across calls is value-identical while eliminating the
+    // per-call heap allocation. thread_local (not static) keeps each
+    // thread's scratch private under the OpenMP serial-oracle region.
+    thread_local gpr::FieldMatrixd D1;
+    thread_local gpr::FieldMatrixd D2;
+    thread_local gpr::FieldMatrixd D12;
+    thread_local std::vector<double> invr2_scratch;
+    thread_local std::vector<double> deriv2_scratch;
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
@@ -256,12 +406,16 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
-    gpr::FieldMatrixd D1;
-    gpr::FieldMatrixd D2;
-    gpr::FieldMatrixd D12;
-    gpr::FieldMatrixd s2;
-    std::vector<double> invr2_scratch;
-    std::vector<double> deriv2_scratch;
+    // thread_local scratch: D1/D2/D12/s2 are resized + (re)initialized
+    // on every call below, so their Eigen storage is reused across
+    // calls value-identically; thread_local keeps each thread private
+    // under the OpenMP serial-oracle region.
+    thread_local gpr::FieldMatrixd D1;
+    thread_local gpr::FieldMatrixd D2;
+    thread_local gpr::FieldMatrixd D12;
+    thread_local gpr::FieldMatrixd s2;
+    thread_local std::vector<double> invr2_scratch;
+    thread_local std::vector<double> deriv2_scratch;
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
@@ -324,8 +478,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D1 |
                                      OptionsForGradCalculation::D1_pt),
-                                {&D1, &D2, &D12}, derivatives_pt,
-                                invr2_scratch, deriv2_scratch);
+                                {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                                deriv2_scratch);
                         }
                     }
                 }
@@ -352,8 +506,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D2 |
                                      OptionsForGradCalculation::D2_pt),
-                                {&D1, &D2, &D12}, derivatives_pt,
-                                invr2_scratch, deriv2_scratch);
+                                {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                                deriv2_scratch);
                         }
                     }
                 }
@@ -402,8 +556,7 @@ void Gradient::calculateDerivativesDiffDim(
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
                                 {i, j}, calc_options, {&D1, &D2, &D12},
-                                derivatives_pt, invr2_scratch,
-                                deriv2_scratch);
+                                derivatives_pt, invr2_scratch, deriv2_scratch);
                         }
                     }
                 }

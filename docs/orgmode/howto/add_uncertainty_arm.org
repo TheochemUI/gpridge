@@ -1,0 +1,162 @@
+#+TITLE: How to add a new uncertainty arm
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+This how-to walks through adding a new uncertainty quantification arm
+(predict-mean + variance) to =gpr::GaussianProcessRegression=. The
+running example is a hypothetical =FOO= arm that samples theta from a
+custom proposal and averages predictions.
+
+* Prerequisites
+
+- A checkout configured with =linalg_backend=scalapack=.
+- Access to the d016 scaling fixture used by
+  =scripts/bench_scalapack_real_scaling.sh=.
+- The =gp/= module layout described in
+  =docs/orgmode/design/gp_module_layout.org=.
+
+* Steps
+
+** 1. Add the public method declarations
+
+Open =gpr/ml/GaussianProcessRegression.h= and add the new method
+declarations alongside the existing arm-specific predict / variance
+methods (search for =calculatePotentialBMA= or
+=calculatePotentialSVGD= for parity).
+
+#+begin_src cpp
+void calculatePotentialFOO(Observation& image1);
+void calculateVarianceFOO(Observation& image1);
+#+end_src
+
+If the arm needs persistent state (a cache, a sampler), add a private
+forward-declared struct in the same header (mirroring
+=struct SliceLaplaceState=).
+
+** 2. Create the new translation unit
+
+Create =gpr/ml/gp/FOO.cpp=:
+
+#+begin_src cpp
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+// FOO uncertainty arm: <one-paragraph description>.
+
+#include "../GaussianProcessRegression.h"
+
+#include "Helpers.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#include "../../linalg/Backend.h"
+#include "../../linalg/ScalapackState.h"
+#endif
+
+#include <Eigen/Core>
+
+namespace gpr {
+
+void GaussianProcessRegression::calculatePotentialFOO(Observation& image1)
+{
+    // ... arm logic ...
+}
+
+void GaussianProcessRegression::calculateVarianceFOO(Observation& image1)
+{
+    // ... arm logic ...
+}
+
+}  // namespace gpr
+#+end_src
+
+** 3. Register the .cpp in meson
+
+Add the file to =gpr_optim_sources= in =meson.build= alphabetically
+within the =gpr/ml/gp/= block:
+
+#+begin_src text
+    'gpr/ml/gp/EnergyGradient.cpp',
+    'gpr/ml/gp/FOO.cpp',
+    'gpr/ml/gp/Hessian.cpp',
+#+end_src
+
+** 4. Wire into the dispatchers
+
+Add the new uncertainty mode to =UncertaintyMode= in =gpr/Enums.h=:
+
+#+begin_src cpp
+enum class UncertaintyMode { MAP, LAPLACE, EB, SVGD, BMA, ..., FOO };
+#+end_src
+
+Then route the dispatchers:
+
+- =calculatePotentialDispatched= in =gpr/ml/gp/Predict.cpp=
+- =calculateVarianceDispatched= in =gpr/ml/GaussianProcessRegression.cpp=
+
+Each dispatcher already has a switch on =uncertainty_mode_=; add a case:
+
+#+begin_src cpp
+case UncertaintyMode::FOO:
+    calculatePotentialFOO(image1);
+    return;
+#+end_src
+
+** 5. Add the Python-facing option
+
+Expose the mode through the ASE-facing =GaussianProcess= constructor in
+=python/gpr_optim/gp/_model.py=:
+
+#+begin_src python
+gp = GaussianProcess(uncertainty="foo")
+#+end_src
+
+If the arm has additional toggles, prefer chemistry-facing option names
+on =GaussianProcess= and keep =Surrogate= as the internal exact-config
+escape hatch.
+
+** 6. Bench round-trip
+
+Build on the remote builder and run the d016 fixture at np=8:
+
+#+begin_src bash
+ssh rg.terra 'cd gpr_optim && \
+    GPR_SCALAPACK_PETMAD_RANKS="8" \
+    pixi run -e scalapack bash scripts/bench_scalapack_real_scaling.sh'
+#+end_src
+
+Compare outer iterations and wall time against the recorded baseline.
+The new arm only fires when the user selects =UncertaintyMode::FOO= via
+the input parameters or =uncertainty="foo"= from Python.
+
+** 7. Add a unit test
+
+Create =tests/gpr/ml/<Foo>Test.cpp= mirroring the SVGD / BMA tests.
+Test that:
+
+- =calculatePotentialFOO= and =calculateVarianceFOO= produce finite
+  outputs on a synthetic 2D toy potential.
+- The fallback path (when the arm cannot fit) routes to
+  =calculatePotential= cleanly.
+- The =Observation= shape (=E= row vector, =G= matrix) is preserved.
+
+Add the test to =meson.build= and a corresponding =test()= entry.
+
+** 8. Document the arm
+
+Add a short reference entry to
+=docs/orgmode/design/gp_module_layout.org= and an explanation chapter
+to =docs/orgmode/explanation/= that derives the math.
+
+* Common pitfalls
+
+- *Forgetting using-declarations.* If the arm calls
+  =addConstantCovarianceBlock= or =writeBMAOutput= or any
+  =gpr::detail= helper, add =using detail::X;= near the top of the
+  arm's namespace block.
+- *Missing =LaplacePosteriorTypes.h=.* If the arm uses any of the
+  Laplace cache structs, the unique_ptr destructor needs the complete
+  type; add =#include "LaplacePosteriorTypes.h"=.
+- *Adding hot-path allocation.* New branches that introduce per-iter
+  state allocation (new =std::vector=, new MPI handle) show up in the
+  scaling fixture.

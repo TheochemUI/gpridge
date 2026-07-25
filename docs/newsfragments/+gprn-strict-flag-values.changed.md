@@ -1,0 +1,1 @@
+--nebmode, --uncertainty-mode, --hyperparameter-mode, --hyperparameter-objective, and --trust-metric reject unknown values instead of silently running the default arm.

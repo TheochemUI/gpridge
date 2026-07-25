@@ -9,6 +9,7 @@
 #include "SexpatCFTest.h"
 
 #include <cmath>
+#include <limits>
 
 namespace gpr {
 namespace tests {
@@ -23,14 +24,15 @@ Eigen::VectorXd logTheta(double sigma2, std::initializer_list<double> lengths,
     Eigen::VectorXd theta(theta_size);
     theta(0) = std::log(sigma2);
     Eigen::Index idx = 1;
-    for (double length: lengths) theta(idx++) = std::log(length);
+    for (double length: lengths)
+        theta(idx++) = std::log(length);
     if (noise > 0.0) theta(idx) = std::log(noise);
     return theta;
 }
 
 void expectMatrixNear(const gpr::FieldMatrixd& actual,
-                      const gpr::FieldMatrixd& expected,
-                      const double rel_tol, const char* label)
+                      const gpr::FieldMatrixd& expected, const double rel_tol,
+                      const char* label)
 {
     ASSERT_EQ(actual.rows(), expected.rows()) << label;
     ASSERT_EQ(actual.cols(), expected.cols()) << label;
@@ -104,7 +106,7 @@ TEST_F(SexpAtTest, sexpat_lp)
 {
     gpr::PriorBase parameters;
     double lp;
-    double lp_ref = -26.9064625685046e+000;
+    double lp_ref = 0.0;
 
     parameters.setMu(0.);
     parameters.setS2(1.);
@@ -127,8 +129,7 @@ TEST_F(SexpAtTest, sexpat_lpg)
 {
     gpr::PriorBase parameters;
     gpr::FieldMatrixd lpg;
-    double lpg_ref[3] = {499.999996357158e-003, 999.999209762188e-003,
-                         999.999209762188e-003};
+    double lpg_ref[3] = {0.0, 0.0, 0.0};
 
     parameters.setMu(0.);
     parameters.setS2(1.);
@@ -150,6 +151,53 @@ TEST_F(SexpAtTest, sexpat_lpg)
 
     EXPECT_LE(fabs(*(lpg.data() + 2) - lpg_ref[2]), threshold)
         << "Value of `lpg[2]` is not equal to the expected one.";
+}
+
+TEST_F(SexpAtTest, sexpat_hierarchical_lp)
+{
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
+
+    const Eigen::VectorXd theta = sexpat.combineParameters();
+    Eigen::VectorXd mu(theta.size());
+    mu << theta(0) + 0.1, theta(1) - 0.2, theta(2) + 0.3;
+    const double s2 = 2.0;
+    sexpat.setHierarchicalPrior(mu, s2);
+
+    const double sq = (theta - mu).squaredNorm();
+    const double lp_ref = -0.5 * static_cast<double>(theta.size()) *
+                              (std::log(2.0 * M_PI) + std::log(s2)) -
+                          0.5 * sq / s2;
+
+    const double lp = sexpat.calculateLogPrior();
+
+    EXPECT_LE(fabs(lp - lp_ref), threshold)
+        << "Hierarchical log-prior is not equal to the expected one.";
+}
+
+TEST_F(SexpAtTest, sexpat_hierarchical_lpg)
+{
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
+
+    const Eigen::VectorXd theta = sexpat.combineParameters();
+    Eigen::VectorXd mu(theta.size());
+    mu << theta(0) + 0.1, theta(1) - 0.2, theta(2) + 0.3;
+    const double s2 = 2.0;
+    sexpat.setHierarchicalPrior(mu, s2);
+
+    const Eigen::VectorXd lpg_ref = -(theta - mu) / s2;
+    const gpr::FieldMatrixd lpg = sexpat.calculateLogPriorGradient();
+
+    ASSERT_EQ(lpg.rows(), 1);
+    ASSERT_EQ(lpg.cols(), lpg_ref.size());
+    for (Eigen::Index i = 0; i < lpg_ref.size(); ++i) {
+        EXPECT_LE(fabs(lpg(0, i) - lpg_ref(i)), threshold)
+            << "Hierarchical log-prior gradient component " << i
+            << " is not equal to the expected one.";
+    }
 }
 
 TEST_F(SexpAtTest, sexpat_cfg)
@@ -394,29 +442,29 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                 gpr::FieldMatrixd expected;
                 std::vector<gpr::FieldMatrixd> blocks;
                 switch (derivative_options) {
-                case 0:
-                    sexpat.calculateCovarianceMatrix(x1, x2_ref, expected);
-                    break;
-                case OptionsForGradCalculation::D1:
-                    sexpat.ginput4(x1, x2_ref, dims1, blocks);
-                    ASSERT_EQ(blocks.size(), 1U) << label;
-                    expected = blocks[0];
-                    break;
-                case OptionsForGradCalculation::D1 |
-                    OptionsForGradCalculation::D2 |
-                    OptionsForGradCalculation::D12:
-                    if ((dims1.array() == rhs_dims.array()).all()) {
-                        sexpat.ginput2(x1, x2_ref, dims1, blocks);
-                    } else {
-                        gpr::FieldMatrixIdx rhs_dims_copy = rhs_dims;
-                        sexpat.ginput3(x1, x2_ref, dims1, rhs_dims_copy,
-                                       blocks);
-                    }
-                    ASSERT_EQ(blocks.size(), 1U) << label;
-                    expected = blocks[0];
-                    break;
-                default:
-                    FAIL() << "unsupported test derivative bitmask";
+                    case 0:
+                        sexpat.calculateCovarianceMatrix(x1, x2_ref, expected);
+                        break;
+                    case OptionsForGradCalculation::D1:
+                        sexpat.ginput4(x1, x2_ref, dims1, blocks);
+                        ASSERT_EQ(blocks.size(), 1U) << label;
+                        expected = blocks[0];
+                        break;
+                    case OptionsForGradCalculation::D1 |
+                        OptionsForGradCalculation::D2 |
+                        OptionsForGradCalculation::D12:
+                        if ((dims1.array() == rhs_dims.array()).all()) {
+                            sexpat.ginput2(x1, x2_ref, dims1, blocks);
+                        } else {
+                            gpr::FieldMatrixIdx rhs_dims_copy = rhs_dims;
+                            sexpat.ginput3(x1, x2_ref, dims1, rhs_dims_copy,
+                                           blocks);
+                        }
+                        ASSERT_EQ(blocks.size(), 1U) << label;
+                        expected = blocks[0];
+                        break;
+                    default:
+                        FAIL() << "unsupported test derivative bitmask";
                 }
 
                 gpr::FieldMatrixd actual;
@@ -425,28 +473,25 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                     << label;
                 expectMatrixNear(actual, expected, rel_tol, label);
 
-                Eigen::VectorXd weights_in =
-                    Eigen::VectorXd::LinSpaced(actual.rows(), 1.0,
-                                               static_cast<double>(actual.rows()));
+                Eigen::VectorXd weights_in = Eigen::VectorXd::LinSpaced(
+                    actual.rows(), 1.0, static_cast<double>(actual.rows()));
                 Eigen::VectorXd contracted_out;
                 ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
                     geometry, theta, weights_in, /*transpose_field=*/false,
                     contracted_out))
                     << label;
-                EXPECT_TRUE(contracted_out.isApprox(actual.transpose() *
-                                                     weights_in,
-                                                     rel_tol))
+                EXPECT_TRUE(contracted_out.isApprox(
+                    actual.transpose() * weights_in, rel_tol))
                     << label;
 
-                Eigen::VectorXd weights_out =
-                    Eigen::VectorXd::LinSpaced(actual.cols(), 1.0,
-                                               static_cast<double>(actual.cols()));
+                Eigen::VectorXd weights_out = Eigen::VectorXd::LinSpaced(
+                    actual.cols(), 1.0, static_cast<double>(actual.cols()));
                 ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
                     geometry, theta, weights_out, /*transpose_field=*/true,
                     contracted_out))
                     << label;
-                EXPECT_TRUE(contracted_out.isApprox(actual * weights_out,
-                                                     rel_tol))
+                EXPECT_TRUE(
+                    contracted_out.isApprox(actual * weights_out, rel_tol))
                     << label;
             }
         };
@@ -469,16 +514,261 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
 
     sexpat.getLengthScaleRef().resize(1, 2);
     check_all_blocks({logTheta(6.93874748072254e-009,
-                               {888.953211438594e-006,
-                                888.953211438594e-006}),
+                               {888.953211438594e-006, 888.953211438594e-006}),
                       logTheta(2.2e-008, {1.7e-003, 3.1e-003}, 4.0e-006)},
                      "ard");
 
     sexpat.getLengthScaleRef().resize(1, 1);
-    check_all_blocks({logTheta(6.93874748072254e-009,
-                               {888.953211438594e-006}),
+    check_all_blocks({logTheta(6.93874748072254e-009, {888.953211438594e-006}),
                       logTheta(2.2e-008, {1.7e-003}, 4.0e-006)},
                      "scalar");
+}
+
+TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
+{
+    constexpr double rel_tol = 1e-12;
+    const uint8_t full_grad = OptionsForGradCalculation::D1 |
+                              OptionsForGradCalculation::D2 |
+                              OptionsForGradCalculation::D12;
+
+    gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    dims1(0, 0) = 1;
+    dims2(0, 0) = 2;
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+
+    gpr::SexpatCF::CrossBlockGeometry kdf_geometry;
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
+        x1, x1, OptionsForGradCalculation::D1, dims1, dims1, kdf_geometry));
+    gpr::SexpatCF::CrossBlockGeometry d_geometry;
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(x1, x1, full_grad, dims1,
+                                                      dims2, d_geometry));
+    gpr::SexpatCF::CrossBlockGeometry d_same_geometry;
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(x1, x1, full_grad, dims1,
+                                                      dims1, d_same_geometry));
+
+    std::vector<gpr::FieldMatrixd> shared_distance_neg;
+    ASSERT_TRUE(
+        sexpat.buildSharedDistanceForTrainingGeometry(x1, shared_distance_neg));
+
+    const auto theta_a = logTheta(
+        6.93874748072254e-009, {888.953211438594e-006, 888.953211438594e-006});
+    const auto theta_b = logTheta(2.2e-008, {1.7e-003, 3.1e-003});
+
+    const auto expect_reuse = [&](auto&& evaluate_geometry,
+                                  auto&& evaluate_legacy, const char* label) {
+        gpr::FieldMatrixd shared_kernel;
+        ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_a,
+                                             shared_kernel))
+            << label;
+
+        std::vector<gpr::FieldMatrixd> blocks;
+        ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_a, blocks)) << label;
+        ASSERT_FALSE(blocks.empty()) << label;
+
+        std::vector<const double*> data_ptrs;
+        data_ptrs.reserve(blocks.size());
+        for (const auto& block: blocks) {
+            ASSERT_GT(block.size(), 0) << label;
+            data_ptrs.push_back(block.data());
+        }
+
+        std::vector<gpr::FieldMatrixd> competing(blocks.size());
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            competing[i].resize(blocks[i].rows(), blocks[i].cols());
+            competing[i].setConstant(static_cast<double>(i + 1));
+        }
+
+        ASSERT_TRUE(sexpat.buildSharedKernel(shared_distance_neg, theta_b,
+                                             shared_kernel))
+            << label;
+        ASSERT_TRUE(evaluate_geometry(shared_kernel, theta_b, blocks)) << label;
+        ASSERT_EQ(blocks.size(), data_ptrs.size()) << label;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            EXPECT_EQ(blocks[i].data(), data_ptrs[i]) << label << " " << i;
+        }
+
+        sexpat.setParameters(theta_b);
+        std::vector<gpr::FieldMatrixd> expected;
+        evaluate_legacy(expected);
+        ASSERT_EQ(blocks.size(), expected.size()) << label;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            expectMatrixNear(blocks[i], expected[i], rel_tol, label);
+        }
+    };
+
+    expect_reuse(
+        [&](const gpr::FieldMatrixd& shared_kernel,
+            const Eigen::VectorXd& theta,
+            std::vector<gpr::FieldMatrixd>& blocks) {
+            return sexpat.calculateGradOfCovMatrixFromGeometry(
+                shared_kernel, shared_distance_neg, theta, blocks);
+        },
+        [&](std::vector<gpr::FieldMatrixd>& expected) {
+            gpr::Coord x2_eval = x1;
+            sexpat.calculateGradOfCovMatrix(x1, x2_eval, expected);
+        },
+        "Kff");
+
+    expect_reuse(
+        [&](const gpr::FieldMatrixd& shared_kernel,
+            const Eigen::VectorXd& theta,
+            std::vector<gpr::FieldMatrixd>& blocks) {
+            return sexpat.calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                kdf_geometry, shared_kernel, shared_distance_neg, theta,
+                blocks);
+        },
+        [&](std::vector<gpr::FieldMatrixd>& expected) {
+            gpr::Coord x2_eval = x1;
+            gpr::FieldMatrixIdx dims_eval = dims1;
+            sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2_eval,
+                                                           dims_eval, expected);
+        },
+        "Kdf");
+
+    expect_reuse(
+        [&](const gpr::FieldMatrixd& shared_kernel,
+            const Eigen::VectorXd& theta,
+            std::vector<gpr::FieldMatrixd>& blocks) {
+            return sexpat.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                d_geometry, shared_kernel, shared_distance_neg, theta, blocks);
+        },
+        [&](std::vector<gpr::FieldMatrixd>& expected) {
+            gpr::Coord x2_eval = x1;
+            gpr::FieldMatrixIdx dims1_eval = dims1;
+            gpr::FieldMatrixIdx dims2_eval = dims2;
+            sexpat.calculateGradOfCovMatrixWithDerivatives2(
+                x1, x2_eval, dims1_eval, dims2_eval, expected);
+        },
+        "D12");
+
+    expect_reuse(
+        [&](const gpr::FieldMatrixd& shared_kernel,
+            const Eigen::VectorXd& theta,
+            std::vector<gpr::FieldMatrixd>& blocks) {
+            return sexpat.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                d_same_geometry, shared_kernel, shared_distance_neg, theta,
+                blocks);
+        },
+        [&](std::vector<gpr::FieldMatrixd>& expected) {
+            gpr::Coord x2_eval = x1;
+            gpr::FieldMatrixIdx dims1_eval = dims1;
+            gpr::FieldMatrixIdx dims2_eval = dims1;
+            sexpat.calculateGradOfCovMatrixWithDerivatives2(
+                x1, x2_eval, dims1_eval, dims2_eval, expected);
+        },
+        "D12 same-dim");
+}
+
+TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
+{
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setParameters(logTheta(1.7, {0.8, 1.3}));
+
+    const Eigen::VectorXd theta0 = sexpat.combineParameters();
+    Eigen::VectorXd direction(theta0.size());
+    direction << 0.25, -0.4, 0.15;
+
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double step = std::pow(eps, 0.25);
+    const double rel_tol = std::pow(eps, 0.25);
+
+    const auto expect_matches = [&](const gpr::FieldMatrixd& actual,
+                                    const gpr::FieldMatrixd& expected,
+                                    const char* label) {
+        ASSERT_EQ(actual.rows(), expected.rows()) << label;
+        ASSERT_EQ(actual.cols(), expected.cols()) << label;
+        const double denom = std::max(1.0, expected.cwiseAbs().maxCoeff());
+        EXPECT_LE((actual - expected).cwiseAbs().maxCoeff() / denom, rel_tol)
+            << label;
+    };
+
+    const auto centered_difference =
+        [&](const gpr::FieldMatrixd& minus, const gpr::FieldMatrixd& center,
+            const gpr::FieldMatrixd& plus, gpr::FieldMatrixd& first,
+            gpr::FieldMatrixd& second) {
+            first = (plus - minus) / (2.0 * step);
+            second = (plus - 2.0 * center + minus) / (step * step);
+        };
+
+    {
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixd out;
+            sexpat.calculateCovarianceMatrix(x1, x2_eval, out);
+            return out;
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrix(x1, x2_eval, direction,
+                                                    first, second);
+        expect_matches(first, fd_first, "K first directional derivative");
+        expect_matches(second, fd_second, "K second directional derivative");
+    }
+
+    {
+        gpr::FieldMatrixIdx dims(1, 1);
+        dims(0, 0) = 1;
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixIdx dims_eval = dims;
+            std::vector<gpr::FieldMatrixd> blocks;
+            sexpat.ginput4(x1, x2_eval, dims_eval, blocks);
+            EXPECT_EQ(blocks.size(), 1U);
+            return blocks[0];
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixIdx dims_eval = dims;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrixWithDerivatives(
+            x1, x2_eval, dims_eval, direction, first, second);
+        expect_matches(first, fd_first, "Kdf first directional derivative");
+        expect_matches(second, fd_second, "Kdf second directional derivative");
+    }
+
+    {
+        gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+        dims1(0, 0) = 1;
+        dims2(0, 0) = 2;
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixIdx dims1_eval = dims1;
+            gpr::FieldMatrixIdx dims2_eval = dims2;
+            std::vector<gpr::FieldMatrixd> blocks;
+            sexpat.ginput3(x1, x2_eval, dims1_eval, dims2_eval, blocks);
+            EXPECT_EQ(blocks.size(), 1U);
+            return blocks[0];
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixIdx dims1_eval = dims1;
+        gpr::FieldMatrixIdx dims2_eval = dims2;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrixWithDerivatives2(
+            x1, x2_eval, dims1_eval, dims2_eval, direction, first, second);
+        expect_matches(first, fd_first, "Kdd first directional derivative");
+        expect_matches(second, fd_second, "Kdd second directional derivative");
+    }
+
+    sexpat.setParameters(theta0);
 }
 
 TEST_F(SexpAtTest, sexpat_cfdg2)

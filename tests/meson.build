@@ -27,46 +27,89 @@ test_array = [  #
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
+    [
+        'test_internal_coordinates',
+        files('gpr/auxiliary/InternalCoordinateTest.cpp'),
+    ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    [
+        'test_manifold_energy_force_kernel',
+        files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
+    ],
+    [
+        'test_geodesic_heat_energy_force_kernel',
+        files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
+    ],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
-    ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
+    [
+        'test_neb_acquisition_strategy',
+        files('gpr/neb/AcquisitionStrategyTest.cpp'),
+    ],
+    ['test_neb_acquisition_policy', files('gpr/neb/AcquisitionPolicyTest.cpp')],
+    ['test_neb_ps_bax_acquisition', files('gpr/neb/PsBaxAcquisitionTest.cpp')],
+    ['test_scalefree_trust', files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
+    ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
+    [
+        'test_gpneb',
+        files(
+            'gpr/neb/GPNEBConfigTest.cpp',
+            'gpr/neb/GPNEBDiagnosticsTest.cpp',
+            'gpr/neb/ParameterDefaultsTest.cpp',
+            'gpr/neb/GPNEBAcquisitionTest.cpp',
+            'gpr/neb/GPNEBCoreTest.cpp',
+            'gpr/neb/GPNEBIntegrationTest.cpp',
+            'gpr/neb/GPNEBOieTest.cpp',
+            'gpr/neb/GPNEBSessionTest.cpp',
+            'gpr/neb/OCINEBControllerTest.cpp',
+        ),
+    ],
+    [
+        'test_outer_iter_composition_trace',
+        files('gpr/neb/OuterIterCompositionTraceTest.cpp'),
+    ],
+    ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
-    ['test_bma_dispatch',
-        files('gpr/ml/BayesianModelAveragingDispatchTest.cpp')],
+    [
+        'test_bma_dispatch',
+        files('gpr/ml/BayesianModelAveragingDispatchTest.cpp'),
+    ],
     ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
-    ['test_tcov_second_order',
-        files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
-    ['test_stein_variational',
-        files('gpr/ml/laplace/SteinVariationalTest.cpp')],
-    ['test_slice_sampler',
-        files('gpr/ml/laplace/SliceSamplerTest.cpp')],
-    ['test_psis_laplace',
-        files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
-    ['test_capi_uq_dispatch',
-        files('gpr/capi/CapiUqDispatchTest.cpp')],
-    ['test_cache_free_fit_cost',
-        files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
-    ['test_observation_lik',
-        files('gpr/ml/ObservationLikelihoodTest.cpp')],
+    ['test_tcov_second_order', files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
+    ['test_stein_variational', files('gpr/ml/laplace/SteinVariationalTest.cpp')],
+    ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
+    ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
+    ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    [
+        'test_cache_free_fit_cost',
+        files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
+    ],
+    ['test_observation_lik', files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_rff_model', files('gpr/ml/RFFModelTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
+    ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
+    ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
+    ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     # test_gpminimizer registered separately below with extended timeout
-
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
-    ['test_analytical_potentials', files('gpr/potentials/AnalyticalPotentialsTest.cpp')],
+    [
+        'test_analytical_potentials',
+        files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
+    ],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
+    ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
@@ -79,26 +122,32 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
+    ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
+    ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
+    ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
+    ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
+    ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
 
-# KernelInverseTest.cpp under -Dlinalg_backend=scalapack gates four
-# distributed tests on GPR_LINALG_SCALAPACK and routes through pdpotrf /
-# pdtrsm / ordered_sum_bcast collectives. Those calls need an MPI launch
-# (MPI_Init via ScalapackState::initialize works at np=1 without
+# KernelInverseTest.cpp under a distributed backend gates four tests on
+# GPR_LINALG_SCALAPACK and routes through distributed factor / solve /
+# ordered_sum_bcast collectives. Those calls need an MPI launch
+# (MPI_Init via DistributedState::initialize works at np=1 without
 # mpiexec on most impls but the pattern across the rest of this file is
 # explicit launch via mpiexec, and integration with the upstream multi-
-# rank tests requires the same launcher). Under the scalapack backend
-# the test is registered as an MPI-launched executable below; under
-# every other backend it stays in the regular test_array.
-if linalg_backend != 'scalapack'
+# rank tests requires the same launcher). Under distributed backends the
+# test is registered as an MPI-launched executable below; under every
+# other backend it stays in the regular test_array.
+if linalg_backend not in ['scalapack', 'slate']
     test_array += [
         ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ]
 endif
 
-if linalg_backend == 'scalapack'
+if linalg_backend in ['scalapack', 'slate']
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
     scalapack_test_exe = executable(
         'test_scalapackbackend',
@@ -107,11 +156,32 @@ if linalg_backend == 'scalapack'
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     )
-    test('test_scalapackbackend', mpiexec,
-         args: ['-np', '1', '--oversubscribe', scalapack_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
+    test(
+        'test_scalapackbackend',
+        mpiexec,
+        args: ['-np', '1', '--oversubscribe', scalapack_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+    test(
+        'test_scalapackbackend_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', scalapack_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
+    test(
+        'test_scalapackbackend_np6',
+        mpiexec,
+        args: ['-np', '6', '--oversubscribe', scalapack_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
 
     mpi_consistency_exe = executable(
         'test_scalapack_mpi_consistency',
@@ -120,15 +190,24 @@ if linalg_backend == 'scalapack'
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     )
-    test('test_mpi_consistency_np1', mpiexec,
-         args: ['-np', '1', '--oversubscribe', mpi_consistency_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
-    test('test_mpi_consistency_np4', mpiexec,
-         args: ['-np', '4', '--oversubscribe', mpi_consistency_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
+    test(
+        'test_mpi_consistency_np1',
+        mpiexec,
+        args: ['-np', '1', '--oversubscribe', mpi_consistency_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+    test(
+        'test_mpi_consistency_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', mpi_consistency_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
 
     scaling_test_exe = executable(
         'test_scalapack_scaling',
@@ -137,15 +216,24 @@ if linalg_backend == 'scalapack'
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     )
-    test('test_scaling_np1', mpiexec,
-         args: ['-np', '1', '--oversubscribe', scaling_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 120)
-    test('test_scaling_np4', mpiexec,
-         args: ['-np', '4', '--oversubscribe', scaling_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 120)
+    test(
+        'test_scaling_np1',
+        mpiexec,
+        args: ['-np', '1', '--oversubscribe', scaling_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 120,
+    )
+    test(
+        'test_scaling_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', scaling_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 120,
+    )
 
     # KernelInverseTest.cpp distributed tests for ScalapackPDPotrfInverse.
     # The tests gated on GPR_LINALG_SCALAPACK call pdpotrf / pdtrsm /
@@ -166,15 +254,24 @@ if linalg_backend == 'scalapack'
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     )
-    test('test_scalapack_kernel_inverse', mpiexec,
-         args: ['-np', '1', '--oversubscribe', kernel_inverse_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
-    test('test_scalapack_kernel_inverse_np4', mpiexec,
-         args: ['-np', '4', '--oversubscribe', kernel_inverse_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
+    test(
+        'test_scalapack_kernel_inverse',
+        mpiexec,
+        args: ['-np', '1', '--oversubscribe', kernel_inverse_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+    test(
+        'test_scalapack_kernel_inverse_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', kernel_inverse_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
 
     # ProbeExecutor np=4 launch. Same source as the sequential
     # test_probe_executor in test_array, but launched under mpiexec so the
@@ -188,11 +285,34 @@ if linalg_backend == 'scalapack'
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     )
-    test('test_probe_executor_mpi', mpiexec,
-         args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
-         workdir: meson.project_source_root(),
-         env: test_env, timeout: 60)
+    test(
+        'test_probe_executor_mpi',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+
+    gpneb_oie_consensus_test_exe = executable(
+        'test_gpneb_oie_consensus',
+        sources: files('gpr/neb/OieOracleConsensusTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_gpneb_oie_consensus_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', gpneb_oie_consensus_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
 endif
 
 foreach test : test_array
@@ -205,6 +325,7 @@ foreach test : test_array
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
             cpp_args: test_args,
+            link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
         env: test_env,
@@ -228,6 +349,7 @@ foreach slow_test : [
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
             cpp_args: test_args,
+            link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
         env: test_env,
@@ -235,21 +357,49 @@ foreach slow_test : [
     )
 endforeach
 
-if get_option('use_highway')
-    test(
-        'test_sexpatcf_hwy',
-        executable(
+if get_option('use_highway').allowed() and hwy_dep.found()
+    foreach hwy_test : [
+        ['test_gradient_hwy', files('gpr/auxiliary/GradientHwyTest.cpp')],
+        [
             'test_sexpatcf_hwy',
-            sources: [files('gpr/covariance_functions/SexpatCFHwyTest.cpp')],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-        ),
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+            files('gpr/covariance_functions/SexpatCFHwyTest.cpp'),
+        ],
+    ]
+        test(
+            hwy_test.get(0),
+            executable(
+                hwy_test.get(0),
+                sources: [hwy_test.get(1)],
+                dependencies: test_deps,
+                include_directories: gpr_optim_incdirs,
+                link_with: libgpr_optim,
+                cpp_args: test_args,
+                link_language: 'cpp',
+            ),
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+    endforeach
 endif
+
+# gprn endpoint pre-assignment helper. Compiles the IRAAlign sources
+# directly; when with_ira=false the helper compiles without WITH_IRA
+# and the tests skip themselves at runtime.
+test(
+    'test_ira_align',
+    executable(
+        'test_ira_align',
+        sources: [files('gpr/auxiliary/IRAAlignTest.cpp')] + ira_align_sources,
+        dependencies: [test_deps] + ira_align_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args + ira_align_args,
+        link_language: 'cpp',
+        build_rpath: ira_libdir_used,
+    ),
+    workdir: meson.project_source_root(),
+    env: test_env,
+)
 
 test(
     'test_rgpot_wrapper',
@@ -260,10 +410,59 @@ test(
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_language: 'cpp',
     ),
     workdir: meson.project_source_root(),
     env: test_env,
 )
+
+# HS-SVD 1D core gate (#84): carries its OWN main() (return 0/1), so it uses
+# gpr_optim_deps -- NOT test_deps -- to avoid linking a second gtest_main.
+test(
+    'test_stable_basis',
+    executable(
+        'test_stable_basis',
+        sources: [files('gpr/ml/gp/StableBasisTest.cpp')],
+        dependencies: gpr_optim_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    ),
+    workdir: meson.project_source_root(),
+    env: test_env,
+)
+
+# HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
+# production-regime kernel match (eps = 1/l + descriptor standardization) and
+# the randomized range finder reproducing the dense SVD factor.
+catch2_dep = dependency(
+    'Catch2',
+    method: 'cmake',
+    modules: ['Catch2::Catch2WithMain'],
+    required: false,
+)
+if catch2_dep.found()
+    foreach c2 : [
+        ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
+        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
+    ]
+        test(
+            c2.get(0),
+            executable(
+                c2.get(0),
+                sources: [c2.get(1)],
+                dependencies: [gpr_optim_deps, catch2_dep],
+                include_directories: gpr_optim_incdirs,
+                link_with: libgpr_optim,
+                cpp_args: test_args,
+                link_language: 'cpp',
+            ),
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+    endforeach
+endif
 
 if get_option('use_chemfiles')
     test(
@@ -275,6 +474,7 @@ if get_option('use_chemfiles')
             include_directories: gpr_optim_incdirs,
             link_with: [libgpr_optim, chemfiles_io],
             cpp_args: test_args,
+            link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
         env: test_env,
@@ -291,6 +491,28 @@ if get_option('use_capnp')
             include_directories: gpr_optim_incdirs,
             link_with: [libgpr_optim, capnp_fileloader],
             cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+    test(
+        'test_capnp_neb_loader',
+        executable(
+            'test_capnp_neb_loader',
+            # gen_capnp_unified[1] = params.capnp.h: a source-list entry so meson
+            # generates the unified-schema header before this TU (which includes
+            # it) compiles. Only the header is listed; the .c++ is compiled once
+            # in param_capnp (linked transitively via capnp_fileloader).
+            sources: [
+                files('managers/io/CapnpNebLoaderTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader],
+            cpp_args: test_args,
+            link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
         env: test_env,

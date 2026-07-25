@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "../../gpr/AtomicDimer.h"
+#include "../../gpr/AtomicDimerExitStatus.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
@@ -21,7 +22,13 @@ namespace {
 
 class DimerIntegrationTest : public ::testing::Test {
 protected:
-    gpr::InputParameters makeParams() {
+    void isolateTrace(atmd::AtomicDimer& dimer) const
+    {
+        dimer.setHdf5TracePath("gpr_optim_dimer_integration_test_out.h5");
+    }
+
+    gpr::InputParameters makeParams()
+    {
         gpr::InputParameters p;
 
         // Dimer geometry
@@ -124,7 +131,8 @@ protected:
         return p;
     }
 
-    gpr::AtomsConfiguration makeConfig() {
+    gpr::AtomsConfiguration makeConfig()
+    {
         gpr::AtomsConfiguration cfg;
         gpr::Index_t n_atoms = 2;
 
@@ -174,9 +182,8 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
 
     // Simple harmonic potential (avoids Morse assert on overlapping atoms)
     pot::PotentialWrapper harmonic_pot(
-        []([[maybe_unused]] long N, const double* R,
-           const int* /*atomicNrs*/, double* F, double* U,
-           double* /*variance*/, const double* /*box*/) {
+        []([[maybe_unused]] long N, const double* R, const int* /*atomicNrs*/,
+           double* F, double* U, double* /*variance*/, const double* /*box*/) {
             // Harmonic spring between atoms: E = 0.5*k*(r-r0)^2
             const double k = 1.0, r0 = 2.9;
             double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
@@ -185,8 +192,12 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     // Initial middle point (displaced from equilibrium to give the dimer work)
@@ -213,6 +224,7 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
     orient /= norm;
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
@@ -240,8 +252,12 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -263,6 +279,7 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
@@ -274,6 +291,52 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
         << "Dimer should have made at least one true force evaluation.";
 }
 
+TEST_F(DimerIntegrationTest, ExitStatusReportsNonConvergedDimerAsFailure)
+{
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+
+    pot::PotentialWrapper harmonic_pot(
+        []([[maybe_unused]] long N, const double* R, const int*, double* F,
+           double* U, double*, const double*) {
+            const double k = 1.0, r0 = 2.9;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            double f_mag = -k * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
+
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = 3.5;
+
+    gpr::Observation init_obs;
+    init_obs.clear();
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(harmonic_pot);
+
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(atmd::convergenceExitCode(dimer), EXIT_FAILURE);
+}
+
 // ---------------------------------------------------------------------------
 // Variance-gated acquisition tests
 // ---------------------------------------------------------------------------
@@ -281,6 +344,7 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
 TEST_F(DimerIntegrationTest, VarianceAcceptTau_DefaultIsZero)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     EXPECT_EQ(dimer.getVarianceAcceptTau(), 0.0)
         << "Default variance_accept_tau must be 0 so the gate is "
            "disabled and MAP-equivalent behaviour is preserved.";
@@ -291,6 +355,7 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTau_DefaultIsZero)
 TEST_F(DimerIntegrationTest, VarianceAcceptTau_SetAndGetRoundtrip)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
 
     dimer.setVarianceAcceptTau(1e-3);
     EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTau(), 1e-3);
@@ -325,8 +390,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -344,6 +413,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     // Explicitly leave tau at default 0.
     dimer.execute(harmonic_pot);
@@ -353,13 +423,11 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
            "accurate evaluations.";
 }
 
-TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
+TEST_F(DimerIntegrationTest, VarianceGate_LargeEnergyTauNeedsForceCertificate)
 {
-    // With tau set to a value far larger than any plausible posterior
-    // variance, every gated call site fires as a skip. Verify the skip
-    // counter grows through the dimer run and stays bounded by the
-    // total number of gate invocations (which is <= totalIterations +
-    // initial-rotation image updates).
+    // A permissive energy-variance threshold alone is not sufficient:
+    // the dimer also requires predictive force variance below the force
+    // convergence scale before replacing the oracle with the GP mean.
     auto params = makeParams();
     auto atoms_config = makeConfig();
 
@@ -373,8 +441,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -392,25 +464,20 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    // Threshold larger than any plausible GP posterior variance (eV^2).
-    // Every variance probe comes in well below this, so every gate
-    // check returns true and the accurate evaluation is skipped.
     dimer.setVarianceAcceptTau(1e30);
     dimer.execute(harmonic_pot);
 
-    // Skip counter must have incremented at least once. Note: the
-    // dimer still makes SOME true potential calls (the initial mid-
-    // point evaluation happens before the gate is active), so
-    // getTotalForceCalls() may be >= 1 even with an aggressive gate.
-    EXPECT_GT(dimer.getVarianceSkippedAccurateCalls(), 0)
-        << "With very large tau the gate must skip at least one "
-           "accurate evaluation.";
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "The full-run gate must keep oracle calls when the force "
+           "variance certificate is not satisfied.";
 }
 
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0)
         << "Default variance_accept_tau_relative must be 0 so the "
            "relative gate is opt-in.";
@@ -419,6 +486,7 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
 
     dimer.setVarianceAcceptTauRelative(1e-4);
     EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTauRelative(), 1e-4);
@@ -430,13 +498,21 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
     EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0);
 }
 
-TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
+TEST_F(DimerIntegrationTest, ImspeAdmissionCountersDefaultToZero)
 {
-    // tau_rel = 1.0 means the gate triggers whenever the posterior
-    // variance is below magnSigma2 itself -- i.e. always (since the
-    // squared-exponential posterior variance is bounded above by
-    // magnSigma2). With no absolute cap set the relative path takes
-    // effect and the skip counter must increment.
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    EXPECT_EQ(dimer.getImspeFixedThetaRefreshCalls(), 0);
+    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(), 0);
+    EXPECT_EQ(dimer.getImspeAdmittedNearDuplicateObservations(), 0);
+}
+
+TEST_F(DimerIntegrationTest,
+       VarianceGate_RelativeEnergyTauNeedsForceCertificate)
+{
+    // The relative energy threshold uses magnSigma2 for scale, but the
+    // same predictive force certificate controls whether the GP mean
+    // may replace a true force call.
     auto params = makeParams();
     auto atoms_config = makeConfig();
 
@@ -450,8 +526,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -469,13 +549,14 @@ TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.setVarianceAcceptTauRelative(1.0);  // 100% of magnSigma2
+    dimer.setVarianceAcceptTauRelative(1.0);
     dimer.execute(harmonic_pot);
 
-    EXPECT_GT(dimer.getVarianceSkippedAccurateCalls(), 0)
-        << "Relative gate at 100% of magnSigma2 must skip at least "
-           "one accurate evaluation.";
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "Relative energy acceptance must still require a certified "
+           "predictive force variance.";
 }
 
 TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
@@ -501,8 +582,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -520,9 +605,10 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.setVarianceAcceptTau(1e-30);          // absolute, near-zero
-    dimer.setVarianceAcceptTauRelative(1.0);    // relative, would skip all
+    dimer.setVarianceAcceptTau(1e-30);        // absolute, near-zero
+    dimer.setVarianceAcceptTauRelative(1.0);  // relative, would skip all
     dimer.execute(harmonic_pot);
 
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)

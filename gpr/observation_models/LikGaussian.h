@@ -67,7 +67,45 @@ public:
      *        the energy diagonal of the training kernel by
      *        evaluateTrainingCovarianceMatrix).
      */
-    [[nodiscard]] inline double getSigma2() const noexcept { return sigma2; }
+    [[nodiscard]] inline double getSigma2() const noexcept
+    {
+        return sigma2;
+    }
+
+    /// Include log(sigma2) in the shared optimization vector so SCG
+    /// learns the likelihood noise (Empirical Bayes on the joint [E,F]
+    /// misfit scale). Off keeps the fixed-sigma2 published behavior.
+    inline void setOptimizeSigma2(bool optimize) noexcept
+    {
+        optimize_sigma2_ = optimize;
+    }
+    [[nodiscard]] inline bool getOptimizeSigma2() const noexcept
+    {
+        return optimize_sigma2_;
+    }
+
+    /**
+     * @brief Register virtual (conditioning-only) geometries whose
+     *        covariance rows carry extra heteroscedastic noise.
+     *
+     * evaluateTrainingCovarianceMatrix matches assembly rows against
+     * these geometries by bitwise coordinate equality (both sides are
+     * pure copies of the same observation rows), so the tag survives
+     * row permutation, tiled layouts, and subset assemblies without
+     * index bookkeeping. Assemblies that contain none of the
+     * geometries (hyperparameter fitting on real rows only) are
+     * untouched. An empty matrix clears the tag.
+     */
+    inline void setVirtualGeometryNoise(const Coord& geometries,
+                                        double extra_sigma2)
+    {
+        virtual_geometries_ = geometries;
+        virtual_noise_sigma2_ = extra_sigma2;
+    }
+    [[nodiscard]] inline Eigen::Index virtualGeometryCount() const noexcept
+    {
+        return virtual_geometries_.rows();
+    }
 
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
@@ -82,7 +120,16 @@ public:
     inline Eigen::VectorXd combineParameters();
 
 private:
+    /// Effectively removes a virtual geometry's energy row from the
+    /// posterior: its residual target sits at the raw-energy scale the
+    /// constant-offset block absorbs, so only the derivative rows may
+    /// constrain (Riihimaki-Vehtari virtual derivative observations).
+    static constexpr double kVirtualEnergyRowNoise = 1.0e6;
+
     double sigma2;
+    bool optimize_sigma2_ = false;
+    Coord virtual_geometries_;
+    double virtual_noise_sigma2_ = 0.0;
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 };

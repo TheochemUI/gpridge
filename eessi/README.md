@@ -78,7 +78,7 @@ pixi run probe
 #   EESSI subdir:   x86_64/intel/haswell
 #   gcc:            gcc (GCC) 14.2.0
 #   ...
-# expected on rg.cosmolab (Zen 2):
+# expected on rg.terra (Zen 2):
 #   EESSI subdir:   x86_64/amd/zen2
 #   gcc:            gcc (GCC) 14.2.0
 #   ...

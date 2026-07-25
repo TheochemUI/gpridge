@@ -50,8 +50,8 @@ double FactorizedLikelihood::evaluateGP(double noise_variance) const
     double prefactor2 = S / n_;  // mean(UTY^2 / D_n)
     double prefactor_log = 0.5 * std::log(prefactor2);
 
-    return 0.5 * n_ * (1.0 + std::log(2.0 * M_PI)) +
-           n_ * prefactor_log + 0.5 * log_det;
+    return 0.5 * n_ * (1.0 + std::log(2.0 * M_PI)) + n_ * prefactor_log +
+           0.5 * log_det;
 }
 
 double FactorizedLikelihood::evaluateTP(double noise_variance, double a,
@@ -68,8 +68,7 @@ double FactorizedLikelihood::evaluateTP(double noise_variance, double a,
         S += UTY2_(i) / D_n;
     }
 
-    return 0.5 * log_det +
-           0.5 * (2.0 * a + n_) * std::log(1.0 + S / (2.0 * b));
+    return 0.5 * log_det + 0.5 * (2.0 * a + n_) * std::log(1.0 + S / (2.0 * b));
 }
 
 double FactorizedLikelihood::analyticalPrefactor(double noise_variance) const

@@ -21,7 +21,7 @@ option(GPR_OPTIM_USE_HIGHWAY "Use Highway SIMD" OFF)
 option(GPR_OPTIM_USE_OPENMP "Use OpenMP" OFF)
 option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
-set(GPR_OPTIM_READCON_SOURCE_DIR "/home/rgoswami/Git/Github/LODE/readcon-core" CACHE PATH
+set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
 
 # --- Dependencies ---
@@ -121,6 +121,7 @@ add_library(gpr_optim
     gpr/ml/ARDGridSearch.cpp
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
+    gpr/ml/ObservationAcquisition.cpp
     gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
     gpr/ml/BayesianModelAveraging.cpp

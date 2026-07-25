@@ -16,8 +16,30 @@
 namespace atmd {
 
 inline double AtomicDimer::calculateCurvature(
-    const gpr::Coord& orient, const gpr::Observation& approx_obs)
+    const gpr::Coord& orient, const gpr::Observation& approx_obs,
+    const bool use_hssvd_analytic, const double cached_hssvd_curvature)
 {
+    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
+        return cached_hssvd_curvature;
+
+    if (use_hssvd_analytic && gpr_model != nullptr &&
+        gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
+        approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
+        orient.allFinite() && approx_obs.R.row(0).allFinite()) {
+        Eigen::VectorXd direction = orient.row(0).transpose();
+        Eigen::VectorXd hessian_vector;
+        // Exact GP-mean directional curvature d^T H_mu(x) d from the
+        // analytic HS-SVD Hessian-vector product; the dimer method uses this
+        // scalar as its minimum-mode curvature (doi:10.1063/1.480097).
+        if (gpr_model->calculateMeanHessianVectorHssvd(
+                approx_obs.R.topRows(1), direction, hessian_vector) &&
+            hessian_vector.size() == direction.size() &&
+            hessian_vector.allFinite()) {
+            const double analytic_curvature = direction.dot(hessian_vector);
+            if (std::isfinite(analytic_curvature)) return analytic_curvature;
+        }
+    }
+
     double curvature = 0.;
 
     for (gpr::Index_t j = 0; j < approx_obs.G.cols(); ++j) {
@@ -38,6 +60,11 @@ inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint() const
     return force;
 }
 
+inline double AtomicDimer::getFinalForceNormForConvergence() const
+{
+    return forceNormForConvergence(middle_point_final);
+}
+
 inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint() const
 {
     Eigen::VectorXd coord(middle_point_final.R.cols());
@@ -55,7 +82,7 @@ inline gpr::Index_t AtomicDimer::getTotalForceCalls() const
 
 inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls() const
 {
-    if (gpr_model) {
+    if (gpr_model != nullptr) {
         return gpr_model->getNumberOfPotentialCalls();
     }
     return 0;
@@ -76,6 +103,11 @@ inline double AtomicDimer::getFinalCurvature() const
     return curvature_final;
 }
 
+inline bool AtomicDimer::getConverged() const
+{
+    return final_converged_;
+}
+
 inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
 {
     return orient_final;
@@ -83,6 +115,7 @@ inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
 
 inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.R;
 }
 
@@ -91,6 +124,7 @@ inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
  */
 inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.E;
 }
 
@@ -99,6 +133,7 @@ inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
  */
 inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.G;
 }
 
@@ -107,7 +142,7 @@ inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
  */
 inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
 {
-    return gpr_model.get();
+    return gpr_model;
 }
 
 inline void AtomicDimer::setAtomsConfiguration(
@@ -124,6 +159,7 @@ inline void AtomicDimer::assignFinalResults(
     middle_point_final.E = middle_point.E;
     middle_point_final.G = middle_point.G;
     curvature_final = eigen_data.first;
+    latest_mode_curvature_ = eigen_data.first;
     orient_final = eigen_data.second;
 }
 

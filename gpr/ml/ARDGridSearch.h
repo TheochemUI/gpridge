@@ -57,13 +57,14 @@ public:
      * @brief Search for optimal (lengthscales, noise) using GP likelihood.
      *
      * @param y Training targets
-     * @param kernel_builder Function that builds K_XX from lengthscales and noise
+     * @param kernel_builder Function that builds K_XX from lengthscales and
+     * noise
      * @param n_pairtypes Number of ARD dimensions
      * @return ARDSearchResult
      */
     ARDSearchResult searchGP(const Eigen::VectorXd& y,
-                              KernelMatrixBuilder kernel_builder,
-                              int n_pairtypes) const;
+                             KernelMatrixBuilder kernel_builder,
+                             int n_pairtypes) const;
 
 private:
     int n_ls_per_dim_;

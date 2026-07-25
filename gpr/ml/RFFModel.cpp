@@ -4,18 +4,38 @@
 
 #include "RFFModel.h"
 
+#include "JointObservation.h"
+
 #include <random>
+#include <stdexcept>
+
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
-#include "../linalg/Backend.h"
+#include "../linalg/CutlassGemm.h"
+#include "../linalg/DenseLLTInverse.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/DistributedState.h"
+#include "../linalg/ScalapackPDPotrfInverse.h"
+#endif
 
+// Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF
+// BLR factorisation isolated from the GP's training-cov factorisation.
+// The GP-side decomposeCovarianceMatrixScalapack path owns
+// DistributedState::cached_L(); RFF factorisations therefore keep their L
+// state on the KernelInverse instance (DenseLLTInverse holds an Eigen::LLT,
+// ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
-void RFFModel::build(SexpatCF& kernel,
-                     const AtomsConfiguration& conf_info,
+void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                      const Observation& training_data, int D_rff,
-                     double noise_var, double grad_noise_var) {
+                     double noise_var, double grad_noise_var)
+{
+    detail::requireJointTrainingObservation(training_data, "RFFModel::build");
     D_rff_ = D_rff;
+    normal_equation_backend_ = NormalEquationBackend::Eigen;
     conf_info_.copy(conf_info);
 
     int d_feat = InverseDistanceDescriptor::featureDimension(conf_info);
@@ -81,96 +101,235 @@ void RFFModel::build(SexpatCF& kernel,
     // The constant feature is 1.0 on energy rows and 0.0 on gradient
     // rows (the constant kernel has no spatial derivative).
     const Eigen::Index D_eff = D_rff + 1;
-    Eigen::Index n_obs = N * (1 + D);
-    EigenMatrix Z(n_obs, D_eff);
-    Z.setZero();
 
-    Eigen::VectorXd phi;
-    EigenMatrix J_phi;
+    // --- MPI distribution of Z assembly + ZtP*Z ----------------------
+    //
+    // With MPI (GPR_HAVE_MPI build + MPI_Initialized at runtime + np
+    // > 1): partition the N training points across ranks via a contig
+    // [my_lo, my_hi) slab. Each rank assembles its local Z_loc
+    // (n_loc_rows x D_eff with n_loc_rows = (my_hi - my_lo) * (1 + D)),
+    // forms its partial A_loc = Z_loc^T diag(prec_loc) Z_loc and
+    // rhs_loc = Z_loc^T diag(prec_loc) y_loc. Multi-rank builds reduce
+    // the compact normal equations to rank 0, scatter A into the BLACS
+    // grid, and factor the distributed matrix through KernelInverse.
+    //
+    // Why collect A + rhs rather than Z: the global Z is
+    // n_obs x D_eff = O(N * D * D_rff) entries, vs A which is fixed at
+    // D_eff^2 = O(D_rff^2). For N >> D_rff (the regime where RFF wins
+    // over exact GP) the reduction volume drops from O(N * D * D_rff)
+    // to O(D_rff^2) -- 4-5 orders of magnitude smaller for the smoke
+    // sizes (~200 obs * 15 dim * 256 features vs 257^2).
+    int mpi_nprocs = 1;
+    int mpi_rank = 0;
+    int mpi_local_nprocs = 1;
+    int mpi_local_rank = 0;
+#ifdef GPR_HAVE_MPI
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
+            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
 
-    for (Eigen::Index i = 0; i < N; ++i) {
-        // Extract coordinates for point i as (1 x D) Coord
-        Coord xi(1, D);
-        xi.row(0) = training_data.R.row(i);
-
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info, phi, J_phi);
-
-        // u = W * phi + b
-        Eigen::VectorXd u = W_ * phi + b_;
-
-        // Energy feature row: z = c * cos(u), then constant 1.0
-        Eigen::VectorXd z = c_ * u.array().cos().matrix();
-        Z.row(i).head(D_rff) = z.transpose();
-        Z(i, D_rff) = 1.0;
-
-        // Gradient feature rows: J_z = -c * sin(u) .* (W * J_phi)
-        // J_z is (D_rff x D), each column d gives the gradient feature row.
-        // Constant column stays 0 (no spatial derivative).
-        Eigen::VectorXd sin_u = u.array().sin().matrix();
-        EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
-        for (Eigen::Index d = 0; d < D; ++d) {
-            // Row index: N + i*D + d
-            Z.row(N + i * D + d).head(D_rff) =
-                (-c_ * sin_u.array() * WJ.col(d).array()).matrix().transpose();
-            // Z(N + i*D + d, D_rff) = 0;  // already set by setZero()
+            MPI_Comm local_comm = MPI_COMM_NULL;
+            MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, mpi_rank,
+                                MPI_INFO_NULL, &local_comm);
+            if (local_comm != MPI_COMM_NULL) {
+                MPI_Comm_size(local_comm, &mpi_local_nprocs);
+                MPI_Comm_rank(local_comm, &mpi_local_rank);
+                MPI_Comm_free(&local_comm);
+            }
         }
     }
+#endif
 
-    // --- Noise precision vector ---
-    Eigen::VectorXd prec(n_obs);
-    prec.head(N).setConstant(1.0 / noise_var);
-    prec.tail(N * D).setConstant(1.0 / grad_noise_var);
+    // Contig slab partition: rank r owns points [N*r/np, N*(r+1)/np).
+    // Falls back to the full range when np == 1, so the serial path is
+    // covered by the same code below (no separate uniprocessor branch).
+    const Eigen::Index my_lo = (N * mpi_rank) / mpi_nprocs;
+    const Eigen::Index my_hi = (N * (mpi_rank + 1)) / mpi_nprocs;
+    const Eigen::Index n_loc = my_hi - my_lo;
 
-    // --- BLR: A = Z^T diag(prec) Z + I ---
-    // ZtP = Z^T * diag(prec), shape (D_rff x n_obs)
-    EigenMatrix ZtP = Z.transpose();
-    for (Eigen::Index j = 0; j < n_obs; ++j) {
-        ZtP.col(j) *= prec(j);
-    }
+    // Per-rank A_loc, rhs_loc accumulators. Both stay D_eff^2 / D_eff
+    // sized so the collective volume below is independent of N.
+    EigenMatrix A_loc = EigenMatrix::Zero(D_eff, D_eff);
+    Eigen::VectorXd rhs_loc = Eigen::VectorXd::Zero(D_eff);
 
-    EigenMatrix A = ZtP * Z;
-    A.diagonal().array() += 1.0;
-
-    // Cholesky decomposition
-    bool ok = linalg::cholesky(A, L_chol_);
-    if (!ok) {
-        // Fallback: add more regularization
-        A.diagonal().array() += 1e-6;
-        ok = linalg::cholesky(A, L_chol_);
-    }
-
-    // alpha = A^{-1} * Z^T * diag(prec) * y
-    // Assemble y vector in blocked layout: [E; G]. Energies are
-    // CENTERED on training_data.E(0, 0) before fit (mirror of
-    // ChemGP's chemgp-core/src/predict.rs build_pred_model_full).
-    // The reference is added back to predict means in
-    // calculatePotential. Centering keeps the BLR coefficients
-    // small and avoids the overfit / NaN-gradient pathology
-    // observed when the absolute energy magnitude (~ -7 eV per
-    // atom) had to be fit by the cosine features alone.
+    // --- Energy reference (MPI-uniform training_data.E(0,0) read) ---
     e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
                  ? training_data.E(0, 0)
                  : 0.0;
-    Eigen::VectorXd y(n_obs);
-    for (Eigen::Index i = 0; i < N; ++i) {
-        y(i) = training_data.E(i, 0) - e_ref_;
-    }
-    for (Eigen::Index i = 0; i < N; ++i) {
-        for (Eigen::Index d = 0; d < D; ++d) {
-            // Gradients are not centered (no offset on derivatives).
-            y(N + i * D + d) = training_data.G(i, d);
+
+    // Local Z block: (n_loc * (1 + D)) rows x D_eff cols. Allocated
+    // even when n_loc == 0 (rank may have an empty slab if np > N) so
+    // the sizes downstream stay consistent; the GEMMs against an
+    // empty matrix are no-ops and still contribute zero to the
+    // collective.
+    if (n_loc > 0) {
+        const Eigen::Index n_loc_rows = n_loc * (1 + D);
+        EigenMatrix Z_loc(n_loc_rows, D_eff);
+        Z_loc.setZero();
+        Eigen::VectorXd y_loc(n_loc_rows);
+        Eigen::VectorXd prec_loc(n_loc_rows);
+
+        Eigen::VectorXd phi;
+        EigenMatrix J_phi;
+
+        for (Eigen::Index i_loc = 0; i_loc < n_loc; ++i_loc) {
+            const Eigen::Index i = my_lo + i_loc;
+
+            Coord xi(1, D);
+            xi.row(0) = training_data.R.row(i);
+
+            InverseDistanceDescriptor::computeWithJacobian(xi, conf_info, phi,
+                                                           J_phi);
+
+            Eigen::VectorXd u = W_ * phi + b_;
+            Eigen::VectorXd z = c_ * u.array().cos().matrix();
+
+            // Energy row: i_loc within the local energy block.
+            Z_loc.row(i_loc).head(D_rff) = z.transpose();
+            Z_loc(i_loc, D_rff) = 1.0;
+            y_loc(i_loc) = training_data.E(i, 0) - e_ref_;
+            prec_loc(i_loc) = 1.0 / noise_var;
+
+            // Gradient rows: n_loc + i_loc*D + d. Constant column stays
+            // zero from the Z_loc initialisation.
+            Eigen::VectorXd sin_u = u.array().sin().matrix();
+            EigenMatrix WJ = W_ * J_phi;
+            for (Eigen::Index d = 0; d < D; ++d) {
+                const Eigen::Index row = n_loc + i_loc * D + d;
+                Z_loc.row(row).head(D_rff) =
+                    (-c_ * sin_u.array() * WJ.col(d).array())
+                        .matrix()
+                        .transpose();
+                y_loc(row) = training_data.G(i, d);
+                prec_loc(row) = 1.0 / grad_noise_var;
+            }
+        }
+
+        // Fold the precision into Z^T once (same trick as the serial
+        // code, just on the local slab). ZtP_loc is D_eff x n_loc_rows.
+        EigenMatrix ZtP_loc = Z_loc.transpose();
+        for (Eigen::Index j = 0; j < n_loc_rows; ++j) {
+            ZtP_loc.col(j) *= prec_loc(j);
+        }
+
+        // GEMM the local contributions.  CUTLASS builds route the dense
+        // rank-local products through CUDA when the node has enough visible
+        // devices for its local MPI ranks; CPU builds and GPU-less or
+        // oversubscribed runs keep the existing Eigen/BLAS path.
+        bool used_cutlass = false;
+#ifdef GPR_HAVE_CUTLASS
+        if (linalg::cutlass::availableForLocalRank(mpi_local_rank,
+                                                   mpi_local_nprocs)) {
+            A_loc = linalg::cutlass::gemm_nn(ZtP_loc, Z_loc);
+            EigenMatrix y_mat(y_loc.rows(), 1);
+            y_mat.col(0) = y_loc;
+            const EigenMatrix rhs_mat =
+                linalg::cutlass::gemm_nn(ZtP_loc, y_mat);
+            rhs_loc = rhs_mat.col(0);
+            used_cutlass = true;
+            normal_equation_backend_ = NormalEquationBackend::Cutlass;
+        }
+#endif
+        if (!used_cutlass) {
+            A_loc.noalias() = ZtP_loc * Z_loc;
+            rhs_loc.noalias() = ZtP_loc * y_loc;
         }
     }
 
-    Eigen::VectorXd rhs = ZtP * y;
-    Eigen::VectorXd tmp = linalg::forward_solve(L_chol_, rhs);
-    alpha_ = linalg::back_solve(L_chol_, tmp);
+    // --- Reduce A and rhs across ranks (no-op when np == 1) ---------
+    EigenMatrix A = A_loc;
+    Eigen::VectorXd rhs = rhs_loc;
+#ifdef GPR_HAVE_MPI
+    if (mpi_nprocs > 1) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_rank == 0) {
+            A = EigenMatrix::Zero(D_eff, D_eff);
+            rhs = Eigen::VectorXd::Zero(D_eff);
+        } else {
+            A.resize(0, 0);
+            rhs.resize(0);
+        }
+        MPI_Reduce(A_loc.data(), mpi_rank == 0 ? A.data() : nullptr,
+                   static_cast<int>(D_eff * D_eff), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+        MPI_Reduce(rhs_loc.data(), mpi_rank == 0 ? rhs.data() : nullptr,
+                   static_cast<int>(D_eff), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+#else
+        throw std::runtime_error(
+            "RFFModel::build: multi-rank MPI RFF requires "
+            "linalg_backend=scalapack");
+#endif
+    }
+#endif
+
+    // BLR ridge: A <- A + I (regularises the small-D_rff overdetermined
+    // system; same coefficient as the serial BLR path). The energy rows
+    // are centered on training_data.E(0, 0) during y_loc assembly so the
+    // BLR coefficients stay small
+    // when the absolute energy magnitude must be represented by random
+    // cosine features; mirror of ChemGP's chemgp-core/src/predict.rs
+    // build_pred_model_full).
+    A.diagonal().array() += 1.0;
+
+    // Factorise A = L L^T through the build-selected KernelInverse impl.
+    // ScalapackPDPotrfInverse scatters rank 0's A through the BLACS grid
+    // and runs pdpotrf on the distributed slab so the (D_eff x D_eff)
+    // Cholesky and every downstream solve is a real ScaLAPACK collective,
+    // matching the dimer / GP training-cov factorisation pattern.
+    // DenseLLTInverse is the rank-local Eigen LLT fallback for the eigen
+    // backend or for the np == 1 single-rank case.
+    //
+    // Per-instance L state in both impls is the explicit reason the RFF
+    // factorisation does not pollute DistributedState's singleton L cache,
+    // which the GP-side decomposeCovarianceMatrixScalapack owns and
+    // reuses via cached_L() across hot-path calculateVariance calls.
+    auto try_factor = [&](double ridge_bump) -> bool {
+        if (ridge_bump > 0.0) A.diagonal().array() += ridge_bump;
+
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_nprocs > 1) {
+            auto& st = linalg::DistributedState::instance();
+            st.initialize();
+            int desc[9];
+            std::vector<double> A_dist = st.scatter(
+                A, static_cast<int>(D_eff), static_cast<int>(D_eff), desc);
+            auto inv = std::make_unique<linalg::ScalapackPDPotrfInverse>();
+            if (!inv->factorise(std::move(A_dist), desc,
+                                static_cast<int>(D_eff))) {
+                return false;
+            }
+            inverse_ = std::move(inv);
+            return true;
+        }
+#endif
+        auto inv = std::make_unique<linalg::DenseLLTInverse>();
+        if (!inv->factorise(A)) return false;
+        inverse_ = std::move(inv);
+        return true;
+    };
+
+    bool ok = try_factor(0.0);
+    if (!ok) ok = try_factor(1e-6);
+    if (!ok) {
+        throw std::runtime_error(
+            "RFFModel::build: Cholesky failed even after 1e-6 ridge bump");
+    }
+
+    // alpha = A^{-1} rhs, where rhs is the collective
+    // sum_r Z_r^T diag(prec_r) y_r. Single solve through the per-instance
+    // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
+    // solve_mat under eigen.
+    alpha_ = inverse_->solve(rhs);
 
     built_ = true;
 }
 
-void RFFModel::calculatePotential(Observation& image) const {
+void RFFModel::calculatePotential(Observation& image) const
+{
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
@@ -179,10 +338,7 @@ void RFFModel::calculatePotential(Observation& image) const {
     //   image.E is (1, N_test) row vector -- caller indexes E(0, k)
     //   image.G is (N_test, D)            -- caller indexes G(k, d)
     // The dimer reads approx_obs.E(0, 1) for the second image during
-    // rotation/translation steps; the previous (N_test, 1) shape from
-    // the PR transposed E and made the dimer read uninitialised /
-    // out-of-bounds entries (NaN downstream of the curvature
-    // finite-difference).
+    // rotation/translation steps, so E uses the row-vector layout here.
     image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
@@ -195,15 +351,14 @@ void RFFModel::calculatePotential(Observation& image) const {
     // to energy but never to the gradient.
     const Eigen::Index D_rff = W_.rows();
     const auto alpha_cos = alpha_.head(D_rff);
-    const double alpha_const =
-        (alpha_.size() > D_rff) ? alpha_(D_rff) : 0.0;
+    const double alpha_const = (alpha_.size() > D_rff) ? alpha_(D_rff) : 0.0;
 
     for (Eigen::Index i = 0; i < N_test; ++i) {
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
+                                                       J_phi);
 
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -227,7 +382,8 @@ void RFFModel::calculatePotential(Observation& image) const {
     }
 }
 
-void RFFModel::calculateVariance(Observation& image) const {
+void RFFModel::calculateVariance(Observation& image) const
+{
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
@@ -236,6 +392,11 @@ void RFFModel::calculateVariance(Observation& image) const {
     image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
+    if (!inverse_) {
+        throw std::logic_error(
+            "RFFModel::calculateVariance called before build()");
+    }
+
     Eigen::VectorXd phi;
     EigenMatrix J_phi;
 
@@ -243,8 +404,8 @@ void RFFModel::calculateVariance(Observation& image) const {
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
+                                                       J_phi);
 
         Eigen::VectorXd u = W_ * phi + b_;
 
@@ -255,10 +416,13 @@ void RFFModel::calculateVariance(Observation& image) const {
         z_eff.head(D_rff) = c_ * u.array().cos().matrix();
         z_eff(D_rff) = 1.0;
 
-        // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
-        // (1, N_test) row-vector layout per the resize above.
-        Eigen::VectorXd v = linalg::forward_solve(L_chol_, z_eff);
-        image.E(0, i) = v.dot(v);
+        // Energy variance: var(E) = z^T A^{-1} z. The KernelInverse
+        // .solve() returns A^{-1} z; one z.dot(...) finishes the
+        // quadratic form. Under scalapack this is two pdtrsm collectives
+        // on a single-column RHS through the per-instance L_dist_;
+        // under eigen it's an Eigen::LLT solve.
+        const Eigen::VectorXd Ainv_z = inverse_->solve(z_eff);
+        image.E(0, i) = z_eff.dot(Ainv_z);
 
         // Gradient variance: constant column has zero spatial
         // derivative, so the gradient feature vector is
@@ -270,8 +434,8 @@ void RFFModel::calculateVariance(Observation& image) const {
             jz_d_eff.head(D_rff) =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
             jz_d_eff(D_rff) = 0.0;
-            Eigen::VectorXd v_d = linalg::forward_solve(L_chol_, jz_d_eff);
-            image.G(i, d) = v_d.dot(v_d);
+            const Eigen::VectorXd Ainv_jz = inverse_->solve(jz_d_eff);
+            image.G(i, d) = jz_d_eff.dot(Ainv_jz);
         }
     }
 }

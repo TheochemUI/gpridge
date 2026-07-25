@@ -16,7 +16,7 @@
 - GPR-accelerated dimer method for saddle point searches
 - Standalone ~GaussianProcessRegression~ for joint energy/force prediction
 - Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
-  C++17 parallel STL)
+  C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 - Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
   [[https://wiki.fysik.dtu.dk/ase/][ASE]] calculator integration
 - HDF5 output via [[https://github.com/BlueBrain/HighFive][HighFive]]
@@ -75,6 +75,82 @@ meson test -C bbdir
 pixi run -e python test
 #+end_src
 
+
+** Baker-24 production board
+:PROPERTIES:
+:CUSTOM_ID: sec:baker-production
+:END:
+The recorded quality board is *classic Cartesian joint [E,F] GP-OIE*, not
+the Flux residual / MMF / nimages-18 harness under
+~bench/elja/examples/baker_flux_full/~.
+
+#+begin_src bash
+# Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
+pixi run -e scalapack build-slate
+# Binary: build-slate-real/gprn
+
+# Production cell (swap 01_hcn for any of the 24 labels):
+./build-slate-real/gprn \
+    --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
+    --product bench_data/baker/endpoints/01_hcn/product.con \
+    --nimages 8 \
+    --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode gp_oie \
+    --gp-model-profile gprd_zbl \
+    --acquisition max_variance \
+    --use-mmf false \
+    --band-refinements 1 \
+    --first-attempt-wall-seconds 180 \
+    --quiet
+#+end_src
+
+=--band-refinements 1= is what makes the board reach *24/24 on reference on
+both CPU and CUDA*. The climbing-image criterion certifies the climbing image
+alone, so at 8 images a band kinked at the ridge can settle on a first-order
+saddle that is not the one on the minimum energy path. After convergence the
+CI-adjacent perpendicular true force is checked against a 1.0 eV/A tier
+(=--band-certificate-force-scale=); a band that fails it is under-resolved and
+is searched once more at 16 images. Measured across the Baker board the tier
+separates every on-reference saddle (worst CI neighbour <= 0.775 eV/A) from
+every off-path one (>= 1.7). =--first-attempt-wall-seconds 180= lets a band
+that grinds without converging (17_claisen at 8 images) yield to that
+refinement instead of spending the whole cell.
+
+Alternate builds (~meson setup builddir~, CMake) are supported for library
+work; for board-comparable ~gprn~ results use ~pixi run -e scalapack build-slate~.
+
+*** Python production board defaults
+#+begin_src python
+from gpr_optim import production_baker_gpneb_config, production_baker_high_level_kwargs
+from gpr_optim.neb import GPNEB
+
+cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
+neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
+#+end_src
+
+Package version tracks the C++ project (~0.3.0~). Build wheels with
+~pixi run -e python build~.
+
+
+** NEB Command-Line Driver
+:PROPERTIES:
+:CUSTOM_ID: sec:neb-cli
+:END:
+~gprn~ runs the GP-accelerated NEB chain search from two endpoint ~.con~
+files. It is built alongside the test suite:
+
+#+begin_src bash
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+./builddir/gprn --reactant r.con --product p.con --potential lj
+#+end_src
+
+Every flag, its default, and its type are listed in
+[[file:docs/cli_reference.md][docs/cli_reference.md]]; the precedence between
+CLI flags and a ~params.capnp~ config file (~--config~) is in
+[[file:docs/configuration.md][docs/configuration.md]].
+
 ** Benchmarking
 :PROPERTIES:
 :CUSTOM_ID: sec:bench
@@ -96,42 +172,35 @@ them sequentially.  Results are saved in ~.asv/results/~.
 :PROPERTIES:
 :CUSTOM_ID: sec:standalone-gp
 :END:
-The ~GaussianProcessRegression~ class can be used independently of the dimer
-search for training a GP on energy/force observations and making predictions:
+For ASE workflows, use ~gpr_optim.gp.GaussianProcess~ directly. It is both a
+trainable GP and an ASE calculator:
 
 #+begin_src python
-import numpy as np
-import gpr_optim
+from ase import Atoms
+from ase.calculators.emt import EMT
+from gpr_optim.gp import GaussianProcess
 
-# 1. Set up atomic configuration (2 moving atoms)
-cfg = gpr_optim.AtomsConfiguration()
-cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
-cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
-cfg.id = np.array([[0, 1]], dtype=np.uint32)
-cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
+atoms.calc = EMT()
 
-atom_types = np.array([0, 0], dtype=np.uint32)
-gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), 5.0, 1)
+gp = GaussianProcess(
+    uncertainty="laplace",
+    psis=True,
+    psis_deterministic=True,
+    use_delta=True,
+    rff_features=512,
+    hyperparameters="inla",
+)
 
-# 2. Prepare training observations (n_obs x D)
-D = 6  # 3 * n_moving_atoms
-obs = gpr_optim.Observation()
-obs.R = np.random.randn(5, D) * 0.3       # coordinates
-obs.E = 0.5 * np.sum(obs.R**2, axis=1, keepdims=True)  # energies
-obs.G = obs.R.copy()                       # gradients
+gp.observe(atoms)
+gp.fit()
 
-# 3. Train the GP
-params = gpr_optim.default_gpr_parameters()
-gp = gpr_optim.GaussianProcessRegression()
-gp.initialize(params, cfg)
-gp.set_hyperparameters(obs, cfg)
-gp.optimize(obs)
-
-# 4. Predict at new points
-query = gpr_optim.Observation()
-query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
-gp.calculate_potential(query)   # fills query.E and query.G
-gp.calculate_variance(query)    # fills query.E with variance
+query = atoms.copy()
+query.positions[1, 0] += 0.1
+query.calc = gp
+energy = query.get_potential_energy()
+forces = query.get_forces()
+prediction = gp.predict_with_uncertainty(query)
 #+end_src
 
 ** Linear Algebra Backends
@@ -144,21 +213,27 @@ functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
 #+begin_src bash
-meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true)
 meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
-meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
-meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
+meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
+meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
+meson setup builddir -Dlinalg_backend=scalapack   # ScaLAPACK + MPI -- distributed CPU
+meson setup builddir -Dlinalg_backend=slate       # SLATE tile DAG + MPI -- distributed CPU/GPU
 #+end_src
 
-| Backend    | Header             | Runtime needs               |
-|------------+--------------------+-----------------------------|
-| ~eigen~    | ~EigenBackend.h~   | Eigen (optionally OpenBLAS) |
-| ~stdpar~   | ~StdParBackend.h~  | CBLAS + LAPACKE + TBB       |
-| ~kokkos~   | ~KokkosBackend.h~  | Kokkos + KokkosKernels      |
-| ~cusolver~ | ~CusolverBackend.h~| CUDA runtime + cuSOLVER     |
+| Backend      | Header                 | Runtime needs                   |
+|--------------+------------------------+----------------------------------|
+| ~eigen~      | ~EigenBackend.h~       | Eigen (optionally OpenBLAS)      |
+| ~stdpar~     | ~StdParBackend.h~      | CBLAS + LAPACKE + TBB            |
+| ~kokkos~     | ~KokkosBackend.h~      | Kokkos + KokkosKernels           |
+| ~cusolver~   | ~CusolverBackend.h~    | CUDA runtime + cuSOLVER          |
+| ~scalapack~  | ~ScalapackBackend.h~   | MPI + ScaLAPACK (runtime dlopen) |
+| ~slate~      | ~SlateBackend.h~       | MPI + SLATE tile DAG             |
 
 All backends operate on the existing ~EigenMatrix~ (ColMajor) data type.  GPU
-backends copy data to device, compute, and copy back.
+backends copy data to device, compute, and copy back.  The distributed
+backends (~scalapack~, ~slate~) activate MPI automatically
+(~-Duse_mpi=true~) and each rank sets BLAS to one thread by default.
 
 ** Documentation
 :PROPERTIES:

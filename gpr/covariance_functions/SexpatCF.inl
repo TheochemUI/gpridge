@@ -21,16 +21,20 @@ inline void SexpatCF::setMagnSigma2(double value)
 
 inline void SexpatCF::setLengthScale(double value)
 {
+    clearGeodesicHeatKernel();
+    if (lengthScale.size() == 0) lengthScale.resize(1, 1);
     lengthScale.setConstant(value);
 }
 
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 {
+    clearGeodesicHeatKernel();
     conf_info = value;
 }
 
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
+    clearGeodesicHeatKernel();
     magnSigma2 = std::exp(w(0));
     for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
         *(lengthScale.data() + n) = std::exp(w(n + 1));
@@ -53,6 +57,7 @@ inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
 
 inline void SexpatCF::clear()
 {
+    clearGeodesicHeatKernel();
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.setConstant(0.);
@@ -77,6 +82,44 @@ inline PriorBase SexpatCF::getPriorParametersGaussian()
 inline PriorBase SexpatCF::getPriorParametersSqrtt()
 {
     return prior_parameters_sqrtt;
+}
+
+inline void SexpatCF::setModelProfile(GPModelProfile profile)
+{
+    model_profile_ = profile;
+    if (usesClassicJointEnergyForcePrior(profile)) {
+        clearHierarchicalPrior();
+        clearPcLengthScalePrior();
+        clearManifoldChart();
+        clearGeodesicHeatKernel();
+    }
+}
+
+inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                           double s2_log)
+{
+    hierarchical_mu_log_ = mu_log;
+    hierarchical_s2_log_ = s2_log;
+    use_hierarchical_prior_ = (mu_log.size() > 0 && s2_log > 0.0);
+}
+
+inline void SexpatCF::clearHierarchicalPrior()
+{
+    use_hierarchical_prior_ = false;
+    hierarchical_mu_log_.resize(0);
+    hierarchical_s2_log_ = 0.0;
+}
+
+inline void SexpatCF::setPcLengthScalePrior(const Eigen::VectorXd& lambda)
+{
+    pc_lambda_ = lambda;
+    use_pc_lengthscale_prior_ = (lambda.size() > 0);
+}
+
+inline void SexpatCF::clearPcLengthScalePrior()
+{
+    use_pc_lengthscale_prior_ = false;
+    pc_lambda_.resize(0);
 }
 
 inline Eigen::VectorXd SexpatCF::combineParameters()

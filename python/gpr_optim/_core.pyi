@@ -1,0 +1,509 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+# Type stubs for the nanobind-bound _core module. Hand-curated to cover
+# the public surface; the underlying C++ classes ship richer
+# functionality, but only the symbols listed here are part of the
+# stable Python API.
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from enum import IntEnum
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+# ---------- Enums ----------------------------------------------------
+
+class DistanceMetricType(IntEnum):
+    EMD: DistanceMetricType
+    EUCLIDEAN: DistanceMetricType
+    PERIODIC: DistanceMetricType
+
+class FrozenAndMovingAtoms(IntEnum):
+    MOVING_ATOM: FrozenAndMovingAtoms
+    FROZEN_ATOM: FrozenAndMovingAtoms
+
+class DebugLevels(IntEnum):
+    DEBUG_L0: DebugLevels
+    DEBUG_L1: DebugLevels
+    DEBUG_L2: DebugLevels
+
+class OptimizationAlgorithms(IntEnum):
+    SCG_opt: OptimizationAlgorithms
+    INLA_opt: OptimizationAlgorithms
+
+class UncertaintyMode(IntEnum):
+    MAP: UncertaintyMode
+    LAPLACE: UncertaintyMode
+    LAPLACE_SLICE: UncertaintyMode
+    EB: UncertaintyMode
+    BMA: UncertaintyMode
+    SVGD: UncertaintyMode
+
+class HyperparameterOptimizationMode(IntEnum):
+    SCG: HyperparameterOptimizationMode
+    INLA: HyperparameterOptimizationMode
+    MAP_LBFGS: HyperparameterOptimizationMode
+
+class HyperparameterObjectiveMode(IntEnum):
+    NLML: HyperparameterObjectiveMode
+    LOO: HyperparameterObjectiveMode
+    LOCAL_LOO: HyperparameterObjectiveMode
+
+class GPModelProfile(IntEnum):
+    CHEMGP: GPModelProfile
+    GPRD_ZBL: GPModelProfile
+    EXTENDED: GPModelProfile
+
+class NEBMode(IntEnum):
+    Standard: NEBMode
+    AIE: NEBMode
+    OIE: NEBMode
+    GP_AIE: NEBMode
+    GP_OIE: NEBMode
+
+class AcquisitionType(IntEnum):
+    MaxForce: AcquisitionType
+    MaxVariance: AcquisitionType
+    UCB: AcquisitionType
+    ThompsonSampling: AcquisitionType
+    IMSPE: AcquisitionType
+    ExpectedImprovement: AcquisitionType
+    PriorityCascade: AcquisitionType
+    TPE: AcquisitionType
+    PSBAX: AcquisitionType
+
+# ---------- NEB path steps (nanobind; pyeonclient-style) ------------
+
+class Image:
+    """One image in a NEB path: positions, energy, gradient."""
+
+    positions: NDArray[np.float64]
+    energy: float
+    gradient: NDArray[np.float64]
+    is_endpoint: bool
+    is_climbing: bool
+    evaluated: bool
+    posterior_variance: float
+
+    def __init__(self) -> None: ...
+
+class NEBPath:
+    """NEB chain of images. Step surface: init path, forces, CI, reparam."""
+
+    def __init__(
+        self,
+        initial: NDArray[np.float64],
+        final_state: NDArray[np.float64],
+        n_images: int,
+        spring_constant: float = 0.1,
+    ) -> None: ...
+    # overload: from explicit image_positions matrix
+    # def __init__(self, image_positions: NDArray[np.float64], spring_constant: float = 0.1) -> None: ...
+    def num_images(self) -> int: ...
+    def num_intermediate(self) -> int: ...
+    def image(self, i: int) -> Image: ...
+    def initialize_idpp(self, n_atoms: int, collective: bool = False) -> None: ...
+    def initialize_sidpp(self, n_atoms: int, alpha: float = 0.33) -> None: ...
+    def initialize_sidpp_geodesic(
+        self, n_atoms: int, alpha: float = 0.33
+    ) -> None: ...
+    def compute_neb_forces(self) -> None: ...
+    def enable_climbing_image(self) -> None: ...
+    def highest_energy_image_index(self) -> int: ...
+    def highest_energy_image_index_preferring(self, preferred: int) -> int: ...
+    def neb_force(self, i: int) -> NDArray[np.float64]: ...
+    def tangent_at(self, i: int) -> NDArray[np.float64]: ...
+    def intermediate_positions(self) -> NDArray[np.float64]: ...
+    def set_from_observation(
+        self, obs: "Observation", start_image: int = 1
+    ) -> None: ...
+    def set_spring_bounds(self, k_max: float, k_min: float) -> None: ...
+    def set_geometric_spring(self, on: bool) -> None: ...
+    def geometric_spring(self) -> bool: ...
+    def max_spacing_deviation(self) -> float: ...
+    def reparametrize_by_arc_length(self) -> float: ...
+    def reparametrize_by_arc_length_keeping_image(
+        self, anchor_index: int
+    ) -> float: ...
+    def positions_matrix(self) -> NDArray[np.float64]: ...
+
+def neb_linear_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    spring_constant: float = 0.1,
+) -> NDArray[np.float64]:
+    """Linear path matrix (n_intermediate+2, 3*n_atoms)."""
+    ...
+
+def neb_idpp_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    max_iter: int = 200,
+    force_tol: float = 0.01,
+    step_size: float = 0.1,
+) -> NDArray[np.float64]:
+    """Per-image IDPP full path matrix."""
+    ...
+
+def neb_idpp_collective_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Collective IDPP full path matrix."""
+    ...
+
+def neb_sidpp_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    alpha: float = 0.33,
+    relax_steps: int = 100,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Sequential IDPP full path matrix."""
+    ...
+
+def neb_sidpp_geodesic_path(
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_intermediate: int,
+    n_atoms: int,
+    spring_constant: float = 0.1,
+    alpha: float = 0.33,
+    relax_steps: int = 100,
+    max_iter: int = 500,
+    force_tol: float = 0.01,
+    step_size: float = 0.05,
+) -> NDArray[np.float64]:
+    """Geodesic-SIDPP full path matrix."""
+    ...
+
+# ---------- Containers ----------------------------------------------
+
+class Observation:
+    """Container for observation data: coordinates (R), energies (E), gradients (G).
+
+    Each field is a row-major Eigen matrix mapped to/from numpy:
+      R: (N_obs, 3*N_atoms) -- atomic coordinates
+      E: (N_obs, 1)         -- potential energies
+      G: (N_obs, 3*N_atoms) -- energy gradients
+    """
+
+    R: NDArray[np.float64]
+    E: NDArray[np.float64]
+    G: NDArray[np.float64]
+
+    def __init__(self) -> None: ...
+    def clear(self) -> None: ...
+
+class AtomsConfiguration:
+    """Atomic configuration: positions, frozen flags, IDs, atomic numbers."""
+
+    positions: NDArray[np.float64]
+    is_frozen: NDArray[np.uint8]
+    id: NDArray[np.uint32]
+    atomic_nrs: NDArray[np.int32]
+
+    def __init__(self) -> None: ...
+    def clear(self) -> None: ...
+    def count_moving_atoms(self) -> int: ...
+
+# ---------- Priors ---------------------------------------------------
+
+class PriorBase:
+    def __init__(self) -> None: ...
+    def calculate_log_prior(self, x: NDArray[np.float64]) -> float: ...
+    def calculate_log_prior_gradient(
+        self, x: NDArray[np.float64]
+    ) -> NDArray[np.float64]: ...
+    mu: float
+    s2: float
+    nu: float
+
+class PriorGaussian(PriorBase): ...
+class PriorLogNormal(PriorBase): ...
+class PriorT(PriorBase): ...
+class PriorSqrtt(PriorBase): ...
+class PriorUnif(PriorBase): ...
+class PriorLogUnif(PriorBase): ...
+
+# ---------- Potential plumbing --------------------------------------
+
+# fn(positions [N,3], atomic_numbers [N], forces [N,3] writable,
+#    box [3,3]) -> energy. Forces are written in place into the third
+# argument; the return value is the total energy.
+ForceFn = Callable[
+    [
+        NDArray[np.float64],
+        NDArray[np.int32],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ],
+    float,
+]
+
+class PotentialWrapper:
+    """Plug-in oracle wrapper. Constructed from a Python callable that
+    writes forces in place and returns the total energy for a given
+    (positions, atomic_nrs, forces, box)."""
+
+    def __init__(self, fn: ForceFn) -> None: ...
+
+# ---------- Core models ---------------------------------------------
+
+class GaussianProcessRegression:
+    """Low-level GP regression class. Most users want gpr_optim.GaussianProcess
+    instead, which wraps this with an ASE-friendly interface."""
+
+    def __init__(self) -> None: ...
+    def initialize(
+        self, parameters: dict[str, Any], conf_info: AtomsConfiguration
+    ) -> None: ...
+    def set_hyperparameters(
+        self,
+        all_obs: Observation,
+        conf_info: AtomsConfiguration,
+        update_sexpat: bool = True,
+        update_const: bool = True,
+        update_sqrt_prior: bool = True,
+    ) -> None: ...
+    def optimize(self, observation: Observation) -> None: ...
+    def calculate_potential(self, image1: Observation) -> None: ...
+    def calculate_variance(self, image1: Observation) -> None: ...
+    def _predict_mean_observation(self, image1: Observation) -> None: ...
+    def _predict_variance_observation(self, image1: Observation) -> None: ...
+    def predict(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def predict_variance(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def set_uncertainty_mode(self, mode: UncertaintyMode) -> None: ...
+    def set_use_alpha_k_predict_mean(self, on: bool) -> None: ...
+    def get_use_alpha_k_predict_mean(self) -> bool: ...
+    def set_use_alpha_k_laplace_mean(self, on: bool) -> None: ...
+    def get_use_alpha_k_laplace_mean(self) -> bool: ...
+    def set_laplace_skip_scg_threshold(self, threshold: float) -> None: ...
+    def get_laplace_skip_scg_threshold(self) -> float: ...
+    def set_objective_stationarity_skip_auto(self, on: bool) -> None: ...
+    def get_objective_stationarity_skip_auto(self) -> bool: ...
+    def set_use_training_geometry_handle(self, on: bool) -> None: ...
+    def get_use_training_geometry_handle(self) -> bool: ...
+    def set_profile_predict_mean(self, on: bool) -> None: ...
+    def get_profile_predict_mean(self) -> bool: ...
+    def set_profile_energy_split(self, on: bool) -> None: ...
+    def get_profile_energy_split(self) -> bool: ...
+    def set_profile_gradient_split(self, on: bool) -> None: ...
+    def get_profile_gradient_split(self) -> bool: ...
+    def set_log_training_geometry(self, on: bool) -> None: ...
+    def get_log_training_geometry(self) -> bool: ...
+    def set_log_rank_block_cholesky(self, on: bool) -> None: ...
+    def get_log_rank_block_cholesky(self) -> bool: ...
+    def set_scalapack_block_size(self, block_size: int) -> None: ...
+    def get_scalapack_block_size(self) -> int: ...
+    def set_scalapack_nprow(self, nprow: int) -> None: ...
+    def get_scalapack_nprow(self) -> int: ...
+    def set_cutlass_plugin_path(self, path: str) -> None: ...
+    def get_cutlass_plugin_path(self) -> str: ...
+    def set_use_psis_laplace(self, on: bool) -> None: ...
+    def set_use_psis_deterministic_grid(self, on: bool) -> None: ...
+    def set_use_delta_method(self, on: bool) -> None: ...
+    def set_delta_uh_min_diag(self, v: float) -> None: ...
+    def set_delta_max_ratio(self, v: float) -> None: ...
+    def set_hssvd_backend(self, enabled: bool) -> None: ...
+    def get_hssvd_backend(self) -> bool: ...
+    def set_disable_output_normalization(self, enabled: bool) -> None: ...
+    def set_rff_features_requested(self, n: int) -> None: ...
+    def set_hyperparameter_optimization_mode(
+        self, mode: HyperparameterOptimizationMode
+    ) -> None: ...
+    @property
+    def failed_optimizer(self) -> bool: ...
+    def get_num_potential_calls(self) -> int: ...
+
+class StudentTProcessRegression(GaussianProcessRegression):
+    """Student-t process variant with heavier-tailed observation noise."""
+    def set_hyperprior_parameters(self, a: float, b: float) -> None: ...
+    def get_hyperprior_a(self) -> float: ...
+    def get_hyperprior_b(self) -> float: ...
+    def get_tp_prefactor(self) -> float: ...
+
+class GPNEBConfig:
+    """Configuration for the low-level GP-NEB driver."""
+
+    mode: NEBMode
+    conv_tol: float
+    max_outer_iter: int
+    band_refinement_max: int
+    band_certificate_force_scale: float
+    first_attempt_wall_seconds: float
+    max_inner_iter: int
+    inner_step_size: float
+    spring_constant: float
+    climbing_image: bool
+    climbing_image_converged_only: bool
+    ci_activation_tol: float
+    ci_activation_factor: float
+    unc_convergence: float
+    n_atoms: int
+    use_idpp: bool
+    use_sidpp: bool
+    sidpp_alpha: float
+    use_geometric_spring: bool
+    acquisition: AcquisitionType
+    use_three_phase_picker: bool
+    imspe_refit_skip_relative_tol: float
+    ucb_kappa: float
+    evals_per_iter: int
+    use_triplet: bool
+    seed: int
+    verbose: bool
+    has_initial_path: bool
+    initial_path: NDArray[np.float64]
+    uncertainty_mode: UncertaintyMode
+    use_psis_laplace: bool
+    use_psis_deterministic: bool
+    use_delta_method: bool
+    rff_features: int
+    disable_output_normalization: bool
+    use_hssvd_solver: bool
+    use_hssvd_objective_contractions: bool
+    hssvd_dual_chop_tol: float
+    hssvd_dual_randomized_sketch: int
+    hssvd_dual_lapack_rrr: bool
+    hssvd_local_active_set_size: int
+    hssvd_local_posterior_active_set_size: int
+    per_image_min_train: int
+    per_image_knn: int
+    scalapack_block_size: int
+    scalapack_nprow: int
+    theta_shift_skip_tol: float
+    theta_shift_skip_auto: bool
+    hyperparameter_mode: HyperparameterOptimizationMode
+    hyperparameter_objective: HyperparameterObjectiveMode
+    model_profile: GPModelProfile
+    seed_full_chain: bool
+    gp_warm_start_max_iter: int
+    max_inner_iter_gp: int
+    lbfgs_max_move: float
+    lbfgs_memory: int
+    lbfgs_inverse_curvature: float
+    lbfgs_finite_difference: float
+    lbfgs_auto_scale: bool
+    lbfgs_angle_reset: bool
+    lbfgs_distance_reset: bool
+    reparam_period: int
+    reparam_tol: float
+    inner_conv_tol: float
+    gp_tol_divisor: float
+    inner_unc_relative: float
+    trust_metric: DistanceMetricType
+    use_adaptive_trust: bool
+    trust_radius: float
+    trust_adaptive_A: float
+    trust_adaptive_floor: float
+    trust_t_min: float
+    trust_delta_explore: float
+    trust_half_life: int
+    trust_ratio_at_limit: float
+    scalefree_trust: bool
+    scalefree_tau: float
+    use_ls_prior: bool
+    principled_nugget: bool
+    kappa_max: float
+    gp_setup: Callable[..., None] | None
+
+    def __init__(self) -> None: ...
+
+class OCINEBConfig:
+    """Configuration for the low-level OCINEB dimer-burst phase."""
+
+    use_mmf: bool
+    trigger_force: float
+    trigger_factor: float
+    max_steps: int
+    alignment_cos_tol: float
+    force_tolerance: float
+    dimer_max_phases: int
+    dimer_max_inner_iter: int
+    dimer_max_rot_iter: int
+    dimer_eval_image1: bool
+    keep_force_improving_burst: bool
+    initial_orient: NDArray[np.float64]
+    perturb_along_tangent: float
+    max_burst_displacement: float
+    dimer_variance_tau_rel: float
+    dimer_variance_tau_abs: float
+    dimer_imspe_soft_threshold: float
+    dimer_imspe_history_size: int
+
+    def __init__(self) -> None: ...
+
+# ---------- Drivers --------------------------------------------------
+
+class AtomicDimer:
+    """Single-saddle dimer search driver. Construct with no arguments,
+    call ``initialize()`` with a parameter dict and the initial data,
+    then ``execute()`` with a :class:`PotentialWrapper`; query results
+    via the ``get_*`` methods."""
+
+    def __init__(self) -> None: ...
+    def initialize(
+        self,
+        parameters: dict[str, Any],
+        initial_data: Observation,
+        middle_point: Observation,
+        initial_orientation: NDArray[np.float64],
+        atoms_config: AtomsConfiguration,
+    ) -> None: ...
+    def execute(self, potential: PotentialWrapper) -> None: ...
+    def get_final_force_at_mid_point(self) -> NDArray[np.float64]: ...
+    def get_final_coord_of_mid_point(self) -> NDArray[np.float64]: ...
+    def get_total_force_calls(self) -> int: ...
+    def get_total_gpr_force_calls(self) -> int: ...
+    def get_iterations(self) -> int: ...
+    def get_final_energy(self) -> float: ...
+    def get_final_curvature(self) -> float: ...
+    def get_converged(self) -> bool: ...
+    def get_gpr_model(self) -> GaussianProcessRegression | None: ...
+    def set_profile_dimer_times(self, enabled: bool) -> None: ...
+    def get_profile_dimer_times(self) -> bool: ...
+    def get_active_set_change_count(self) -> int: ...
+    def get_active_frozen_count(self) -> int: ...
+    atoms_config: AtomsConfiguration
+
+# ---------- Module-level helpers ------------------------------------
+
+def _validate_parameters(d: dict[str, Any]) -> None:
+    """Validate a parameter dict. Raises ValueError on unknown keys."""
+
+def initialize_atoms_config(
+    atoms_config: AtomsConfiguration,
+    atom_types: NDArray[np.uint32],
+    R_init: NDArray[np.float64],
+    actdist_fro: float,
+    n_atom_types: int,
+) -> None:
+    """Fully initialize an AtomsConfiguration's internal structures.
+
+    Populates atoms_mov, atoms_froz_inactive, pairtype, etc. after the
+    caller has set positions / is_frozen / id / atomic_nrs.
+    """

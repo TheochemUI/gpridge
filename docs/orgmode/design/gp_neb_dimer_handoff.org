@@ -1,0 +1,247 @@
+#+TITLE: GP-NEB ↔ GP-Dimer state transfer design
+#+AUTHOR: Rohit Goswami
+#+DATE: <2026-05-03 Sun>
+#+OPTIONS: toc:nil
+
+* Why
+
+The published GP-NEB and GP-Dimer methods share a Gaussian-process
+surrogate. In a typical workflow:
+
+  1. Run GP-NEB with reactant + product to find an approximate
+     saddle (the climbing image position + path).
+  2. Hand the GP off to GP-Dimer for refinement at the saddle (Dimer
+     is more efficient for local saddle search; NEB is more
+     efficient for path discovery).
+
+If the two stages share the GP, the second stage gets a warm start:
+no need to re-evaluate the oracle on geometries the first stage
+already paid for. The handoff converts ~tens of redundant oracle
+calls into ~zero, which compounds with the layered-chain savings.
+
+This document specifies the data and APIs that flow between the two
+stages.
+
+* Conceptual contract
+
+The GP-NEB stage produces three artefacts useful to GP-Dimer:
+
+  - *Training observations*: a =gpr::Observation= holding the
+    (positions, energy, gradient) tuples for every oracle eval the
+    NEB stage made (typically 10-50 points in the saddle basin).
+  - *Fitted hyperparameters*: =theta_MAP= from the NEB stage's last
+    SCG / INLA fit, plus the layered-chain config (uncertainty_mode,
+    PSIS / Delta / RFF flags) so Dimer doesn't have to re-fit unless
+    new data shifts the optimum.
+  - *Climbing-image geometry*: the position + estimated mode of the
+    NEB max-energy image, which becomes Dimer's =--pos= +
+    =--orient= initialiser.
+
+The Dimer stage:
+
+  - Initialises =GaussianProcessRegression= with the NEB GP's
+    observations and =theta_MAP=.
+  - Skips the cold-start SCG (uses the inherited theta as the warm
+    start) but still runs the per-call =setHyperparameters +
+    optimize= per Dimer iter (cache-free per the project's "no
+    hidden cache state" rule).
+  - Adds Dimer-specific oracle calls (curvature probes, image-1
+    perturbation) to the inherited observation set, then runs the
+    saddle search on the augmented GP.
+
+* Data structure: GPSurrogateState
+
+A new POD-ish struct in =gpr/ml/GPSurrogateState.h= captures the
+handoff payload. Serialisable to HDF5 (so a NEB run can dump it on
+exit and a separate Dimer process can load it; matches the
+gpr_optim_out.h5 conventions for the gprd / gprn binaries).
+
+#+begin_src cpp
+namespace gpr {
+
+// Snapshot of a GP's training data + fitted hyperparameters + layered
+// chain config. The state is sufficient to bootstrap a fresh
+// GaussianProcessRegression that produces the same posterior the
+// source process saw at theta_MAP, without re-running optimize().
+struct GPSurrogateState {
+    // Training data
+    Observation observations;             // (positions, energies, gradients)
+    AtomsConfiguration atoms_config;      // species + frozen mask + cell
+
+    // Fitted hyperparameters at the source process's last optimize()
+    Eigen::VectorXd theta_map;            // [log_magnSigma2, log_lengthscales..., log_sigma2]
+
+    // Layered-chain config (mirror of the gprd / gprn CLI flags). The
+    // Dimer run can flip these without re-fitting; the only hard
+    // constraint is the kernel structure stays the same (sexpat +
+    // const + lik_gaussian + sexpat_at_jitter).
+    UncertaintyMode uncertainty_mode      = UncertaintyMode::MAP;
+    bool use_psis_laplace                  = false;
+    bool use_psis_deterministic            = true;
+    bool use_delta_method                  = false;
+    int  rff_features                      = 0;
+    HyperparameterOptimizationMode hopt    = HyperparameterOptimizationMode::SCG;
+
+    // Provenance (for debugging when handoffs cross processes)
+    std::string source_label = "";        // e.g. "gprn:01_hcn:GP_AIE:LAPLACE_SLICE"
+    int source_oracle_calls = 0;
+    double source_final_force = 0.0;
+};
+
+}
+#+end_src
+
+* C++ APIs
+
+** Producer side (NEB)
+
+#+begin_src cpp
+namespace gpr::neb {
+
+// In gp_neb's outer loop, accumulate every (positions, energy, gradient)
+// the oracle returns into a GPSurrogateState. Already done inside
+// the GP_AIE branch by `training_obs`; just make it public.
+GPSurrogateState extractSurrogate(const GPNEBResult& result,
+                                  const GaussianProcessRegression& gp);
+
+}
+#+end_src
+
+** Consumer side (Dimer)
+
+#+begin_src cpp
+namespace atmd {
+
+class AtomicDimer {
+ public:
+    // Initialise the GP from a hand-off snapshot instead of running
+    // a cold SCG fit. The consumer can immediately call
+    // execute(potential) without re-evaluating the inherited
+    // training points -- the GP already knows them.
+    void initializeFromSurrogate(const gpr::GPSurrogateState& state,
+                                 const gpr::Coord& orient);
+};
+
+}
+#+end_src
+
+** Serialisation
+
+Reuse =gpr::io::H5Dumper= for the persistent layer. The blob lives
+under =/surrogate/= in either =gpr_neb_out.h5= (NEB output) or as a
+separate =surrogate.h5= file:
+
+#+begin_example
+/surrogate/observations/positions   (n_obs x 3 N_atoms)
+/surrogate/observations/energies    (n_obs)
+/surrogate/observations/gradients   (n_obs x 3 N_atoms)
+/surrogate/atoms_config/positions   (1 x 3 N_atoms)
+/surrogate/atoms_config/atomic_nrs  (1 x N_atoms, int32)
+/surrogate/atoms_config/is_frozen   (1 x N_atoms, uint8)
+/surrogate/theta_map                (n_theta)
+/surrogate/config/uncertainty_mode  (scalar int)
+/surrogate/config/use_psis_laplace  (scalar int)
+/surrogate/config/use_delta_method  (scalar int)
+/surrogate/config/rff_features      (scalar int)
+/surrogate/config/hopt              (scalar int)
+/surrogate/provenance/source_label  (string)
+/surrogate/provenance/n_oracle      (scalar int)
+#+end_example
+
+Reader: =gpr::io::loadSurrogateStateFromH5(path) -> GPSurrogateState=.
+
+* Python (ASE) APIs
+
+Mirror the C++ shape via nanobind:
+
+#+begin_src python
+from gpr_optim import gp_neb_from_ase, gpr_dimer_from_ase
+
+# Stage 1: NEB
+neb_result = gp_neb_from_ase(reactant, product, calculator=petmad,
+                             uncertainty_mode='laplace-slice',
+                             use_psis_laplace=True,
+                             use_delta_method=True)
+
+# Hand off the GP state to the dimer; saddle = climbing image
+saddle = neb_result.images[neb_result.max_energy_image]
+dimer_result = gpr_dimer_from_ase(saddle, calculator=petmad,
+                                  surrogate=neb_result.surrogate_state,
+                                  uncertainty_mode='laplace-slice',
+                                  use_psis_laplace=True,
+                                  use_delta_method=True)
+print('refined saddle:', dimer_result.energy, 'eV',
+      'oracle calls', dimer_result.oracle_calls,
+      '(vs cold start would have been ~', neb_result.oracle_calls + dimer_result.oracle_calls_cold, ')')
+#+end_src
+
+The =surrogate_state= attribute on =NEBResult= is a Python view of
+the C++ =GPSurrogateState= populated post-run. =gpr_dimer_from_ase=
+accepts an optional =surrogate=kwarg; when present it skips the
+cold-start SCG and uses the inherited theta + observations.
+
+* Implementation phases
+
+** Phase 1: data structures (small)
+   - Add =gpr/ml/GPSurrogateState.h= as the POD struct above.
+   - Bind it via nanobind so Python can construct + inspect it.
+   - Test: round-trip a small fixture in C++ and Python (no h5
+     yet, just struct -> nb -> struct).
+
+** Phase 2: NEB-side extractor (small)
+   - Implement =gpr::neb::extractSurrogate(result, gp)= in
+     =gpr/neb/GPNEB.cpp=. The =training_obs= is already accumulated
+     inside the GP_AIE branch; lift it to a public hook.
+   - Surface =surrogate_state= on =gpr::neb::GPNEBResult= and on the
+     Python =NEBResult=.
+   - Test: gp_neb_from_ase returns a NEBResult with a populated
+     surrogate_state; verify n_obs == oracle_calls.
+
+** Phase 3: Dimer-side consumer (medium)
+   - Add =atmd::AtomicDimer::initializeFromSurrogate(state, orient)=.
+     Wires the inherited observations into the GP, sets theta to
+     theta_map, applies the layered-chain config, then proceeds as
+     normal (no cold SCG).
+   - Bind via nanobind; add =gpr_dimer_from_ase(atoms, calculator,
+     ..., surrogate=state)= to the Python API.
+   - Test: hcn NEB → save state → load state in Dimer → verify
+     n_oracle_dimer < n_oracle_dimer_cold by ~the NEB sample count.
+
+** Phase 4: HDF5 round-trip (small)
+   - Implement =gpr::io::dumpSurrogateState(path, state)= and
+     =loadSurrogateState(path)=. Use the existing =H5Dumper= for the
+     write side; add a =H5Loader= sibling for reads.
+   - CLI: =gprn ... --surrogate-out path/state.h5= and
+     =gprd ... --surrogate-in path/state.h5=. The orchestrator wires
+     them via the snakemake DAG (NEB rule emits state.h5; Dimer rule
+     consumes it).
+
+* Bench expectation
+
+For the JCIM paper:
+
+  - cold-start GP-Dimer at the climbing-image position: ~30-50
+    oracle calls to refine to a force-converged saddle
+  - hot-start GP-Dimer with NEB surrogate: ~5-10 oracle calls
+
+The 5-10x reduction compounds with the GP-NEB savings (~10x vs
+vanilla NEB), giving an end-to-end ~50-100x oracle-call reduction
+relative to vanilla NEB + vanilla Dimer at the same accuracy.
+
+* Out of scope (this design)
+
+  - GP-OCI-NEB (off-path climbing image NEB) -- separate algorithm,
+    needs its own design doc once the basic NEB↔Dimer handoff is
+    proven.
+  - GP-Dimer → GP-NEB direction (refining a path FROM a saddle).
+    Less common workflow but the same data structure works.
+  - Cross-process surrogate sharing via shared memory (the H5 path
+    is enough for orchestrator-driven workflows).
+
+* References
+
+  - Garrido Torres et al., PRL 2019 (GP-NEB original)
+  - Koistinen et al., JCP 2017 (GP-Dimer original)
+  - The roneb paper at =~/Git/Github/TeX/roneb_tex= for the
+    OCI-NEB extension; once we have NEB↔Dimer handoff, OCI-NEB is
+    the natural next step.

@@ -19,6 +19,7 @@ the JCIM paper figures/ directory.
 Usage:
   pixi run -e symbolic python scripts/fig_uq_modes.py [--out PATH]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,10 +34,10 @@ import numpy as np
 matplotlib.use("Agg")
 
 COLOR = {
-    "map": "#004D40",       # teal (reference)
+    "map": "#004D40",  # teal (reference)
     "laplace-slice": "#7E57C2",  # purple
-    "psis": "#FF655D",      # coral
-    "delta": "#F1DB4B",     # yellow (the new contender)
+    "psis": "#FF655D",  # coral
+    "delta": "#F1DB4B",  # yellow (the new contender)
 }
 LABEL = {
     "map": "MAP",
@@ -67,8 +68,14 @@ def parse_summary(path: pathlib.Path) -> List[dict]:
             try:
                 row["np"] = int(row["np"])
                 row["rep"] = int(row["rep"])
-                row["wall_s"] = float(row["wall_s"]) if row["wall_s"] != "TIMEOUT" else float("nan")
-                row["endpoint_eV"] = float(row["endpoint_eV"]) if row["endpoint_eV"] != "NA" else float("nan")
+                row["wall_s"] = (
+                    float(row["wall_s"]) if row["wall_s"] != "TIMEOUT" else float("nan")
+                )
+                row["endpoint_eV"] = (
+                    float(row["endpoint_eV"])
+                    if row["endpoint_eV"] != "NA"
+                    else float("nan")
+                )
                 row["n_img"] = int(row["n_img"]) if row["n_img"] != "NA" else -1
             except ValueError:
                 continue
@@ -106,9 +113,15 @@ def fig_wall_npscan(agg, out_path: pathlib.Path) -> None:
         walls = [agg.get((cfg, np_), {}).get("wall_mean", float("nan")) for np_ in nps]
         errs = [agg.get((cfg, np_), {}).get("wall_std", 0.0) for np_ in nps]
         ax.errorbar(
-            nps, walls, yerr=errs, marker="o", linewidth=1.5,
-            markersize=6, color=COLOR.get(cfg, "black"),
-            label=LABEL.get(cfg, cfg), capsize=3,
+            nps,
+            walls,
+            yerr=errs,
+            marker="o",
+            linewidth=1.5,
+            markersize=6,
+            color=COLOR.get(cfg, "black"),
+            label=LABEL.get(cfg, cfg),
+            capsize=3,
         )
     ax.set_xlabel("MPI ranks", fontname=FONT, fontsize=11)
     ax.set_ylabel("Saddle-search wall (s)", fontname=FONT, fontsize=11)
@@ -129,8 +142,9 @@ def fig_drift_vs_skip(agg, out_path: pathlib.Path) -> None:
     """Endpoint drift (vs MAP) vs n_img (force-call count)."""
     nps = sorted({k[1] for k in agg})
     fig, ax = plt.subplots(figsize=(5.5, 3.5))
-    map_endpoints = {np_: agg.get(("map", np_), {}).get("endpoint_mean", float("nan"))
-                     for np_ in nps}
+    map_endpoints = {
+        np_: agg.get(("map", np_), {}).get("endpoint_mean", float("nan")) for np_ in nps
+    }
     for cfg in ["map", "psis", "delta"]:
         if cfg not in {k[0] for k in agg}:
             continue
@@ -144,9 +158,14 @@ def fig_drift_vs_skip(agg, out_path: pathlib.Path) -> None:
                 continue
             skip_xs.append(entry["n_img_mean"])
             drift_ys.append((entry["endpoint_mean"] - ref) * 1e3)  # eV -> meV
-        ax.scatter(skip_xs, drift_ys, marker="o", s=80,
-                   color=COLOR.get(cfg, "black"),
-                   label=LABEL.get(cfg, cfg))
+        ax.scatter(
+            skip_xs,
+            drift_ys,
+            marker="o",
+            s=80,
+            color=COLOR.get(cfg, "black"),
+            label=LABEL.get(cfg, cfg),
+        )
     ax.axhline(0, color="#004D40", linestyle=":", linewidth=0.8)
     ax.axhspan(-1.0, 1.0, color="#004D40", alpha=0.08, label="±1 meV chemical accuracy")
     ax.set_xlabel("Accurate force calls (n_img)", fontname=FONT, fontsize=11)

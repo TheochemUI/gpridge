@@ -23,11 +23,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def _site_packages():
     import site
+
     return site.getsitepackages()[0]
 
 
 def _torch_version():
     import torch
+
     v = torch.__version__.split(".")[:2]
     return f"{v[0]}.{v[1]}"
 
@@ -62,11 +64,16 @@ def _run_gprd(mode, nprocs, backend, uncertainty_mode="map"):
 
     cmd = [
         str(binary),
-        "--pos", str(pos),
-        "--potential", "metatomic",
-        "--model", str(model),
-        "--curvature-mode", mode,
-        "--uncertainty-mode", uncertainty_mode,
+        "--pos",
+        str(pos),
+        "--potential",
+        "metatomic",
+        "--model",
+        str(model),
+        "--curvature-mode",
+        mode,
+        "--uncertainty-mode",
+        uncertainty_mode,
     ]
     if nprocs > 1:
         cmd = ["mpirun", "-n", str(nprocs)] + cmd
@@ -74,8 +81,13 @@ def _run_gprd(mode, nprocs, backend, uncertainty_mode="map"):
     env = _env_for_metatomic()
     start = time.monotonic()
     result = subprocess.run(
-        cmd, cwd=REPO_ROOT, env=env,
-        capture_output=True, text=True, check=True, timeout=600,
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=600,
     )
     wall = time.monotonic() - start
 

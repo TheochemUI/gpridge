@@ -21,7 +21,8 @@ Eigen::VectorXd SliceSampler::randomUnitDirection(int p)
     // construction; d is uniform on the (p-1)-sphere.
     std::normal_distribution<double> normal(0.0, 1.0);
     Eigen::VectorXd d(p);
-    for (int i = 0; i < p; ++i) d(i) = normal(rng_);
+    for (int i = 0; i < p; ++i)
+        d(i) = normal(rng_);
     const double n = d.norm();
     if (n < 1.0e-12) {
         // Vanishingly unlikely; fall back to e_0.
@@ -33,10 +34,8 @@ Eigen::VectorXd SliceSampler::randomUnitDirection(int p)
 }
 
 bool SliceSampler::sliceStep(const Eigen::VectorXd& theta_curr,
-                             double log_p_curr,
-                             const LogTarget& log_target,
-                             Eigen::VectorXd& theta_next,
-                             double& log_p_next,
+                             double log_p_curr, const LogTarget& log_target,
+                             Eigen::VectorXd& theta_next, double& log_p_next,
                              int& n_evals)
 {
     const int p = static_cast<int>(theta_curr.size());
@@ -120,8 +119,7 @@ bool SliceSampler::sliceStep(const Eigen::VectorXd& theta_curr,
 
 bool SliceSampler::sample(const Eigen::VectorXd& theta_init,
                           const LogTarget& log_target,
-                          const AlphaCacheFn& alpha_fn,
-                          SliceSamplerState& out)
+                          const AlphaCacheFn& alpha_fn, SliceSamplerState& out)
 {
     out.theta_samples.clear();
     out.alpha_cache.clear();
@@ -149,9 +147,8 @@ bool SliceSampler::sample(const Eigen::VectorXd& theta_init,
         Eigen::VectorXd theta_next;
         double log_p_next;
         int n_evals_this = 0;
-        const bool accepted = sliceStep(theta, log_p, log_target,
-                                        theta_next, log_p_next,
-                                        n_evals_this);
+        const bool accepted = sliceStep(theta, log_p, log_target, theta_next,
+                                        log_p_next, n_evals_this);
         out.n_target_evals += n_evals_this;
         out.n_steps += 1;
         if (accepted) {

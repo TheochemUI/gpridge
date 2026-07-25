@@ -1,0 +1,237 @@
+# gprn CLI reference
+
+`gprn` is the GP-accelerated NEB chain driver, built from `main_neb.cpp`. It
+requires a meson build with tests enabled:
+
+```
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+./builddir/gprn --reactant r.con --product p.con --potential lj
+```
+
+Every flag is read from `CliArgs` in `main_neb.cpp` and parsed declaratively
+against an `Argum::Parser` (vendored at `thirdparty/argum.h`, the same
+header-only parser eOn's client uses). Defaults are the field initializers in
+that struct, verified against the source, not guessed. `--help` / `-h` prints
+the same grouping as this reference, generated from the same table this
+document is written from. Boolean flags take an explicit value: `true`, `1`,
+`yes`, or `on` count as true, anything else (including a bare omission of the
+flag) is false; `--no-three-phase-picker` and `--no-seed-full-chain` and
+`--no-trace-band-history` and `--no-prune` are the only flags that force
+`false` without taking a value.
+
+Every GP-related option -- every `--gp-*` flag plus the GP-adjacent knobs
+that pick the acquisition function, the uncertainty/hyperparameter modes,
+the trust metric, and the training-chain seeding policy -- lives together
+under "GP model" below, so the GP configuration reads as one section instead
+of being scattered across "Acquisition / OIE" and "Trust / certificates".
+
+A `params.capnp` config file (`--config`) can override many of the flags in
+the "NEB core", "Path initialization", "OCINEB / MMF burst", and part of the
+"GP model" sections below. See [configuration.md](configuration.md) for the
+precedence rules and the exact field list.
+
+## Diagnostics
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--help` / `-h` | flag | n/a | Print the grouped flag listing and exit 0. |
+| `--dump-cli-args` | flag | n/a | Print every `CliArgs` field as a sorted `key=value` line and exit 0. Used as the equivalence harness for the CLI parser; does not require the run to actually start. |
+
+## NEB core
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--reactant <r.con>` | path | required | Reactant endpoint geometry. |
+| `--product <p.con>` | path | required | Product endpoint geometry. |
+| `--config <params.bin>` | path | none | Cap'n Proto config; requires a build with `use_capnp=true`. |
+| `--nimages N` | int | 8 | Number of NEB images (including endpoints). |
+| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
+| `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
+| `--climbing-image-converged-only <bool>` | bool | true | Only promote the climbing image once the band is converged. |
+| `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
+| `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
+| `--converged-force <eV/A>` | double | 0.05 | Force convergence criterion for the whole band. |
+| `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
+| `--spring-constant <k_max>` | double | 0.1 | NEB spring constant ceiling. The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy; only the magnitude is softened relative to eOn's `k_max=9.72`, which overshoots on the GP surface. |
+| `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |
+| `--neb-max-inner-iter N` | int | 0 | Cap on inner GP relaxation steps per outer iteration. Nonpositive uses condition-driven relaxation instead of a fixed cap. |
+| `--neb-reparam-period N` | int | 0 | Reparameterization period (compatibility knob). |
+| `--neb-reparam-tol <tol>` | double | -1.0 | Reparameterization tolerance (compatibility knob). |
+| `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
+| `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
+| `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
+| `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
+| `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
+
+## Path initialization
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--idpp <bool>` | bool | false | Seed the initial band with image-dependent pair potential (IDPP) relaxation. |
+| `--sidpp <bool>` | bool | true | Sequential IDPP seeding (eOn default). |
+| `--sidpp-alpha <a>` | double | 0.33 | SIDPP step-size parameter. |
+| `--sidpp-geodesic <bool>` | bool | false | Use inverse-distance geodesic interpolation for SIDPP (Zhu-Thompson-Martinez 2019) instead of Cartesian. |
+| `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see [theory/README.md](theory/README.md)). |
+| `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
+| `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
+| `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
+| `--seed <N>` | uint | 42 | RNG seed. |
+
+`--seed-full-chain` lives under "GP model" below (it decides how the GP
+training set is seeded, not how the path is initialized).
+
+## L-BFGS inner relaxation
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--neb-lbfgs-max-move <A>` | double | 0.1 | Maximum per-step displacement (eOn `nebmmf` parity). |
+| `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
+| `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
+| `--neb-lbfgs-finite-difference <eps>` | double | 1e-6 | Finite-difference step for curvature estimation. |
+| `--neb-lbfgs-auto-scale <bool>` | bool | true | Auto-scale the initial Hessian approximation. |
+| `--neb-lbfgs-angle-reset <bool>` | bool | true | Reset history on a large angle change between successive directions. |
+| `--neb-lbfgs-distance-reset <bool>` | bool | true | Reset history on a large step-distance change. |
+| `--neb-lbfgs-sketch-history N` | int | 0 | Sketched-Hessian history size; 0 uses standard L-BFGS. |
+| `--neb-lbfgs-sketch-seed <N>` | uint64 | 1 | RNG seed for the sketched Hessian. |
+| `--neb-lbfgs-sketch-h0-rank N` | int | 0 | Sketched H0 rank; 0 uses a scalar H0. |
+| `--neb-lbfgs-sketch-h0-eps <eps>` | double | 1e-3 | Sketched H0 regularization. |
+
+## OCINEB / MMF burst
+
+Interleaved NEB and MMF dimer bursts on the climbing-image image; a port of
+eOn's `OCINEBController`.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--use-mmf <bool>` | bool | false | Enable the OCINEB dimer-burst controller on the CI image. |
+| `--mmf-trigger-force <eV/A>` | double | 0.0 | Force threshold that triggers a burst; 0 disables the trigger. |
+| `--mmf-trigger-factor <f>` | double | 0.31 | Relative trigger factor (`lambda_rel`). |
+| `--mmf-max-steps N` | long | 0 | Max dimer steps per burst; 0 uses condition-driven stopping. |
+| `--mmf-angle-tol <cos>` | double | 0.85 | Alignment cosine tolerance for the dimer rotation. |
+| `--mmf-max-phases N` | int | 0 | Max burst phases; 0 uses condition-driven stopping. |
+| `--mmf-max-inner-iter N` | int | 0 | Max dimer inner iterations per phase. |
+| `--mmf-max-rot-iter N` | int | 10 | Max dimer rotation iterations. |
+| `--mmf-eval-image1 <bool>` | bool | true | Evaluate image 1 during the burst. |
+| `--mmf-perturb <A>` | double | 0.05 | Perturbation distance along the dimer mode. |
+| `--mmf-keep-improving <bool>` | bool | true | Keep a partial burst result when force still drops instead of discarding it. |
+| `--mmf-imspe-soft-threshold <t>` | double | 0.0 | Soft IMSPE threshold gating the burst. |
+
+## Acquisition / OIE
+
+`--acquisition`, `--uncertainty-mode`, and `--hyperparameter-mode` /
+`--hyperparameter-objective` live under "GP model" below.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--three-phase-picker <bool>` / `--no-three-phase-picker` | bool | true | Use the three-phase acquisition picker. |
+| `--oie-evals N` | int | 1 | Oracle evaluations requested per OIE iteration. |
+| `--use-psis-laplace <bool>` | bool | false | Use Pareto-smoothed importance sampling for the Laplace posterior. |
+| `--use-psis-deterministic <bool>` | bool | true | Use deterministic PSIS resampling. |
+| `--use-delta-method <bool>` | bool | false | Use the delta-method correction for the Laplace posterior. |
+| `--rff-features N` | int | 0 | Random Fourier Features count; 0 disables the RFF model. |
+
+## GP model
+
+Every `--gp-*` flag plus the GP-adjacent knobs (`--acquisition`,
+`--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`,
+`--trust-metric`, `--seed-full-chain`) that together decide how the GP
+surrogate is built, trained, and trusted.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
+| `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
+| `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
+| `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
+| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
+| `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
+| `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
+| `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see [theory/README.md](theory/README.md)). |
+| `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
+| `--gp-no-output-norm <bool>` | bool | false | Disable output (energy/force target) normalization. |
+| `--gp-hssvd <bool>` | bool | true | Use the HS-SVD stable-basis solver. |
+| `--gp-hssvd-objective-contractions <bool>` | bool | true | Use HS-SVD contractions in the hyperparameter objective. |
+| `--gp-hssvd-dual-chop-tol <tol>` | double | 1e-6 | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
+| `--gp-hssvd-dual-randomized-sketch N` | int | 0 | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
+| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | true | Use LAPACK RRR for the dual eigendecomposition (production default; dual-routes on the nobs x nobs kernel instead of the full N x N kernel). |
+| `--gp-hssvd-local-active-set-size N` | int | 0 | Local active-set size for per-image HS-SVD; 0 uses the default. |
+| `--gp-hssvd-local-posterior-active-set-size N` | int | 0 | Local posterior active-set size; 0 uses the default. |
+| `--neb-per-image-min-train N` | int | 3 | Minimum training points before a per-image local GP activates. |
+| `--neb-per-image-knn N` | int | 10 | Neighbor count for per-image local GP conditioning. |
+| `--gp-warm-start-max-iter N` | int | 3 | Max iterations for warm-started hyperparameter refits. |
+| `--gp-opt-tol <tol>` | double | 1e-3 | SCG function and solution tolerance for hyperparameter optimization. |
+| `--theta-shift-skip-tol <tol>` | double | 0.0 | Skip a hyperparameter refit when the shift is below this tolerance. |
+| `--theta-shift-skip-auto <bool>` | bool | false | Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`. |
+| `--scalefree-trust <bool>` | bool | false | Enable the scale-free trust region (off keeps behavior image-count invariant). |
+| `--scalefree-tau <tau>` | double | 0.5 | Scale-free trust region tau parameter. |
+| `--ls-prior <bool>` | bool | true | Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen). |
+| `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
+| `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix; 0 disables the cap. |
+| `--scalapack-block-size N` | int | 0 | ScaLAPACK block size; 0 uses the backend default. |
+| `--scalapack-nprow N` | int | 0 | ScaLAPACK process-grid row count; 0 uses the backend default. |
+
+## Trust / certificates
+
+`--trust-metric` lives under "GP model" above.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--use-adaptive-trust <bool>` | bool | false | Enable the adaptive trust-radius controller. Off by default: on the hardest Baker probe, the adaptive controller strangled the inner relaxation to 1-2 GP steps per round (112 vs 29 oracle calls at the same barrier). |
+| `--rho-trust <bool>` | bool | false | Log the rho-trust (CGT agreement) radius alongside the trust radius. |
+| `--trust-radius <r>` | double | 0.5 | Fixed trust radius (used unless adaptive trust is enabled). |
+| `--trust-adaptive-A <A>` | double | 1.3 | Adaptive trust radius growth factor. |
+| `--trust-adaptive-floor <f>` | double | 0.25 | Adaptive trust radius floor. |
+| `--trust-t-min <t>` | double | 0.15 | Minimum trust radius. |
+| `--trust-delta-explore <d>` | double | 0.35 | Exploration delta for the trust controller. |
+| `--trust-half-life N` | int | 50 | Trust radius decay half-life in outer iterations. |
+| `--trust-ratio-at-limit <r>` | double | 0.4 | Trust ratio threshold at the radius limit. |
+| `--inner-unc-relative <r>` | double | 0.0 | Relative variance halt threshold for inner relaxation. Off by default: it broke 112 of 136 inner relaxations on the hardest Baker cell, which converges without it. |
+| `--unc-convergence <u>` | double | -1.0 | Uncertainty convergence override; negative keeps the engine default. |
+| `--ucb-kappa <k>` | double | -1.0 | UCB acquisition kappa override; negative keeps the engine default. |
+| `--use-triplet <bool>` | tri-state | unset | Triplet-kernel override; unset keeps the engine default. |
+| `--dimer-use-global-gp <bool>` | tri-state | unset | Force the dimer burst to use the global GP instead of a local one; unset keeps the engine default. |
+| `--gp-hutch-probes N` | int | -1 | Hutchinson stochastic trace-estimator probe count; negative keeps the engine default. |
+| `--inner-conv-tol <tol>` | double | -1.0 | Inner relaxation convergence tolerance override; negative keeps the engine default. |
+| `--gp-tol-divisor <d>` | double | -1.0 | Divisor applied to the GP convergence tolerance; negative keeps the engine default. |
+| `--num-bigiter-initparam N` | int | -1 | Outer-iteration count before reinitializing hyperparameters; negative keeps the engine default. |
+| `--use-prune <bool>` / `--no-prune` | bool | false | Enable training-point pruning (opt-in). |
+| `--variance-accept-tau <tau>` | double | 0.0 | Absolute variance-acceptance threshold. |
+| `--variance-accept-tau-relative <tau>` | double | -1.0 | Relative variance-acceptance threshold; negative keeps the `OCINEBConfig` default. |
+| `--imspe-refit-skip-relative-tol <tol>` | double | 0.0 | Skip an IMSPE-triggered refit below this relative tolerance. |
+
+## Oracle / potential
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
+| `--model <path.pt>` | path | none | Model checkpoint path; required when `--potential metatomic`. |
+| `--device <dev>` | string | `cpu` | Metatomic execution device, `cpu` or `cuda`. |
+| `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
+| `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |
+| `--metatomic-deterministic <bool>` | bool | false | Force deterministic torch execution. |
+| `--metatomic-so3-policy <policy>` | enum | `adaptive` | One of `raw`, `adaptive`, `always`. Invalid values exit with an error. |
+| `--metatomic-uncertainty <eV>` | double | 1.0 | Per-atom energy-uncertainty threshold requested from the model's own uncertainty head, when available; the reported mean feeds the oracle noise RMS used for model-noise-floor certification. |
+| `--max-wall-seconds S` | double | 0.0 | Independent-restart wall-clock budget; 0 disables restarts (single attempt). An unconverged run that ends with budget remaining restarts the whole search (fresh session, fresh GP, shifted acquisition seeds). |
+| `--nwchem-basis <name>` | string | `sto-3g` | NWChem Gaussian basis set. |
+| `--nwchem-theory <name>` | string | `scf` | Theory: `scf`, `dft`, or an XC alias (`b3lyp`, `blyp`, `pbe0`, `pbe`, ...). DFT paths emit a raw `dft` input block with `iterations 200`. |
+| `--nwchem-scf-type <name>` | string | `rhf` | For HF: `rhf`/`uhf`/`rohf`. For DFT: put the XC name here (e.g. `b3lyp`), **not** `uhf`; open shell is `--nwchem-multiplicity`. When theory is DFT and this is still an HF token while `--nwchem-dft-xc` is set, XC is promoted into scf-type. |
+| `--nwchem-dft-xc <name>` | string | none | DFT XC functional (e.g. `b3lyp`). Promoted into scf-type when scf-type is still `rhf`/`uhf`/`rohf`; with theory still `scf`, theory is promoted to `dft`. |
+| `--nwchem-dft-energy-convergence <tol>` | double | 0.0 | Optional DFT energy convergence in Hartree; 0 keeps the NWChem default. |
+| `--nwchem-charge N` | int | 0 | Total molecular charge. |
+| `--nwchem-multiplicity N` | int | 1 | Spin multiplicity `2S+1` (use `2` for doublets). Open shell is multiplicity, not scf-type `uhf`; `mult>1` adds `odft` to the DFT block. |
+
+**NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path. The engine is `dlopen`'d with `RTLD_LOCAL|RTLD_DEEPBIND` so those symbols do not become the process-global `dpotf2` used by ScaLAPACK Cholesky during GP hyperparameter optimization. Oracle failures throw into the CLI and exit with code 2 (not SIGABRT). After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
+
+## Output / report
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
+| `--write-con <neb.con>` | path | none | Write a multi-frame readcon spec-v2 file with per-image energy and `neb_band`/`neb_bead` metadata. |
+| `--trace-band-history <bool>` / `--no-trace-band-history` | bool | false | Record a per-outer-iteration band trace (energies, per-image posterior variance, hyperparameters) into the HDF5 `/trace` group and, when `--write-con` is also given, into the con-v2 trace file. |
+| `--trace-con <neb_trace.con>` | path | none | Trace output path when `--trace-band-history` is set. |
+| `--gp-report-level N` | int | 0 | GP fit reporting verbosity: 0 quiet, 1 warnings, 2 fit summaries, 3 deep internals. |
+| `--profile-predict-mean <bool>` | bool | false | Time-split the mean prediction path. |
+| `--profile-energy-split <bool>` | bool | false | Time-split the energy prediction path. |
+| `--profile-gradient-split <bool>` | bool | false | Time-split the gradient prediction path. |

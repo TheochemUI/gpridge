@@ -1,0 +1,16 @@
+--- a/CppCore/rgpot/MetatomicPot/MetatomicPot.cc	2026-06-10 17:15:03.612153061 -0500
++++ b/CppCore/rgpot/MetatomicPot/MetatomicPot.cc	2026-06-10 17:15:03.668924885 -0500
+@@ -20,6 +20,13 @@
+ 
+   torch::jit::getProfilingMode() = false;
+ 
++  // CPU/GPU oracle parity: TF32 matmul/cudnn paths quantize fp32
++  // inputs to 10-bit mantissas on Ampere+ devices, so the same model
++  // returns different forces on cuda vs cpu and any trajectory
++  // comparison across devices loses meaning. Force full fp32.
++  at::globalContext().setAllowTF32CuBLAS(false);
++  at::globalContext().setAllowTF32CuDNN(false);
++
+   // 1. Load model
+   torch::optional<std::string> extensions_directory = torch::nullopt;
+   if (!m_config.extensions_directory.empty()) {
