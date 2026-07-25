@@ -101,6 +101,20 @@ inline constexpr int kCompositionTraceFormatVersion = 1;
     const std::vector<OuterIterCompositionTraceRecord>& a,
     const std::vector<OuterIterCompositionTraceRecord>& b);
 
+/// Golden check tolerant to last-ULP floating-point drift. The structural and
+/// decision fields (indices, counts, ci_active, every certificate flag, and
+/// the theta length) must match exactly; the continuous fields
+/// (barrier_estimate, max_oracle_force, each theta value) match within
+/// atol + rtol * |expected|. Exact string equality is too strict for a trace
+/// that carries 17-significant-figure reductions whose ordering drifts (e.g.
+/// a cuSOLVER GPU/CPU-fallback path), where a decision-identical run differs
+/// only in the trailing digits. @p mismatch, when non-null, receives a
+/// human-readable description of the first divergence.
+[[nodiscard]] bool compositionTracesNumericallyClose(
+    const std::vector<OuterIterCompositionTraceRecord>& got,
+    const std::vector<OuterIterCompositionTraceRecord>& expected, double rtol,
+    double atol, std::string* mismatch = nullptr);
+
 }  // namespace neb
 }  // namespace gpr
 
