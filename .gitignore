@@ -343,3 +343,8 @@ uv.lock
 # or are pulled at run time; never commit at the repo root.
 /*.ckpt
 /upet
+
+# Stray obsidian-notes vault fragment (index/issues) that lands here when a
+# vault-tools command is run from the repo root by mistake. It belongs in
+# ~/Git/Gitlab/obsidian-notes, never in this public repo.
+/Software/
