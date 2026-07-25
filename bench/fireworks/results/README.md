@@ -51,6 +51,25 @@ names are the only record of the CPU/GPU split. Like the `pass*` rows below,
 these do not meet the archived-input acceptance contract; `b24n_exact_all`
 remains the only fully provenanced manifest.
 
+## `baker24_v0.3.0_canonical.csv` (reproduced from the documented command)
+
+Unlike every other record here, this one was produced by running the argv now
+documented in the repository README, directly, cell by cell, on a single host:
+PET-MAD v1.1.0, eight images, `gprd_zbl`, max-variance acquisition, one band
+refinement, `--metatomic-deterministic true` with `CUBLAS_WORKSPACE_CONFIG` set
+and the tensor runtime resolved from a single pixi environment.
+
+**24/24 converged**, mean 76.2 oracle calls, median 63. Spot-checked against
+the `relGPU` pass on three cells: `01_hcn` 2.9162/34 vs 2.9162/34, `02_hcch`
+0.213058/36 vs 0.213058/36, `15_hocl` 2.1215/42 vs 2.1215/42.
+
+The point of this file is that the README command and the recorded board now
+agree. They did not before: the previously documented cell omitted about twenty
+flags, including `--spring-constant 9.72` against a CLI default of `0.1`, and
+named `pet-mad-s-v1.5.0.pt` where the acceptance contract pins v1.1.0. Run that
+way, `02_hcch` returns 2.27 eV against a 0.209-0.210 reference interval --- a
+barrier that is wrong without looking obviously wrong.
+
 ## Complete run ledger
 
 [`baker_campaign_runs.json.gz`](baker_campaign_runs.json.gz) (gzip; see `.sha256`) inventories every
