@@ -346,7 +346,7 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
 
 // The ScaLAPACK backend must produce identical results to the Eigen backend
 // for nprocs=1 (within floating-point tolerance from different BLAS impl).
-// Reference values from Eigen backend on cosmolab.
+// Reference values from Eigen backend on a reference workstation.
 TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 {
     // Test the 7 linalg functions on a GP-realistic matrix (7x7 block)

@@ -33,6 +33,7 @@ import numpy as np
 
 matplotlib.use("Agg")
 
+# rgoswami palette
 COLOR = {
     "map": "#004D40",  # teal (reference)
     "laplace-slice": "#7E57C2",  # purple
