@@ -31,8 +31,8 @@ Pinned identities (each = one test):
        where mu_bar = sum_k w_k mu_k.
 
   (P3) Uniform-weight reduction: with w_k = 1/K the weighted LOTV
-       reduces exactly to the unweighted LOTV used in Commit S
-       (the calculateVarianceLaplaceSlice estimator).
+       reduces exactly to the unweighted calculateVarianceLaplaceSlice
+       estimator.
 
   (P4) Log proposal density of N(theta_MAP, H^{-1}): for theta in R^p,
          log q(theta) = -0.5 * (theta - theta_MAP)^T H (theta - theta_MAP)
@@ -49,6 +49,7 @@ Pinned identities (each = one test):
        tails), the importance weights have a Pareto-tail with k > 0.5
        and the diagnostic should fire.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -71,16 +72,10 @@ def test_P1_importance_sampling_is_unbiased_for_arbitrary_g():
     Proven by direct symbolic integration on a 1-D Gaussian-vs-Gaussian
     pair, parametrised so the identity holds for any choice of moments.
     """
-    theta, mu_p, mu_q, s_p, s_q, c = sp.symbols(
-        "theta mu_p mu_q s_p s_q c", real=True
-    )
+    theta, mu_p, mu_q, s_p, s_q, c = sp.symbols("theta mu_p mu_q s_p s_q c", real=True)
     # p, q are 1-D Gaussian densities
-    p = sp.exp(-(theta - mu_p) ** 2 / (2 * s_p ** 2)) / (
-        sp.sqrt(2 * sp.pi) * s_p
-    )
-    q = sp.exp(-(theta - mu_q) ** 2 / (2 * s_q ** 2)) / (
-        sp.sqrt(2 * sp.pi) * s_q
-    )
+    p = sp.exp(-((theta - mu_p) ** 2) / (2 * s_p**2)) / (sp.sqrt(2 * sp.pi) * s_p)
+    q = sp.exp(-((theta - mu_q) ** 2) / (2 * s_q**2)) / (sp.sqrt(2 * sp.pi) * s_q)
     # Test function g(theta) = c (a constant); the identity must hold
     # for ANY g, but a constant is enough because the integral against a
     # density is the constant itself.
@@ -103,19 +98,15 @@ def test_P1_importance_sampling_is_unbiased_polynomial_g():
     """
     theta = sp.symbols("theta", real=True)
     mu_p, s_p, mu_q, s_q = 0.5, sp.Rational(7, 10), -0.2, sp.Rational(3, 2)
-    p = sp.exp(-(theta - mu_p) ** 2 / (2 * s_p ** 2)) / (
-        sp.sqrt(2 * sp.pi) * s_p
-    )
-    q = sp.exp(-(theta - mu_q) ** 2 / (2 * s_q ** 2)) / (
-        sp.sqrt(2 * sp.pi) * s_q
-    )
-    g = theta ** 2  # E_p[theta^2] = mu_p^2 + s_p^2 = 0.25 + 0.49 = 0.74
+    p = sp.exp(-((theta - mu_p) ** 2) / (2 * s_p**2)) / (sp.sqrt(2 * sp.pi) * s_p)
+    q = sp.exp(-((theta - mu_q) ** 2) / (2 * s_q**2)) / (sp.sqrt(2 * sp.pi) * s_q)
+    g = theta**2  # E_p[theta^2] = mu_p^2 + s_p^2 = 0.25 + 0.49 = 0.74
 
     lhs = sp.integrate((p / q) * g * q, (theta, -sp.oo, sp.oo))
     rhs = sp.integrate(p * g, (theta, -sp.oo, sp.oo))
     assert sp.simplify(lhs - rhs) == 0
     # And the closed-form value
-    assert sp.simplify(rhs - (mu_p ** 2 + s_p ** 2)) == 0
+    assert sp.simplify(rhs - (mu_p**2 + s_p**2)) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -134,24 +125,17 @@ def test_P2_weighted_LOTV_identity_K3():
     mu1, mu2, mu3 = sp.symbols("mu1 mu2 mu3", real=True)
     s1, s2, s3 = sp.symbols("s1 s2 s3", positive=True)
 
-    # Weights sum to 1
-    constraint = sp.Eq(w1 + w2 + w3, 1)
-
     mu_bar = w1 * mu1 + w2 * mu2 + w3 * mu3
-    within = w1 * s1 ** 2 + w2 * s2 ** 2 + w3 * s3 ** 2
+    within = w1 * s1**2 + w2 * s2**2 + w3 * s3**2
     between = (
-        w1 * (mu1 - mu_bar) ** 2
-        + w2 * (mu2 - mu_bar) ** 2
-        + w3 * (mu3 - mu_bar) ** 2
+        w1 * (mu1 - mu_bar) ** 2 + w2 * (mu2 - mu_bar) ** 2 + w3 * (mu3 - mu_bar) ** 2
     )
     lhs = within + between
 
     second_moment = (
-        w1 * (s1 ** 2 + mu1 ** 2)
-        + w2 * (s2 ** 2 + mu2 ** 2)
-        + w3 * (s3 ** 2 + mu3 ** 2)
+        w1 * (s1**2 + mu1**2) + w2 * (s2**2 + mu2**2) + w3 * (s3**2 + mu3**2)
     )
-    rhs = second_moment - mu_bar ** 2
+    rhs = second_moment - mu_bar**2
 
     # Substitute the constraint w1 + w2 + w3 = 1 and check equality
     diff = sp.simplify((lhs - rhs).subs(w3, 1 - w1 - w2))
@@ -178,20 +162,19 @@ def test_P2_weighted_LOTV_identity_K_general():
     lhs = within + between
 
     second_moment = sum(w[k] * (s[k] ** 2 + mu[k] ** 2) for k in range(K))
-    rhs = second_moment - mu_bar ** 2
+    rhs = second_moment - mu_bar**2
 
     diff = sp.simplify((lhs - rhs).subs(subs_map))
     assert sp.expand(diff) == 0
 
 
 # ---------------------------------------------------------------------------
-# (P3) Uniform-weight reduction to Commit S unweighted LOTV
+# (P3) Uniform-weight reduction to unweighted LOTV
 # ---------------------------------------------------------------------------
 def test_P3_uniform_weights_reduce_to_commit_S_LOTV():
     """
     With w_k = 1/K for all k, the weighted LOTV becomes the unweighted
-    LOTV used by calculateVarianceLaplaceSlice (Commit S). Symbolic
-    check at K=4.
+    LOTV used by calculateVarianceLaplaceSlice. Symbolic check at K=4.
     """
     K = 4
     mu = sp.symbols(f"mu0:{K}", real=True)
@@ -203,12 +186,12 @@ def test_P3_uniform_weights_reduce_to_commit_S_LOTV():
     between_w = sum(w_uniform * (mu[k] - mu_bar_uniform) ** 2 for k in range(K))
     weighted_total = within_w + between_w
 
-    # Commit S unweighted LOTV form:
+    # Unweighted LOTV form:
     #   within_avg  = (1/M) * sum_k sigma_k^2
     #   between_avg = (1/M) * sum_k mu_k^2 - mu_avg^2,  mu_avg = (1/M) sum_k mu_k
     mu_avg = sum(mu[k] for k in range(K)) / K
     within_S = sum(s[k] ** 2 for k in range(K)) / K
-    between_S = sum(mu[k] ** 2 for k in range(K)) / K - mu_avg ** 2
+    between_S = sum(mu[k] ** 2 for k in range(K)) / K - mu_avg**2
     unweighted_total = within_S + between_S
 
     diff = sp.simplify(weighted_total - unweighted_total)
@@ -262,7 +245,7 @@ def test_P5_q_equals_p_gives_uniform_weights():
     rng = np.random.default_rng(20260502)
     K = 200
     samples = rng.normal(size=K)
-    log_p = -0.5 * samples ** 2 - 0.5 * np.log(2 * np.pi)
+    log_p = -0.5 * samples**2 - 0.5 * np.log(2 * np.pi)
     log_q = log_p.copy()  # q == p
     log_w = log_p - log_q
     w = np.exp(log_w - log_w.max())  # stabilise
@@ -270,7 +253,7 @@ def test_P5_q_equals_p_gives_uniform_weights():
     # Each normalised weight should be 1/K
     assert np.allclose(w_norm, np.full(K, 1.0 / K), atol=1e-12)
     # IS estimator of E_p[theta^2] = 1
-    is_est = np.sum(w_norm * samples ** 2)
+    is_est = np.sum(w_norm * samples**2)
     # Monte Carlo error scale is sqrt(2 / K) = 0.10 here
     assert abs(is_est - 1.0) < 0.20
 
@@ -286,14 +269,12 @@ def test_P5_IS_estimator_recovers_E_theta_squared_under_mismatch():
     K = 5000
     sigma_q = 1.2
     samples = rng.normal(scale=sigma_q, size=K)
-    log_p = -0.5 * samples ** 2 - 0.5 * np.log(2 * np.pi)
-    log_q = -0.5 * (samples / sigma_q) ** 2 - 0.5 * np.log(
-        2 * np.pi * sigma_q ** 2
-    )
+    log_p = -0.5 * samples**2 - 0.5 * np.log(2 * np.pi)
+    log_q = -0.5 * (samples / sigma_q) ** 2 - 0.5 * np.log(2 * np.pi * sigma_q**2)
     log_w = log_p - log_q
     w = np.exp(log_w - log_w.max())
     w_norm = w / w.sum()
-    is_est = np.sum(w_norm * samples ** 2)
+    is_est = np.sum(w_norm * samples**2)
     assert abs(is_est - 1.0) < 0.05
 
 
@@ -317,10 +298,8 @@ def test_P6_k_hat_fires_on_under_covering_proposal():
     K = 5000
     sigma_q = 0.5  # under-covers the standard normal target
     samples = rng.normal(scale=sigma_q, size=K)
-    log_p = -0.5 * samples ** 2 - 0.5 * np.log(2 * np.pi)
-    log_q = -0.5 * (samples / sigma_q) ** 2 - 0.5 * np.log(
-        2 * np.pi * sigma_q ** 2
-    )
+    log_p = -0.5 * samples**2 - 0.5 * np.log(2 * np.pi)
+    log_q = -0.5 * (samples / sigma_q) ** 2 - 0.5 * np.log(2 * np.pi * sigma_q**2)
     log_w = log_p - log_q
     # Stabilise and normalise
     w = np.exp(log_w - log_w.max())
@@ -353,7 +332,7 @@ def test_P6_k_hat_below_threshold_when_proposal_matches():
     K = 5000
     samples = rng.normal(size=K)
     # q == p, so log_w == 0 for every sample (after stabilisation)
-    log_p = -0.5 * samples ** 2 - 0.5 * np.log(2 * np.pi)
+    log_p = -0.5 * samples**2 - 0.5 * np.log(2 * np.pi)
     log_q = log_p.copy()
     log_w = log_p - log_q
     w = np.exp(log_w - log_w.max())

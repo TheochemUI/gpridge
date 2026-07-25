@@ -1,0 +1,287 @@
+#include <gtest/gtest.h>
+
+#include <array>
+
+#define main gprn_main_for_test
+#include "../../main_neb.cpp"
+#undef main
+
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+#include <capnp/serialize.h>
+#endif
+
+TEST(GprnCliTest, DefaultDoesNotPruneObservations)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_FALSE(cli.use_prune);
+}
+
+TEST(GprnCliTest, GeodesicImagePriorIsExplicitlyOptIn)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-geodesic-image-prior"),
+        const_cast<char*>("true"),
+    };
+
+    const CliArgs enabled =
+        parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_TRUE(enabled.use_geodesic_image_prior);
+
+    std::array<char*, 5> default_argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    const CliArgs defaults =
+        parseCli(static_cast<int>(default_argv.size()), default_argv.data());
+    EXPECT_FALSE(defaults.use_geodesic_image_prior);
+}
+
+TEST(GprnCliTest, PruningRemainsExplicitlyOptIn)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--use-prune"),
+        const_cast<char*>("true"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_TRUE(cli.use_prune);
+}
+
+TEST(GprnCliTest, DefaultMmfPhaseBudgetMatchesController)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.mmf_max_phases, 0);
+}
+
+TEST(GprnCliTest, DefaultMmfInnerRelaxationIsConditionDriven)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.mmf_max_inner_iter, 0);
+}
+
+TEST(GprnCliTest, FixedPointReparamCanBeDisabled)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--oie-fixed-point-reparam"),
+        const_cast<char*>("false"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_FALSE(cli.oie_fixed_point_reparam);
+}
+
+TEST(GprnCliTest, FixedPointMeasuredStepCanBeDisabledIndependently)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--oie-fixed-point-measured-step"),
+        const_cast<char*>("false"),
+        const_cast<char*>("--oie-fixed-point-reparam"),
+        const_cast<char*>("true"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_FALSE(cli.oie_fixed_point_measured_step);
+    EXPECT_TRUE(cli.oie_fixed_point_reparam);
+}
+
+TEST(GprnCliTest, NwchemScfBasisOptionsAreParsed)
+{
+    std::array<char*, 13> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("6-31g"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("scf"),
+        const_cast<char*>("--nwchem-scf-type"),
+        const_cast<char*>("rhf"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.potential, "nwchem");
+    EXPECT_EQ(cli.nwchem_basis, "6-31g");
+    EXPECT_EQ(cli.nwchem_theory, "scf");
+    EXPECT_EQ(cli.nwchem_scf_type, "rhf");
+}
+
+TEST(GprnCliTest, NwchemDftBenchmarkOptionsAreParsed)
+{
+    std::array<char*, 19> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("def2-tzvp"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("dft"),
+        const_cast<char*>("--nwchem-dft-xc"),
+        const_cast<char*>("hyb_gga_xc_wb97x_v"),
+        const_cast<char*>("--nwchem-dft-energy-convergence"),
+        const_cast<char*>("1e-6"),
+        const_cast<char*>("--nwchem-charge"),
+        const_cast<char*>("-1"),
+        const_cast<char*>("--nwchem-multiplicity"),
+        const_cast<char*>("2"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.nwchem_basis, "def2-tzvp");
+    EXPECT_EQ(cli.nwchem_theory, "dft");
+    EXPECT_EQ(cli.nwchem_dft_xc, "hyb_gga_xc_wb97x_v");
+    EXPECT_DOUBLE_EQ(cli.nwchem_dft_energy_convergence, 1e-6);
+    EXPECT_EQ(cli.nwchem_charge, -1);
+    EXPECT_EQ(cli.nwchem_multiplicity, 2);
+}
+
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
+{
+    std::array<char*, 19> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("nwchem"),
+        const_cast<char*>("--nwchem-basis"),
+        const_cast<char*>("def2-tzvp"),
+        const_cast<char*>("--nwchem-theory"),
+        const_cast<char*>("dft"),
+        const_cast<char*>("--nwchem-dft-xc"),
+        const_cast<char*>("hyb_gga_xc_wb97x_v"),
+        const_cast<char*>("--nwchem-dft-energy-convergence"),
+        const_cast<char*>("1e-6"),
+        const_cast<char*>("--nwchem-charge"),
+        const_cast<char*>("-1"),
+        const_cast<char*>("--nwchem-multiplicity"),
+        const_cast<char*>("2"),
+    };
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    ::capnp::MallocMessageBuilder message;
+    auto params = message.initRoot<::NWChemParams>();
+    populateNwchemParams(params, makeNwchemPotentialConfig(cli));
+
+    auto words = ::capnp::messageToFlatArray(message);
+    const kj::ArrayPtr<const ::capnp::word> serialized(words.begin(),
+                                                       words.size());
+    ::capnp::FlatArrayMessageReader reader(serialized);
+    const auto restored = reader.getRoot<::NWChemParams>();
+
+    EXPECT_EQ(std::string(restored.getTheory().cStr()), "dft");
+    EXPECT_EQ(std::string(restored.getBasis().cStr()), "def2-tzvp");
+    EXPECT_EQ(std::string(restored.getScfType().cStr()),
+              "hyb_gga_xc_wb97x_v");
+    EXPECT_EQ(restored.getCharge(), -1);
+    EXPECT_EQ(restored.getMultiplicity(), 2);
+
+    // DFT recipe is a raw inputBlocks stanza so XC + iterations + odft
+    // reach libnwchemc (typed inputStanzas alone were not enough).
+    const auto blocks = restored.getInputBlocks();
+    ASSERT_EQ(blocks.size(), 1u);
+    const std::string block(blocks[0].cStr());
+    EXPECT_NE(block.find("xc hyb_gga_xc_wb97x_v"), std::string::npos);
+    EXPECT_NE(block.find("iterations 200"), std::string::npos);
+    EXPECT_NE(block.find("odft"), std::string::npos);
+    EXPECT_NE(block.find("convergence energy"), std::string::npos);
+}
+#endif
+
+TEST(GprnCliTest, OracleSurfaceTransitionInstallsFinitePathCheckpoint)
+{
+    gpr::neb::GPNEBConfig config;
+    gpr::neb::NEBOracleSessionCheckpoint checkpoint;
+    checkpoint.positions.resize(4, 6);
+    checkpoint.focal_image_index = 2;
+    for (Eigen::Index i = 0; i < checkpoint.positions.rows(); ++i) {
+        for (Eigen::Index j = 0; j < checkpoint.positions.cols(); ++j) {
+            checkpoint.positions(i, j) = static_cast<double>(10 * i + j);
+        }
+    }
+
+    EXPECT_TRUE(installOracleSessionPathCheckpoint(config, checkpoint));
+    EXPECT_TRUE(config.has_initial_path);
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
+    EXPECT_EQ(config.oracle_transition_focal_image, 2);
+
+    auto invalid = checkpoint;
+    invalid.positions(1, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(installOracleSessionPathCheckpoint(config, invalid));
+    EXPECT_TRUE(config.initial_path.isApprox(checkpoint.positions));
+    EXPECT_EQ(config.oracle_transition_focal_image, 2);
+}
+
+TEST(GprnCliTest, OracleSurfaceTransitionRetainsInitializedPath)
+{
+    gpr::neb::NEBOracleSessionCheckpoint initialized;
+    initialized.positions = gpr::EigenMatrix::Zero(4, 6);
+    initialized.focal_image_index = 1;
+
+    auto optimized = initialized;
+    optimized.positions.row(1).array() = 3.0;
+    optimized.focal_image_index = 2;
+
+    OracleSurfaceTransitionPath transition_path;
+    EXPECT_TRUE(transition_path.observe(initialized));
+    EXPECT_FALSE(transition_path.observe(optimized));
+
+    const auto* checkpoint = transition_path.checkpoint();
+    ASSERT_NE(checkpoint, nullptr);
+    EXPECT_TRUE(checkpoint->positions.isApprox(initialized.positions));
+    EXPECT_EQ(checkpoint->focal_image_index, -1);
+}

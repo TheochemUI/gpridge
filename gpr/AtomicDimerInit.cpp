@@ -9,8 +9,12 @@
 //  Created by Maxim Masterov on 16/12/2020.
 //
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "AtomicDimer.h"
-#include "Enums.h"
+#include "gpr/Enums.h"
 
 namespace atmd {
 
@@ -20,6 +24,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::Coord& init_orientation,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
+    phase_history_.clear();
+
     if (parameters.method_rot.value == "LBFGS_alg") method_rot = LBFGS_alg;
     if (parameters.method_trans.value == "LBFGS_alg") method_trans = LBFGS_alg;
 
@@ -50,6 +56,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         assume_many_iterations = true;
     else
         assume_many_iterations = false;
+    evaluate_image1_each_phase_ = parameters.eval_image1.value != 0;
 
     dimer_sep = parameters.dimer_sep.value;
     ratio_at_limit = parameters.ratio_at_limit.value;
@@ -74,23 +81,61 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     middle_point_init = init_middle_point;
     all_obs = init_observations;
+    markObservedDataChanged();
 
     atoms_config = init_atoms_config;
 
-    gpr_model->initialize(parameters, atoms_config);
+    // Self-owned path: build the GP descriptor here. External-GP path
+    // (~attachExternalGP~ was called before this): the caller has
+    // already initialised the GP from their session, and re-running
+    // ~initialize~ here would reset SCG/Cholesky scratch and the
+    // hyperparameter state the caller has been accumulating across
+    // outer iterations. Skip in that case.
+    if (!uses_external_gp_) {
+        if (gpr_model == nullptr) {
+            owned_gpr_model_ =
+                std::make_unique<gpr::GaussianProcessRegression>();
+            gpr_model = owned_gpr_model_.get();
+        }
+        gpr_model->initialize(parameters, atoms_config);
+        gpr_model->setModelProfile(self_owned_model_profile_);
+        gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
+    }
 
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];
     transition_param.rotrem_thresh =
         parameters.rotation_removal_projection_threshold.value;
 
-    use_prune = parameters.use_prune.value;
-    start_prune_at = parameters.start_prune_at.value;
-    nprune_vals = parameters.nprune_vals.value;
-    prune_threshold = parameters.prune_threshold.value;
-
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
+
+    // A midpoint inside the dimer finite-difference stencil diameter is
+    // local re-sampling, not a distinct training geometry. If the configured
+    // stencil is unusable, fall back to machine coordinate resolution.
+    emd_dedup_threshold_ =
+        std::isfinite(dimer_sep) && dimer_sep > 0.0
+            ? 2.0 * dimer_sep
+            : std::sqrt(std::numeric_limits<double>::epsilon());
+
+    // The stencil diameter is also the finest PES structure the dimer's
+    // sampling resolves: floor the kernel length scale there so the MAP
+    // projection cannot keep a collapsed delta-comb fit whose relaxation
+    // endpoints scatter into EMD-distinct probes every phase. Only the
+    // self-owned GP takes the dimer's floor; an attached session GP
+    // carries the chain-derived controls of its owner.
+    if (!uses_external_gp_ && gpr_model != nullptr &&
+        std::isfinite(dimer_sep) && dimer_sep > 0.0) {
+        gpr_model->setLengthscaleFloor(emd_dedup_threshold_);
+    }
+
+    early_params._use_adaptive_threshold =
+        parameters.es_use_adaptive_threshold.value;
+    early_params._adaptive_A = parameters.es_adaptive_A.value;
+    early_params._adaptive_floor = parameters.es_adaptive_floor.value;
+    early_params._adaptive_t_min = parameters.es_t_min.value;
+    early_params._adaptive_delta_explore = parameters.es_delta_explore.value;
+    early_params._adaptive_half_life = parameters.es_half_life.value;
 
     debug_output_info.out_dir = parameters.debug_output_dir.value;
     debug_output_info.file_name_E = parameters.debug_output_file_E.value;
@@ -102,6 +147,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     debug_output_info.dy = parameters.debug_dy.value;
     debug_output_info.dz = parameters.debug_dz.value;
     debug_level = parameters.debug_level.value;
+    profile_phase_timing_ = parameters.profile_dimer_times.value;
 }
 
 } /* namespace atmd */

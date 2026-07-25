@@ -55,6 +55,14 @@ def test_write_capnp_params_from_toml(tmp_path):
     assert message.problem.relaxation.warmupFromInitHyperparameters == 1
     assert message.gpr.gpSigma2 == 1.0e-5
     assert message.optimizer.maxIter == 400
+    assert message.earlyStopping.distMetric == "emd"
+    assert message.earlyStopping.threshold == 0.1
+    assert message.earlyStopping.useAdaptiveThreshold is False
+    assert message.earlyStopping.adaptiveA == 1.3
+    assert message.earlyStopping.adaptiveFloor == 0.25
+    assert message.earlyStopping.tMin == 0.15
+    assert message.earlyStopping.deltaExplore == 0.35
+    assert message.earlyStopping.halfLife == 50
 
 
 def test_export_upet_model_uses_pinned_petmad_release(tmp_path, monkeypatch):

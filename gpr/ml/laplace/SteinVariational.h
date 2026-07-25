@@ -81,10 +81,10 @@ struct SteinVariationalConfig {
     /// well-conditioned fixtures. Override to T = 30 for unconverged
     /// or multimodal targets where the full T iterations are needed.
     int n_iterations = 10;
-    double step_size = 0.05;     ///< eps -- gradient step (Liu-Wang 0.1
-                                 ///<        with AdaGrad; we use 0.05 fixed)
-    double conv_tol = 1e-3;      ///< early-stop on max particle move
-    double init_f0 = 0.0;        ///< CCD init radius; 0 = sqrt(p + 2)
+    double step_size = 0.05;  ///< eps -- gradient step (Liu-Wang 0.1
+                              ///<        with AdaGrad; we use 0.05 fixed)
+    double conv_tol = 1e-3;   ///< early-stop on max particle move
+    double init_f0 = 0.0;     ///< CCD init radius; 0 = sqrt(p + 2)
 };
 
 class SteinVariational {
@@ -105,8 +105,7 @@ public:
     ///    initial spread that the SVGD updates will refine).
     /// f0: CCD radius (default Rue 2009: sqrt(p + 2)).
     void initFromCCD(const Eigen::VectorXd& theta_star,
-                     const Eigen::MatrixXd& L,
-                     double f0 = 0.0);
+                     const Eigen::MatrixXd& L, double f0 = 0.0);
 
     /// Run T SVGD iterations using the given gradient oracle.
     /// step_size eps: 0.01-0.1 typical (Liu & Wang 2016 use 0.1
@@ -114,8 +113,7 @@ public:
     /// since our gradient magnitudes are already O(1) post-RBF).
     /// Returns the iteration count actually performed (<=T if
     /// converged early).
-    [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30,
-                          double eps = 0.05,
+    [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30, double eps = 0.05,
                           double conv_tol = 1e-3);
 
     /// Config-struct overload of fit. Forwards to the primitive
@@ -131,8 +129,10 @@ public:
     }
 
     /// Particle access (post-fit).
-    [[nodiscard]] const std::vector<Eigen::VectorXd>& particles()
-        const noexcept { return particles_; }
+    [[nodiscard]] const std::vector<Eigen::VectorXd>& particles() const noexcept
+    {
+        return particles_;
+    }
     [[nodiscard]] std::size_t numParticles() const noexcept
     {
         return particles_.size();
@@ -143,14 +143,16 @@ public:
     /// CCD points.
     [[nodiscard]] Eigen::VectorXd uniformWeights() const;
 
-    [[nodiscard]] bool fitted() const noexcept { return fitted_; }
+    [[nodiscard]] bool fitted() const noexcept
+    {
+        return fitted_;
+    }
 
     void invalidate() noexcept
     {
         fitted_ = false;
         particles_.clear();
     }
-
 
 private:
     /// RBF kernel matrix k(theta_i, theta_j) = exp(-||...||^2 / 2h^2).

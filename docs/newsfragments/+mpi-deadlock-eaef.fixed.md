@@ -1,0 +1,1 @@
+`AtomicDimer::evaluateAccurateEnergyAndForce` no longer wraps the now-collective `aux::ProblemSetUp::calculateGeneralPotential` in a rank-0-only call. With the wrapper in place, only rank 0 entered the function and stalled inside the internal `MPI_Allreduce` waiting for ranks that had taken the broadcast-only branch — a deadlock under `nprocs > 1`.

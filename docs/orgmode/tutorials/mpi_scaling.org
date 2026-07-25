@@ -12,7 +12,7 @@ MPI-Parallel Saddle Point Search
 This tutorial walks through running a GP-accelerated dimer saddle point search
 with MPI parallelism. By the end you will be able to:
 
-1. Build =gprd= with the ScaLAPACK backend for distributed dense linear algebra
+1. Build =gprd= with the SLATE backend for distributed dense linear algebra
 2. Prepare input files (=.con= geometry, capnp config, orientation) for any
    molecular system
 3. Run the search with a PET-MAD universal ML potential via =rgpot=
@@ -26,13 +26,15 @@ with MPI parallelism. By the end you will be able to:
 
 * Building with MPI support
 
-The ScaLAPACK backend distributes both the GP kernel assembly and the Cholesky
-factorization across MPI ranks. Install the environment and build:
+The SLATE backend distributes the dense GP linear algebra across MPI ranks.
+The historical =scalapack= pixi environment still supplies the shared MPI,
+PET-MAD, torch, SLATE, and legacy ScaLAPACK dependencies. Install the
+environment and build:
 
 #+begin_src bash
 pixi install -e scalapack
 pixi run -e scalapack meson setup bld \
-    -Dlinalg_backend=scalapack \
+    -Dlinalg_backend=slate \
     -Duse_readcon=true \
     -Duse_capnp=true \
     -Duse_hdf5=false \
@@ -40,35 +42,25 @@ pixi run -e scalapack meson setup bld \
 pixi run -e scalapack ninja -C bld
 #+end_src
 
-For MetatomicPot (PET-MAD), you also need to pass cmake prefix paths for
-torch, metatensor, and metatomic. These are found via Python:
+For MetatomicPot (PET-MAD), generate a Meson native file from the active pixi
+environment. The helper records the torch, metatensor, metatomic, and vesin
+include/CMake/library paths and matches the C++ ABI flag to the installed
+PyTorch wheel:
 
 #+begin_src bash
-SP=$(pixi run -e scalapack python3 -c \
-    'import site; print(site.getsitepackages()[0])')
-cat > torch_native.ini << EOF
-[built-in options]
-cmake_prefix_path = [
-    '$SP/torch/share/cmake',
-    '$SP/metatensor/lib/cmake',
-    '$SP/metatensor/torch/torch-2.7/lib/cmake',
-    '$SP/metatomic/torch/torch-2.7/lib/cmake'
-]
-cpp_args = [
-    '-I$SP/metatensor/include',
-    '-I$SP/metatensor/torch/torch-2.7/include',
-    '-I$SP/metatomic/torch/torch-2.7/include',
-    '-I$SP/vesin/include'
-]
-EOF
-LIBRARY_PATH="$SP/vesin/lib:$LIBRARY_PATH" \
+pixi run -e scalapack python3 scripts/write_torch_native_file.py \
+    torch_native.ini --require-metatomic
 pixi run -e scalapack meson setup bld \
     --native-file torch_native.ini \
-    -Dlinalg_backend=scalapack \
+    -Dlinalg_backend=slate \
     -Duse_readcon=true \
+    -Duse_rgpot_metatomic=true \
     -Duse_capnp=true
 pixi run -e scalapack ninja -C bld
 #+end_src
+
+The project task =pixi run -e scalapack build-gprn-external= performs the same
+native-file setup for the =gprn= driver.
 
 Verify the build:
 
@@ -165,28 +157,30 @@ model).
 The GP pipeline distributes work across MPI ranks at three levels:
 
 1. *Kernel matrix assembly*: The covariance matrix =K= is built tile by tile
-   directly into a 2D block-cyclic distributed buffer. Each rank walks the
-   lower-triangle of observation tile pairs and the BLACS ownership predicate
-   selects exactly one rank per tile; owned tiles are evaluated locally and
-   written into the rank's block-cyclic slice. No replicated full =K= is
-   materialized and no =MPI_Allreduce= fires on the assembled matrix. A
-   legacy round-robin + Allreduce assembly (=do_reduce=true=) remains for
-   non-ScaLAPACK callers and unit tests.
+   directly into a 2D block-cyclic distributed buffer. The observation tile
+   size is the energy-plus-gradient block size, while the BLACS block size can
+   be configured independently. Each rank walks the lower-triangle of
+   observation tile pairs and writes the entries owned by its BLACS coordinates.
+   No replicated full =K= is materialized and no =MPI_Allreduce= fires on the
+   assembled matrix. A legacy round-robin + Allreduce assembly (=do_reduce=true=)
+   remains for non-ScaLAPACK callers and unit tests.
 
 2. *Cholesky factorization*: =K = L L^T= via ScaLAPACK =pdpotrf= over the
    same 2D block-cyclic BLACS process grid that owns the assembled tiles --
    no scatter step needed. Triangular solves (=pdtrsm=) and inverse
    (=pdpotri=) are also distributed and reuse the cached factor.
 
-3. *Gradient matrices*: The =dK/d\theta= matrices for each hyperparameter
-   follow the same tile-based ownership pattern; the per-hyperparameter
-   trace term is computed locally per rank and a single
-   =ordered_sum_bcast= reduces all =n_hp= traces in one collective.
+3. *Gradient trace terms*: The =dK/d\theta= blocks follow the same
+   tile-based ownership pattern. When the BLACS block size matches the
+   observation tile, the cached inverse trace avoids materializing every full
+   =dK/d\theta= buffer. For independently configured BLACS block sizes, the
+   backend uses the solve-based trace with the cached Cholesky factor. A single
+   =ordered_sum_bcast= reduces all =n_hp= traces.
 
-The force evaluations (PET-MAD inference) are replicated on all ranks. For
-systems where force evaluation is cheap relative to GP operations (e.g. ML
-potentials on small molecules), the MPI scaling is dominated by the GP
-linear algebra.
+Force evaluations (including PET-MAD inference) are evaluated on rank 0 and
+broadcast to the other ranks. For systems where force evaluation is cheap
+relative to GP operations (e.g. ML potentials on small molecules), the MPI
+scaling is dominated by the GP linear algebra.
 
 * Scaling results
 
@@ -201,26 +195,49 @@ The =gprd= binary on the hardcoded CuH2 system shows near-linear scaling:
 |     4 |           8.3 |    3.1x |
 |     8 |           4.7 |    5.6x |
 
-** Cyclopentadienyl radical (14 atoms, PET-MAD-xs-v1.5.0)
+** Training-gradient strong scaling fixture
+
+The release-mode =scripts/bench_scalapack_scaling.sh= fixture isolates GP
+training, prediction, and variance timings with =GPR_HYPERPARAMETER_MODE=scg=,
+=GPR_UNCERTAINTY_MODE=map=, one BLAS/OpenMP thread per MPI rank, and
+=GPR_SCALAPACK_SCALING_NOBS=40=. Comparing the matrix-free distributed
+trace contraction against the previous solve/materialized-gradient path gives:
+
+| Ranks | Baseline train step (ms) | Matrix-free trace (ms) | Ratio |
+|-------+--------------------------+------------------------+-------|
+|     4 |                  16.3233 |                10.4007 | 0.637 |
+|     8 |                  14.0175 |                11.7803 | 0.840 |
+|    16 |                  11.3607 |                 8.2851 | 0.729 |
+
+Prediction and variance are outside this trace path; their single-trial
+timings remain dominated by measurement noise and unrelated backend work.
+
+** Cyclopentadienyl radical (14 atoms, PET-MAD-s-v1.5.0)
 
 A real saddle point search on a hydrocarbon radical. The GP training set
 grows from 86 to 500+ data points as the dimer converges. With PET-MAD as
-the potential:
+the potential, on the elja =any_cpu= partition under a clean
+=salloc --ntasks=16 --mem=120G= allocation, single-thread libtorch
+(=at::set_num_threads(1)=, deterministic across CPU thread schedulers):
 
-| Ranks | Wall time (s) | Speedup | Outer iterations | Force evals |
-|-------+---------------+---------+------------------+-------------|
-|     1 |        4829.5 |    1.0x |               17 |          23 |
-|     4 |         558.7 |    8.6x |               13 |          19 |
-|    16 |         263.8 |   18.3x |               13 |          19 |
+| Ranks | SCG (s) | INLA (s) | INLA speedup vs SCG np=1 | INLA iters |
+|-------+---------+----------+--------------------------+------------|
+|     1 |  103.99 |    25.10 |             4.14x        |   15 / 17  |
+|     8 |   26.23 |     9.57 |            10.9x         |   15 / 17  |
+|    16 |   18.73 |     8.81 |            11.8x         |   15 / 17  |
 
-All multi-rank runs use =OMP_NUM_THREADS=2= to control torch thread
-contention. The np=16 run uses rank-0-only force evaluation with
-=MPI_Bcast=, eliminating 15 redundant ML inference calls.
+INLA mode (=--hyperparameter-mode inla=) replaces the SCG inner loop
+with a BFGS-Newton step using a warm-started inverse Hessian. The
+inner loop converges in 1-3 quasi-Newton iterations per outer dimer
+step, with the warm-started Hessian making the iteration count
+rank-count-independent. The dimer trajectory under INLA takes
+exactly 15 relaxation phases (17 image evaluations) at every rank
+count -- determinism is unaffected by the rank-count-dependent
+floating-point reduction order that perturbs SCG's per-iteration
+line search.
 
-The np=4 run converges in 9.3 minutes with the dimer finding a saddle point
-at energy -6.952 eV. The observation count grows to 500+ during the search,
-giving kernel matrices of dimension 500 x 43 = 21,500 -- well into the
-regime where distributed linear algebra matters.
+SCG remains the default for backwards compatibility; INLA is the
+recommended path for speed-sensitive workloads.
 
 * Convergence path
 

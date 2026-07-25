@@ -1,0 +1,1831 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file Session.h
+ * @brief ActiveLearningSession: shared GP + training data across
+ *        GP-NEB and GP-Dimer phases.
+ *
+ * A long-lived owner of:
+ *   - one growing ~gpr::Observation training_obs~ buffer
+ *   - one ~gpr::GaussianProcessRegression~ instance
+ *   - the ~gp_setup~ callback used to initialise the GP from a
+ *     reactant frame
+ *
+ * Designed so the caller (typically a controller like
+ * ~OCINEBController~) owns the session across NEB and Dimer phases.
+ * Each phase reads/writes the same ~training_obs~ and the same ~gp~;
+ * no copies, no parallel buffers, no duplicate oracle evaluations.
+ *
+ * Forward compatibility note: a future hierarchical per-image GP
+ * (~theta_i ~ N(theta_global, tau^2)~) swaps the ~gp~ field for a
+ * ~HierarchicalGP~ container without touching call sites in
+ * ~gpNEB~ or ~AtomicDimer~. The Session is the single swap point.
+ *
+ * @see GPNEB, AtomicDimer
+ */
+
+#ifndef GPR_NEB_SESSION_H_
+#define GPR_NEB_SESSION_H_
+
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "OieOracleConsensus.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "structures/Structures.h"
+
+namespace gpr {
+namespace neb {
+
+namespace detail {
+inline void appendObservationRow(gpr::Observation& obs,
+                                 const Eigen::VectorXd& positions,
+                                 double energy, const Eigen::VectorXd& gradient)
+{
+    const Eigen::Index D = positions.size();
+    const Eigen::Index n0 = obs.R.rows();
+    if (n0 == 0) {
+        obs.R.resize(1, D);
+        obs.E.resize(1, 1);
+        obs.G.resize(1, D);
+    } else {
+        obs.R.conservativeResize(n0 + 1, D);
+        obs.E.conservativeResize(n0 + 1, 1);
+        obs.G.conservativeResize(n0 + 1, D);
+    }
+    const Eigen::Index k = obs.R.rows() - 1;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.R(k, j) = positions(j);
+    obs.E(k, 0) = energy;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.G(k, j) = gradient(j);
+}
+
+/// Remove row ~k~ from every field of ~obs~, preserving row order.
+inline void eraseObservationRow(gpr::Observation& obs, Eigen::Index k)
+{
+    const Eigen::Index n = obs.R.rows();
+    if (k < 0 || k >= n) return;
+    for (Eigen::Index r = k; r + 1 < n; ++r) {
+        obs.R.row(r) = obs.R.row(r + 1);
+        obs.E.row(r) = obs.E.row(r + 1);
+        obs.G.row(r) = obs.G.row(r + 1);
+    }
+    obs.R.conservativeResize(n - 1, obs.R.cols());
+    obs.E.conservativeResize(n - 1, obs.E.cols());
+    obs.G.conservativeResize(n - 1, obs.G.cols());
+}
+
+/// True when two configurations coincide to ~1e-6 in the coordinate
+/// norm -- far below any meaningful geometric step, far above the
+/// floating-point noise of a restart re-evaluating a stored point.
+/// Duplicate (energy, gradient) rows are pure redundancy for a
+/// gradient-enhanced GP and make its covariance rank-deficient, so
+/// the per-image training set drops them.
+inline bool positionsCoincide(const Eigen::VectorXd& a,
+                              const Eigen::VectorXd& b)
+{
+    if (a.size() != b.size()) return false;
+    return (a - b).squaredNorm() <= 1e-12;
+}
+
+/// True when ~obs~ already holds a row whose position coincides with
+/// ~pos~ (see ~positionsCoincide~).
+inline bool hasPosition(const gpr::Observation& obs, const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return true;
+    }
+    return false;
+}
+
+inline int findPositionIndex(const gpr::Observation& obs,
+                             const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return static_cast<int>(r);
+    }
+    return -1;
+}
+}  // namespace detail
+
+/// Shared GP + training data state for an active-learning saddle
+/// search session. Caller-owned, passed by pointer to ~gpNEB~ and
+/// ~AtomicDimer~ entry points.
+///
+/// Two GP tiers live here:
+///
+///   - ~gp~ + ~training_obs~ :: the *global* GP, owning every oracle
+///     call from every phase (NEB explore, NEB CI, Dimer MMF). Used
+///     for hyperparameter optimisation and for prediction when the
+///     local GP at a given image lacks data.
+///
+///   - ~image_models[i]~ :: per-image *local* GP slot. Each image i
+///     owns the subset of oracle calls evaluated while it was the
+///     worst image (NEB picker) or while it was the CI image (OCINEB
+///     burst). Local GPs warm-start from the global theta and carry a
+///     hierarchical prior centered on it. The per-image GP for image i
+///     answers ~predictAtImage~ when the slot has at least
+///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
+///     falls back to the global GP.
+struct ActiveLearningSession {
+    struct IndexedObservation {
+        int image_index = -1;
+        Eigen::VectorXd positions;
+        double energy = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd gradient;
+        bool certificate_row = false;
+    };
+
+    struct SurrogateFingerprint {
+        int owner = -1;
+        std::uint64_t revision = 0;
+
+        [[nodiscard]] static SurrogateFingerprint global(
+            std::uint64_t revision)
+        {
+            return {-1, revision};
+        }
+
+        [[nodiscard]] static SurrogateFingerprint image(
+            int image_idx, std::uint64_t revision)
+        {
+            return {image_idx, revision};
+        }
+
+        [[nodiscard]] bool operator==(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return owner == other.owner && revision == other.revision;
+        }
+
+        [[nodiscard]] bool operator!=(
+            const SurrogateFingerprint& other) const noexcept
+        {
+            return !(*this == other);
+        }
+    };
+
+    [[nodiscard]] static int selectMmfModelOwner(
+        bool dimer_use_global_gp, bool image_model_eligible, int image_idx)
+    {
+        return !dimer_use_global_gp && image_model_eligible && image_idx >= 0
+                   ? image_idx
+                   : -1;
+    }
+
+    /// Growing training data. Appended by every oracle call from
+    /// every phase (NEB explore, NEB CI, Dimer MMF).
+    gpr::Observation training_obs;
+
+    /// Conditioning-only virtual observations (Riihimaki-Vehtari style
+    /// conjugate constraints). Each row sits at an internal-trust clip
+    /// point with targets equal to the prior mean there, so the fitted
+    /// residual is exactly zero: the posterior is pinned toward the
+    /// prior at geometries the trust certifier has declared
+    /// unpredictable. Rows enter covariance conditioning and
+    /// prediction only -- hyperparameter optimisation (SCG) and seed
+    /// derivation see ~training_obs~ alone, so theta is calibrated
+    /// against real oracle data. A row retires as soon as a real
+    /// observation lands within its retire radius.
+    gpr::Observation virtual_obs;
+    /// Per-row coordinate-norm retire radii, aligned with ~virtual_obs~.
+    std::vector<double> virtual_retire_radii;
+    /// Extra heteroscedastic noise sigma^2 on virtual rows (energy in
+    /// eV^2, forces in (eV/A)^2 under the raw-target classic stack).
+    /// Soft pins: large against the learned data noise (~1e-3) so a
+    /// pin biases the posterior toward the prior without forcing an
+    /// interpolation constraint through it; hard pins bend the
+    /// posterior violently between nearby data and the pin (measured:
+    /// max_gp_F 27 -> 175 on 17_claisen when pinned at shared noise).
+    double virtual_obs_noise_sigma2 = 0.04;
+
+    /// CI already active when the current GP-NEB outer began. OCINEB uses
+    /// this so force-only Helped after same-outer CI activation restores
+    /// the pre-burst geometry instead of locking a high false TS.
+    bool ci_active_at_outer_start = false;
+    /// Consecutive outers that began with CI active. Force-only Helped
+    /// restores unless this is >= 1 (CI already active at outer start) and
+    /// the converged mode has negative curvature.
+    int ci_stable_outer_count = 0;
+
+    /// Latest max per-image chain energy variance from the GP-NEB
+    /// outer loop's acquisition probe. NaN until the first probe. The
+    /// OCINEB hook compares it against the likelihood noise floor to
+    /// decide whether the OIE can still supply admissible information.
+    double last_max_chain_energy_variance =
+        std::numeric_limits<double>::quiet_NaN();
+
+    /// Per-image true-PES evidence at a live chain geometry. Certificates own
+    /// their exact energy and gradient independently of the GP training
+    /// transaction, so model rollback cannot erase convergence evidence.
+    std::vector<IndexedObservation> current_chain_certificates;
+
+    /// Global GP instance. Initialised lazily via ~initialise()~ from
+    /// ~gp_setup~. Owns hyperparameter optimisation and the dense
+    /// distributed Cholesky used for chain-wide variance probes.
+    gpr::GaussianProcessRegression gp;
+
+    /// Per-image local model slot. The slot owns both its observations and the
+    /// factor materialization state, so every mutation invalidates through the
+    /// same object that hands out model leases.
+    struct ImageModel {
+        void setGP(std::unique_ptr<gpr::GaussianProcessRegression> next_gp)
+        {
+            gp_ = std::move(next_gp);
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] gpr::GaussianProcessRegression* gp()
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::GaussianProcessRegression* gp() const
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::Observation& observations() const
+        {
+            return observations_;
+        }
+
+        void setInternalCoordinateChart(
+            std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+                chart,
+            double length_scale)
+        {
+            if (!chart || !chart->valid() || !(length_scale > 0.0) ||
+                !std::isfinite(length_scale)) {
+                throw std::invalid_argument(
+                    "image GP requires a valid internal-coordinate chart");
+            }
+            if (hasGeodesicReferencePath()) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
+            if (internal_coordinate_chart_ == chart &&
+                internal_coordinate_length_scale_ == length_scale) {
+                return;
+            }
+            internal_coordinate_chart_ = std::move(chart);
+            internal_coordinate_length_scale_ = length_scale;
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearInternalCoordinateChart()
+        {
+            if (!internal_coordinate_chart_) return;
+            internal_coordinate_chart_.reset();
+            internal_coordinate_length_scale_ =
+                std::numeric_limits<double>::quiet_NaN();
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction().clearManifoldChart();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] const std::shared_ptr<
+            const gpr::geometry::InternalCoordinateChart>&
+        internalCoordinateChart() const noexcept
+        {
+            return internal_coordinate_chart_;
+        }
+
+        [[nodiscard]] double internalCoordinateLengthScale() const noexcept
+        {
+            return internal_coordinate_length_scale_;
+        }
+
+        void setGeodesicReferencePath(gpr::Coord reference_path)
+        {
+            if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+                !reference_path.allFinite()) {
+                throw std::invalid_argument(
+                    "image GP requires a finite geodesic reference path");
+            }
+            if (internal_coordinate_chart_) {
+                throw std::logic_error(
+                    "fixed chart and soft geodesic image priors are mutually "
+                    "exclusive");
+            }
+            if (geodesic_reference_path_.rows() == reference_path.rows() &&
+                geodesic_reference_path_.cols() == reference_path.cols() &&
+                (geodesic_reference_path_.array() ==
+                 reference_path.array())
+                    .all()) {
+                return;
+            }
+            geodesic_reference_path_ = std::move(reference_path);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void clearGeodesicReferencePath()
+        {
+            if (!hasGeodesicReferencePath()) return;
+            geodesic_reference_path_.resize(0, 0);
+            if (gp_) {
+                gp_->getSexpAtCovarianceFunction()
+                    .clearGeodesicHeatKernel();
+            }
+            ++geometry_prior_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] bool hasGeodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_.size() > 0;
+        }
+
+        [[nodiscard]] const gpr::Coord& geodesicReferencePath() const noexcept
+        {
+            return geodesic_reference_path_;
+        }
+
+        /// Monotonic version of the local conditioning data. It advances
+        /// only when the observations available to this image change, so
+        /// callers can distinguish a genuinely refreshed local model from
+        /// unrelated growth of the global training set.
+        [[nodiscard]] std::uint64_t observationRevision() const noexcept
+        {
+            return observation_revision_;
+        }
+
+        /// Monotonic version of every input that defines this image's GP.
+        /// Local observations, inherited global hyperparameters, and the
+        /// live likelihood-noise floor all affect predictions consumed by
+        /// MMF, even when the local row set itself is unchanged.
+        [[nodiscard]] std::uint64_t surrogateRevision() const noexcept
+        {
+            return surrogate_revision_;
+        }
+
+        std::uint64_t synchronizeSurrogateRevision(
+            const Eigen::VectorXd& theta_global,
+            double likelihood_noise_floor_sigma2) const
+        {
+            if (!surrogate_inputs_initialized_ ||
+                !surrogateInputsMatch(
+                    surrogate_theta_, surrogate_noise_floor_sigma2_,
+                    theta_global, likelihood_noise_floor_sigma2)) {
+                ++surrogate_revision_;
+                surrogate_theta_ = theta_global;
+                surrogate_noise_floor_sigma2_ =
+                    likelihood_noise_floor_sigma2;
+                surrogate_inputs_initialized_ = true;
+            }
+            return surrogate_revision_;
+        }
+
+        /// Rows of the global ~training_obs~ currently selected into
+        /// ~observations~ -- the EMD k-nearest neighbourhood of this
+        /// image's position. Ascending-sorted so a caller can compare
+        /// it against a freshly computed selection to decide whether
+        /// the neighbourhood membership turned over.
+        [[nodiscard]] const std::vector<int>& selectedIndices() const
+        {
+            return selected_indices_;
+        }
+
+        /// Global ~training_obs~ rows this image was oracled at
+        /// directly -- its own search / climb trajectory. Append-only;
+        /// unlike ~selected_indices_~ it survives ~replaceNeighborhood~
+        /// so the trajectory-aware neighbourhood union can always
+        /// re-include it.
+        [[nodiscard]] const std::vector<int>& directIndices() const
+        {
+            return direct_indices_;
+        }
+
+        [[nodiscard]] bool hasEnoughRows(int n_min) const
+        {
+            return observations_.E.rows() >= n_min;
+        }
+
+        [[nodiscard]] int directObservationCount() const
+        {
+            return direct_observation_count_;
+        }
+
+        /// Number of distinct direct-image rows retained after position
+        /// deduplication. Repeated oracle calls at the same geometry do not
+        /// make the local GP eligible because they do not add independent
+        /// conditioning information.
+        [[nodiscard]] bool hasEnoughDirectRows(int n_min) const
+        {
+            return direct_observation_count_ >= n_min;
+        }
+
+        void appendObservation(const Eigen::VectorXd& positions, double energy,
+                               const Eigen::VectorXd& gradient,
+                               int global_row_index)
+        {
+            // Drop a row that repeats a configuration already held: a
+            // dimer burst restarting from a stored stop point
+            // re-oracles the same geometry every phase, and a
+            // duplicate row leaves the per-image covariance
+            // rank-deficient -> non-finite Cholesky factor -> NaN
+            // curvature handed back to the dimer.
+            if (detail::hasPosition(observations_, positions)) return;
+            detail::appendObservationRow(observations_, positions, energy,
+                                         gradient);
+            if (global_row_index >= 0) {
+                selected_indices_.push_back(global_row_index);
+                direct_indices_.push_back(global_row_index);
+            }
+            ++direct_observation_count_;
+            recordObservationMutation();
+        }
+
+        /// A global training row was removed: drop references to it and
+        /// shift every index above it down by one, in the same order the
+        /// removals happened. Removing a selected row changes the local
+        /// conditioning data; shifting unrelated global indices does not.
+        void compactAfterRowRemoval(int removed_row)
+        {
+            const bool selected_observation_removed =
+                std::find(selected_indices_.begin(), selected_indices_.end(),
+                          removed_row) != selected_indices_.end();
+            if (selected_observation_removed && observations_.R.rows() > 0 &&
+                selected_indices_.size() ==
+                    static_cast<std::size_t>(observations_.R.rows())) {
+                const Eigen::Index D = observations_.R.cols();
+                Eigen::Index kept = 0;
+                for (int idx: selected_indices_) {
+                    if (idx != removed_row) ++kept;
+                }
+                gpr::Observation next;
+                next.R.resize(kept, D);
+                next.E.resize(kept, observations_.E.cols());
+                next.G.resize(kept, observations_.G.cols());
+                Eigen::Index w = 0;
+                for (Eigen::Index r = 0; r < observations_.R.rows(); ++r) {
+                    if (selected_indices_[static_cast<std::size_t>(r)] ==
+                        removed_row) {
+                        continue;
+                    }
+                    next.R.row(w) = observations_.R.row(r);
+                    next.E.row(w) = observations_.E.row(r);
+                    next.G.row(w) = observations_.G.row(r);
+                    ++w;
+                }
+                observations_ = std::move(next);
+            }
+            auto compact = [removed_row](std::vector<int>& indices) {
+                std::size_t w = 0;
+                for (std::size_t r = 0; r < indices.size(); ++r) {
+                    if (indices[r] == removed_row) continue;
+                    indices[w++] = indices[r] > removed_row ? indices[r] - 1
+                                                            : indices[r];
+                }
+                indices.resize(w);
+            };
+            const std::size_t direct_before = direct_indices_.size();
+            compact(selected_indices_);
+            compact(direct_indices_);
+            if (direct_indices_.size() < direct_before &&
+                direct_observation_count_ > 0) {
+                --direct_observation_count_;
+            }
+            if (selected_observation_removed) {
+                recordObservationMutation();
+            }
+        }
+
+        void replaceNeighborhood(gpr::Observation observations,
+                                 std::vector<int> selected_indices)
+        {
+            observations_ = std::move(observations);
+            selected_indices_ = std::move(selected_indices);
+            recordObservationMutation();
+        }
+
+        [[nodiscard]] bool materializedFor(
+            const Eigen::VectorXd& theta_global,
+            double likelihood_noise_floor_sigma2) const
+        {
+            if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_geometry_prior_revision_ !=
+                geometry_prior_revision_) {
+                return false;
+            }
+            return surrogateInputsMatch(
+                materialized_theta_, materialized_noise_floor_sigma2_,
+                theta_global, likelihood_noise_floor_sigma2);
+        }
+
+        void recordMaterialized(const Eigen::VectorXd& theta_global,
+                                double likelihood_noise_floor_sigma2)
+        {
+            const double effective_noise_sigma2 =
+                gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
+            (void)synchronizeSurrogateRevision(
+                theta_global, effective_noise_sigma2);
+            materialized_revision_ = observation_revision_;
+            materialized_geometry_prior_revision_ =
+                geometry_prior_revision_;
+            materialized_theta_ = theta_global;
+            materialized_noise_floor_sigma2_ =
+                likelihood_noise_floor_sigma2;
+        }
+
+    private:
+        [[nodiscard]] static bool surrogateInputsMatch(
+            const Eigen::VectorXd& lhs_theta, double lhs_noise_floor_sigma2,
+            const Eigen::VectorXd& rhs_theta, double rhs_noise_floor_sigma2)
+        {
+            if (lhs_theta.size() != rhs_theta.size()) return false;
+            if (lhs_theta.size() > 0 && !lhs_theta.isApprox(rhs_theta)) {
+                return false;
+            }
+            const bool lhs_floor_enabled =
+                std::isfinite(lhs_noise_floor_sigma2) &&
+                lhs_noise_floor_sigma2 > 0.0;
+            const bool rhs_floor_enabled =
+                std::isfinite(rhs_noise_floor_sigma2) &&
+                rhs_noise_floor_sigma2 > 0.0;
+            if (lhs_floor_enabled != rhs_floor_enabled) return false;
+            return !lhs_floor_enabled ||
+                   lhs_noise_floor_sigma2 == rhs_noise_floor_sigma2;
+        }
+
+        void recordObservationMutation()
+        {
+            ++observation_revision_;
+            ++surrogate_revision_;
+            invalidateMaterialization();
+        }
+
+        void invalidateMaterialization()
+        {
+            materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
+            materialized_geometry_prior_revision_ =
+                std::numeric_limits<std::uint64_t>::max();
+            materialized_theta_.resize(0);
+            materialized_noise_floor_sigma2_ =
+                std::numeric_limits<double>::quiet_NaN();
+        }
+
+        gpr::Observation observations_;
+        std::unique_ptr<gpr::GaussianProcessRegression> gp_;
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+            internal_coordinate_chart_;
+        double internal_coordinate_length_scale_ =
+            std::numeric_limits<double>::quiet_NaN();
+        gpr::Coord geodesic_reference_path_;
+        std::vector<int> selected_indices_;
+        std::vector<int> direct_indices_;
+        int direct_observation_count_ = 0;
+        std::uint64_t observation_revision_ = 0;
+        mutable std::uint64_t surrogate_revision_ = 0;
+        std::uint64_t geometry_prior_revision_ = 0;
+        mutable bool surrogate_inputs_initialized_ = false;
+        mutable Eigen::VectorXd surrogate_theta_;
+        mutable double surrogate_noise_floor_sigma2_ =
+            std::numeric_limits<double>::quiet_NaN();
+        std::uint64_t materialized_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        std::uint64_t materialized_geometry_prior_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        Eigen::VectorXd materialized_theta_;
+        double materialized_noise_floor_sigma2_ =
+            std::numeric_limits<double>::quiet_NaN();
+    };
+
+    /// Per-image local GPs. One slot per path image; endpoints are
+    /// present for index alignment but are only used when explicitly
+    /// sampled.
+    std::vector<ImageModel> image_models;
+
+    [[nodiscard]] std::uint64_t imageModelSurrogateRevision(
+        int image_idx) const
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_models.size())) {
+            return 0;
+        }
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            image_models[image_idx].gp(), likelihoodNoiseFloorSigma2());
+        return image_models[image_idx].synchronizeSurrogateRevision(
+            gp.packInlaHyperparameters(), effective_noise_sigma2);
+    }
+
+    [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
+    {
+        const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        const double effective_noise_sigma2 = effectiveModelNoiseVariance(
+            &gp, likelihoodNoiseFloorSigma2());
+        if (!global_surrogate_inputs_initialized_ ||
+            global_surrogate_training_revision_ != training_revision_ ||
+            !surrogateInputsMatch(
+                global_surrogate_theta_, global_surrogate_noise_sigma2_,
+                theta, effective_noise_sigma2)) {
+            ++global_surrogate_revision_;
+            global_surrogate_training_revision_ = training_revision_;
+            global_surrogate_theta_ = theta;
+            global_surrogate_noise_sigma2_ = effective_noise_sigma2;
+            global_surrogate_inputs_initialized_ = true;
+        }
+        return global_surrogate_revision_;
+    }
+
+    [[nodiscard]] SurrogateFingerprint surrogateFingerprint(int owner) const
+    {
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            return SurrogateFingerprint::image(
+                owner, imageModelSurrogateRevision(owner));
+        }
+        return SurrogateFingerprint::global(globalModelSurrogateRevision());
+    }
+
+    [[nodiscard]] int mmfModelOwner(int image_idx,
+                                    bool dimer_use_global_gp) const
+    {
+        const bool image_model_eligible =
+            imageModelEligibleForPrediction(image_idx);
+        if (image_model_eligible &&
+            image_models[image_idx].internalCoordinateChart()) {
+            return image_idx;
+        }
+        return selectMmfModelOwner(
+            dimer_use_global_gp, image_model_eligible, image_idx);
+    }
+
+    [[nodiscard]] SurrogateFingerprint mmfSurrogateFingerprint(
+        int image_idx, bool dimer_use_global_gp) const
+    {
+        return surrogateFingerprint(
+            mmfModelOwner(image_idx, dimer_use_global_gp));
+    }
+
+    /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
+    /// global ~gp~ until image i's geometric neighbourhood has this
+    /// many distinct oracle observations. Once reached, the local GP
+    /// takes over for image-resolved predictions.
+    int min_per_image_n_train = 3;
+
+    /// Neighbourhood size for the per-image local GP: image i's local
+    /// training set is the ~per_image_knn~ observations of the global
+    /// ~training_obs~ nearest (EMD) to image i's current position,
+    /// recomputed every outer iteration. Keying the local set on
+    /// geometry rather than on the picker index keeps the per-image
+    /// surrogate tracking the moving chain: an image picks up its
+    /// chain neighbours' oracle calls, and a converged image is no
+    /// longer conditioned on the scattered positions it has left.
+    int per_image_knn = 10;
+
+    /// Variance of the hierarchical-Bayes prior on the per-image
+    /// log-kernel-parameters: ~log(theta_i) ~ N(log(theta_global),
+    /// per_image_prior_s2_log * I)~. Default 0.1 corresponds to
+    /// roughly ~30% drift around the global MAP per parameter (in
+    /// linear lengthscale / magnSigma2). Without this prior, per-image
+    /// SCG on 3-10 rows is unregularised and drifts to noisy local
+    /// optima; the resulting inflated per-image variance stalls the
+    /// NEB acquisition picker in Phase 1. Tighter values pull
+    /// per-image theta_i closer to the global anchor.
+    double per_image_prior_s2_log = 0.1;
+
+    /// Atoms configuration cached from ~gp_setup~. Required by
+    /// ~setHyperparameters~ and the EMD distance metric.
+    gpr::AtomsConfiguration atoms_config;
+
+    /// Input parameters cached from ~gp_setup~. Per-image local GPs
+    /// are clones of the global setup and do not re-enter the caller's
+    /// setup callback.
+    gpr::InputParameters input_parameters;
+
+    /// Callback that builds the (parameters, atoms_config) pair the
+    /// GP needs to ~initialize()~. Same shape as
+    /// ~GPNEBConfig::gp_setup~. Populated by the caller (typically
+    /// from a loaded ~.con~ frame).
+    std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
+        gp_setup;
+
+    /// Connecting-path energy ceiling shared with the OCINEB burst: the
+    /// maximum true-PES energy of the seeded initial band. A dimer
+    /// handback above it is off-channel by the witness argument (the
+    /// seeded band already connects the endpoints below that energy).
+    /// Infinity when no fully evaluated band exists.
+    double path_energy_ceiling = std::numeric_limits<double>::infinity();
+
+    /// True once ~initialise()~ has populated ~gp~ + ~atoms_config~
+    /// from ~gp_setup~. Idempotent across calls.
+    bool initialised = false;
+
+    /// Set a live RMS floor for the Gaussian likelihood noise. The
+    /// session squares valid positive values into sigma^2 during
+    /// ~refitGP~; null, non-finite, and non-positive values disable
+    /// the floor.
+    void setLikelihoodNoiseFloorRms(const double* noise_rms) noexcept
+    {
+        likelihood_noise_floor_rms_ = noise_rms;
+    }
+
+    /// Reduce the rank-owned noise floor into the shared value the
+    /// materialise paths read. This call is collective: every rank must
+    /// reach it, so it belongs at a point in the outer loop that no
+    /// rank-local branch can skip -- after an oracle batch, never inside a
+    /// per-image or owned-image block.
+    void refreshLikelihoodNoiseFloor()
+    {
+        likelihood_noise_floor_sigma2_ = detail::allreduceFinitePositiveMaximum(
+            localLikelihoodNoiseFloorSigma2());
+    }
+
+    /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
+    /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
+    /// holds no training data yet.
+    void initialise()
+    {
+        if (initialised) return;
+        if (!gp_setup) return;
+        gp_setup(input_parameters, atoms_config);
+        gp.initialize(input_parameters, atoms_config);
+        initialised = true;
+    }
+
+    /// Allocate per-image local GPs sized to the NEB chain. Each
+    /// local GP gets the same kernel setup as the global ~gp~ (same
+    /// ~gp_setup~ -> identical kernel functions / atoms config) but
+    /// starts with an empty training set. Idempotent: redundant calls
+    /// with the same ~n_images~ are no-ops; resizing to a different
+    /// chain length blows away the previous per-image state.
+    void initializePerImage(int n_images)
+    {
+        if (!initialised) initialise();
+        if (!gp_setup) return;
+        if (static_cast<int>(image_models.size()) == n_images) {
+            return;
+        }
+        image_models.clear();
+        image_models.reserve(n_images);
+        // Per-image kernel sizing seed. setHyperparameters handles an empty
+        // observation by installing the covalent-radius lengthscale prior, so
+        // setParameters(global_theta) has correctly-sized kernel storage.
+        gpr::Observation seed_obs;
+        for (int i = 0; i < n_images; ++i) {
+            auto g = std::make_unique<gpr::GaussianProcessRegression>();
+            g->initialize(input_parameters, atoms_config);
+            g->setHyperparameters(seed_obs, atoms_config, true, true, true);
+            ImageModel model;
+            model.setGP(std::move(g));
+            image_models.push_back(std::move(model));
+        }
+        markActiveModel(-1);
+    }
+
+    /// Append one observation row to ~training_obs~. Mirrors the
+    /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
+    /// so the controller can use it directly without leaking that
+    /// helper. Every distinct oracle acquisition is a joint energy-and-force
+    /// observation and is retained in full.
+    void appendObservation(const Eigen::VectorXd& positions, double energy,
+                           const Eigen::VectorXd& gradient)
+    {
+        if (detail::hasPosition(training_obs, positions)) return;
+        detail::appendObservationRow(training_obs, positions, energy, gradient);
+        retireVirtualObservationsNear(positions);
+        recordTrainingMutation();
+    }
+
+    /// Pin the posterior toward the prior at ~positions~ with a
+    /// conditioning-only virtual observation (targets = prior mean and
+    /// prior gradient there, residual zero under the model's own
+    /// prior-mean subtraction). Skipped when a real or virtual row
+    /// already sits within ~retire_radius~ (coordinate norm): a real
+    /// row means the model has genuine information there; a virtual
+    /// one means the pin already exists. Bounded at
+    /// ~kMaxVirtualObservations~ rows, oldest replaced first. Returns
+    /// true when a row was inserted; the caller re-conditions via
+    /// ~refreshCovarianceCache~.
+    bool addVirtualObservation(const Eigen::VectorXd& positions,
+                               double retire_radius)
+    {
+        if (!(retire_radius > 0.0) || !std::isfinite(retire_radius))
+            return false;
+        for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+            if ((training_obs.R.row(r).transpose() - positions).norm() <
+                retire_radius)
+                return false;
+        }
+        for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            if ((virtual_obs.R.row(r).transpose() - positions).norm() <
+                retire_radius)
+                return false;
+        }
+        if (virtual_obs.R.rows() >=
+            static_cast<Eigen::Index>(kMaxVirtualObservations)) {
+            detail::eraseObservationRow(virtual_obs, 0);
+            virtual_retire_radii.erase(virtual_retire_radii.begin());
+        }
+        double prior_energy = 0.0;
+        Eigen::VectorXd prior_gradient;
+        gp.evaluatePriorMeanTargets(positions, prior_energy, prior_gradient);
+        detail::appendObservationRow(virtual_obs, positions, prior_energy,
+                                     prior_gradient);
+        virtual_retire_radii.push_back(retire_radius);
+        syncVirtualNoiseTag();
+        return true;
+    }
+
+    /// Drop every virtual row whose retire radius covers ~positions~.
+    /// Called on each real append: a genuine measurement supersedes
+    /// the prior pin in its neighbourhood.
+    void retireVirtualObservationsNear(const Eigen::VectorXd& positions)
+    {
+        bool changed = false;
+        for (Eigen::Index r = virtual_obs.R.rows() - 1; r >= 0; --r) {
+            const double d =
+                (virtual_obs.R.row(r).transpose() - positions).norm();
+            if (d < virtual_retire_radii[static_cast<std::size_t>(r)]) {
+                detail::eraseObservationRow(virtual_obs, r);
+                virtual_retire_radii.erase(virtual_retire_radii.begin() +
+                                           static_cast<std::ptrdiff_t>(r));
+                changed = true;
+            }
+        }
+        if (changed) syncVirtualNoiseTag();
+    }
+
+    /// Push the current virtual-geometry set and its noise into the
+    /// likelihood so every subsequent covariance assembly tags the
+    /// matching rows. Real-only assemblies contain no matching
+    /// geometry and stay bit-identical.
+    void syncVirtualNoiseTag()
+    {
+        gp.getLikGaussian().setVirtualGeometryNoise(virtual_obs.R,
+                                                    virtual_obs_noise_sigma2);
+    }
+
+    /// ~training_obs~ with the virtual rows appended, for covariance
+    /// conditioning and prediction. Hyperparameter fitting keeps using
+    /// ~training_obs~ directly.
+    [[nodiscard]] gpr::Observation composedTrainingObs() const
+    {
+        gpr::Observation composed = training_obs;
+        for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            detail::appendObservationRow(
+                composed, virtual_obs.R.row(r).transpose(),
+                virtual_obs.E(r, 0), virtual_obs.G.row(r).transpose());
+        }
+        return composed;
+    }
+
+    /// Dual-update overload: append to the global ~training_obs~ AND
+    /// to image ~image_idx~'s local training set. The per-image set
+    /// drives ~predictAtImage(image_idx, ...)~ once its direct row
+    /// count crosses the ~min_per_image_n_train~ threshold; below
+    /// threshold those calls fall through to the global ~gp~.
+    /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
+    /// just degenerates to a global-only append, matching the
+    /// single-argument overload.
+    void appendObservation(int image_idx, const Eigen::VectorXd& positions,
+                           double energy, const Eigen::VectorXd& gradient)
+    {
+        int global_row_index =
+            detail::findPositionIndex(training_obs, positions);
+        if (global_row_index < 0) {
+            global_row_index = static_cast<int>(training_obs.R.rows());
+            detail::appendObservationRow(training_obs, positions, energy,
+                                         gradient);
+            retireVirtualObservationsNear(positions);
+            recordTrainingMutation();
+        }
+        if (image_idx >= 0 &&
+            image_idx < static_cast<int>(image_models.size())) {
+            image_models[image_idx].appendObservation(
+                positions, energy, gradient, global_row_index);
+        }
+    }
+
+    /// Append a force-quality observation at the live chain geometry and bind
+    /// its certificate to that image and position. The row is durable because
+    /// path certificates must survive restart and covariance refresh.
+    void appendCurrentChainObservation(int image_idx,
+                                       const Eigen::VectorXd& positions,
+                                       double energy,
+                                       const Eigen::VectorXd& gradient)
+    {
+        appendObservation(image_idx, positions, energy, gradient);
+        if (detail::hasPosition(training_obs, positions)) {
+            recordCurrentChainCertificate(image_idx, positions, energy,
+                                          gradient);
+        }
+    }
+
+    void recordCurrentChainCertificate(int image_idx,
+                                       const Eigen::VectorXd& positions)
+    {
+        if (image_idx < 0) return;
+        const auto slot = static_cast<std::size_t>(image_idx);
+        if (current_chain_certificates.size() <= slot) {
+            current_chain_certificates.resize(slot + 1);
+        }
+        auto& certificate = current_chain_certificates[slot];
+        if (certificate.image_index == image_idx &&
+            detail::positionsCoincide(certificate.positions, positions)) {
+            return;
+        }
+        certificate = IndexedObservation{};
+        certificate.image_index = image_idx;
+        certificate.positions = positions;
+        certificate.certificate_row = true;
+    }
+
+    void recordCurrentChainCertificate(int image_idx,
+                                       const Eigen::VectorXd& positions,
+                                       double energy,
+                                       const Eigen::VectorXd& gradient)
+    {
+        recordCurrentChainCertificate(image_idx, positions);
+        if (image_idx < 0 || !std::isfinite(energy) ||
+            gradient.size() != positions.size() || !gradient.allFinite()) {
+            return;
+        }
+        auto& certificate = current_chain_certificates[static_cast<std::size_t>(
+            image_idx)];
+        certificate.energy = energy;
+        certificate.gradient = gradient;
+    }
+
+    [[nodiscard]] bool currentChainCertificateMatchesGeometry(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (image_idx < 0) return false;
+        const auto slot = static_cast<std::size_t>(image_idx);
+        if (slot >= current_chain_certificates.size()) return false;
+        const auto& certificate = current_chain_certificates[slot];
+        return certificate.image_index == image_idx &&
+               detail::positionsCoincide(certificate.positions, positions);
+    }
+
+    [[nodiscard]] std::optional<IndexedObservation> currentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        if (!currentChainCertificateMatchesGeometry(image_idx, positions)) {
+            return std::nullopt;
+        }
+        const auto& certificate = current_chain_certificates[
+            static_cast<std::size_t>(image_idx)];
+        if (std::isfinite(certificate.energy) &&
+            certificate.gradient.size() == positions.size() &&
+            certificate.gradient.allFinite()) {
+            return certificate;
+        }
+        const int row = detail::findPositionIndex(training_obs, positions);
+        if (row < 0 || row >= training_obs.E.rows() ||
+            row >= training_obs.G.rows() || training_obs.E.cols() <= 0 ||
+            training_obs.G.cols() != positions.size() ||
+            !std::isfinite(training_obs.E(row, 0)) ||
+            !training_obs.G.row(row).allFinite()) {
+            return std::nullopt;
+        }
+        return IndexedObservation{image_idx, positions,
+                                  training_obs.E(row, 0),
+                                  training_obs.G.row(row).transpose(), true};
+    }
+
+    [[nodiscard]] bool hasCurrentChainCertificate(
+        int image_idx, const Eigen::VectorXd& positions) const
+    {
+        return currentChainObservation(image_idx, positions).has_value();
+    }
+
+    /// Rebuild image ~i~'s local training set as the trajectory-aware
+    /// union of two index sets over the global ~training_obs~:
+    ///
+    ///   - ~emd_indices~ :: the EMD k-nearest observations to image
+    ///     ~i~'s current position. Tracks the moving chain so an image
+    ///     picks up its neighbours' oracle calls.
+    ///   - ~model.directIndices()~ :: every row image ~i~ was oracled
+    ///     at directly -- its own search / climb trajectory.
+    ///
+    /// The EMD set alone is a recent spatial cluster: for a climbing
+    /// image it is the last few uphill steps, and a GP fit on that
+    /// extrapolates the ascent without bound. Unioning the image's own
+    /// oracle history keeps the trajectory that bounds the climb.
+    /// Recomputed every outer iteration; a no-op when the union
+    /// already matches the slot's selection, otherwise the row set
+    /// changed and the cached per-image factor is invalidated so the
+    /// next predict refits.
+    void setImageNeighborhood(int i, const std::vector<int>& emd_indices)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+
+        const int n_train = static_cast<int>(training_obs.R.rows());
+        std::vector<int> indices;
+        indices.reserve(emd_indices.size() + model.directIndices().size());
+        for (int src: emd_indices) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        for (int src: model.directIndices()) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        std::sort(indices.begin(), indices.end());
+        indices.erase(std::unique(indices.begin(), indices.end()),
+                      indices.end());
+
+        // Position-dedup: distinct global rows can still sit at the
+        // same configuration (a dimer burst re-oracling a stored stop
+        // point). Keep one row per distinct geometry so the per-image
+        // covariance stays full rank.
+        const Eigen::Index D = training_obs.R.cols();
+        std::vector<int> kept;
+        kept.reserve(indices.size());
+        for (int src: indices) {
+            const Eigen::VectorXd pos = training_obs.R.row(src).transpose();
+            bool dup = false;
+            for (int k: kept) {
+                const Eigen::VectorXd kpos = training_obs.R.row(k).transpose();
+                if (detail::positionsCoincide(pos, kpos)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) kept.push_back(src);
+        }
+
+        if (model.selectedIndices() == kept) return;
+
+        const Eigen::Index n_sel = static_cast<Eigen::Index>(kept.size());
+        gpr::Observation neigh;
+        if (n_sel > 0 && D > 0) {
+            neigh.R.resize(n_sel, D);
+            neigh.E.resize(n_sel, 1);
+            neigh.G.resize(n_sel, D);
+            for (Eigen::Index r = 0; r < n_sel; ++r) {
+                const int src = kept[static_cast<size_t>(r)];
+                neigh.R.row(r) = training_obs.R.row(src);
+                neigh.E(r, 0) = training_obs.E(src, 0);
+                neigh.G.row(r) = training_obs.G.row(src);
+            }
+        }
+        model.replaceNeighborhood(std::move(neigh), std::move(kept));
+    }
+
+    /// Anchor image ~i~'s local GP to a nonredundant molecular tangent chart.
+    /// The intrinsic scalar length is inherited by matching the fitted global
+    /// GP's tangent force variance. An unavailable global metric clears a
+    /// stale chart and leaves prediction on the ordinary global fallback.
+    bool setImageInternalCoordinateChart(
+        int i,
+        std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) || !chart) {
+            return false;
+        }
+        const std::optional<double> length_scale =
+            gp.inferInternalCoordinateLengthScale(*chart);
+        if (!length_scale) {
+            image_models[i].clearInternalCoordinateChart();
+            return false;
+        }
+        image_models[i].setInternalCoordinateChart(std::move(chart),
+                                                   *length_scale);
+        return true;
+    }
+
+    /// Supply the GLOBAL GP with a band reference path for the soft
+    /// geodesic heat prior, without touching per-image local models.
+    /// The additive amplitude is evidence-fitted at each ~refitGP~ (a
+    /// zero optimum preserves the atomistic model exactly, so the
+    /// overlay can only help or be inert; see
+    /// docs/orgmode/theory/soft_geodesic_heat_kernel.org and
+    /// scripts/derive_soft_geodesic_energy_force_gp.py).
+    bool setBandGeodesicReferencePath(const gpr::Coord& reference_path)
+    {
+        if (reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+            !reference_path.allFinite()) {
+            return false;
+        }
+        if (atoms_config.positions.cols() > 0 &&
+            reference_path.cols() != atoms_config.positions.cols()) {
+            return false;
+        }
+        setGlobalGeodesicReferencePath(reference_path);
+        return true;
+    }
+
+    /// Supply image ~i~'s local GP with the live whole-band geometry used to
+    /// construct its soft geodesic heat covariance. The path amplitude is
+    /// fitted from this image's joint energy-gradient observations at refit.
+    bool setImageGeodesicReferencePath(int i,
+                                       const gpr::Coord& reference_path)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size()) ||
+            reference_path.rows() <= 0 || reference_path.cols() <= 0 ||
+            !reference_path.allFinite()) {
+            return false;
+        }
+        if (atoms_config.positions.cols() > 0 &&
+            reference_path.cols() != atoms_config.positions.cols()) {
+            return false;
+        }
+        setGlobalGeodesicReferencePath(reference_path);
+        image_models[i].setGeodesicReferencePath(reference_path);
+        return true;
+    }
+
+    /// Refit image ~i~'s local GP on its current training data, with
+    /// theta inherited from the global ~gp~ (no per-image SCG: the
+    /// local data is too sparse to give a meaningful hyperparameter
+    /// fit, and the shared theta makes the local + global predictions
+    /// consistent at the per-image data boundary). Returns false when no
+    /// valid local posterior can be materialized.
+    bool refitImageGP(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
+        ImageModel& model = image_models[i];
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return false;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return false;
+        // No per-image SCG. The local set is a geometric
+        // neighbourhood of an image that may have been oracled many
+        // times at nearly the same geometry, so it carries
+        // near-duplicate rows. A per-image hyperparameter search on
+        // that ill-conditioned covariance drives theta_i to extremes
+        // and the per-image variance blows up -- the chain barrier
+        // then runs away. The local GP instead inherits the global
+        // MAP theta and only conditions on its local rows: the
+        // localisation lives in the data subset, and the shared theta
+        // keeps the local and global predictions consistent at the
+        // neighbourhood boundary.
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        parkActiveModelBeforeSwitch(i);
+        local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
+        local_gp->synchronizeOutputTransformFrom(gp);
+        if (theta_global.size() > 0) local_gp->setParameters(theta_global);
+        if (model.internalCoordinateChart()) {
+            local_gp->setInternalCoordinateChart(
+                model.internalCoordinateChart(),
+                model.internalCoordinateLengthScale());
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
+        } else if (model.hasGeodesicReferencePath()) {
+            (void)local_gp->applyLikelihoodNoiseVarianceFloor(
+                noise_floor_sigma2, local_obs);
+            (void)local_gp->fitGeodesicHeatPrior(
+                model.geodesicReferencePath(), local_obs);
+        } else {
+            materializeWithNoiseFloor(*local_gp, local_obs,
+                                      noise_floor_sigma2);
+        }
+        local_gp->claimActiveTrainingCholeskyFactor();
+        if (!local_gp->activateMaterializedPosterior()) return false;
+        model.recordMaterialized(theta_global, noise_floor_sigma2);
+        markActiveModel(i);
+        return true;
+    }
+
+    /// Ensure the global ~gp~ owns the singleton. Cheap when already active
+    /// with a usable posterior; refactorises the global K when the recorded
+    /// owner has lost the process-wide factor or when switching from a
+    /// per-image owner. Call before any ~gp.calculate*~ or any ~gp~ predict
+    /// that needs the cached factor.
+    void ensureSingletonForGlobal()
+    {
+        if (training_obs.R.rows() == 0) return;
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        if (activeModelIs(-1)) {
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
+            if (!gp.activateMaterializedPosterior()) {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          noise_floor_sigma2);
+            }
+            markActiveModel(-1);
+            return;
+        }
+        parkActiveModelBeforeSwitch(-1);
+        if (!gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                  training_obs) &&
+            gp.activateMaterializedPosterior()) {
+            markActiveModel(-1);
+            return;
+        }
+        materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
+        markActiveModel(-1);
+    }
+
+    /// Ensure image ~i~'s local GP owns the singleton, refitting on
+    /// demand. Cheap when already active; otherwise re-syncs theta
+    /// from the global and refactorises the per-image K. Call before
+    /// any ~image_models[i].gp()->calculate*~ predict.
+    [[nodiscard]] bool ensureSingletonForImage(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
+        ImageModel& model = image_models[i];
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return false;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return false;
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        if (model.materializedFor(theta_global, noise_floor_sigma2)) {
+            if (activeModelIs(i)) {
+                if (!local_gp->activateMaterializedPosterior()) {
+                    local_gp->updateModelWithFullData(local_obs);
+                    local_gp->claimActiveTrainingCholeskyFactor();
+                    if (!local_gp->activateMaterializedPosterior()) {
+                        return false;
+                    }
+                    markActiveModel(i);
+                }
+                return true;
+            }
+            parkActiveModelBeforeSwitch(i);
+            if (local_gp->activateMaterializedPosterior()) {
+                markActiveModel(i);
+                return true;
+            }
+            local_gp->updateModelWithFullData(local_obs);
+            local_gp->claimActiveTrainingCholeskyFactor();
+            if (!local_gp->activateMaterializedPosterior()) return false;
+            markActiveModel(i);
+            return true;
+        }
+        return refitImageGP(i);
+    }
+
+    void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
+    {
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            ImageModel& model = image_models[owner];
+            if (model.gp() && model.observations().R.rows() > 0) {
+                (void)model.gp()->applyLikelihoodNoiseVarianceFloor(
+                    noise_floor_sigma2, model.observations());
+            }
+            model.recordMaterialized(theta, noise_floor_sigma2);
+        } else if (owner < 0 && training_obs.R.rows() > 0) {
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
+        }
+        markActiveModel(owner);
+    }
+
+    /// Scoped handle to a materialized model. Construction ensures
+    /// that the referenced GP owns the active factor for the requested
+    /// observation set.
+    class ModelLease {
+    public:
+        ModelLease(ActiveLearningSession& session, int owner)
+            : session_(&session), owner_(owner)
+        {
+            if (owner_ < 0) {
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
+            if (!session_->ensureSingletonForImage(owner_)) {
+                owner_ = -1;
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
+            ImageModel& model = session_->image_models[owner_];
+            gp_ = model.gp();
+            observations_ = &model.observations();
+        }
+
+        ModelLease(const ModelLease&) = delete;
+        ModelLease& operator=(const ModelLease&) = delete;
+        ModelLease(ModelLease&&) = default;
+        ModelLease& operator=(ModelLease&&) = default;
+
+        [[nodiscard]] gpr::GaussianProcessRegression& gp() const
+        {
+            return *gp_;
+        }
+
+        [[nodiscard]] const gpr::Observation& observations() const
+        {
+            return *observations_;
+        }
+
+        [[nodiscard]] int owner() const
+        {
+            return owner_;
+        }
+
+        class ScopedParameterRestore {
+        public:
+            explicit ScopedParameterRestore(ModelLease& lease)
+                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters())
+            {
+            }
+
+            ScopedParameterRestore(const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore& operator=(const ScopedParameterRestore&) =
+                delete;
+            ScopedParameterRestore(ScopedParameterRestore&&) = delete;
+            ScopedParameterRestore& operator=(ScopedParameterRestore&&) =
+                delete;
+
+            ~ScopedParameterRestore() noexcept
+            {
+                try {
+                    restore();
+                } catch (...) {
+                    std::terminate();
+                }
+            }
+
+            void restore()
+            {
+                if (!lease_) return;
+                if (lease_->observations().R.rows() > 0) {
+                    if (theta_.size() > 0) lease_->gp().setParameters(theta_);
+                    lease_->gp().updateModelWithFullData(
+                        lease_->observations());
+                    lease_->session_->markModelMaterialized(lease_->owner_,
+                                                            theta_);
+                }
+                lease_ = nullptr;
+            }
+
+        private:
+            ModelLease* lease_;
+            Eigen::VectorXd theta_;
+        };
+
+        [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
+        {
+            return ScopedParameterRestore(*this);
+        }
+
+    private:
+        ActiveLearningSession* session_;
+        int owner_;
+        gpr::GaussianProcessRegression* gp_ = nullptr;
+        const gpr::Observation* observations_ = nullptr;
+    };
+
+    [[nodiscard]] ModelLease acquireGlobalModel()
+    {
+        return ModelLease(*this, -1);
+    }
+
+    [[nodiscard]] ModelLease acquireImageModel(int i)
+    {
+        return ModelLease(*this, i);
+    }
+
+    [[nodiscard]] bool imageModelEligibleForPrediction(int i) const
+    {
+        return i >= 0 && i < static_cast<int>(image_models.size()) &&
+               image_models[i].gp() &&
+               image_models[i].hasEnoughRows(min_per_image_n_train);
+    }
+
+    /// Per-image predict with global fallback. Returns the predicted
+    /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
+    /// least ~min_per_image_n_train~ neighbourhood rows the call goes
+    /// through the local GP; otherwise it routes through the global
+    /// ~gp~.
+    void predictAtImage(int i, gpr::Observation& probe)
+    {
+        if (imageModelEligibleForPrediction(i)) {
+            auto model = acquireImageModel(i);
+            model.gp().calculatePotentialDispatched(probe);
+        } else {
+            auto model = acquireGlobalModel();
+            model.gp().calculatePotentialDispatched(probe);
+        }
+    }
+
+    /// Per-image joint energy-and-gradient variance with global fallback.
+    /// The returned Observation carries every channel used by acquisition.
+    void observationVarianceAtImage(int i, gpr::Observation& probe)
+    {
+        if (imageModelEligibleForPrediction(i)) {
+            auto model = acquireImageModel(i);
+            model.gp().calculateVarianceDispatched(probe);
+        } else {
+            auto model = acquireGlobalModel();
+            model.gp().calculateVarianceDispatched(probe);
+        }
+    }
+
+    /// A row was removed from ~training_obs~ (rollback of speculative
+    /// rows): compact every per-image model's index views in step.
+    void compactAfterRowRemoval(int removed_row)
+    {
+        for (auto& model: image_models) {
+            model.compactAfterRowRemoval(removed_row);
+        }
+    }
+
+    /// Remove speculative suffix rows from the global training buffer
+    /// and compact every per-image view that references those rows.
+    bool rollbackTrainingObservations(Eigen::Index row_count)
+    {
+        if (row_count < 0) return false;
+        const Eigen::Index current = training_obs.R.rows();
+        if (row_count >= current) return false;
+        for (Eigen::Index r = current; r > row_count; --r) {
+            compactAfterRowRemoval(static_cast<int>(r - 1));
+        }
+        training_obs.R.conservativeResize(row_count, training_obs.R.cols());
+        training_obs.E.conservativeResize(row_count, training_obs.E.cols());
+        training_obs.G.conservativeResize(row_count, training_obs.G.cols());
+        gp_model_ready_ = false;
+        recordTrainingMutation();
+        markActiveModel(-1);
+        return true;
+    }
+
+    void appendIndexedObservations(
+        const std::vector<IndexedObservation>& observations)
+    {
+        for (const auto& observation: observations) {
+            appendObservation(
+                observation.image_index, observation.positions,
+                observation.energy, observation.gradient);
+        }
+        if (!observations.empty()) refreshCovarianceCache();
+    }
+
+    bool rollbackTrainingObservationsRetaining(
+        Eigen::Index row_count,
+        const std::vector<IndexedObservation>& retained_observations)
+    {
+        const bool rolled_back = rollbackTrainingObservations(row_count);
+        if (!retained_observations.empty()) {
+            appendIndexedObservations(retained_observations);
+        } else if (rolled_back) {
+            refreshCovarianceCache();
+        }
+        return rolled_back;
+    }
+
+    /// Adaptive pruning: drop training observations whose removal moves
+    /// the posterior energy at every band point by less than the
+    /// likelihood noise. The influence is the exact block downdate
+    /// (see ~GaussianProcessRegression::observationBandInfluence~ and
+    /// scripts/derive_adaptive_pruning_influence.py), so the threshold
+    /// is a unit comparison against noise rather than a tuned constant:
+    /// a row that cannot move any band prediction by one sigma carries
+    /// no information the band posterior uses, while it still costs
+    /// O(n^3) in every later refit.
+    ///
+    /// Per-image models hold global row indices, so every removal is
+    /// mirrored through ~ImageModel::compactAfterRowRemoval~, which
+    /// drops references to the removed row and shifts the rest down.
+    /// Removals run highest index first so earlier compactions never
+    /// disturb the indices still to be removed. Returns the number of
+    /// pruned observations.
+    int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions)
+    {
+        if (!initialised || training_obs.R.rows() == 0) return 0;
+        // Keep enough rows that the posterior stays determined; the
+        // floor is the joint block size, not a tuning knob.
+        const Eigen::Index min_rows = 4;
+        if (training_obs.R.rows() <= min_rows) return 0;
+
+        Eigen::VectorXd influence;
+        if (!gp.observationBandInfluence(training_obs, band_positions,
+                                         influence)) {
+            return 0;
+        }
+        if (influence.size() != training_obs.R.rows()) return 0;
+        const double noise_sigma =
+            std::sqrt(std::max(gp.getLikGaussian().getSigma2(), 0.0));
+        if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
+
+        // The single-row downdate behind the influence score is exact for
+        // ONE deletion: removing a row changes every remaining row's
+        // influence (a near-duplicate of a deleted row becomes essential),
+        // so batch deletion against a stale influence vector collapses
+        // correlated groups. Remove only the minimum-influence row per
+        // prune event; the cadence gate in the caller bounds the rate.
+        int pruned = 0;
+        Eigen::Index r_min = -1;
+        double v_min = std::numeric_limits<double>::infinity();
+        for (Eigen::Index r = 0; r < influence.size(); ++r) {
+            if (influence(r) < v_min) {
+                v_min = influence(r);
+                r_min = r;
+            }
+        }
+        if (r_min >= 0 && v_min < noise_sigma) {
+            detail::eraseObservationRow(training_obs, r_min);
+            for (auto& model: image_models) {
+                model.compactAfterRowRemoval(static_cast<int>(r_min));
+            }
+            ++pruned;
+        }
+        if (pruned > 0) {
+            recordTrainingMutation();
+            // Row removal changes the design, not the evidence for theta:
+            // rebuild the posterior on the surviving rows at the CURRENT
+            // hyperparameters. Running SCG here would also break the
+            // acquisition bootstrap, which relies on the outer-0
+            // activation seeing the unfitted prior variance.
+            parkActiveModelBeforeSwitch(-1);
+            if (virtual_obs.R.rows() > 0) {
+                materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                          likelihoodNoiseFloorSigma2());
+            } else {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          likelihoodNoiseFloorSigma2());
+            }
+            markActiveModel(-1);
+        }
+        return pruned;
+    }
+
+    /// Convenience: refit hyperparameters then optimize.
+    /// ~reinit_seeds~ controls whether ~setHyperparameters~ re-derives
+    /// seeds from data statistics (cold) or warm-starts from the
+    /// previous fit. See ~GPNEB.cpp~ for the cold/warm rationale.
+    void refitGP(bool reinit_seeds)
+    {
+        if (!initialised) initialise();
+        parkActiveModelBeforeSwitch(-1);
+        gp.clearGeodesicHeatPrior();
+        gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
+                              reinit_seeds, reinit_seeds);
+        const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                   training_obs);
+        gp.optimize(training_obs);
+        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                   training_obs);
+        if (global_geodesic_reference_path_.size() > 0) {
+            (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
+                                          training_obs);
+        }
+        if (virtual_obs.R.rows() > 0) {
+            materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                      likelihoodNoiseFloorSigma2());
+        }
+        gp_model_ready_ = true;
+        fitted_training_revision_ = training_revision_;
+        markActiveModel(-1);
+    }
+
+    /// A covariance refresh can condition the current theta on new rows, but
+    /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
+    /// the two states distinct for phases that append data between outer-loop
+    /// refits.
+    [[nodiscard]] bool hyperparametersNeedRefit() const noexcept
+    {
+        return training_obs.R.rows() > 0 &&
+               (!gp_model_ready_ ||
+                fitted_training_revision_ != training_revision_);
+    }
+
+    /// Warm-refit only when the training set changed since the fitted theta.
+    /// Returns true when a refit was performed.
+    bool refitGPIfTrainingChanged(bool reinit_seeds)
+    {
+        if (!hyperparametersNeedRefit()) return false;
+        refitGP(reinit_seeds);
+        return true;
+    }
+
+    /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
+    /// energy_and_gradient, distributed Cholesky factor, posterior
+    /// weights) from the current ~training_obs~ WITHOUT re-running
+    /// hyperparameter optimisation. Use after a sibling phase (e.g.
+    /// OCINEB MMF burst) mutates ~training_obs~ between outer-iter
+    /// retrains: the burst's internal AtomicDimer GP factorises a
+    /// different-sized covariance into the singleton
+    /// ~DistributedState~ cache, so ~gp~'s distributed L is stale by
+    /// the time the next NEB iter probes variance / runs a solve.
+    /// ~updateModelWithFullData~ reassembles R_matrix and calls
+    /// ~decomposeCovarianceMatrix~, which repopulates the singleton
+    /// cache with ~gp~'s factor at the new training size. Cheaper
+    /// than ~refitGP~ (no SCG NLML evaluations); the next outer
+    /// iter's natural retrain handles hyperparameter updates.
+    void refreshCovarianceCache()
+    {
+        if (!initialised) return;
+        if (training_obs.R.rows() == 0) return;
+        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): SCG runs on the
+        // training-revision cadence. Measured on the Baker contract
+        // boards: per-append SCG random-walks the sloppy NLML
+        // magnitude/lengthscale valley (09/17 barrier flips with 2-3x
+        // mag2 swings between consecutive outers), an uncapped
+        // stationarity trigger degenerates to per-append on descending
+        // runs (06 and 20 timed out on its objective-evaluation cost),
+        // and even a stationarity SKIP at cadence points costs one
+        // objective evaluation each -- enough to push a borderline cell
+        // (03, 127 s) over the 130 s cap for a marginal quiet-stretch
+        // saving. Plain cadence graded best (21/24).
+        if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
+            hyperparametersNeedRefit()) {
+            const bool never_fitted =
+                fitted_training_revision_ ==
+                std::numeric_limits<std::uint64_t>::max();
+            const std::uint64_t growth =
+                never_fitted
+                    ? kClassicRefitTrainingRevisions
+                    : (training_revision_ - fitted_training_revision_);
+            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
+        }
+        if (!gp_model_ready_) {
+            gp.setHyperparameters(training_obs, atoms_config, true, true, true);
+        }
+        parkActiveModelBeforeSwitch(-1);
+        if (virtual_obs.R.rows() > 0) {
+            materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                      likelihoodNoiseFloorSigma2());
+        } else {
+            materializeWithNoiseFloor(gp, training_obs,
+                                      likelihoodNoiseFloorSigma2());
+        }
+        gp_model_ready_ = true;
+        markActiveModel(-1);
+    }
+
+private:
+    // SCG frequency cap for classic profiles: full refits are considered
+    // only every this many training-set appends (and skipped even then
+    // when the objective is stationary at the current theta).
+    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+
+    // Bound on live virtual observations. Each pin suppresses one
+    // extrapolation fantasy; the band has at most nimages-2 interior
+    // images, and stale pins retire on nearby real data, so a small
+    // FIFO suffices.
+    static constexpr std::size_t kMaxVirtualObservations = 8;
+
+    const double* likelihood_noise_floor_rms_ = nullptr;
+    bool gp_model_ready_ = false;
+    std::uint64_t training_revision_ = 0;
+    std::uint64_t fitted_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    mutable std::uint64_t global_surrogate_revision_ = 0;
+    mutable std::uint64_t global_surrogate_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    mutable bool global_surrogate_inputs_initialized_ = false;
+    mutable Eigen::VectorXd global_surrogate_theta_;
+    mutable double global_surrogate_noise_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    gpr::Coord global_geodesic_reference_path_;
+
+    void setGlobalGeodesicReferencePath(const gpr::Coord& reference_path)
+    {
+        if (global_geodesic_reference_path_.rows() == reference_path.rows() &&
+            global_geodesic_reference_path_.cols() == reference_path.cols() &&
+            (global_geodesic_reference_path_.array() ==
+             reference_path.array())
+                .all()) {
+            return;
+        }
+        global_geodesic_reference_path_ = reference_path;
+    }
+
+    void recordTrainingMutation() noexcept
+    {
+        ++training_revision_;
+    }
+
+    static void materializeWithNoiseFloor(
+        gpr::GaussianProcessRegression& model,
+        const gpr::Observation& observations, double noise_floor_sigma2)
+    {
+        if (!model.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                     observations)) {
+            model.updateModelWithFullData(observations);
+        }
+    }
+
+    [[nodiscard]] static double effectiveModelNoiseVariance(
+        const gpr::GaussianProcessRegression* model, double floor_sigma2)
+    {
+        const double fitted_sigma2 =
+            model != nullptr ? model->getSigma2()
+                             : std::numeric_limits<double>::quiet_NaN();
+        const bool fitted_valid =
+            std::isfinite(fitted_sigma2) && fitted_sigma2 > 0.0;
+        const bool floor_valid =
+            std::isfinite(floor_sigma2) && floor_sigma2 > 0.0;
+        if (!floor_valid) return fitted_sigma2;
+        if (!fitted_valid) return floor_sigma2;
+        return std::max(fitted_sigma2, floor_sigma2);
+    }
+
+    [[nodiscard]] static bool surrogateInputsMatch(
+        const Eigen::VectorXd& lhs_theta, double lhs_noise_sigma2,
+        const Eigen::VectorXd& rhs_theta, double rhs_noise_sigma2)
+    {
+        if (lhs_theta.size() != rhs_theta.size()) return false;
+        if (lhs_theta.size() > 0 &&
+            !(lhs_theta.array() == rhs_theta.array()).all()) {
+            return false;
+        }
+        const bool lhs_noise_valid =
+            std::isfinite(lhs_noise_sigma2) && lhs_noise_sigma2 > 0.0;
+        const bool rhs_noise_valid =
+            std::isfinite(rhs_noise_sigma2) && rhs_noise_sigma2 > 0.0;
+        if (lhs_noise_valid != rhs_noise_valid) return false;
+        return !lhs_noise_valid || lhs_noise_sigma2 == rhs_noise_sigma2;
+    }
+
+    /// Rank-local view of the floor. Oracle evaluations are rank-owned, so
+    /// this differs across ranks until ~refreshLikelihoodNoiseFloor~ reduces
+    /// it; never read it directly from a materialise path.
+    [[nodiscard]] double localLikelihoodNoiseFloorSigma2() const noexcept
+    {
+        if (likelihood_noise_floor_rms_ != nullptr) {
+            const double rms = *likelihood_noise_floor_rms_;
+            if (std::isfinite(rms) && rms > 0.0) return rms * rms;
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    /// Consensus floor, read-only. The reduction that produces it lives in
+    /// ~refreshLikelihoodNoiseFloor~, which the caller runs where every rank
+    /// participates. Keeping this accessor collective-free is a correctness
+    /// requirement, not an optimisation: it is reached from
+    /// ~ensureSingletonForImage~ and ~ensureSingletonForGlobal~, both of which
+    /// return early on rank-local state (a missing per-image GP, an empty
+    /// local observation set). A collective behind those returns desynchronises
+    /// the rank collective sequence, and a later unrelated Allreduce then pairs
+    /// mismatched counts and aborts with MPI_ERR_TRUNCATE.
+    [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
+    {
+        return likelihood_noise_floor_sigma2_;
+    }
+
+    double likelihood_noise_floor_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+
+    int active_model_owner_ = -1;
+
+    [[nodiscard]] bool activeModelIs(int owner) const noexcept
+    {
+        return active_model_owner_ == owner;
+    }
+
+    void markActiveModel(int owner) noexcept
+    {
+        active_model_owner_ = owner;
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            if (image_models[owner].gp()) {
+                image_models[owner].gp()->claimActiveTrainingCholeskyFactor();
+            }
+        } else if (owner < 0) {
+            gp.claimActiveTrainingCholeskyFactor();
+        }
+    }
+
+    void parkActiveModelBeforeSwitch(int next_owner)
+    {
+        if (active_model_owner_ == next_owner) return;
+        if (active_model_owner_ >= 0 &&
+            active_model_owner_ < static_cast<int>(image_models.size())) {
+            if (auto* active_gp = image_models[active_model_owner_].gp()) {
+                (void)active_gp->parkTrainingCholeskyFactor();
+            }
+            return;
+        }
+        if (active_model_owner_ < 0) {
+            (void)gp.parkTrainingCholeskyFactor();
+        }
+    }
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_SESSION_H_

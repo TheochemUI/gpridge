@@ -4,12 +4,14 @@
 
 #include "LaplaceINLA.h"
 
-#include "FactorizedLikelihood.h"
-#include "ObservationLikelihood.h"
-
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+
+#include "FactorizedLikelihood.h"
+#include "ObservationLikelihood.h"
+#include "gpr/linalg/Backend.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -20,7 +22,10 @@ namespace {
 
 // Rue et al. 2009 Sec 6.5 default radius in standardised space. For p = 2
 // gives f0 = 2, which is what test_ccd_grid_moments_p2 validates.
-double ruesDefaultF0(int p) { return std::sqrt(static_cast<double>(p) + 2.0); }
+double ruesDefaultF0(int p)
+{
+    return std::sqrt(static_cast<double>(p) + 2.0);
+}
 
 // CCD weight for non-center points, derived by enforcing Sum w_k z_k z_k^T
 // = I_p against N(0, I). Axial contribution per diagonal element is
@@ -29,7 +34,8 @@ double ruesDefaultF0(int p) { return std::sqrt(static_cast<double>(p) + 2.0); }
 //   Delta = 1 / (2 f0^2 * (1 + 2^(p-1) / p)).
 // For p = 2: 4 corners, Delta = 1 / (2 f0^2 (1 + 2/2)) = 1/(2 f0^2 * 2) = 1/16
 // when f0 = 2. Matches the SymPy V4 test numerically.
-double ruesDelta(int p, double f0) {
+double ruesDelta(int p, double f0)
+{
     const double corner_factor =
         std::pow(2.0, static_cast<double>(p - 1)) / static_cast<double>(p);
     return 1.0 / (2.0 * f0 * f0 * (1.0 + corner_factor));
@@ -52,11 +58,15 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         throw std::invalid_argument(
             "LaplaceINLA::setHessian: H dimension does not match theta*");
     }
+    if (!H.allFinite()) {
+        throw std::runtime_error("LaplaceINLA::setHessian: H is not finite");
+    }
     H_ = H;
 
-    // Eigendecompose H. H MUST be positive-definite (SCG converged at a
-    // minimum); we check and throw otherwise. NaN guard lets callers detect
-    // a non-converged SCG early.
+    // Eigendecompose the observed information. The posterior precision used
+    // for CCD must be proper even when weakly informed likelihood directions
+    // have mixed curvature, but a spectrum with no positive direction carries
+    // no local quadratic information to centre the approximation.
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_);
     if (solver.info() != Eigen::Success) {
         throw std::runtime_error("LaplaceINLA::setHessian: eigensolver failed");
@@ -64,31 +74,36 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     lambda_ = solver.eigenvalues();
     U_ = solver.eigenvectors();
 
-    // Relative PD floor + cond(H) warning. Absolute 1e-12 was too loose on
-    // problems where SCG leaves a near-flat hyperparameter direction; the
-    // relative floor catches the genuine non-PD case without false
-    // positives on well-scaled Hessians. cond(H) > 1e8 is flagged (not
-    // rejected) because the CCD grid still builds -- the grid just stretches
-    // into implausible theta regions along the flat direction.
     const double lambda_max = lambda_.maxCoeff();
-    const double lambda_min = lambda_.minCoeff();
-    if (!(lambda_max > 0.0)) {
+    if (!lambda_.allFinite() || !(lambda_max > 0.0)) {
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
+
+    const double spectral_floor =
+        std::max(std::numeric_limits<double>::epsilon() * lambda_max,
+                 std::numeric_limits<double>::min());
+    for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
+        if (!(lambda_(i) > spectral_floor)) {
+            lambda_(i) = spectral_floor;
+        }
+    }
+
     // Precision-form regularization, applied ONLY when needed. Rue,
     // Martino, Chopin 2009; Martins, Simpson, Lindgren, Rue 2013
     // "Bayesian computing with INLA: new features" Section 3.4.
     //
-    // When H has flat directions (small / negative eigenvalues from a
-    // not-fully-converged SCG or genuinely uninformed hyperparameters
-    // with passenger pair types), naive CCD grid construction in the
-    // full p-dim z-space stretches arbitrarily along the flat axes
-    // (1/sqrt(lambda) blows up). The Bayesian fix adds a Gaussian
-    // prior on theta with precision tau * lambda_max * I:
-    //   Q_eff = H + tau * lambda_max * I
-    //   Lambda_eff(i) = Lambda(i) + tau * lambda_max
-    // bounded conditioning, no information lost, CCD grid finite.
+    // Weakly informed hyperparameters can give flat or mixed observed
+    // curvature. The eigenspace projection keeps positive observed
+    // directions, lifts non-positive directions by a backward-error-scale
+    // floor, and adds a Gaussian theta prior with precision
+    // tau * lambda_max * I:
+    //   Q_eff = U max(Lambda, eps * lambda_max I) U^T
+    //           + tau * lambda_max I
+    //   Lambda_eff(i) = max(Lambda(i), eps * lambda_max)
+    //                   + tau * lambda_max
+    // so the CCD grid has finite axes and the local precision remains
+    // anchored to the observed spectral scale.
     //
     // Conditional application is critical: the bump shifts the
     // eigenvalues uniformly, which moves moments. On well-conditioned
@@ -97,32 +112,20 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     // Skip when lambda_min/lambda_max >= kPrior so the no-flat-
     // direction case stays bit-identical to the un-regularized form.
     //
-    // Reject indefinite H: lambda_min must be positive after the
-    // prior bump. If lambda_min < -prior_precision, the regularized
-    // eigenvalue is still negative, sqrt() returns NaN, and the NaN
-    // propagates through L_scale into every prediction. Throw early
-    // so the caller can fall back to MAP cleanly.
     constexpr double kPrior = 1e-2;
     const double prior_precision = kPrior * lambda_max;
+    const double lambda_min = lambda_.minCoeff();
     const bool needs_regularization = (lambda_min < prior_precision);
-    if (needs_regularization && (lambda_min + prior_precision <= 0.0)) {
-        throw std::runtime_error(
-            "LaplaceINLA::setHessian: H is indefinite even after "
-            "precision-form regularization (lambda_min = "
-            + std::to_string(lambda_min)
-            + ", prior_precision = " + std::to_string(prior_precision)
-            + "); SCG likely diverged. Caller should fall back to MAP.");
-    }
     if (needs_regularization) {
         for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
             lambda_(i) += prior_precision;
         }
     }
 
-    // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda_eff^{-1/2} z.
-    // Lambda_eff = Lambda + tau * lambda_max * I is well-conditioned
-    // by construction; cond(Lambda_eff) <= (lambda_max + prior) / prior
-    // = 1 + 1/tau = ~100 here, so the CCD grid is bounded.
+    // L_scale_ maps z-space to theta-space: theta = theta* + U
+    // Lambda_eff^{-1/2} z. Lambda_eff = Lambda + tau * lambda_max * I is
+    // well-conditioned by construction; cond(Lambda_eff) <= (lambda_max +
+    // prior) / prior = 1 + 1/tau = ~100 here, so the CCD grid is bounded.
     L_scale_ = U_;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
         L_scale_.col(i) *= 1.0 / std::sqrt(lambda_(i));
@@ -163,8 +166,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     // Skip when p == 1 because corner and axial points coincide (both at
     // z = +/- f0) -- adding them would inflate the grid with duplicates.
     // Skipped when include_corners == false to bound the per-call BMA /
-    // LAPLACE-CCD wall to the K = 1 + 2p axial subset (vault note
-    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org). The
+    // LAPLACE-CCD wall to the K = 1 + 2p axial subset. The
     // axial subset preserves the eigendecomposition geometry (one
     // sample on each principal axis) but loses the off-diagonal
     // covariance information the corners carry.
@@ -183,7 +185,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
 
     // Map every z to theta = theta* + U Lambda^{-1/2} z.
     theta_k_.reserve(z_k_.size());
-    for (const auto& z : z_k_) {
+    for (const auto& z: z_k_) {
         theta_k_.emplace_back(theta_star_ + L_scale_ * z);
     }
 
@@ -244,8 +246,7 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
     return -fl.evaluateGP(noise);
 }
 
-void LaplaceINLA::fit(const Eigen::VectorXd& y,
-                      KernelBuilder kb,
+void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
                       LogPrior log_prior)
 {
     if (theta_k_.empty()) {
@@ -272,8 +273,7 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y,
 
     // rho_k := exp(-delta_phi_k). Subtract the minimum for numerical
     // stability before the exp (same log-sum-exp trick BMA uses).
-    const double dmin =
-        *std::min_element(delta_phi.begin(), delta_phi.end());
+    const double dmin = *std::min_element(delta_phi.begin(), delta_phi.end());
     Eigen::VectorXd rho(n);
     for (int k = 0; k < n; ++k) {
         rho(k) = std::exp(-(delta_phi[k] - dmin));
@@ -295,7 +295,7 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y,
 }
 
 INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
-                                     KernelBuilder kb) const
+                                    KernelBuilder kb) const
 {
     if (!fitted_) {
         throw std::runtime_error("LaplaceINLA::predict: fit first");
@@ -315,25 +315,28 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
         const double noise = std::exp(theta_k(theta_k.size() - 1));
 
         K_XX.diagonal().array() += noise;
-        Eigen::LLT<EigenMatrix> llt(K_XX);
-        Eigen::VectorXd alpha = llt.solve(y);
+        EigenMatrix L;
+        if (!gpr::linalg::cholesky(K_XX, L)) {
+            throw std::runtime_error(
+                "LaplaceINLA::predict: covariance is not positive definite");
+        }
+        Eigen::VectorXd alpha =
+            gpr::linalg::back_solve(L, gpr::linalg::forward_solve(L, y));
         Eigen::VectorXd mu = K_cross * alpha;
-        EigenMatrix V = llt.solve(K_cross.transpose());
-        Eigen::VectorXd var = k_diag - (K_cross.array() * V.transpose().array())
-                                             .rowwise()
-                                             .sum()
-                                             .matrix();
+        EigenMatrix V = gpr::linalg::back_solve_mat(
+            L, gpr::linalg::forward_solve_mat(L, K_cross.transpose()));
+        Eigen::VectorXd var =
+            k_diag -
+            (K_cross.array() * V.transpose().array()).rowwise().sum().matrix();
         var = var.cwiseMax(0.0);
 
         if (first) {
             weighted_mean = w_final_(k) * mu;
-            weighted_sq = w_final_(k) *
-                          (var + mu.array().square().matrix());
+            weighted_sq = w_final_(k) * (var + mu.array().square().matrix());
             first = false;
         } else {
             weighted_mean += w_final_(k) * mu;
-            weighted_sq += w_final_(k) *
-                           (var + mu.array().square().matrix());
+            weighted_sq += w_final_(k) * (var + mu.array().square().matrix());
         }
     }
 

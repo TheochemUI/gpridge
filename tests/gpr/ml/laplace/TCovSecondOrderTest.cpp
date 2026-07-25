@@ -31,8 +31,7 @@
 namespace gpr {
 namespace tests {
 
-class TCovSecondOrderTest : public ::testing::Test {
-};
+class TCovSecondOrderTest : public ::testing::Test { };
 
 TEST_F(TCovSecondOrderTest, DefaultConstructed_IsInvalid)
 {
@@ -40,8 +39,7 @@ TEST_F(TCovSecondOrderTest, DefaultConstructed_IsInvalid)
     EXPECT_FALSE(cache.valid())
         << "Default-constructed cache must be invalid until compute() "
            "populates it.";
-    EXPECT_EQ(cache.nLs(), 0u)
-        << "nLs() returns 0 on a fresh cache.";
+    EXPECT_EQ(cache.nLs(), 0u) << "nLs() returns 0 on a fresh cache.";
 }
 
 TEST_F(TCovSecondOrderTest, Invalidate_DropsAllState)

@@ -55,6 +55,16 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
  */
 double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix);
 
+/**
+ * @brief Like solve_assignment_problem, but returns the optimal assignment.
+ *
+ * @param cost_matrix A square matrix where cost_matrix(i, j) is the cost of
+ * assigning worker i to job j.
+ * @return result[i] = column (job) assigned to row (worker) i. Empty on an
+ * empty or non-square / non-finite cost matrix.
+ */
+std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix);
+
 #ifdef USE_HIGHS
 /**
  * @brief Solves the assignment problem using HIGHS defaults.
@@ -280,7 +290,8 @@ public:
                         gpr::FieldMatrixd& dist);
 
     /**
-     * @brief Like dist_at_cached but returns SQUARED distances (skips final sqrt).
+     * @brief Like dist_at_cached but returns SQUARED distances (skips final
+     * sqrt).
      *
      * Use with se_kernel_exp_truncate_sq to avoid the sqrt + square roundtrip.
      */
@@ -289,11 +300,25 @@ public:
                            const gpr::FieldMatrixd& lengthscale,
                            gpr::FieldMatrixd& dist_sq);
 
-    bool hasCachedDistances() const { return cache_.valid; }
-    void clearCache() { cache_.clear(); }
+    bool hasCachedDistances() const
+    {
+        return cache_.valid;
+    }
+    void clearCache()
+    {
+        cache_.clear();
+    }
 
 private:
     InverseDistanceCache cache_;
+    // Per-instance scratch buffer for x2 inverse distances. Hoisted out of
+    // dist_at / dist_at_vec / dist_at_cached_sq inner loops so the n_pair
+    // resize per call reuses capacity instead of round-tripping through
+    // malloc / free (the allocator otherwise takes 5-6% of post-alpha-K
+    // wall on dense-kernel fixtures). Each kernel call resizes the buffer
+    // to n2 and overwrites every element, so no cross-call invariant is
+    // implied.
+    std::vector<double> scratch_invr2_;
 };
 
 } /* namespace aux */

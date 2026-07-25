@@ -1,0 +1,259 @@
+#+TITLE: The soft geodesic heat-kernel prior
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:t
+
+The atomistic kernel in [[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] compares
+two configurations pairtype by pairtype and has no notion of *where
+along the reaction path* a configuration sits. Two geometries with
+similar bond lengths but on opposite sides of a barrier look similar
+to that kernel even though they belong to different basins. The soft
+geodesic heat-kernel prior adds a second, additive term that encodes
+position along a weighted reference graph (typically the working NEB
+band), without touching the guarantees established on the atomistic
+term.
+
+The composite kernel is
+
+\[
+k(x,y) = k_{\text{atom}}(x,y) + \gamma \, h(x)^\top h(y), \qquad
+\gamma \ge 0,
+\]
+
+where \(h(x)\) is a finite spectral feature built from the reference
+graph's heat kernel. Every theorem below is checked symbolically in
+=scripts/derive_soft_geodesic_energy_force_gp.py=.
+
+* Why not exponentiate the geodesic distance directly
+
+One way to build a "position along the path" kernel measures a
+geodesic distance \(d_{\text{geo}}(x,y)\) along the
+reference graph and plugs it into a squared-exponential form,
+\(\exp(-d_{\text{geo}}(x,y)^2 / 2\ell^2)\), the same way the
+atomistic kernel uses Euclidean distance in descriptor space. That
+substitution is not sound in general. A squared-exponential form is
+PSD for every length scale only when the squared
+distance is conditionally negative definite, equivalently when the
+distance embeds isometrically into a Hilbert space (Schoenberg,
+1938). Euclidean distance and ordinary geodesic distance on a sphere
+satisfy that condition; shortest-path distance on a general weighted
+graph does not, and there is no guarantee that a reference path
+graph built from NEB-image spacings and per-pairtype conductance
+values gives a metric that embeds that way. Exponentiating it
+directly can produce an indefinite kernel with no diagnostic to
+catch it.
+
+The construction here sidesteps the question entirely: rather than
+exponentiating a distance, it builds an explicit finite-dimensional
+feature map \(h(x)\) from the
+graph's own spectral decomposition, and defines the new term as the
+literal Gram matrix \(\gamma\, h(x)^\top h(y)\) of that feature map.
+A Gram matrix is PSD by elementary linear algebra
+regardless of the geometry that produced the features, so the term
+is valid by construction rather than by an argument about whether
+the underlying metric embeds that way.
+
+* The reference path Laplacian
+
+Discretize the reference path as a weighted graph: nodes are
+reference configurations, edges carry conductances \(c_i\) (inverse
+of the effective spring constant between adjacent images), and each
+node carries a lumped mass \(m_i\). The mass-normalized Laplacian is
+
+\[
+L = M^{-1/2} B^\top C\, B\, M^{-1/2},
+\]
+
+with \(B\) the oriented incidence matrix, \(C = \operatorname{diag}(c_i)\),
+and \(M = \operatorname{diag}(m_i)\). Theorem
+=theorem_mass_normalized_path_laplacian_is_psd= checks that \(L\) is
+symmetric, that its quadratic form equals the conductance-weighted
+edge norm \(\|\sqrt{C}\,B\,M^{-1/2}z\|^2\) (hence \(L \succeq 0\)),
+and that the mass-weighted constant vector \((\sqrt{m_0}, \sqrt{m_1},
+\ldots)\) is an exact null mode. \(L\) is the discrete Laplace-Beltrami
+operator this construction diffuses heat on.
+
+* The heat features are a Gram matrix by construction
+
+Given the eigenpairs \((\lambda_k, v_k)\) of \(L\), the heat kernel
+at diffusion time \(t\) is \(\sum_k e^{-t\lambda_k} v_k v_k^\top\).
+Writing the nodal heat features as \(h_i = (v_{k,i}\, e^{-t\lambda_k
+/2})_k\), the heat kernel between two nodes is exactly
+\(h_i^\top h_j\), a Gram matrix by definition. Theorem
+=theorem_heat_features_are_positive_semidefinite= checks this Gram
+identity symbolically for a truncated two-mode spectrum: the
+resulting covariance is symmetric and its quadratic form matches the
+feature-space norm, so it is PSD for any finite truncation, any
+diffusion time \(t \ge 0\), and any nonnegative eigenvalues. This is
+the theorem that licenses the additive term: because \(h\) is an
+explicit map into \(\mathbb{R}^m\), PSD-ness never depends on the
+graph's metric structure at all.
+
+* Extending the feature map off the reference nodes
+
+\(h\) is only defined at the discrete reference nodes so far; a
+query geometry \(x\) is a continuous point that rarely coincides
+with one. The extension used here is a smooth, normalized affinity:
+given per-node affinities \(a_k(x) = \exp(-\|x - c_k\|^2/2)\), define
+probabilities \(p_k(x) = a_k(x) / \sum_j a_j(x)\) and set \(h(x) =
+\sum_k p_k(x)\, h_k\). Theorem =theorem_normalized_affinity_jacobian=
+checks the derivative of this softmax-style extension against its
+closed form,
+
+\[
+\partial_x p_k = p_k \Big(\partial_x \log a_k -
+  \textstyle\sum_j p_j\, \partial_x \log a_j\Big),
+\]
+
+and that the derivatives of all \(p_k\) sum to zero (probabilities
+stay normalized to first order). This normalized-affinity identity
+makes \(h(x)\) differentiable at every query point, including away
+from the reference nodes, which the force-channel blocks derived
+next require: the extension has to be smooth for \(\nabla_x h(x)\)
+to exist at all.
+
+* The Laplacian null mode duplicates the constant kernel
+
+\(L\)'s null mode is the mass-weighted constant vector. Passed
+through the affinity-based extension, theorem
+=theorem_constant_heat_mode_is_redundant= checks that the query-side
+image of that mode is a literal constant function of \(x\) (its
+value does not depend on which node the query is closest to) with
+identically zero Cartesian derivative, and that appending it to a
+retained non-constant mode's covariance contributes exactly an
+additive constant to the energy block and nothing to the force
+block. A constant-plus-noise term is already what =ConstantCF=
+provides; carrying the null mode in \(h\) would duplicate that
+degree of freedom for no benefit, so the retained feature set keeps
+only the non-constant spectrum.
+
+* The composite joint energy-force blocks
+
+Differentiation distributes over the sum \(k = k_{\text{atom}} +
+\gamma h^\top h\), so every joint block from
+[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] decomposes additively:
+
+\[
+K_{EF} = \underbrace{-\nabla_y k_{\text{atom}}}_{\text{atomistic}}
+  \;+\; \gamma\, h(x)^\top J_h(y), \qquad
+K_{FF} = \underbrace{\nabla_x\nabla_y^\top
+  k_{\text{atom}}}_{\text{atomistic}} \;+\; \gamma\, J_h(x)^\top
+  J_h(y),
+\]
+
+with \(J_h\) the Jacobian of \(h\). Theorem
+=theorem_soft_joint_energy_force_blocks= checks all three cross
+blocks (\(K_{EF}\), \(K_{FE}\), \(K_{FF}\)) against this direct
+sum, and separately checks that setting \(\gamma = 0\) recovers the
+pure atomistic kernel exactly: the geodesic term is *added to*, not
+substituted for, the atomistic kernel, so turning it off is a literal
+special case rather than a separate code path.
+
+* The stacked feature factor reconstructs the same blocks
+
+Applying the Gram argument from
+[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] to the
+geodesic term specifically: stacking \(\sqrt{\gamma}\, h(x)\) with
+its negated per-coordinate derivatives into one factor reproduces
+every block of the geodesic contribution as an exact Gram matrix.
+Theorem =theorem_joint_feature_factor_reconstruction= checks this
+for a three-node, two-mode reference path and confirms the factor
+has exactly one column per retained mode (the redundant constant
+mode from the previous section stays excluded). That factor is the
+representation an efficient implementation would use directly: a
+finite explicit factor rather than a dense block matrix formed from
+derivatives after the fact.
+
+* Regularity through linear geometries
+
+The atomistic descriptor feeding the affinity extension is built
+from log pair distances. Theorem
+=theorem_linear_geometry_descriptor_is_regular= checks that both the
+descriptor and its Jacobian stay finite (no =zoo=, =oo=, or =nan=)
+at a collinear three-atom geometry, the configuration where a
+bond-angle internal-coordinate chart would hit a coordinate
+singularity. The soft geodesic prior inherits this regularity because
+it is built from the same pair-distance descriptors: the kernel stays
+well-defined through near-linear transition-state-like geometries
+without a special case.
+
+* Stable whitening for an efficient update
+
+Forming \(k_{\text{atom}} + \gamma h h^\top\) densely for every
+evaluation is wasteful when the atomistic term is already factored
+as \(LL^\top\). Theorem =theorem_feature_factor_whitening= checks
+the whitened form
+
+\[
+LL^\top + \gamma\, h h^\top = L\Big(I + \gamma\, \tilde h\, \tilde
+h^\top\Big) L^\top, \qquad \tilde h = L^{-1} h,
+\]
+
+together with the matrix determinant lemma
+\(\det(I + \gamma\, \tilde h \tilde h^\top) = 1 + \gamma\, \tilde
+h^\top \tilde h\) and the corresponding Woodbury inverse and
+joint-target quadratic-form reduction. These are exact rank-one
+update identities: adding the geodesic term never requires
+refactoring the atomistic Cholesky factor from scratch, only a
+rank-one correction of it.
+
+* Evidence-selected mixing weight
+
+\(\gamma\) is not a free hyperparameter fit by gradient descent on
+the full joint likelihood; it is chosen by the marginal likelihood
+(evidence) of the one-dimensional mixing problem. Using the Woodbury
+reduction, theorem =theorem_fixed_base_evidence_weight= checks the
+exact evidence delta
+
+\[
+\Delta \mathrm{NLML}(\gamma) = \tfrac12\Big(\log(1+\gamma a) -
+  \frac{\gamma a c^2}{1+\gamma a}\Big),
+\]
+
+its exact score (derivative in \(\gamma\)), that \(\gamma = 0\)
+recovers the base model's evidence exactly (\(\Delta\mathrm{NLML}(0)
+= 0\)), and the stationary weight \(\gamma^\star = (c^2-1)/a\) for a
+single mode. \(a\) and \(c\) are the mode's prior precision and its
+whitened alignment with the training targets; the sign of
+\(c^2 - 1\) decides whether that mode is evidence-supported at all.
+
+* Scale-free heat time
+
+The one remaining free parameter is the diffusion time \(t\), and it
+should not need re-tuning every time the reference path's units or
+overall length change. Theorem =theorem_scale_free_spectral_heat_time=
+checks that a uniform metric rescaling by a factor \(s\) (conductances
+divide by \(s\), lumped masses multiply by \(s\), the natural pairing
+under which the reference path's physical length scales by \(s\))
+divides the Laplacian by \(s^2\) exactly:
+
+\[
+L(s) = L(1) / s^2.
+\]
+
+Because eigenvalues of a rescaled matrix rescale identically
+(\(\lambda_k(s) = \lambda_k(1)/s^2\)), the *ratio* \(\lambda_k /
+\lambda_1\) is invariant under \(s\), and so is any heat weight
+expressed in Fiedler units, \(\exp(-\lambda_k/\lambda_1)\); the
+theorem checks this invariance directly on the ratio formula. Fixing
+the diffusion time as a Fiedler-normalized quantity rather than an
+absolute one lets the same \(t\) setting apply unchanged across
+different molecular systems and different reference-path unit
+conventions, with no per-system recalibration.
+
+* Verification
+
+#+begin_src bash
+pixi run -e symbolic derive-soft-geodesic-energy-force-gp
+#+end_src
+
+runs all ten theorems above and reports =ALL_CHECKS_PASS=. The
+permutation-symmetry caveat noted at the end of
+[[file:joint_energy_force_gp.org][The joint energy-force Gaussian process]] applies to this term
+directly: =scripts/derive_symmetry_adapted_joint_gp.py= checks that a
+raw path-affinity feature breaks atom-exchange symmetry
+(=raw_path_affinity_breaks_atom_exchange_symmetry=) and only becomes
+invariant after the same group-averaging applied to the atomistic
+kernel is applied to \(h\) as well
+(=projected_path_feature_is_invariant=); projecting the geodesic
+term alone, without also projecting the atomistic base kernel,
+leaves the composite still asymmetric.

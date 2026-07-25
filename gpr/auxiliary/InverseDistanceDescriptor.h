@@ -63,8 +63,7 @@ public:
      * @param conf_info Atom types, pairtypes, frozen positions.
      * @param[out] phi (d_feat,) vector of inverse distances.
      */
-    static void compute(const Coord& x,
-                        const AtomsConfiguration& conf_info,
+    static void compute(const Coord& x, const AtomsConfiguration& conf_info,
                         Eigen::VectorXd& phi);
 
     /**
@@ -82,8 +81,42 @@ public:
      */
     static void computeWithJacobian(const Coord& x,
                                     const AtomsConfiguration& conf_info,
-                                    Eigen::VectorXd& phi,
-                                    EigenMatrix& J_phi);
+                                    Eigen::VectorXd& phi, EigenMatrix& J_phi);
+
+    /**
+     * @brief Compute phi(x), d(phi)/d(x), and D_direction d(phi)/d(x).
+     *
+     * H_phi_direction has the same shape as J_phi. Its row f and column c
+     * contain the derivative of J_phi(f,c) along the Cartesian direction.
+     *
+     * @param x (1 x 3*N_mov) coordinates.
+     * @param conf_info Atom configuration.
+     * @param direction (3*N_mov,) Cartesian direction.
+     * @param[out] phi (d_feat,) features.
+     * @param[out] J_phi (d_feat x 3*N_mov) Jacobian.
+     * @param[out] H_phi_direction (d_feat x 3*N_mov) directional Hessian.
+     */
+    static void computeWithJacobianAndDirectionalHessian(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+        EigenMatrix& J_phi, EigenMatrix& H_phi_direction);
+
+    /**
+     * @brief Compute D_direction d(phi)/d(x) for a fixed descriptor point.
+     *
+     * H_phi_direction has the same shape as J_phi from computeWithJacobian.
+     * This is the vector-dependent part of a Hessian-vector product when
+     * phi(x) and d(phi)/d(x) are already available.
+     *
+     * @param x (1 x 3*N_mov) coordinates.
+     * @param conf_info Atom configuration.
+     * @param direction (3*N_mov,) Cartesian direction.
+     * @param[out] H_phi_direction (d_feat x 3*N_mov) directional Hessian.
+     */
+    static void computeDirectionalHessian(const Coord& x,
+                                          const AtomsConfiguration& conf_info,
+                                          const Eigen::VectorXd& direction,
+                                          EigenMatrix& H_phi_direction);
 };
 
 }  // namespace gpr

@@ -32,14 +32,20 @@ else
 fi
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
-HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-inla}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
+CURVATURE_MODE="${GPR_SCALAPACK_CURVATURE_MODE:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
 PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
 PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-${PETMAD_DIR}/d016_params.bin}"
 PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-${PETMAD_DIR}/pet-mad-s-v1.5.0.pt}"
+
+GPRD_EXTRA_ARGS=()
+if [[ -n "${GPR_SCALAPACK_GPRD_EXTRA_ARGS:-}" ]]; then
+    read -r -a GPRD_EXTRA_ARGS <<< "${GPR_SCALAPACK_GPRD_EXTRA_ARGS}"
+fi
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
@@ -63,15 +69,6 @@ exec 9>"${LOCK_PATH}"
 flock 9
 
 MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE)
-if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
-fi
-if [[ -n "${GPR_SCALAPACK_NPROW:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_NPROW)
-fi
-if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_PROFILE_DIMER_TIMES)
-fi
 if [[ -n "${GPR_MPI_LD_PRELOAD:-}" ]]; then
     MPI_ENV_ARGS+=(-x "LD_PRELOAD=${GPR_MPI_LD_PRELOAD}")
 fi
@@ -99,13 +96,16 @@ write_header() {
 # benchmark ${label}
 # host $(hostname)
 # commit $(git -C "${ROOT}" rev-parse HEAD)
-# block_size ${GPR_SCALAPACK_BLOCK_SIZE:-auto}
-# nprow ${GPR_SCALAPACK_NPROW:-auto}
+# block_size config
+# nprow config
 # omp_threads ${OMP_NUM_THREADS}
 # openblas_threads ${OPENBLAS_NUM_THREADS}
 # mkl_threads ${MKL_NUM_THREADS}
 # hyperparameter_mode ${HYPERPARAMETER_MODE}
 # uncertainty_mode ${UNCERTAINTY_MODE}
+# curvature_mode ${CURVATURE_MODE:-default}
+# meson_extra_args ${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}
+# gprd_extra_args ${GPR_SCALAPACK_GPRD_EXTRA_ARGS:-}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -124,58 +124,7 @@ EOF
 
 write_torch_native_file() {
     local native_file="$1"
-    python - "${native_file}" <<'PY'
-import pathlib
-import site
-import sys
-
-import torch
-
-native_file = pathlib.Path(sys.argv[1])
-sp = pathlib.Path(site.getsitepackages()[0])
-torch_mm = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
-
-def fmt_list(paths):
-    return "[" + ", ".join(f"'{path}'" for path in paths) + "]"
-
-cmake_prefixes = [sp / "torch" / "share" / "cmake", sp / "metatensor" / "lib" / "cmake"]
-include_dirs = [sp / "metatensor" / "include", sp / "vesin" / "include"]
-library_dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
-
-for package in ("metatensor", "metatomic"):
-    base = sp / package / "torch"
-    candidates = [base / f"torch-{torch_mm}"]
-    if base.exists():
-        candidates.extend(sorted(p for p in base.glob("torch-*") if p.is_dir()))
-    chosen = next((candidate for candidate in candidates if candidate.exists()), None)
-    if chosen is None:
-        continue
-    cmake_dir = chosen / "lib" / "cmake"
-    include_dir = chosen / "include"
-    lib_dir = chosen / "lib"
-    if cmake_dir.exists():
-        cmake_prefixes.append(cmake_dir)
-    if include_dir.exists():
-        include_dirs.append(include_dir)
-    if lib_dir.exists():
-        library_dirs.append(lib_dir)
-
-cmake_prefixes = [p for p in cmake_prefixes if p.exists()]
-include_dirs = [p for p in include_dirs if p.exists()]
-library_dirs = [p for p in library_dirs if p.exists()]
-
-native_file.write_text(
-    "[built-in options]\n"
-    + f"cmake_prefix_path = {fmt_list(cmake_prefixes)}\n"
-    + f"cpp_args = {fmt_list([f'-I{path}' for path in include_dirs])}\n"
-    + f"c_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n"
-    + f"cpp_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n",
-    encoding="utf-8",
-)
-
-for path in library_dirs:
-    print(path)
-PY
+    python3 "${ROOT}/scripts/write_torch_native_file.py" "${native_file}" --require-metatomic
 }
 
 TORCH_NATIVE_FILE="${ROOT}/.bench-scalapack-real-native.ini"
@@ -209,6 +158,19 @@ configure_build() {
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         meson_args+=(--native-file "${TORCH_NATIVE_FILE}")
     fi
+    local extra_meson_args=("-Duse_highway=enabled")
+    if [[ -n "${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}" ]]; then
+        local _user_extra=()
+        read -r -a _user_extra <<< "${GPR_SCALAPACK_EXTRA_MESON_ARGS}"
+        extra_meson_args+=("${_user_extra[@]}")
+    fi
+    # Highway needs pkg-config to find libhwy.pc inside the pixi env.
+    # The conda env's lib/pkgconfig is not on PKG_CONFIG_PATH by default
+    # under `pixi run`, so prepend it before meson setup.
+    local _pixi_pkgconfig="${ROOT}/.pixi/envs/scalapack/lib/pkgconfig"
+    if [[ -d "${_pixi_pkgconfig}" ]]; then
+        export PKG_CONFIG_PATH="${_pixi_pkgconfig}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+    fi
 
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
@@ -219,9 +181,11 @@ configure_build() {
         -Duse_hdf5=false \
         -Duse_capnp=true \
         -Duse_readcon=true \
+        -Duse_rgpot_metatomic=true \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
+        "${extra_meson_args[@]}" \
         --wipe \
         "${ROOT}"
     else
@@ -231,9 +195,11 @@ configure_build() {
         -Duse_hdf5=false \
         -Duse_capnp=true \
         -Duse_readcon=true \
+        -Duse_rgpot_metatomic=true \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
+        "${extra_meson_args[@]}" \
         --wipe \
         "${ROOT}"
     fi
@@ -287,10 +253,15 @@ run_real_case() {
     local log_path="$1"
     local rank="$2"
     shift 2
+    local curvature_args=()
+    if [[ -n "${CURVATURE_MODE}" ]]; then
+        curvature_args=(--curvature-mode "${CURVATURE_MODE}")
+    fi
 
     printf 'np=%s\n' "${rank}" >> "${log_path}"
     /usr/bin/time -f 'WALL %e' \
-        mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" "$@" \
+        mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+        "$@" "${curvature_args[@]}" "${GPRD_EXTRA_ARGS[@]}" \
         >> "${log_path}" 2>&1
 }
 

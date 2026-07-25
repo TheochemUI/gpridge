@@ -30,9 +30,10 @@ namespace gpr {
  * @brief Prediction result from Bayesian model averaging.
  */
 struct BMAPrediction {
-    Eigen::VectorXd mean;      // BMA-averaged mean prediction
-    Eigen::VectorXd variance;  // BMA-averaged variance (includes hp uncertainty)
-    int n_models;              // number of models in the average
+    Eigen::VectorXd mean;  // BMA-averaged mean prediction
+    Eigen::VectorXd
+        variance;  // BMA-averaged variance (includes hp uncertainty)
+    int n_models;  // number of models in the average
 };
 
 /**
@@ -53,10 +54,12 @@ public:
      *
      * @param lengthscale Kernel lengthscale (log space)
      * @param noise Noise variance (log space)
-     * @return Tuple of (K_XX matrix, K_test_X cross-covariance, k_test_test diagonal)
+     * @return Tuple of (K_XX matrix, K_test_X cross-covariance, k_test_test
+     * diagonal)
      */
-    using KernelBuilder = std::function<std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd>(
-        double lengthscale, double noise)>;
+    using KernelBuilder =
+        std::function<std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd>(
+            double lengthscale, double noise)>;
 
     /**
      * @brief Configure the hyperparameter grid.
@@ -93,10 +96,16 @@ public:
     BMAPrediction predict(const Eigen::VectorXd& y,
                           KernelBuilder kernel_builder) const;
 
-    int totalModels() const { return static_cast<int>(weights_.size()); }
+    int totalModels() const
+    {
+        return static_cast<int>(weights_.size());
+    }
 
     /** @brief Access posterior weights (for testing parallel correctness). */
-    const std::vector<double>& getWeights() const { return weights_; }
+    const std::vector<double>& getWeights() const
+    {
+        return weights_;
+    }
 
 private:
     // Grid specification

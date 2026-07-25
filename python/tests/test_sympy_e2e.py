@@ -20,9 +20,7 @@ def _make_2atom_config(positions_flat):
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
     cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
     atom_types = np.zeros(n_atoms, dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(
-        cfg, atom_types, cfg.positions.copy(), -1.0, 1
-    )
+    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
     return cfg
 
 
@@ -138,15 +136,12 @@ class TestGPTrainPredictSymbolic:
 
     def test_kernel_symmetry_via_predictions(self):
         """K(x1,x2) = K(x2,x1): predictions should be symmetric in training order."""
-        pos1 = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
-        pos2 = np.array([0.0, 0.0, 0.0, 1.5, 0.0, 0.0])
-
         # SymPy reference: distance is symmetric
         r1 = sp.Rational(1)  # |pos1_01| = 1.0
         r2 = sp.Rational(3, 2)  # |pos2_01| = 1.5
-        l = sp.Rational(1)
-        d12_sq = self._sympy_sexpat_distance_sq(r1, r2, l)
-        d21_sq = self._sympy_sexpat_distance_sq(r2, r1, l)
+        lengthscale = sp.Rational(1)
+        d12_sq = self._sympy_sexpat_distance_sq(r1, r2, lengthscale)
+        d21_sq = self._sympy_sexpat_distance_sq(r2, r1, lengthscale)
         assert d12_sq == d21_sq, "SexpatCF distance should be symmetric"
 
     def test_distance_metric_numerical(self):
@@ -159,9 +154,9 @@ class TestGPTrainPredictSymbolic:
         # Two configs: atoms at distance 1.0 and 1.5
         d_a = sp.Rational(1)
         d_b = sp.Rational(3, 2)
-        l = sp.Rational(1)
+        lengthscale = sp.Rational(1)
 
-        dist_sq_sym = self._sympy_sexpat_distance_sq(d_a, d_b, l)
+        dist_sq_sym = self._sympy_sexpat_distance_sq(d_a, d_b, lengthscale)
         dist_sym = float(sp.sqrt(dist_sq_sym).evalf())
 
         # Manual computation

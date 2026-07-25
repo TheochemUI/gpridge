@@ -7,15 +7,24 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [pypi-options]
+# Default CPU torch; the gpu-cuda feature overrides this with cu124
+# wheels for the A100 GPU runs.
 extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
+# Allow the resolver to pick between PyPI / CPU index / CUDA index
+# packages by best version match, not by index order. Required for
+# the gpu-cuda feature's cu124 torch to override the default CPU
+# torch in the gpu-scalapack solve group.
+index-strategy = "unsafe-best-match"
 
 [tasks]
 apalache-scg-curvature = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
 apalache-parallel-reduction = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/parallel_reduction.cfg docs/verification/parallel_reduction.tla" }
-apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction"] }
+apalache-gp-oie-state-machine = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/gp_oie_state_machine.cfg docs/verification/gp_oie_state_machine.tla" }
+apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction", "apalache-gp-oie-state-machine"] }
 
 [dependencies]
 gtest = ">=1.17.0,<2"
+catch2 = ">=3.4.0,<4"
 eigen = ">=3.4.0,<4"
 cmake = ">=4.2.3,<5"
 meson = ">=1.10.1,<2"
@@ -27,15 +36,21 @@ pkgconf = ">=2.5.1,<3"
 libhwy = ">=1.3.0,<2"
 benchmark = ">=1.9.5,<2"
 openblas = ">=0.3.32,<0.4"
+gcovr = ">=8.3,<9"
 
 [environments]
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
+cutlass = {features = ["cutlass"], solve-group = "default"}
 docs = {features = ["docs"]}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
 scalapack = {features = ["scalapack"], solve-group = "default"}
+scalapack-cutlass = {features = ["scalapack", "cutlass"], solve-group = "default"}
+# scalapack + CUDA-built torch wheels, separate solve group so the
+# CPU torch (default scalapack) can coexist on the same checkout.
+gpu-scalapack = {features = ["scalapack", "gpu-cuda"], solve-group = "gpu"}
 symbolic = {features = ["sympy_derivation"]}
 
 [feature.analysis.dependencies]
@@ -60,22 +75,20 @@ sphinx-sitemap = ">=2.6,<3"
 doxyrest = ">=2.1.2,<3"
 emacs = ">=30.2,<31"
 sphinx-autoapi = ">=3.8.0,<4"
+myst-parser = ">=4.0,<5"
 
 [feature.docs.tasks.setup-doxyrest]
 description = "Clone doxyrest into subprojects"
 cmd = "test -d subprojects/doxyrest || (mkdir -p subprojects && git clone --depth 1 --single-branch https://github.com/vovkos/doxyrest subprojects/doxyrest)"
 
 [feature.docs.tasks.patch-doxyrest]
-description = "Apply doxyrest patches for Sphinx 8+"
+description = "Patch doxyrest sphinx extension + Shibuya CSS"
 depends-on = ["setup-doxyrest"]
-cmd = """
-cp scripts/patches/doxyrest/doxyrest.py subprojects/doxyrest/sphinx/doxyrest.py &&
-patch -p1 -N -s < scripts/patches/doxyrest/enum_class_fix.patch || true
-"""
+cmd = "cp scripts/patches/doxyrest/doxyrest.py subprojects/doxyrest/sphinx/doxyrest.py && cp scripts/patches/doxyrest/doxyrest-shibuya.css subprojects/doxyrest/sphinx/css/doxyrest-shibuya.css && patch -p1 -N -s < scripts/patches/doxyrest/enum_class_fix.patch || true"
 
 [feature.docs.tasks.mkrst]
-cwd = "docs"
-cmd = "emacs --batch --load export.el"
+cmd = "emacs --batch --load docs/export.el"
+description = "Export orgmode docs to RST"
 
 [feature.docs.tasks.doxybuild]
 description = "Doxygen XML -> doxyrest RST"
@@ -88,6 +101,7 @@ depends-on = ["mkrst", "doxybuild"]
 cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
 
 [feature.docs.tasks.docbld]
+description = "Full docs build (org export + Doxygen + Sphinx)"
 depends-on = ["mkrst", "doxybuild", "sphinxbld"]
 
 [feature.python.dependencies]
@@ -101,6 +115,8 @@ pytest = ">=9.0.2,<10"
 ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
 sympy = ">=1.13,<2"
+pytest-cov = ">=7.1.0,<8"
+polars = ">=1,<2"
 
 [feature.python.pypi-dependencies]
 pycapnp = "==2.1.0"
@@ -120,8 +136,57 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
-test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
+test = { cmd = "pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
+test-coverage = { cmd = "pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
+
+[feature.cutlass.dependencies]
+cutlass = ">=4.4.2,<5"
+cuda-nvcc = ">=13,<14"
+ninja = ">=1.13,<2"
+
+# Bring CUDA wheels of torch / metatomic-torch / metatensor-torch /
+# vesin-torch into a scalapack-superset env. Combine with feature
+# .scalapack via the `gpu-scalapack` env entry. The pypi-options
+# block on this feature overrides the default CPU index.
+[feature.gpu-cuda.pypi-options]
+extra-index-urls = ["https://download.pytorch.org/whl/cu128"]
+
+[feature.gpu-cuda.dependencies]
+# Match cu128 torch wheels with a conda CUDA 12.8 toolkit so the build
+# links libtorch_cuda against the same CUDA major.minor the torch wheel
+# was compiled for. torch 2.8 CUDA wheels live on the cu128 index (the
+# cu124 index stops at torch 2.6); a 13.* toolkit pin cannot coexist
+# with them, so the resolver silently falls back to the default cpu
+# extra-index wheel and no CUDA torch is ever locked. Pinning the conda
+# CUDA stack to 12.8 lets the cu128 wheel resolve and lets CMake's torch
+# find_package link libtorch_cuda.
+cuda-version = ">=12.8,<13"
+cuda-nvcc = ">=12.8,<13"
+cuda-cudart-dev = ">=12.8,<13"
+cuda-cccl = ">=12.8,<13"
+cuda-libraries-dev = ">=12.8,<13"
+cuda-nvrtc-dev = ">=12.8,<13"
+
+[feature.gpu-cuda.pypi-dependencies]
+# Pin torch to the cu128 index explicitly. extra-index-urls alone is not
+# enough: the resolver also sees the default cpu extra-index and selects
+# the +cpu wheel from it, so no CUDA torch is ever locked. A
+# per-dependency index forces the cu128 wheel (torch 2.8 CUDA build).
+torch = { version = ">=2.7.1, <3", index = "https://download.pytorch.org/whl/cu128" }
+# metatomic / metatensor / vesin redeclare here to make the resolver
+# pick CUDA-compatible wheels at the same version pin as feature
+# .scalapack uses.
+metatomic-torch = ">=0.1.2, <0.2"
+metatensor-torch = ">=0.8.4, <0.9"
+metatensor = ">=0.2.0, <0.3"
+vesin-torch = ">=0.3.7, <0.4"
+vesin = ">=0.3.7, <0.4"
+
+[feature.cutlass.tasks]
+test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include -Dcutlass_cuda_arch=89 && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
+test-cutlass-rff = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include -Dcutlass_cuda_arch=89 && meson compile -C bld-cutlass-gemm test_cutlass_gemm test_rff_model && meson test -C bld-cutlass-gemm test_cutlass_gemm test_rff_model --print-errorlogs" }
+bench-cutlass-rff-petmad = { cmd = "bash scripts/bench_cutlass_rff_petmad.sh" }
 
 [feature.sympy_derivation.dependencies]
 python = ">=3.11,<3.13"
@@ -133,6 +198,14 @@ derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curv
 derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
 derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
+derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
+derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
+derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readiness.py" }
+derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_coordinate_prior.py" }
+derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }
+derive-symmetry-adapted-joint-gp = { cmd = "python scripts/derive_symmetry_adapted_joint_gp.py" }
+derive-riemannian-tangent-projection = { cmd = "python scripts/derive_riemannian_tangent_projection.py" }
+derive-switched-zbl-prior-mean = { cmd = "python scripts/derive_switched_zbl_prior_mean.py" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
@@ -152,7 +225,7 @@ coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-appro
 
 # Lean 4 / lake. Mirror of the install-mpip pattern: bash script
 # downloads elan into .pixi/lean-tools/, no system writes; lake build
-# pulls Mathlib v4.15.0 on first invocation (~5 min on cosmolab),
+# pulls Mathlib v4.15.0 on first invocation (~5 min on rg.terra),
 # subsequent builds are incremental. Network access required for
 # install + first build.
 install-lean = { cmd = "bash scripts/install_lean_pixi.sh" }
@@ -161,8 +234,51 @@ lean-build = { cmd = "bash scripts/build_lean_proofs.sh", depends-on = ["install
 [feature.scalapack]
 platforms = ["linux-64"]
 
+[feature.scalapack.tasks.build-slate-prefix]
+# Tagged SLATE release into ~/.cache/gpr_optim/slate/prefix-<tag>.
+cmd = "python scripts/build_slate_prefix.py"
+
+[feature.scalapack.tasks.build-slate]
+# SLATE-backed gprd/gprn: the full build contract in one task --
+# torch/metatensor/vesin link paths via the native-file generator,
+# SLATE and torch located through CMAKE_PREFIX_PATH, identical on
+# every host (workstation, cluster sbatch, reproducer).
+depends-on = ["build-slate-prefix"]
+cmd = '''bash -c '
+  set -eu
+  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"
+  mkdir -p "$CARGO_HOME"
+  # Cargo merges user-level target rustflags unless a higher-precedence
+  # rustflags source exists. The conda compiler wrapper owns linker selection.
+  export CARGO_ENCODED_RUSTFLAGS=
+  python scripts/write_torch_native_file.py --require-metatomic .slate-native.ini
+  SLATE_ROOT=$(ls -d "$HOME"/.cache/gpr_optim/slate/prefix-v* | head -1)
+  TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
+  export CMAKE_PREFIX_PATH="$SLATE_ROOT:$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
+  meson setup build-slate-real --buildtype release \
+    --native-file .slate-native.ini \
+    -Duse_capnp=true -Dwith_tests=true -Dlinalg_backend=slate \
+    -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
+    -Ddeterministic_reductions=true -Dwith_ira=true
+  ninja -C build-slate-real
+' '''
+
+[feature.scalapack.tasks.build-scalapack]
+# ScaLAPACK parity build through the same staging script the bench
+# uses; env library path fronted for clusters whose system libstdc++
+# predates the env's numpy/torch.
+cmd = '''bash -c '
+  set -eu
+  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  bash scripts/bench_scalapack_real_scaling.sh --self
+' '''
+
 [feature.scalapack.dependencies]
 openmpi = ">=5.0,<6"
+# zlib dev symlink (libz.so): the HDF5 link line carries -lz and the
+# runtime-only libz.so.1 from transitive deps cannot satisfy it.
+zlib = ">=1.3,<2"
 scalapack = ">=2.2,<3"
 ninja = ">=1.13,<2"
 rust = ">=1.88"
@@ -171,6 +287,33 @@ python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
 make = ">=4.4,<5"
 libunwind = ">=1.8,<2"
+# ASE is needed by the gpr_optim.{neb,dimer} Python drivers for the
+# Atoms-level read/write/copy that the GPNEB / GPDimer entry points
+# perform, and by metatomic.torch.ase_calculator (the PET-MAD oracle
+# wrapper). Same version range as feature.python.
+ase = ">=3.27.0,<4"
+# Python build deps so the scalapack env can `pip install -e .` the
+# gpr_optim package (its C++ extension is nanobind + meson-python).
+# Without this, the GPNEB / GPDimer Python drivers cannot be imported
+# from the scalapack env even after ase lands.
+nanobind = ">=2.10.2,<3"
+meson-python = ">=0.19.0,<0.20"
+pip = ">=26.0.1,<27"
+# Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
+# on the system g++, which exists on rg.terra (Arch login) but not on
+# stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
+# Pin the runtime gcc the conda-forge openmpi feature was built
+# against, then install the matching C and C++ frontends.
+gcc_linux-64 = ">=14"
+gxx_linux-64 = ">=14"
+# rgpot's CuH2 potential is conditionally compiled on has_fortran;
+# main.cpp references CuH2Pot unconditionally so the gprd binary
+# fails to link when fortran is absent.
+gfortran_linux-64 = ">=14"
+# Google Highway: SIMD-portable kernels for the Distance::dist_at
+# inner accumulate loop. Bench script passes -Duse_highway=true to
+# meson; libhwy.pc must be on PKG_CONFIG_PATH at meson setup time.
+libhwy = ">=1.3,<2"
 
 [feature.scalapack.pypi-dependencies]
 torch = ">=2.7.1, <3"
@@ -179,9 +322,20 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
+pycapnp = "==2.1.0"
+# FireWorks driver + the bench HuggingFace fetch live in the same env
+# so the FW worker runs natively in scalapack (no nested pixi run when
+# the firetask shells into mpirun -- the worker is already activated).
+fireworks = ">=2.1.3, <3"
+huggingface-hub = ">=0.26, <1"
+# upet 0.2.1+ depends on metatrain 2026.2 which requires vesin>=0.5.2,
+# clashing with this env's vesin<0.4 pin (gpr_optim's C++ binding is
+# linked against the older vesin ABI). Stage models from a sister
+# pixi env (feature.petmad_assets has upet 0.2.1) -- the FW prep
+# firetask now expects a pre-staged .pt at PETMAD_MODEL_DIR.
 
 [feature.scalapack.tasks]
-install-cbindgen = { cmd = "test -x \"$CONDA_PREFIX/bin/cbindgen\" || cargo install cbindgen --version 0.29.2 --root \"$CONDA_PREFIX\"" }
+install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
 bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
 bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
@@ -201,6 +355,10 @@ bench-psis-autoenable = { cmd = "bash scripts/bench_psis_autoenable.sh" }
 bench-psis-repro = { cmd = "bash scripts/bench_psis_repro.sh" }
 bench-inla-delta = { cmd = "bash scripts/bench_inla_delta.sh" }
 bench-uq-npscan = { cmd = "GPR_PETMAD_UQ_MODES='map psis delta' GPR_PETMAD_UQ_REPS=2 GPR_PETMAD_UQ_RANKS='4 8 16' bash scripts/bench_petmad_uncertainty.sh" }
+setup-gprn-external = { cmd = "bash scripts/setup_gprn_external.sh setup", depends-on = ["install-cbindgen"] }
+build-gprn-external = { cmd = "bash scripts/setup_gprn_external.sh build", depends-on = ["install-cbindgen"] }
+smoke-gprn-lj = { cmd = "bash scripts/setup_gprn_external.sh smoke-lj", depends-on = ["install-cbindgen"] }
+smoke-gprn-xtb = { cmd = "bash scripts/setup_gprn_external.sh smoke-xtb", depends-on = ["install-cbindgen"] }
 fig-uq-modes = { cmd = "pixi run -e analysis python scripts/fig_uq_modes.py" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
@@ -216,6 +374,10 @@ profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 profile-rff-mpip = { cmd = "GPR_PETMAD_UQ_MODES='map delta rff_512' GPR_PETMAD_UQ_REPS=1 GPR_PETMAD_UQ_RANKS=8 GPR_MPIP_OUT_DIR=.pixi/profilers/reports/mpip-rff bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
 profile-rff-tau = { cmd = "GPR_PETMAD_UQ_MODES='map delta rff_512' GPR_PETMAD_UQ_REPS=1 GPR_PETMAD_UQ_RANKS=8 bash scripts/profile_petmad_uncertainty_tau.sh", depends-on = ["install-tau"] }
 profile-rff-flamegraph = { cmd = "bash scripts/profile_rff_flamegraph.sh" }
+profile-rff-roofline = { cmd = "bash scripts/profile_rff_roofline.sh" }
+profile-rff-cachegrind = { cmd = "bash scripts/profile_rff_cachegrind.sh" }
+profile-hssvd-mpip = { cmd = "GPR_PETMAD_UQ_MODES=map GPR_PETMAD_UQ_REPS=1 GPR_PETMAD_UQ_RANKS='4 8' GPR_PETMAD_UQ_EXTRA_ARGS='--gp-hssvd true --gp-no-output-norm true' GPR_MPIP_OUT_DIR=.pixi/profilers/reports/mpip-hssvd bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
+profile-hssvd-cachegrind = { cmd = "bash scripts/profile_hssvd_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}

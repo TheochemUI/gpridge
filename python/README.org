@@ -15,7 +15,74 @@ gpr_optim/
   _core.cpython-*.so  # nanobind C++ extension
   _api.py           # run_dimer(), default_parameters()
   _adapters.py      # ase_potential()
+  neb/_driver.py    # GPNEB high-level (uses C++ path steps)
+  dimer/_driver.py  # GPDimer high-level
 #+end_example
+
+** Step-level NEB surface (nanobind, pyeonclient-style)
+
+Path construction and band steps are bound C++ (see eOn
+~client/python/bind/bind_neb.cpp~), not ASE-only or pure-Python recipes.
+
+#+begin_src python
+import numpy as np
+import gpr_optim as go
+
+# endpoints: flat 3*N
+R0 = ...
+R1 = ...
+n_inter, n_atoms = 5, len(R0) // 3
+
+# free-function path init (same engines as gprn / NEBPath)
+path_M = go.neb_idpp_path(R0, R1, n_inter, n_atoms)
+# also: neb_linear_path, neb_idpp_collective_path,
+#       neb_sidpp_path, neb_sidpp_geodesic_path
+
+# object steps
+band = go.NEBPath(R0, R1, n_inter, spring_constant=0.1)
+band.initialize_idpp(n_atoms)          # or initialize_sidpp / _geodesic
+# set band.image(i).energy / .gradient from oracle or GP
+band.compute_neb_forces()
+band.enable_climbing_image()
+F = band.neb_force(band.highest_energy_image_index())
+tau = band.tangent_at(1)
+
+# full outer loop remains gp_neb / run_ocineb (or gpr_optim.neb.GPNEB)
+# GPNEB.interpolate("idpp"|"linear"|"sidpp"|...) calls the C++ helpers above
+#+end_src
+
+** ASE + pyeonclient overlay
+
+Step session (prepare / compute / apply)::
+
+#+begin_src python
+from ase.calculators.emt import EMT
+from gpr_optim import GaussianProcess, GPNEBSession, production_baker_high_level_kwargs
+
+gp = GaussianProcess(uncertainty="map")
+sess = GPNEBSession.from_endpoints(
+    reactant, product, n_intermediate=8,
+    oracle=EMT(), gp=gp,
+    **production_baker_high_level_kwargs(),
+)
+# sess.interpolate("idpp")  # already done by from_endpoints when path_method set
+ok = sess.compute(fmax=0.05, steps=500)
+# sess.images updated; sess.result has barrier / oracle counters
+#+end_src
+
+Matter endpoints (optional pyeonclient)::
+
+#+begin_src python
+from gpr_optim.session import GPNEBSession
+# or: from pyeonclient import gpneb_session_from_matters  # eOn overlay helper
+sess = GPNEBSession.from_matters(
+    initial_matter, final_matter, n_intermediate=8,
+    oracle=ase_calculator, gp=gp,
+)
+sess.compute(fmax=0.05)
+#+end_src
+
+High-level =GPNEB= remains a facade over =GPNEBSession= (=run= == =compute=).
 
 * Installation
 
@@ -150,6 +217,9 @@ params.update({
     "divisor_T_dimer_gp": 10,
     "disp_max":        0.5,
     "ratio_at_limit":  2.0 / 3.0,
+    "es_dist_metric":  gpr_optim.DistanceMetricType.EMD,
+    "es_threshold":    1.2,
+    "es_use_adaptive_threshold": False,
     "num_bigiter":     300,
     "num_iter":        1000,
     "islarge_num_iter": 1,
@@ -159,6 +229,8 @@ params.update({
     "sigma2":          1e-8,
     "prior_nu":        20,
     "prior_s2":        1,
+    # Pruning fields accepted for file compatibility; the observation-pruning
+    # policy was removed -- these values are silently ignored.
     "start_prune_at":  8,
     "nprune_vals":     3,
     "prune_threshold": 0.3,

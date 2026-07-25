@@ -1,105 +1,94 @@
-#+TITLE: Tutorial: GP-Accelerated Saddle Point Search
+#+TITLE: Tutorial: Functional Dimer Search with an ASE Oracle
 #+OPTIONS: toc:t num:t
 
-* Finding a Transition State on the Muller-Brown Surface
+* Goal
 
-This tutorial walks through a complete GP-accelerated saddle point search
-using =gpr_optim=. We find the transition state between two minima on the
-Muller-Brown potential, a standard 2D benchmark surface.
+This tutorial runs the legacy functional dimer API against an ASE
+calculator. Use it when you need direct access to =Observation=,
+=AtomsConfiguration=, or the low-level =AtomicDimer= compatibility
+layer. For normal ASE scripts, prefer the class-based tutorial in
+[[file:tutorials/first_gp_dimer.org][First GP-accelerated dimer search]].
 
-** What you will learn
+* What you need
 
-- How to set up a GP dimer search from Python
-- How the GP surrogate reduces oracle (energy/force) calls
-- How to interpret the results
+- =gpr_optim= built with the Python bindings.
+- =ase= in the active environment.
+- No input files; the example creates a two-atom EMT system in memory.
 
-** Prerequisites
+* Step 1: Build the ASE oracle
 
-#+BEGIN_SRC bash
-pip install gpr_optim ase
-#+END_SRC
-
-** Step 1: Define the potential
-
-The Muller-Brown surface has three minima and two saddle points:
-
-#+BEGIN_SRC python
+#+begin_src python
 import numpy as np
-from gpr_optim import (
-    ase_potential, run_dimer, preset_parameters,
-    AtomsConfiguration, Observation, PotentialWrapper,
-    atoms_config_from_ase,
-)
-
-# Use the built-in Muller-Brown potential as an ASE calculator
-# (In practice, replace with VASP, CP2K, or any ASE calculator)
 from ase import Atoms
 from ase.calculators.emt import EMT
 
-# For this tutorial, we wrap a simple 2-atom system
-atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]])
+import gpr_optim
+
+atoms = Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]],
+              cell=[12.0, 12.0, 12.0], pbc=False)
 atoms.calc = EMT()
-pot_fn = ase_potential(atoms)
-#+END_SRC
 
-** Step 2: Set up parameters
+pot_fn = gpr_optim.ase_potential(atoms)
+#+end_src
 
-#+BEGIN_SRC python
-# Start from the "fast" preset (fewer iterations, loose convergence)
-params = preset_parameters("fast")
+The =ase_potential= adapter returns the callback shape expected by the
+low-level dimer wrapper. It evaluates energy and forces through ASE and
+converts forces to the gradient convention used by the C++ core.
 
-# Override key parameters for this system
-params["dimer_sep"] = 0.01        # dimer separation
-params["T_dimer"] = 0.05          # force convergence threshold
+* Step 2: Prepare the initial data
+
+#+begin_src python
+params = gpr_optim.preset_parameters("fast")
+params["dimer_sep"] = 0.01
+params["T_dimer"] = 0.05
 params["method_rot"] = "LBFGS_alg"
 params["method_trans"] = "LBFGS_alg"
 params["param_trans"] = np.array([0.1, 0.2])
 params["cell_dimensions"] = np.zeros(9)
-#+END_SRC
 
-** Step 3: Create initial observations
+init_middle = gpr_optim.Observation()
+init_middle.R = atoms.get_positions().reshape(1, -1)
+init_middle.E = np.array([[atoms.get_potential_energy()]], dtype=np.float64)
+init_middle.G = -atoms.get_forces().reshape(1, -1)
 
-#+BEGIN_SRC python
-# Initial midpoint observation
-init_mid = Observation()
-init_mid.R = np.array([[0, 0, 0, 2.5, 0, 0]], dtype=np.float64)
-init_mid.E = np.array([[atoms.get_potential_energy()]], dtype=np.float64)
-init_mid.G = np.array([[-atoms.get_forces().flatten()]], dtype=np.float64)
-
-# Initial observation set (can be empty)
-init_obs = Observation()
+init_obs = gpr_optim.Observation()
 init_obs.clear()
 
-# Initial dimer orientation
-orient = np.array([[0, 0, 1, 0, 0, -1]], dtype=np.float64)
+orient = np.array([[0.0, 0.0, 1.0, 0.0, 0.0, -1.0]], dtype=np.float64)
 orient /= np.linalg.norm(orient)
-#+END_SRC
 
-** Step 4: Set up atomic configuration
+atoms_config = gpr_optim.atoms_config_from_ase(atoms)
+#+end_src
 
-#+BEGIN_SRC python
-atoms_config = atoms_config_from_ase(atoms)
-#+END_SRC
+The low-level API stores gradients, not ASE forces. The tutorial keeps
+that sign conversion visible because it is the most common source of
+mistakes when mixing the functional API with ASE calculators.
 
-** Step 5: Run the dimer search
+* Step 3: Run the dimer
 
-#+BEGIN_SRC python
-dimer = run_dimer(params, init_obs, init_mid, orient, atoms_config, pot_fn)
+#+begin_src python
+dimer = gpr_optim.run_dimer(
+    params,
+    init_obs,
+    init_middle,
+    orient,
+    atoms_config,
+    pot_fn,
+)
 
-print(f"Converged: {dimer.get_total_force_calls()} force calls")
-print(f"Final energy: {dimer.get_final_energy():.4f}")
-print(f"GPR surrogate calls: {dimer.get_total_gpr_force_calls()}")
-print(f"Iterations: {dimer.get_iterations()}")
-#+END_SRC
+print("converged:", dimer.get_converged())
+print("force calls:", dimer.get_total_force_calls())
+print("surrogate calls:", dimer.get_total_gpr_force_calls())
+print("final energy:", dimer.get_final_energy())
+#+end_src
 
-** Step 6: Interpret results
+The functional helper returns the bound =AtomicDimer= object, so legacy
+code can keep using the original getters.
 
-The key metric is the ratio of GPR surrogate calls to true force calls.
-A ratio > 5 means the GP saved significant computation. For expensive
-DFT calculations, this translates directly to wall-time savings.
+* What to change for production
 
-** Next steps
-
-- Use =preset_parameters("accurate")= for tighter convergence
-- Try the T-process for robustness: see [[file:howto_tprocess.org][How to use the T-process]]
-- Run GP-NEB for minimum energy paths: see [[file:howto_gpneb.org][How to run GP-NEB]]
+- Replace =EMT()= with the ASE calculator that evaluates your system.
+- Start from =preset_parameters("accurate")= when the oracle is stable
+  and the saddle geometry needs tighter convergence.
+- Use [[file:tutorials/first_gp_dimer.org][First GP-accelerated dimer search]]
+  when you want the ASE-first =GaussianProcess= and =GPDimer= classes.

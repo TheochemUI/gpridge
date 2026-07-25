@@ -1,5 +1,7 @@
 """Tests for potential energy surface adapters."""
 
+import builtins
+
 import numpy as np
 import pytest
 
@@ -9,6 +11,19 @@ ase = pytest.importorskip("ase")
 
 
 class TestASEPotential:
+    def test_missing_ase_import_raises_actionable_error(self, monkeypatch):
+        real_import = builtins.__import__
+
+        def import_without_ase(name, *args, **kwargs):
+            if name == "ase":
+                raise ImportError("blocked for test")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", import_without_ase)
+
+        with pytest.raises(ImportError, match="ASE is required"):
+            ase_potential(object())
+
     def test_no_calculator_raises(self):
         from ase import Atoms
 

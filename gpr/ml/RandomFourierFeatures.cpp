@@ -56,8 +56,7 @@ Eigen::VectorXd RandomFourierFeatures::transform(const Eigen::VectorXd& x) const
 
 EigenMatrix RandomFourierFeatures::transformBatch(const EigenMatrix& X) const
 {
-    const int n = static_cast<int>(X.rows());
-    // U = X * W^T + ones * b^T, shape (n x n_features)
+    // U = X * W^T + ones * b^T, shape (n_samples x n_features)
     EigenMatrix U = X * W_.transpose();
     U.rowwise() += b_.transpose();
     // Phi = sqrt(2/D) * cos(U)

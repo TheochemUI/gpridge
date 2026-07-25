@@ -11,6 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <utility>
+
 #include "../../gpr/AtomicDimer.h"
 
 namespace gpr {
@@ -27,6 +30,69 @@ public:
                          const gpr::Index_t outer_iter_idx,
                          gpr::Coord& R_previous, gpr::Coord& orient_previous,
                          gpr::Observation& middle_point, gpr::Coord& orient);
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                     const gpr::Coord& R_all,
+                                     gpr::Index_t& num_es1);
+    bool projectInterAtomicTrustBoundaryForTest(const gpr::Coord& R_current,
+                                                const gpr::Coord& R_trial,
+                                                const gpr::Coord& R_all,
+                                                gpr::Coord& R_projected);
+    void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
+    bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+    gpr::Coord lowestModeFromGradientJacobian(
+        const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
+    gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
+    gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R,
+                                        const gpr::Coord& seed_orient);
+    std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
+        const gpr::Coord& R, const gpr::Coord& seed_orient);
+    double calculateCurvatureForTest(const gpr::Coord& orient,
+                                     const gpr::Observation& approx_obs);
+    double performRotationAndTranslationWithGPR(
+        const double stop_dimer_gp, gpr::Observation& middle_point,
+        gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+        gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        const size_t& outer_iter_idx);
+    void expectFirstSurrogateActionPreviewMatchesExecutedStep(
+        bool use_hssvd);
+    std::size_t performPureWithInitialApproxPredictDeltaForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
+    std::size_t performPureWithApproxOrientPredictDeltaForTest(
+        const gpr::Coord& R, const gpr::Coord& approx_orient,
+        gpr::Coord& orient);
+    std::pair<std::size_t, std::size_t>
+    performPureWithApproxOrientCallDeltasForTest(
+        const gpr::Coord& R, const gpr::Coord& approx_orient,
+        gpr::Coord& orient);
+    std::size_t performPureWithInitialApproxHssvdHvpDeltaForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
+    std::size_t performPureWithCertifiedApproxHssvdHvpDeltaForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
+    std::pair<std::size_t, std::size_t>
+    performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
+    void setGPRRotationToleranceForTest(double angle);
+    void setGPRRotationIterationsForTest(gpr::Index_t iterations);
+    void setDimerForceToleranceForTest(double force);
+    double initialRotationStopCriterionForTest() const;
+    bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
+                                         double alignment_abort_tol);
+    bool appendObservationIfInformativeForTest(
+        const gpr::Observation& observed_data);
+    void appendConvergenceCertificateObservationForTest(
+        const gpr::Observation& observed_data);
+    double effectiveEmdDedupThresholdForTest() const;
+    void setLatestModeCurvatureFromDimerScaleForTest();
+    gpr::Index_t consecutiveDegenerateProbesForTest() const;
+    void setObservedDataForOptimizationTest(
+        const gpr::Observation& observed_data);
+    bool hasOptimizedCurrentObservedDataForTest() const;
+    void optimizeGPRModelForTest();
+    gpr::Index_t gpOptimizeCallsForTest() const;
+    void appendPhaseRecordForTest(double curvature);
+    void assignFinalResultsForTest(const gpr::Observation& middle_point);
+    void clearDimerForTest();
 
     atmd::AtomicDimer dimer;
 

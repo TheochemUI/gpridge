@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>
 #endif
 
@@ -18,6 +18,7 @@
 #include <omp.h>
 #endif
 
+#include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
@@ -25,7 +26,6 @@
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/PotentialWrapper.h"
-#include "../../structures/Structures.h"
 
 // ---------------------------------------------------------------------------
 // Thread-local error string
@@ -33,21 +33,43 @@
 
 static thread_local std::string g_last_error;
 
-static void set_error(const char* msg) { g_last_error = msg ? msg : ""; }
-static void clear_error() { g_last_error.clear(); }
-
-#define GPR_TRY    clear_error(); try {
-#define GPR_CATCH  } catch (const std::exception& e) { \
-    set_error(e.what()); return GPR_ERR_INTERNAL; \
-} catch (...) { \
-    set_error("unknown C++ exception"); return GPR_ERR_INTERNAL; \
+static void set_error(const char* msg)
+{
+    g_last_error = msg ? msg : "";
+}
+static void clear_error()
+{
+    g_last_error.clear();
 }
 
-#define GPR_CATCH_NULL  } catch (const std::exception& e) { \
-    set_error(e.what()); return nullptr; \
-} catch (...) { \
-    set_error("unknown C++ exception"); return nullptr; \
-}
+#define GPR_TRY    \
+    clear_error(); \
+    try {
+#define GPR_CATCH                           \
+    }                                       \
+    catch (const std::exception& e)         \
+    {                                       \
+        set_error(e.what());                \
+        return GPR_ERR_INTERNAL;            \
+    }                                       \
+    catch (...)                             \
+    {                                       \
+        set_error("unknown C++ exception"); \
+        return GPR_ERR_INTERNAL;            \
+    }
+
+#define GPR_CATCH_NULL                      \
+    }                                       \
+    catch (const std::exception& e)         \
+    {                                       \
+        set_error(e.what());                \
+        return nullptr;                     \
+    }                                       \
+    catch (...)                             \
+    {                                       \
+        set_error("unknown C++ exception"); \
+        return nullptr;                     \
+    }
 
 // ---------------------------------------------------------------------------
 // Opaque struct definitions
@@ -79,8 +101,7 @@ struct gpr_neb_s {
 // ---------------------------------------------------------------------------
 
 // Build AtomsConfiguration from the C descriptor
-static gpr::AtomsConfiguration
-make_atoms_config(const gpr_atoms_config_t* cfg)
+static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
 {
     gpr::AtomsConfiguration ac;
     int n = cfg->n_atoms_total;
@@ -90,10 +111,12 @@ make_atoms_config(const gpr_atoms_config_t* cfg)
     std::vector<bool> frozen(n, false);
 
     if (cfg->atom_types) {
-        for (int i = 0; i < n; ++i) types[i] = cfg->atom_types[i];
+        for (int i = 0; i < n; ++i)
+            types[i] = cfg->atom_types[i];
     }
     if (cfg->is_frozen) {
-        for (int i = 0; i < n; ++i) frozen[i] = (cfg->is_frozen[i] != 0);
+        for (int i = 0; i < n; ++i)
+            frozen[i] = (cfg->is_frozen[i] != 0);
     }
 
     // Count distinct atom types for pairtype matrix
@@ -161,7 +184,8 @@ make_atoms_config(const gpr_atoms_config_t* cfg)
 
     // ID
     ac.id.resize(1, n);
-    for (int i = 0; i < n; ++i) ac.id(0, i) = i;
+    for (int i = 0; i < n; ++i)
+        ac.id(0, i) = i;
 
     return ac;
 }
@@ -186,7 +210,8 @@ static gpr::InputParameters make_input_params(const gpr_model_config_t* cfg)
     if (cfg->optim_alg == GPR_OPT_SCG) {
         params.optimization_alg.value = "SCG_opt";
     } else {
-        params.optimization_alg.value = "SCG_opt";  // factorized handled separately
+        params.optimization_alg.value =
+            "SCG_opt";  // factorized handled separately
     }
 
     return params;
@@ -250,6 +275,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.report_level = 0;
     c.tp_hyperprior_a = 1e-20;
     c.tp_hyperprior_b = 1e-20;
+    c.use_zbl_prior_mean = 0;
     return c;
 }
 
@@ -261,7 +287,9 @@ gpr_model_config_t gpr_model_config_defaults(void)
 
 const char* gpr_backend_name(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SLATE)
+    return "slate";
+#elif defined(GPR_LINALG_SCALAPACK)
     return "scalapack";
 #elif defined(GPR_LINALG_KOKKOS)
     return "kokkos";
@@ -274,7 +302,7 @@ const char* gpr_backend_name(void)
 
 int gpr_backend_requires_mpi(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     return 1;
 #else
     return 0;
@@ -283,7 +311,7 @@ int gpr_backend_requires_mpi(void)
 
 int gpr_mpi_initialized(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int flag = 0;
     if (MPI_Initialized(&flag) == MPI_SUCCESS) return flag ? 1 : 0;
     return 0;
@@ -294,10 +322,9 @@ int gpr_mpi_initialized(void)
 
 int gpr_mpi_world_rank(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int initialized = 0;
-    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
-        return 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized) return 0;
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     return rank;
@@ -308,10 +335,9 @@ int gpr_mpi_world_rank(void)
 
 int gpr_mpi_world_size(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int initialized = 0;
-    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
-        return 1;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized) return 1;
     int size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     return size;
@@ -345,6 +371,13 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.max_step_length = 0.2;
     c.disp_max = 0.5;
     c.ratio_at_limit = 0.4;
+    c.es_use_adaptive_threshold = 0;
+    c.es_threshold = 1.2;
+    c.es_adaptive_A = 1.3;
+    c.es_adaptive_floor = 0.25;
+    c.es_t_min = 0.15;
+    c.es_delta_explore = 0.35;
+    c.es_half_life = 50;
     c.num_bigiter = 100;
     c.num_iter = 500;
     c.num_bigiter_initloc = 1;
@@ -359,27 +392,30 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.gp_sigma2 = 1e-8;
     c.gp_jitter = 1e-5;
     c.gp_max_iter = 400;
-    c.uncertainty_mode = 0;        // GPR_UQ_MAP (matches main bit-identically)
-    c.variance_accept_tau = 0.0;   // gate off (no skipping accurate evals)
+    c.uncertainty_mode = 0;       // GPR_UQ_MAP (matches main bit-identically)
+    c.variance_accept_tau = 0.0;  // gate off (no skipping accurate evals)
     c.variance_accept_tau_relative = 0.0;  // gate off; auto-set per mode
-    c.use_psis_laplace = 0;        // false; LAPLACE_SLICE uses doubling slice by default
+    c.use_psis_laplace =
+        0;  // false; LAPLACE_SLICE uses doubling slice by default
     c.use_psis_deterministic = 1;  // true; only fires when use_psis_laplace=1
     c.use_delta_method = 0;        // false; opt-in for INLA-Delta variance
+    c.use_zbl_prior_mean = 0;
     c.report_level = 0;
     return c;
 }
 
 gpr_neb_config_t gpr_neb_config_defaults(void)
 {
+    const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
-    c.mode = GPR_NEB_AIE;
-    c.conv_tol = 0.01;
+    c.mode = GPR_NEB_OIE; /* high-level C API has no GP setup hook */
+    c.conv_tol = 0.05;    /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 50;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
     c.spring_constant = 0.1;
     c.climbing_image = 1;
-    c.ci_activation_tol = 0.5;
+    c.ci_activation_tol = native.ci_activation_tol;
     c.n_atoms = 0;
     c.use_idpp = 1;
     c.acquisition = GPR_ACQ_THOMPSON;
@@ -388,6 +424,38 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_triplet = 0;
     c.seed = 42;
     c.verbose = 1;
+    /* Layered-chain defaults match the gprd defaults for callers that provide
+     * a GP setup path through the C++ or Python APIs. */
+    c.uncertainty_mode = GPR_UQ_MAP;
+    c.use_psis_laplace = 0;
+    c.use_psis_deterministic = 1;
+    c.use_delta_method = 0;
+    c.use_zbl_prior_mean = 0;
+    c.rff_features = 0;
+    c.scalapack_block_size = 0;
+    c.scalapack_nprow = 0;
+    c.hyperparameter_mode = GPR_HOPT_SCG;
+    c.hyperparameter_objective = GPR_HOBJ_NLML;
+    c.max_inner_iter_gp = 0;
+    c.inner_conv_tol = 1e-3;
+    c.trust_metric = GPR_DIST_EMD;
+    c.use_adaptive_trust = 1;
+    c.trust_radius = 0.5;
+    c.trust_adaptive_A = 1.3;
+    c.trust_adaptive_floor = 0.25;
+    c.trust_t_min = 0.15;
+    c.trust_delta_explore = 0.35;
+    c.trust_half_life = 50;
+    c.trust_ratio_at_limit = 0.4;
+    c.lbfgs_max_move = 0.2;
+    c.lbfgs_memory = 20;
+    c.lbfgs_inverse_curvature = 0.01;
+    c.lbfgs_finite_difference = 1e-6;
+    c.lbfgs_auto_scale = 1;
+    c.lbfgs_angle_reset = 1;
+    c.lbfgs_distance_reset = 1;
+    c.reparam_period = 0;
+    c.reparam_tol = -1.0;
     return c;
 }
 
@@ -429,8 +497,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
     // Count moving
     atoms->n_moving = 0;
     for (int i = 0; i < config->n_atoms_total; ++i) {
-        if (!config->is_frozen || config->is_frozen[i] == 0)
-            atoms->n_moving++;
+        if (!config->is_frozen || config->is_frozen[i] == 0) atoms->n_moving++;
     }
     atoms->n_pairtypes = atoms->config.n_pt;
 
@@ -501,8 +568,8 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 
     // TP-specific: set hyperprior
     if (model->type == GPR_MODEL_TP) {
-        auto* tp = dynamic_cast<gpr::StudentTProcessRegression*>(
-            model->model.get());
+        auto* tp =
+            dynamic_cast<gpr::StudentTProcessRegression*>(model->model.get());
         if (tp) {
             tp->setHyperpriorParameters(config->tp_hyperprior_a,
                                         config->tp_hyperprior_b);
@@ -510,6 +577,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     }
 
     model->model->initialize(params, model->atoms_config);
+    model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
 
@@ -534,7 +602,8 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     gpr::Observation obs;
     obs.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_obs, n_coords);
     obs.E.resize(n_obs, 1);
-    for (int i = 0; i < n_obs; ++i) obs.E(i, 0) = E[i];
+    for (int i = 0; i < n_obs; ++i)
+        obs.E(i, 0) = E[i];
     obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
     model->training_data = obs;
@@ -549,8 +618,8 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
 }
 
 int gpr_model_update(gpr_model_t model, const double* R_new,
-                     const double* E_new, const double* G_new,
-                     int n_new, int n_coords)
+                     const double* E_new, const double* G_new, int n_new,
+                     int n_coords)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
@@ -570,22 +639,22 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
     gpr::Observation new_obs;
     new_obs.R = Eigen::Map<const gpr::FieldMatrixd>(R_new, n_new, n_coords);
     new_obs.E.resize(n_new, 1);
-    for (int i = 0; i < n_new; ++i) new_obs.E(i, 0) = E_new[i];
+    for (int i = 0; i < n_new; ++i)
+        new_obs.E(i, 0) = E_new[i];
     new_obs.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
 
     model->training_data.append(new_obs);
 
     // Retrain
-    model->model->setHyperparameters(model->training_data,
-                                     model->atoms_config);
+    model->model->setHyperparameters(model->training_data, model->atoms_config);
     model->model->optimize(model->training_data);
 
     return GPR_SUCCESS;
     GPR_CATCH
 }
 
-int gpr_model_predict(gpr_model_t model, const double* R_query,
-                      double* E_out, double* G_out, int n_coords)
+int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
+                      double* G_out, int n_coords)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
@@ -624,9 +693,8 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
 }
 
 int gpr_model_predict_full(gpr_model_t model, const double* R_query,
-                           double* E_out, double* G_out,
-                           double* var_E_out, double* var_G_out,
-                           int n_coords)
+                           double* E_out, double* G_out, double* var_E_out,
+                           double* var_G_out, int n_coords)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
@@ -646,17 +714,16 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     model->model->calculateVarianceDispatched(var_query);
 
     if (var_E_out) *var_E_out = var_query.E(0, 0);
-    if (var_G_out) std::memcpy(var_G_out, var_query.G.data(),
-                               n_coords * sizeof(double));
+    if (var_G_out)
+        std::memcpy(var_G_out, var_query.G.data(), n_coords * sizeof(double));
 
     return GPR_SUCCESS;
     GPR_CATCH
 }
 
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
-                            double* E_out, double* G_out,
-                            double* var_E_out, double* var_G_out,
-                            int n_queries, int n_coords)
+                            double* E_out, double* G_out, double* var_E_out,
+                            double* var_G_out, int n_queries, int n_coords)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
@@ -775,14 +842,7 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
 
-    // sigma2 is accessed via combineParameters (returns log(sigma2))
-    auto& lik = model->model->getLikGaussian();
-    auto w = lik.combineParameters();
-    if (w.size() > 0) {
-        *out = std::exp(w(0));
-    } else {
-        *out = 0.0;
-    }
+    *out = model->model->getSigma2();
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -793,8 +853,15 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->initialized) return GPR_ERR_INVALID_ARG;
 
-    auto& lik = model->model->getLikGaussian();
-    lik.setSigma2(value);
+    const gpr::Observation* observations =
+        model->trained ? &model->training_data : nullptr;
+    const auto update =
+        model->model->setLikelihoodNoiseVariance(value, observations);
+    if (update == gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Invalid) {
+        set_error("sigma2 must be finite and greater than zero");
+        return GPR_ERR_INVALID_ARG;
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -841,8 +908,8 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out)
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!out) return GPR_ERR_INVALID_ARG;
 
-    auto* tp = dynamic_cast<gpr::StudentTProcessRegression*>(
-        model->model.get());
+    auto* tp =
+        dynamic_cast<gpr::StudentTProcessRegression*>(model->model.get());
     if (!tp) return GPR_ERR_INTERNAL;
     *out = tp->getTPPrefactor();
     return GPR_SUCCESS;
@@ -853,16 +920,12 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out)
 // Section 8: Dimer Search
 // ======================================================================
 
-int gpr_dimer_search(
-    gpr_force_fn force_fn, void* user_data,
-    gpr_atoms_t atoms,
-    const double* R_init, const double* orient_init,
-    const gpr_dimer_config_t* config,
-    const double* R_obs, const double* E_obs, const double* G_obs,
-    int n_init_obs,
-    double* R_saddle, double* E_saddle,
-    double* orient_out, double* curvature,
-    int* n_force_calls, int* n_gp_calls)
+int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
+                     const double* R_init, const double* orient_init,
+                     const gpr_dimer_config_t* config, const double* R_obs,
+                     const double* E_obs, const double* G_obs, int n_init_obs,
+                     double* R_saddle, double* E_saddle, double* orient_out,
+                     double* curvature, int* n_force_calls, int* n_gp_calls)
 {
     GPR_TRY
     if (!force_fn || !atoms || !R_init || !orient_init || !config) {
@@ -888,6 +951,14 @@ int gpr_dimer_search(
     params.param_trans.value[1] = config->max_step_length;
     params.disp_max.value = config->disp_max;
     params.ratio_at_limit.value = config->ratio_at_limit;
+    params.es_use_adaptive_threshold.value =
+        config->es_use_adaptive_threshold != 0;
+    params.es_threshold.value = config->es_threshold;
+    params.es_adaptive_A.value = config->es_adaptive_A;
+    params.es_adaptive_floor.value = config->es_adaptive_floor;
+    params.es_t_min.value = config->es_t_min;
+    params.es_delta_explore.value = config->es_delta_explore;
+    params.es_half_life.value = config->es_half_life;
     params.num_bigiter.value = config->num_bigiter;
     params.num_iter.value = config->num_iter;
     params.num_bigiter_initloc.value = config->num_bigiter_initloc;
@@ -964,12 +1035,13 @@ int gpr_dimer_search(
     // Initial observations
     gpr::Observation init_obs;
     if (n_init_obs > 0 && R_obs && E_obs && G_obs) {
-        init_obs.R = Eigen::Map<const gpr::FieldMatrixd>(
-            R_obs, n_init_obs, n_coords_mov);
+        init_obs.R = Eigen::Map<const gpr::FieldMatrixd>(R_obs, n_init_obs,
+                                                         n_coords_mov);
         init_obs.E.resize(n_init_obs, 1);
-        for (int i = 0; i < n_init_obs; ++i) init_obs.E(i, 0) = E_obs[i];
-        init_obs.G = Eigen::Map<const gpr::FieldMatrixd>(
-            G_obs, n_init_obs, n_coords_mov);
+        for (int i = 0; i < n_init_obs; ++i)
+            init_obs.E(i, 0) = E_obs[i];
+        init_obs.G = Eigen::Map<const gpr::FieldMatrixd>(G_obs, n_init_obs,
+                                                         n_coords_mov);
     } else {
         init_obs = mid_obs;
     }
@@ -984,33 +1056,43 @@ int gpr_dimer_search(
 
     // Create and run dimer
     atmd::AtomicDimer dimer;
-    dimer.initialize(params, init_obs, mid_obs, orient_coord,
-                     atoms->config);
+    dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms->config);
 
     // Apply uncertainty-quantification mode + variance-gate config
     // from the C-API caller. All default to MAP / no-gate which is
     // bit-identical to main; setting them is opt-in.
     if (auto* gpr = dimer.getGPRModel()) {
         switch (config->uncertainty_mode) {
-        case 1: gpr->setUncertaintyMode(gpr::UncertaintyMode::BMA); break;
-        case 2: gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE); break;
-        case 3: gpr->setUncertaintyMode(gpr::UncertaintyMode::EB); break;
-        case 4: gpr->setUncertaintyMode(gpr::UncertaintyMode::SVGD); break;
-        case 5:
-            gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
-            // LAPLACE_SLICE-only flags: PSIS sampler, deterministic
-            // axial grid, INLA-Delta analytical variance. All
-            // independent toggles; the production-validated
-            // combination is use_psis_laplace=1 + use_delta_method=1
-            // (INLA-Delta variance), which auto-enables the relative
-            // gate at 1e-5 below.
-            gpr->setUsePsisLaplace(config->use_psis_laplace != 0);
-            gpr->setUsePsisDeterministicGrid(
-                config->use_psis_deterministic != 0);
-            gpr->setUseDeltaMethod(config->use_delta_method != 0);
-            break;
-        case 0: default: gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+            case 1:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::BMA);
+                break;
+            case 2:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+                break;
+            case 3:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::EB);
+                break;
+            case 4:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::SVGD);
+                break;
+            case 5:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+                // LAPLACE_SLICE-only flags: PSIS sampler, deterministic
+                // axial grid, INLA-Delta analytical variance. All
+                // independent toggles; the production-validated
+                // combination is use_psis_laplace=1 + use_delta_method=1
+                // (INLA-Delta variance), which auto-enables the relative
+                // gate at 1e-5 below.
+                gpr->setUsePsisLaplace(config->use_psis_laplace != 0);
+                gpr->setUsePsisDeterministicGrid(
+                    config->use_psis_deterministic != 0);
+                gpr->setUseDeltaMethod(config->use_delta_method != 0);
+                break;
+            case 0:
+            default:
+                gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
+        gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -1021,13 +1103,15 @@ int gpr_dimer_search(
     } else if (config->variance_accept_tau_relative <= 0.0 &&
                config->variance_accept_tau <= 0.0 &&
                config->uncertainty_mode == 5 &&
-               config->use_psis_laplace != 0) {
-        // Auto-enable the variance gate at the PSIS / INLA-Delta
-        // bench-validated value of 1e-5 (mirrors main.cpp's auto-
-        // enable). The PSIS sampler + tau_rel=1e-5 pair is the
-        // bench-validated configuration; INLA-Delta inherits it.
-        // Caller can opt out by setting variance_accept_tau_relative
-        // to a small positive number (e.g. 1e-12) to leave the gate
+               (config->use_psis_laplace != 0 ||
+                config->use_delta_method != 0)) {
+        // Auto-enable the variance gate at the bench-validated value
+        // of 1e-5 whenever a laplace-slice arm with a calibrated
+        // variance estimator is selected (PSIS importance sampling
+        // OR the analytical delta-method); the PSIS arm gets the same
+        // gate by parity with the delta arm.
+        // Caller opts out by setting variance_accept_tau_relative to
+        // a small positive number (e.g. 1e-12) to leave the gate
         // numerically off.
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
@@ -1071,10 +1155,10 @@ int gpr_dimer_search(
     }
 
     if (curvature) *curvature = dimer.getFinalCurvature();
-    if (n_force_calls) *n_force_calls = static_cast<int>(
-        dimer.getTotalForceCalls());
-    if (n_gp_calls) *n_gp_calls = static_cast<int>(
-        dimer.getTotalGPRForceCalls());
+    if (n_force_calls)
+        *n_force_calls = static_cast<int>(dimer.getTotalForceCalls());
+    if (n_gp_calls)
+        *n_gp_calls = static_cast<int>(dimer.getTotalGPRForceCalls());
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1084,11 +1168,10 @@ int gpr_dimer_search(
 // Section 9: NEB Search
 // ======================================================================
 
-gpr_neb_t gpr_neb_search(
-    gpr_oracle_fn oracle, void* user_data,
-    const double* R_initial, const double* R_final,
-    int n_coords, int n_images,
-    const gpr_neb_config_t* config)
+gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
+                         const double* R_initial, const double* R_final,
+                         int n_coords, int n_images,
+                         const gpr_neb_config_t* config)
 {
     GPR_TRY
     if (!oracle || !R_initial || !R_final || !config) {
@@ -1102,8 +1185,8 @@ gpr_neb_t gpr_neb_search(
 
     // Map C oracle to C++ NEBOracle
     gpr::neb::NEBOracle cpp_oracle =
-        [oracle, user_data, n_coords](const Eigen::VectorXd& pos)
-            -> std::pair<double, Eigen::VectorXd> {
+        [oracle, user_data, n_coords](
+            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
         double e;
         Eigen::VectorXd g(n_coords);
         oracle(n_coords, pos.data(), &e, g.data(), user_data);
@@ -1122,23 +1205,65 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.ci_activation_tol = config->ci_activation_tol;
     neb_cfg.n_atoms = config->n_atoms;
     neb_cfg.use_idpp = (config->use_idpp != 0);
-    neb_cfg.acquisition = static_cast<gpr::neb::AcquisitionType>(
-        config->acquisition);
+    neb_cfg.acquisition =
+        static_cast<gpr::neb::AcquisitionType>(config->acquisition);
     neb_cfg.ucb_kappa = config->ucb_kappa;
     neb_cfg.evals_per_iter = config->evals_per_iter;
     neb_cfg.use_triplet = (config->use_triplet != 0);
     neb_cfg.seed = config->seed;
     neb_cfg.verbose = (config->verbose != 0);
+    /* Layered-chain knobs require a GP setup callback. The high-level C NEB
+     * entry point has no GP setup hook, so GP_AIE / GP_OIE route through the
+     * acquisition branch without an internal GP. The cast from the plain C
+     * enums to the C++ scoped enums relies on the value layouts being
+     * identical, which is enforced by the comments next to the enum decls in
+     * this header. */
+    neb_cfg.uncertainty_mode =
+        static_cast<gpr::UncertaintyMode>(config->uncertainty_mode);
+    neb_cfg.use_psis_laplace = (config->use_psis_laplace != 0);
+    neb_cfg.use_psis_deterministic = (config->use_psis_deterministic != 0);
+    neb_cfg.use_delta_method = (config->use_delta_method != 0);
+    neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
+    neb_cfg.rff_features = config->rff_features;
+    neb_cfg.scalapack_block_size = config->scalapack_block_size;
+    neb_cfg.scalapack_nprow = config->scalapack_nprow;
+    neb_cfg.hyperparameter_mode =
+        static_cast<gpr::HyperparameterOptimizationMode>(
+            config->hyperparameter_mode);
+    neb_cfg.hyperparameter_objective =
+        static_cast<gpr::HyperparameterObjectiveMode>(
+            config->hyperparameter_objective);
+    neb_cfg.max_inner_iter_gp = config->max_inner_iter_gp;
+    neb_cfg.inner_conv_tol = config->inner_conv_tol;
+    neb_cfg.trust_metric =
+        static_cast<DistanceMetricType>(config->trust_metric);
+    neb_cfg.use_adaptive_trust = (config->use_adaptive_trust != 0);
+    neb_cfg.trust_radius = config->trust_radius;
+    neb_cfg.trust_adaptive_A = config->trust_adaptive_A;
+    neb_cfg.trust_adaptive_floor = config->trust_adaptive_floor;
+    neb_cfg.trust_t_min = config->trust_t_min;
+    neb_cfg.trust_delta_explore = config->trust_delta_explore;
+    neb_cfg.trust_half_life = config->trust_half_life;
+    neb_cfg.trust_ratio_at_limit = config->trust_ratio_at_limit;
+    neb_cfg.lbfgs_max_move = config->lbfgs_max_move;
+    neb_cfg.lbfgs_memory = config->lbfgs_memory;
+    neb_cfg.lbfgs_inverse_curvature = config->lbfgs_inverse_curvature;
+    neb_cfg.lbfgs_finite_difference = config->lbfgs_finite_difference;
+    neb_cfg.lbfgs_auto_scale = (config->lbfgs_auto_scale != 0);
+    neb_cfg.lbfgs_angle_reset = (config->lbfgs_angle_reset != 0);
+    neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
+    neb_cfg.reparam_period = config->reparam_period;
+    neb_cfg.reparam_tol = config->reparam_tol;
 
     // Endpoints
-    Eigen::VectorXd initial = Eigen::Map<const Eigen::VectorXd>(
-        R_initial, n_coords);
-    Eigen::VectorXd final_state = Eigen::Map<const Eigen::VectorXd>(
-        R_final, n_coords);
+    Eigen::VectorXd initial =
+        Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
+    Eigen::VectorXd final_state =
+        Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
 
     auto* result = new gpr_neb_s;
-    result->result = gpr::neb::gpNEB(cpp_oracle, initial, final_state,
-                                      n_images, neb_cfg);
+    result->result =
+        gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images, neb_cfg);
     return result;
     GPR_CATCH_NULL
 }
@@ -1174,8 +1299,8 @@ int gpr_neb_result_n_images(gpr_neb_t result)
     return result->result.path->numImages();
 }
 
-int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx,
-                                   double* out, int n_coords)
+int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
+                                   int n_coords)
 {
     GPR_TRY
     if (!result || !result->result.path) return GPR_ERR_NULL_HANDLE;
@@ -1191,8 +1316,7 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx,
     GPR_CATCH
 }
 
-int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx,
-                                double* out)
+int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out)
 {
     GPR_TRY
     if (!result || !result->result.path) return GPR_ERR_NULL_HANDLE;
@@ -1230,13 +1354,11 @@ void gpr_neb_result_destroy(gpr_neb_t result)
 // Section 10: Minimizer
 // ======================================================================
 
-int gpr_minimize(
-    gpr_oracle_fn oracle, void* user_data,
-    const double* R_init, int n_coords,
-    gpr_atoms_t atoms,
-    const gpr_minimize_config_t* config,
-    double* R_final, double* E_final, double* G_final,
-    int* converged, int* n_oracle_calls)
+int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
+                 int n_coords, gpr_atoms_t atoms,
+                 const gpr_minimize_config_t* config, double* R_final,
+                 double* E_final, double* G_final, int* converged,
+                 int* n_oracle_calls)
 {
     GPR_TRY
     if (!oracle || !R_init || !atoms || !config) return GPR_ERR_INVALID_ARG;
@@ -1245,8 +1367,8 @@ int gpr_minimize(
 
     // Map C oracle
     gpr::optim::OracleFn cpp_oracle =
-        [oracle, user_data, n_coords](const Eigen::VectorXd& pos)
-            -> std::pair<double, Eigen::VectorXd> {
+        [oracle, user_data, n_coords](
+            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
         double e;
         Eigen::VectorXd g(n_coords);
         oracle(n_coords, pos.data(), &e, g.data(), user_data);
@@ -1269,17 +1391,16 @@ int gpr_minimize(
     min_cfg.verbose = (config->verbose != 0);
     min_cfg.seed = config->seed;
 
-    Eigen::VectorXd x_init = Eigen::Map<const Eigen::VectorXd>(
-        R_init, n_coords);
+    Eigen::VectorXd x_init =
+        Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
 
-    auto result = gpr::optim::gp_minimize(cpp_oracle, x_init,
-                                           atoms->config, min_cfg);
+    auto result =
+        gpr::optim::gp_minimize(cpp_oracle, x_init, atoms->config, min_cfg);
 
     std::memcpy(R_final, result.x_final.data(), n_coords * sizeof(double));
     *E_final = result.e_final;
     if (G_final) {
-        std::memcpy(G_final, result.g_final.data(),
-                    n_coords * sizeof(double));
+        std::memcpy(G_final, result.g_final.data(), n_coords * sizeof(double));
     }
     if (converged) *converged = result.converged ? 1 : 0;
     if (n_oracle_calls) *n_oracle_calls = result.oracle_calls;
@@ -1292,8 +1413,7 @@ int gpr_minimize(
 // Section 11: Analytical Potentials
 // ======================================================================
 
-int gpr_potential_lj(const double* x, int n_atoms,
-                     double epsilon, double sigma,
+int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out)
 {
     GPR_TRY
@@ -1337,12 +1457,12 @@ int gpr_potential_leps(const double* r, double* E_out, double* G_out)
 
 // Oracle adapters
 
-void gpr_oracle_lj(int /*n_coords*/, const double* positions,
-                   double* energy, double* gradient, void* user_data)
+void gpr_oracle_lj(int /*n_coords*/, const double* positions, double* energy,
+                   double* gradient, void* user_data)
 {
     auto* p = static_cast<gpr_lj_params_t*>(user_data);
-    gpr_potential_lj(positions, p->n_atoms, p->epsilon, p->sigma,
-                     energy, gradient);
+    gpr_potential_lj(positions, p->n_atoms, p->epsilon, p->sigma, energy,
+                     gradient);
 }
 
 void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
@@ -1352,9 +1472,8 @@ void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
     gpr_potential_muller_brown(positions, energy, gradient);
 }
 
-void gpr_oracle_leps(int /*n_coords*/, const double* positions,
-                     double* energy, double* gradient,
-                     void* /*user_data*/)
+void gpr_oracle_leps(int /*n_coords*/, const double* positions, double* energy,
+                     double* gradient, void* /*user_data*/)
 {
     gpr_potential_leps(positions, energy, gradient);
 }

@@ -4,6 +4,7 @@
 
 #include "GPMinimizer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -15,8 +16,8 @@ namespace gpr {
 namespace optim {
 
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
-                                const AtomsConfiguration& atoms_config,
-                                const MinimizationConfig& config)
+                               const AtomsConfiguration& atoms_config,
+                               const MinimizationConfig& config)
 {
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
@@ -34,6 +35,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     train_G.push_back(g_init);
     result.energy_trajectory.push_back(e_init);
     result.oracle_calls = 1;
+    result.e_final = e_init;
+    result.g_final = g_init;
+    double best_observed_energy = e_init;
+    Eigen::VectorXd best_observed_x = x_init;
+    Eigen::VectorXd best_observed_g = g_init;
 
     // Perturb initial point for GP diversity
     std::mt19937 rng(config.seed);
@@ -49,6 +55,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             train_E.push_back(e_p);
             train_G.push_back(g_p);
             result.oracle_calls++;
+            if (e_p < best_observed_energy) {
+                best_observed_energy = e_p;
+                result.x_final = x_p;
+                result.e_final = e_p;
+                result.g_final = g_p;
+                best_observed_x = x_p;
+                best_observed_g = g_p;
+            }
         }
     }
 
@@ -99,10 +113,18 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         Observation query;
         query.R.resize(1, d);
         query.R.row(0) = x_curr.transpose();
-        gp.calculatePotential(query);
+        gp.calculatePotentialDispatched(query);
 
         Eigen::VectorXd g_pred = query.G.row(0).transpose();
         double g_norm = g_pred.norm();
+        if (!g_pred.allFinite() || !std::isfinite(g_norm)) {
+            x_curr = best_observed_x;
+            g_pred = best_observed_g;
+            g_norm = g_pred.norm();
+            if (!g_pred.allFinite() || !std::isfinite(g_norm)) {
+                break;
+            }
+        }
 
         // Check convergence
         if (g_norm < config.conv_tol) {
@@ -113,6 +135,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         // Simple steepest descent step on GP surface, clipped to max_move
         Eigen::VectorXd step = -g_pred;
         double step_norm = step.norm();
+        if (!step.allFinite() || !std::isfinite(step_norm)) {
+            break;
+        }
         if (step_norm > config.max_move) {
             step *= config.max_move / step_norm;
         }
@@ -121,40 +146,45 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         // Check if within trust region (distance to nearest training point)
         double min_dist = std::numeric_limits<double>::infinity();
-        for (const auto& x_t : train_R) {
+        for (const auto& x_t: train_R) {
             double d_t = (x_new - x_t).norm();
             min_dist = std::min(min_dist, d_t);
         }
 
-        if (min_dist > config.trust_radius || true) {
-            // Outside trust region or first iteration: evaluate oracle
-            auto [e_new, g_new] = oracle(x_new);
-            train_R.push_back(x_new);
-            train_E.push_back(e_new);
-            train_G.push_back(g_new);
-            result.oracle_calls++;
-            result.energy_trajectory.push_back(e_new);
+        result.total_iterations = outer + 1;
 
-            // Accept if energy decreased
-            if (e_new < train_E[0]) {
-                x_curr = x_new;
-                result.x_final = x_new;
-                result.e_final = e_new;
-                result.g_final = g_new;
+        const double trusted_inner_radius = 0.95 * config.trust_radius;
+        if (min_dist < trusted_inner_radius) {
+            x_curr = x_new;
+            Observation accepted_query;
+            accepted_query.R.resize(1, d);
+            accepted_query.R.row(0) = x_curr.transpose();
+            gp.calculatePotentialDispatched(accepted_query);
+            if (std::isfinite(accepted_query.E(0, 0)) &&
+                accepted_query.E(0, 0) < result.e_final) {
+                result.x_final = x_curr;
+                result.e_final = accepted_query.E(0, 0);
+                result.g_final = accepted_query.G.row(0).transpose();
             }
+            continue;
         }
 
-        result.total_iterations = outer + 1;
-    }
+        auto [e_new, g_new] = oracle(x_new);
+        train_R.push_back(x_new);
+        train_E.push_back(e_new);
+        train_G.push_back(g_new);
+        result.oracle_calls++;
+        result.energy_trajectory.push_back(e_new);
 
-    // Final state
-    if (result.e_final == 0.0 && !train_E.empty()) {
-        // Find best point
-        auto it = std::min_element(train_E.begin(), train_E.end());
-        int idx = static_cast<int>(std::distance(train_E.begin(), it));
-        result.x_final = train_R[idx];
-        result.e_final = train_E[idx];
-        result.g_final = train_G[idx];
+        if (e_new <= best_observed_energy) {
+            best_observed_energy = e_new;
+            x_curr = x_new;
+            result.x_final = x_new;
+            result.e_final = e_new;
+            result.g_final = g_new;
+            best_observed_x = x_new;
+            best_observed_g = g_new;
+        }
     }
 
     return result;

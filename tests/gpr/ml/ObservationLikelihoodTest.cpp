@@ -35,10 +35,8 @@ public:
         Eigen::VectorXd g(f.size());
         for (Eigen::Index i = 0; i < f.size(); ++i) {
             const double z = y(i) * f(i);
-            const double phi =
-                std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-            const double Phi =
-                0.5 * (1.0 + std::erf(z / std::sqrt(2.0)));
+            const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
+            const double Phi = 0.5 * (1.0 + std::erf(z / std::sqrt(2.0)));
             g(i) = y(i) * phi / std::max(Phi, 1e-300);
         }
         return g;
@@ -49,10 +47,8 @@ public:
         Eigen::VectorXd W(f.size());
         for (Eigen::Index i = 0; i < f.size(); ++i) {
             const double z = y(i) * f(i);
-            const double phi =
-                std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-            const double Phi =
-                0.5 * (1.0 + std::erf(z / std::sqrt(2.0)));
+            const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
+            const double Phi = 0.5 * (1.0 + std::erf(z / std::sqrt(2.0)));
             const double r = phi / std::max(Phi, 1e-300);
             W(i) = r * (r + z);  // >= 0 for probit (log-concave)
         }
@@ -62,10 +58,10 @@ public:
 
 TEST(ObservationLikelihoodTest, BernoulliProbitNewtonConverges)
 {
-    Eigen::Vector2d y; y << 1.0, -1.0;
+    Eigen::Vector2d y;
+    y << 1.0, -1.0;
     gpr::EigenMatrix K(2, 2);
-    K << 1.0, 0.3,
-         0.3, 1.0;
+    K << 1.0, 0.3, 0.3, 1.0;
     BernoulliProbit lik;
 
     Eigen::VectorXd f_mode = gpr::findFMode(K, y, lik);
@@ -87,10 +83,10 @@ TEST(ObservationLikelihoodTest, BernoulliProbitNewtonConverges)
 
 TEST(ObservationLikelihoodTest, LaplaceMarginalFiniteAndNegative)
 {
-    Eigen::Vector2d y; y << 1.0, -1.0;
+    Eigen::Vector2d y;
+    y << 1.0, -1.0;
     gpr::EigenMatrix K(2, 2);
-    K << 1.0, 0.3,
-         0.3, 1.0;
+    K << 1.0, 0.3, 0.3, 1.0;
     BernoulliProbit lik;
 
     Eigen::VectorXd f_mode = gpr::findFMode(K, y, lik);

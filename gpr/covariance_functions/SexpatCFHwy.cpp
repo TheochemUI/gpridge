@@ -4,6 +4,10 @@
 
 #ifdef USE_HIGHWAY
 
+// clang-format off
+// Highway dynamic-dispatch: foreach_target.h re-includes this TU per SIMD
+// target; the local header and math-inl MUST come after it or every target
+// namespace sees a stale single-target definition (redefinition errors).
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/covariance_functions/SexpatCFHwy.cpp"
 #include <hwy/foreach_target.h>
@@ -13,6 +17,7 @@
 #include <cmath>
 
 #include "SexpatCFHwy.h"
+// clang-format on
 
 HWY_BEFORE_NAMESPACE();
 namespace gpr {
@@ -21,9 +26,8 @@ namespace HWY_NAMESPACE {
 
 namespace hn = hwy::HWY_NAMESPACE;
 
-void SeKernelExpTruncate(const double* HWY_RESTRICT d,
-                          double* HWY_RESTRICT C,
-                          double magnSigma2, double eps, int64_t count)
+void SeKernelExpTruncate(const double* HWY_RESTRICT d, double* HWY_RESTRICT C,
+                         double magnSigma2, double eps, int64_t count)
 {
     const hn::ScalableTag<double> tag;
     const size_t N = hn::Lanes(tag);
@@ -54,8 +58,8 @@ void SeKernelExpTruncate(const double* HWY_RESTRICT d,
 }
 
 void SeKernelExpTruncateSq(const double* HWY_RESTRICT d_sq,
-                            double* HWY_RESTRICT C,
-                            double magnSigma2, double eps, int64_t count)
+                           double* HWY_RESTRICT C, double magnSigma2,
+                           double eps, int64_t count)
 {
     const hn::ScalableTag<double> tag;
     const size_t N = hn::Lanes(tag);
@@ -95,17 +99,18 @@ HWY_EXPORT(SeKernelExpTruncate);
 HWY_EXPORT(SeKernelExpTruncateSq);
 
 void se_kernel_exp_truncate(const double* HWY_RESTRICT d,
-                             double* HWY_RESTRICT C,
-                             double magnSigma2, double eps, int64_t count)
+                            double* HWY_RESTRICT C, double magnSigma2,
+                            double eps, int64_t count)
 {
     HWY_DYNAMIC_DISPATCH(SeKernelExpTruncate)(d, C, magnSigma2, eps, count);
 }
 
 void se_kernel_exp_truncate_sq(const double* HWY_RESTRICT d_sq,
-                                double* HWY_RESTRICT C,
-                                double magnSigma2, double eps, int64_t count)
+                               double* HWY_RESTRICT C, double magnSigma2,
+                               double eps, int64_t count)
 {
-    HWY_DYNAMIC_DISPATCH(SeKernelExpTruncateSq)(d_sq, C, magnSigma2, eps, count);
+    HWY_DYNAMIC_DISPATCH(SeKernelExpTruncateSq)
+    (d_sq, C, magnSigma2, eps, count);
 }
 
 }  // namespace hwy_kernels

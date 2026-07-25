@@ -35,15 +35,15 @@ namespace optim {
  */
 struct MinimizationConfig {
     double trust_radius = 0.1;
-    double conv_tol = 5e-3;         // max force convergence
+    double conv_tol = 5e-3;  // max force convergence
     int max_iter = 500;
-    int max_oracle_calls = 0;       // 0 = unlimited
+    int max_oracle_calls = 0;  // 0 = unlimited
     int gp_train_iter = 300;
     int n_initial_perturb = 4;
     double perturb_scale = 0.1;
-    double max_move = 0.1;          // max displacement per step
-    int max_training_points = 0;    // 0 = keep all
-    int fps_history = 0;            // 0 = no FPS pruning
+    double max_move = 0.1;        // max displacement per step
+    int max_training_points = 0;  // 0 = keep all
+    int fps_history = 0;          // 0 = no FPS pruning
     double jitter_sigma2 = 1e-6;
     bool verbose = true;
     unsigned int seed = 42;
@@ -78,8 +78,8 @@ using OracleFn = std::function<std::pair<double, Eigen::VectorXd>(
  * @return MinimizationResult
  */
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
-                                const AtomsConfiguration& atoms_config,
-                                const MinimizationConfig& config = {});
+                               const AtomsConfiguration& atoms_config,
+                               const MinimizationConfig& config = {});
 
 }  // namespace optim
 }  // namespace gpr

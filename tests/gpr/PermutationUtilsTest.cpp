@@ -50,11 +50,8 @@ TEST(PermutationUtilsTest, SymmetricMatrixRoundTripPreservesEntries)
     StructuredPermutation p = buildStructuredPermutation(ind);
 
     EigenMatrix A(5, 5);
-    A << 4.0, 1.0, 2.0, 3.0, 5.0,
-         1.0, 6.0, 7.0, 8.0, 9.0,
-         2.0, 7.0, 10.0, 11.0, 12.0,
-         3.0, 8.0, 11.0, 13.0, 14.0,
-         5.0, 9.0, 12.0, 14.0, 15.0;
+    A << 4.0, 1.0, 2.0, 3.0, 5.0, 1.0, 6.0, 7.0, 8.0, 9.0, 2.0, 7.0, 10.0, 11.0,
+        12.0, 3.0, 8.0, 11.0, 13.0, 14.0, 5.0, 9.0, 12.0, 14.0, 15.0;
 
     EigenMatrix permuted = permuteSymmetricMatrix(A, p);
     EigenMatrix restored = unpermuteSymmetricMatrix(permuted, p);
@@ -84,11 +81,8 @@ TEST(PermutationUtilsTest, RectangularRowPermutationPreservesColumnOrder)
     StructuredPermutation p = buildStructuredPermutation(ind);
 
     EigenMatrix A(5, 3);
-    A << 10.0, 11.0, 12.0,
-         20.0, 21.0, 22.0,
-         30.0, 31.0, 32.0,
-         40.0, 41.0, 42.0,
-         50.0, 51.0, 52.0;
+    A << 10.0, 11.0, 12.0, 20.0, 21.0, 22.0, 30.0, 31.0, 32.0, 40.0, 41.0, 42.0,
+        50.0, 51.0, 52.0;
 
     EigenMatrix permuted = permuteMatrixRows(A, p);
     EigenMatrix restored = unpermuteMatrixRows(permuted, p);

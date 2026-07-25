@@ -17,6 +17,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <limits>
 #include <map>
 
 #ifdef USE_OPENMP
@@ -82,6 +83,9 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
 {
     const int n = cost_matrix.rows();
     if (n == 0) return 0.0;
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     // We want to find a maximum weight matching, so we use max costs.
     // EMD is a minimum cost problem, so we negate the distances later.
@@ -140,6 +144,68 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
     return min_cost;
 }
 
+std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix)
+{
+    const int n = cost_matrix.rows();
+    if (n == 0) return {};
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return {};
+    }
+
+    // Maximum-weight matching on the negated costs (= minimum-cost
+    // assignment), the same core as solve_assignment_problem but returning
+    // the assignment xy[i] = column matched to row i rather than the cost.
+    const Eigen::MatrixXd costs = -cost_matrix;
+
+    Eigen::VectorXd lx = costs.rowwise().maxCoeff();
+    Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
+    std::vector<int> xy(n, -1);
+    std::vector<int> yx(n, -1);
+    std::vector<bool> S(n), T(n);
+
+    auto match = [&](int u, auto& self) -> bool {
+        S[u] = true;
+        for (int v = 0; v < n; ++v) {
+            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < 1e-9) {
+                T[v] = true;
+                if (yx[v] == -1 || self(yx[v], self)) {
+                    yx[v] = u;
+                    xy[u] = v;
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    for (int i = 0; i < n; ++i) {
+        while (true) {
+            std::fill(S.begin(), S.end(), false);
+            std::fill(T.begin(), T.end(), false);
+            if (match(i, match)) break;
+
+            double delta = std::numeric_limits<double>::max();
+            for (int u = 0; u < n; ++u) {
+                if (S[u]) {
+                    for (int v = 0; v < n; ++v) {
+                        if (!T[v]) {
+                            delta =
+                                std::min(delta, lx(u) + ly(v) - costs(u, v));
+                        }
+                    }
+                }
+            }
+
+            for (int j = 0; j < n; ++j) {
+                if (S[j]) lx(j) -= delta;
+                if (T[j]) ly(j) += delta;
+            }
+        }
+    }
+
+    return xy;
+}
+
 #ifdef USE_HIGHS
 // NOTE(rg):: Weirdly this is slower and spikier than the basic implementation
 // above
@@ -147,6 +213,9 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix)
 {
     const int n = cost_matrix.rows();
     if (n == 0) return 0.0;
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     // 1. Create a HiGHS instance
     Highs highs;
@@ -399,27 +468,57 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         }
     }
 
+    // Replace gpr::coord::at(x, row, col) chains -- which return
+    // Eigen::Vector3d by value and run through Eigen's expression
+    // templates -- with raw pointer arithmetic. The Eigen .norm()
+    // expression chain is the hot path here: cachegrind on a dense
+    // molecular fixture attributes 19.4 % of all instructions to
+    // Distance.cpp, with the bulk in EigenHelpers.h +
+    // DenseCoeffsBase.h indexing
+    // overhead. Direct pointer access skips the Vector3d construction
+    // and operator- expression-template machinery; the math is
+    // identical (dx=p2j[0]-p2i[0]; dy=...; dz=...; norm = sqrt(dx*dx +
+    // dy*dy + dz*dz)). Storage layout: gpr::coord uses row-major-of-
+    // packed-3D (mat.data() + row * mat.cols() + 3 * col gives the
+    // Vector3d start, mirroring gpr::coord::at(mat, row, col)).
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+
     // Distances between moving atoms
     if (N_mov > 1) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0);
+        auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 double s2_val =
                     s2(0, conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                              conf_info.atoms_mov.type(0, j)));
                 double two_s2 = 2. * s2_val;
+                const Eigen::Index x2_off_j = 3 * j;
+                const Eigen::Index x2_off_i = 3 * i;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    invr2[m] = 1.0 / (gpr::coord::at(x2, m, j) -
-                                      gpr::coord::at(x2, m, i))
-                                         .norm();
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double* p2i = x2_data + m * x2_cols + x2_off_i;
+                    const double dx = p2j[0] - p2i[0];
+                    const double dy = p2j[1] - p2i[1];
+                    const double dz = p2j[2] - p2i[2];
+                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
+                const Eigen::Index x1_off_i = 3 * i;
 #ifdef USE_OPENMP
-                #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) -
-                                              gpr::coord::at(x1, n, i))
-                                                 .norm();
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double* p1i = x1_data + n * x1_cols + x1_off_i;
+                    const double dx = p1j[0] - p1i[0];
+                    const double dy = p1j[1] - p1i[1];
+                    const double dz = p1j[2] - p1i[2];
+                    const double invr_ij_1 =
+                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -427,10 +526,10 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                             two_s2, n2);
                     } else {
 #endif
-                    for (Eigen::Index m = 0; m < n2; ++m) {
-                        double invr_diff = invr_ij_1 - invr2[m];
-                        dist(n, m) += two_s2 * invr_diff * invr_diff;
-                    }
+                        for (Eigen::Index m = 0; m < n2; ++m) {
+                            double invr_diff = invr_ij_1 - invr2[m];
+                            dist(n, m) += two_s2 * invr_diff * invr_diff;
+                        }
 #ifdef USE_HIGHWAY
                     }
 #endif
@@ -441,26 +540,43 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0);
+        auto& invr2 = scratch_invr2_;
+        const double* const froz_data =
+            conf_info.atoms_froz_active.positions.data();
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos =
-                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
+                // Frozen position is taken from atoms_froz_active.positions
+                // at row 0, column i. gpr::coord::at(mat, 0, i) maps to
+                // mat.data() + 3 * i (row-major-packed-3D, row=0).
+                const double* froz_pos = froz_data + 3 * i;
+                const double fx = froz_pos[0];
+                const double fy = froz_pos[1];
+                const double fz = froz_pos[2];
                 double s2_val = s2(
                     0,
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j)));
                 double two_s2 = 2. * s2_val;
+                const Eigen::Index x2_off_j = 3 * j;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    invr2[m] =
-                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double dx = p2j[0] - fx;
+                    const double dy = p2j[1] - fy;
+                    const double dz = p2j[2] - fz;
+                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
 #ifdef USE_OPENMP
-                #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    double invr_ij_1 =
-                        1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double dx = p1j[0] - fx;
+                    const double dy = p1j[1] - fy;
+                    const double dz = p1j[2] - fz;
+                    const double invr_ij_1 =
+                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -468,10 +584,10 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                             two_s2, n2);
                     } else {
 #endif
-                    for (Eigen::Index m = 0; m < n2; ++m) {
-                        double invr_diff = invr_ij_1 - invr2[m];
-                        dist(n, m) += two_s2 * invr_diff * invr_diff;
-                    }
+                        for (Eigen::Index m = 0; m < n2; ++m) {
+                            double invr_diff = invr_ij_1 - invr2[m];
+                            dist(n, m) += two_s2 * invr_diff * invr_diff;
+                        }
 #ifdef USE_HIGHWAY
                     }
 #endif
@@ -516,9 +632,15 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
         }
     }
 
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+
     // Distances between moving atoms
     if (N_mov > 1) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0);
+        auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 gpr::Index_t pt =
@@ -526,18 +648,29 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                        conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
+                const Eigen::Index x2_off_j = 3 * j;
+                const Eigen::Index x2_off_i = 3 * i;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    invr2[m] = 1.0 / (gpr::coord::at(x2, m, j) -
-                                      gpr::coord::at(x2, m, i))
-                                         .norm();
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double* p2i = x2_data + m * x2_cols + x2_off_i;
+                    const double dx = p2j[0] - p2i[0];
+                    const double dy = p2j[1] - p2i[1];
+                    const double dz = p2j[2] - p2i[2];
+                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
+                const Eigen::Index x1_off_i = 3 * i;
 #ifdef USE_OPENMP
-                #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) -
-                                              gpr::coord::at(x1, n, i))
-                                                 .norm();
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double* p1i = x1_data + n * x1_cols + x1_off_i;
+                    const double dx = p1j[0] - p1i[0];
+                    const double dy = p1j[1] - p1i[1];
+                    const double dz = p1j[2] - p1i[2];
+                    const double invr_ij_1 =
+                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -545,10 +678,10 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                             -two_s2, n2);
                     } else {
 #endif
-                    for (Eigen::Index m = 0; m < n2; ++m) {
-                        double invr_diff = invr_ij_1 - invr2[m];
-                        dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
-                    }
+                        for (Eigen::Index m = 0; m < n2; ++m) {
+                            double invr_diff = invr_ij_1 - invr2[m];
+                            dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
+                        }
 #ifdef USE_HIGHWAY
                     }
 #endif
@@ -559,26 +692,40 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0);
+        auto& invr2 = scratch_invr2_;
+        const double* const froz_data =
+            conf_info.atoms_froz_active.positions.data();
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos =
-                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
+                const double* froz_pos = froz_data + 3 * i;
+                const double fx = froz_pos[0];
+                const double fy = froz_pos[1];
+                const double fz = froz_pos[2];
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
+                const Eigen::Index x2_off_j = 3 * j;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    invr2[m] =
-                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double dx = p2j[0] - fx;
+                    const double dy = p2j[1] - fy;
+                    const double dz = p2j[2] - fz;
+                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
 #ifdef USE_OPENMP
-                #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double dx = p1j[0] - fx;
+                    const double dy = p1j[1] - fy;
+                    const double dz = p1j[2] - fz;
                     double invr_ij_1 =
-                        1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -586,10 +733,10 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                             -two_s2, n2);
                     } else {
 #endif
-                    for (Eigen::Index m = 0; m < n2; ++m) {
-                        double invr_diff = invr_ij_1 - invr2[m];
-                        dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
-                    }
+                        for (Eigen::Index m = 0; m < n2; ++m) {
+                            double invr_diff = invr_ij_1 - invr2[m];
+                            dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
+                        }
 #ifdef USE_HIGHWAY
                     }
 #endif
@@ -729,8 +876,7 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
     }
 }
 
-void Distance::cacheInverseDistances(const gpr::Coord& x1,
-                                     const gpr::Coord& x2,
+void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
     cache_.clear();
@@ -783,12 +929,10 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] =
-                        1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] =
-                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));
@@ -800,9 +944,9 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1,
 }
 
 void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
-                               const gpr::AtomsConfiguration& conf_info,
-                               const gpr::FieldMatrixd& lengthscale,
-                               gpr::FieldMatrixd& dist)
+                              const gpr::AtomsConfiguration& conf_info,
+                              const gpr::FieldMatrixd& lengthscale,
+                              gpr::FieldMatrixd& dist)
 {
     if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
@@ -839,7 +983,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
         const double* ir2 = cache_.invr_x2[p].data();
 
 #ifdef USE_OPENMP
-        #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
             double invr_ij_1 = ir1[n];
@@ -849,10 +993,10 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                     dist.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
             } else {
 #endif
-            for (Eigen::Index m = 0; m < n2; ++m) {
-                double invr_diff = invr_ij_1 - ir2[m];
-                dist(n, m) += two_s2 * invr_diff * invr_diff;
-            }
+                for (Eigen::Index m = 0; m < n2; ++m) {
+                    double invr_diff = invr_ij_1 - ir2[m];
+                    dist(n, m) += two_s2 * invr_diff * invr_diff;
+                }
 #ifdef USE_HIGHWAY
             }
 #endif
@@ -864,9 +1008,9 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
 }
 
 void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
-                                  const gpr::AtomsConfiguration& conf_info,
-                                  const gpr::FieldMatrixd& lengthscale,
-                                  gpr::FieldMatrixd& dist_sq)
+                                 const gpr::AtomsConfiguration& conf_info,
+                                 const gpr::FieldMatrixd& lengthscale,
+                                 gpr::FieldMatrixd& dist_sq)
 {
     if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
         // Fallback: compute via dist_at then square
@@ -904,7 +1048,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
         const double* ir2 = cache_.invr_x2[p].data();
 
 #ifdef USE_OPENMP
-        #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
             double invr_ij_1 = ir1[n];
@@ -914,10 +1058,10 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                     dist_sq.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
             } else {
 #endif
-            for (Eigen::Index m = 0; m < n2; ++m) {
-                double invr_diff = invr_ij_1 - ir2[m];
-                dist_sq(n, m) += two_s2 * invr_diff * invr_diff;
-            }
+                for (Eigen::Index m = 0; m < n2; ++m) {
+                    double invr_diff = invr_ij_1 - ir2[m];
+                    dist_sq(n, m) += two_s2 * invr_diff * invr_diff;
+                }
 #ifdef USE_HIGHWAY
             }
 #endif

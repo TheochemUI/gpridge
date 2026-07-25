@@ -8,11 +8,25 @@
 
 #include "GaussianProcessRegressionTest.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
+#include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
+#include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
+#ifdef GPR_LINALG_SLATE
+#include "gpr/linalg/SlateKernels.h"
+#endif
 
 namespace gpr {
 namespace tests {
@@ -65,9 +79,10 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
             dims2(0, 0) = uDdim2[i];
             x2_loc_1.resize(
                 (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[i]).count(),
-                            (gpr::Index_t)x2.cols() + 1);
+                (gpr::Index_t)x2.cols() + 1);
             x2_loc_1.setZero();
-            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[i], x2_loc_1);
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[i],
+                                                x2_loc_1);
             cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
             gpr_model.assignBlockToMatrix(x1_ind, x2_ind, 0, uDdim2[i], Kdf[0],
                                           Ktemp, true);
@@ -79,7 +94,7 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
             dims1(0, 0) = uDdim[i];
             x1_loc_1.resize(
                 (gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
-                            (gpr::Index_t)x1.cols() + 1);
+                (gpr::Index_t)x1.cols() + 1);
             x1_loc_1.setZero();
             gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
             cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
@@ -90,8 +105,9 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
 
     for (gpr::Index_t i = 0; i < uDdim.size(); ++i) {
         dims1(0, 0) = uDdim[i];
-        x1_loc_1.resize((gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
-                        (gpr::Index_t)x1.cols() + 1);
+        x1_loc_1.resize(
+            (gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
+            (gpr::Index_t)x1.cols() + 1);
         x1_loc_1.setZero();
         gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
         for (gpr::Index_t j = 0; j < uDdim2.size(); ++j) {
@@ -100,7 +116,8 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
                 (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[j]).count(),
                 (gpr::Index_t)x2.cols() + 1);
             x2_loc_1.setZero();
-            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[j], x2_loc_1);
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[j],
+                                                x2_loc_1);
             if (uDdim[i] == uDdim2[j]) {
                 cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
             } else {
@@ -133,6 +150,373 @@ protected:
         gradient.setConstant(42.0);
     }
 };
+
+class ExposedRegression : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::calculateMeanPrediction;
+    using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
+    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
+    using gpr::GaussianProcessRegression::unpermuteTrainingVector;
+};
+
+double centralDifferenceEnergy(gpr::GaussianProcessRegression& model,
+                               const Eigen::VectorXd& theta,
+                               const gpr::EigenMatrix& x,
+                               const Eigen::VectorXd& x_ind,
+                               const Eigen::VectorXd& y,
+                               const Eigen::Index parameter_index,
+                               const double step)
+{
+    Eigen::VectorXd theta_plus = theta;
+    Eigen::VectorXd theta_minus = theta;
+    theta_plus(parameter_index) += step;
+    theta_minus(parameter_index) -= step;
+
+    Eigen::VectorXd gradient_plus;
+    Eigen::VectorXd gradient_minus;
+    double energy_plus = 0.0;
+    double energy_minus = 0.0;
+    gpr::EnergyAndGradient eg_plus(energy_plus, gradient_plus);
+    gpr::EnergyAndGradient eg_minus(energy_minus, gradient_minus);
+
+    model.evaluateEnergyAndGradient(theta_plus, x, x_ind, y, eg_plus);
+    model.evaluateEnergyAndGradient(theta_minus, x, x_ind, y, eg_minus);
+
+    return (energy_plus - energy_minus) / (2.0 * step);
+}
+
+struct TrainingGeometryInputs {
+    Eigen::VectorXd w;
+    Eigen::VectorXd y;
+};
+
+gpr::AtomsConfiguration makeH2ZblConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type.setZero();
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs.setConstant(1);
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+Eigen::RowVectorXd h2ZblPositions(double distance_angstrom)
+{
+    Eigen::RowVectorXd positions(6);
+    positions << 0.0, 0.0, 0.0, distance_angstrom, 0.0, 0.0;
+    return positions;
+}
+
+gpr::Observation makeZblPriorObservation(
+    const gpr::priors::ZBLPriorMean& prior,
+    const std::vector<double>& distances_angstrom)
+{
+    gpr::Observation obs;
+    obs.R.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 6);
+    obs.E.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 1);
+    obs.G.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 6);
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        obs.R.row(row) =
+            h2ZblPositions(distances_angstrom[static_cast<std::size_t>(row)]);
+        const auto evaluation = prior.evaluate(obs.R.row(row));
+        obs.E(row, 0) = evaluation.energy;
+        obs.G.row(row) = evaluation.gradient;
+    }
+    return obs;
+}
+
+TrainingGeometryInputs configureTrainingGeometryModel(
+    gpr::GaussianProcessRegression& model,
+    const gpr::AtomsConfiguration& conf_info)
+{
+    TrainingGeometryInputs inputs;
+    inputs.w.resize(3);
+    inputs.y.resize(14);
+    gpr::PriorBase parameters;
+    gpr::GPRSetup gpr_parameters;
+
+    inputs.w(0) = -18.7861445569979e+000;
+    inputs.w(1) = -7.02546595438817e+000;
+    inputs.w(2) = -7.02546595438817e+000;
+
+    inputs.y(0) = 0.00000000000000e+000;
+    inputs.y(1) = 370.498489473903e-006;
+    inputs.y(2) = 22.2174753484639e-003;
+    inputs.y(3) = 21.4452456338877e-003;
+    inputs.y(4) = -22.2402530044595e-003;
+    inputs.y(5) = -33.1231900862804e-003;
+    inputs.y(6) = 18.5353722102027e-003;
+    inputs.y(7) = 28.3157675762483e-003;
+    inputs.y(8) = -17.3837548235882e-003;
+    inputs.y(9) = -15.8030003032378e-003;
+    inputs.y(10) = 21.9137885404279e-003;
+    inputs.y(11) = 20.8628464314946e-003;
+    inputs.y(12) = -25.8161071576406e-003;
+    inputs.y(13) = -38.3251019392285e-003;
+
+    model.getLikGaussian().setSigma2(10.0000000000000e-009);
+
+    parameters.setMu(0.);
+    parameters.setS2(1.);
+    parameters.setNu(20.);
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setPriorParametersGaussian(parameters);
+    sexpat.setPriorParametersSqrtt(parameters);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setLengthScale(888.953211438594e-006);
+    sexpat.setConfInfo(conf_info);
+
+    model.getConstantCovarianceFunction().setConstSigma2(1.);
+
+    gpr_parameters.jitter_sigma2 = 0.;
+    model.setParameters(gpr_parameters);
+
+    return inputs;
+}
+
+void configureNonTileScalapackBlock(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const gpr::AtomsConfiguration& conf_info)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::InputParameters params;
+    params.scalapack_block_size.value = 32;
+    params.scalapack_nprow.value = 2;
+    model.initialize(params, conf_info);
+#else
+    (void)model;
+    (void)conf_info;
+#endif
+}
+
+void expectTrainingGeometryMatchesLivePath(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const TrainingGeometryInputs& inputs)
+{
+    double live_energy = 0.0;
+    Eigen::VectorXd live_gradient;
+    gpr::EnergyAndGradient live(live_energy, live_gradient);
+    model.evaluateEnergyAndGradient(inputs.w, model.x1, model.x1_ind, inputs.y,
+                                    live);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        model.prepareTrainingKernelGeometry(model.x1, model.x1_ind, geom));
+
+    double geometry_energy = 0.0;
+    Eigen::VectorXd geometry_gradient;
+    gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
+    model.evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, model.x1, model.x1_ind, inputs.y, geometry);
+
+    ASSERT_EQ(geometry.gradient.rows(), live.gradient.rows());
+    const double scale = std::max(1.0, std::fabs(live.energy));
+    EXPECT_LE(std::fabs(geometry.energy - live.energy), 1e-10 * scale);
+    EXPECT_LE((geometry.gradient - live.gradient).cwiseAbs().maxCoeff(), 1e-10);
+    EXPECT_GT(model.trainingGeometryApplyCallsForTesting(), 0U);
+}
+
+// A harmonic-in-distance H2 training point: E(d) = 0.5 k (d - d0)^2, with
+// atom 1 fixed at the origin (h2ZblPositions), so dE/d(atom2.x) = k(d-d0),
+// dE/d(atom1.x) = -k(d-d0), and every other Cartesian component is zero.
+// Used only as a smooth, easy-to-hand-differentiate target function for the
+// LOCAL_LOO tests below; unrelated to the ZBL prior mean.
+gpr::Observation makeH2HarmonicObservation(
+    const std::vector<double>& distances_angstrom, double spring_constant,
+    double equilibrium_distance)
+{
+    gpr::Observation obs;
+    const auto n = static_cast<Eigen::Index>(distances_angstrom.size());
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const double d = distances_angstrom[static_cast<std::size_t>(row)];
+        obs.R.row(row) = h2ZblPositions(d);
+        const double delta = d - equilibrium_distance;
+        obs.E(row, 0) = 0.5 * spring_constant * delta * delta;
+        const double dEdd = spring_constant * delta;
+        obs.G.row(row).setZero();
+        obs.G(row, 0) = -dEdd;
+        obs.G(row, 3) = dEdd;
+    }
+    return obs;
+}
+
+// Packed inputs for the LOCAL_LOO tests: x / x_ind / y in the natural
+// block-major layout (see assembleMatrixOfRepetitiveCoordinates), the
+// packed log-parameter theta, and the shape (n_geom training geometries,
+// n_blocks = D + 1 derivative blocks).
+struct LocalLooModelInputs {
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    Eigen::VectorXd w;
+    Eigen::Index n_geom = 0;
+    Eigen::Index n_blocks = 0;
+};
+
+// H2 (single pairtype, no ARD split), magnSigma2 = lengthscale = 1.0
+// (w = [0, 0] in the packed log-parameter space) and a small observation
+// noise. lengthscale = 1 makes the R_support = 1 cutoff line up with the
+// distances chosen by each test below (documented at each call site).
+LocalLooModelInputs configureLocalLooModel(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const std::vector<double>& distances_angstrom)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::InputParameters params;
+    model.initialize(params, cfg);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    model.getLikGaussian().setSigma2(1.0e-3);
+
+    const gpr::Observation obs = makeH2HarmonicObservation(
+        distances_angstrom, /*spring_constant=*/5.0,
+        /*equilibrium_distance=*/0.74);
+
+    LocalLooModelInputs inputs;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(obs.R, inputs.x,
+                                                    inputs.x_ind);
+    aux_func.assembleVectorFromEnergyAndGradient(obs, inputs.y);
+    inputs.n_geom = static_cast<Eigen::Index>(distances_angstrom.size());
+    inputs.n_blocks = obs.R.cols() + 1;  // 6 Cartesian dims + energy block
+    inputs.w.resize(2);
+    inputs.w(0) = 0.0;  // log(magnSigma2 = 1.0)
+    inputs.w(1) = 0.0;  // log(lengthscale = 1.0)
+    return inputs;
+}
+
+// Independent dense reference for LocalLooMatchesDenseReferenceWhenRadius-
+// CoversEverything: for every held-out geometry i, train on ALL OTHER
+// geometries (not the LOCAL_LOO neighborhood machinery -- a direct,
+// separately-written "leave the others in, predict i" GP posterior) and
+// sum the diagonal-Gaussian NLPD of i's own rows. When the test distances
+// keep every pairwise kernel-metric distance under R_support = 1, the
+// LOCAL_LOO neighborhood of every i is exactly "every other geometry", so
+// the two must agree.
+double denseLocalLooReferenceAllPoints(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const LocalLooModelInputs& in)
+{
+    model.setParameters(in.w);
+    const double total_sigma2 = model.getLikGaussian().getSigma2();
+    double total = 0.0;
+    const double log_two_pi = std::log(2.0 * M_PI);
+
+    const auto gather = [&](const std::vector<Eigen::Index>& ids,
+                            gpr::EigenMatrix& x_out, Eigen::VectorXd& ind_out,
+                            Eigen::VectorXd& y_out) {
+        std::vector<Eigen::Index> rows;
+        for (Eigen::Index b = 0; b < in.n_blocks; ++b)
+            for (const Eigen::Index g: ids) rows.push_back(b * in.n_geom + g);
+        const auto n = static_cast<Eigen::Index>(rows.size());
+        x_out.resize(n, in.x.cols());
+        ind_out.resize(n);
+        y_out.resize(n);
+        for (Eigen::Index r = 0; r < n; ++r) {
+            const Eigen::Index src = rows[static_cast<std::size_t>(r)];
+            x_out.row(r) = in.x.row(src);
+            ind_out(r) = in.x_ind(src);
+            y_out(r) = in.y(src);
+        }
+    };
+
+    for (Eigen::Index i = 0; i < in.n_geom; ++i) {
+        std::vector<Eigen::Index> others;
+        for (Eigen::Index j = 0; j < in.n_geom; ++j)
+            if (j != i) others.push_back(j);
+
+        gpr::EigenMatrix x_i, x_J;
+        Eigen::VectorXd ind_i, ind_J, y_i, y_J;
+        gather({i}, x_i, ind_i, y_i);
+        gather(others, x_J, ind_J, y_J);
+
+        gpr::EigenMatrix K_JJ;
+        model.evaluateTrainingCovarianceMatrix(x_J, ind_J, K_JJ,
+                                               /*serial_per_rank=*/true);
+        // Match evaluateLocalLooGeometryTerm's regularized operator exactly:
+        // without this nugget the two solves diverge well past the
+        // near-singular gradient-enhanced K_JJ's own condition number, not
+        // because either solve is wrong but because they'd be two different
+        // (both valid) linear systems.
+        gpr::detail::applyPrincipledDiagonalNugget(
+            K_JJ, static_cast<Eigen::Index>(others.size()), in.n_blocks - 1,
+            gpr::detail::principledKappaMaxDefault(),
+            /*gradient_enhanced=*/true);
+        const Eigen::LLT<gpr::EigenMatrix> llt(K_JJ);
+        EXPECT_EQ(llt.info(), Eigen::Success);
+
+        gpr::EigenMatrix K_iJ, K_ii;
+        model.evaluateCovarianceMatrix(x_i, x_J, ind_i, ind_J, K_iJ,
+                                       /*serial_per_rank=*/true);
+        model.evaluateCovarianceMatrix(x_i, x_i, ind_i, ind_i, K_ii,
+                                       /*serial_per_rank=*/true);
+
+        const Eigen::VectorXd alpha = llt.solve(y_J);
+        const gpr::EigenMatrix W = llt.solve(K_iJ.transpose());
+        const Eigen::VectorXd mu = K_iJ * alpha;
+        gpr::EigenMatrix Sigma = K_ii - K_iJ * W;
+        Sigma.diagonal().array() += total_sigma2;
+
+        for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+            const double v = Sigma(r, r);
+            const double resid = y_i(r) - mu(r);
+            total += 0.5 * (log_two_pi + std::log(v) + resid * resid / v);
+        }
+    }
+
+    const double eprior =
+        -model.getSexpAtCovarianceFunction().calculateLogPrior() -
+        model.getConstantCovarianceFunction().calculateLogPrior() -
+        model.getLikGaussian().evaluateLogPrior();
+    return total + eprior;
+}
+
+gpr::Observation makeLikelihoodNoiseFloorObservation(
+    const gpr::EigenMatrix& positions)
+{
+    gpr::Observation observation;
+    observation.R = positions.topRows(2);
+    observation.E.resize(2, 1);
+    observation.E << -1.0, 1.0;
+    observation.G.resize(2, positions.cols());
+    observation.G.setZero();
+    return observation;
+}
+
+void configureLikelihoodNoiseFloorModel(
+    gpr::GaussianProcessRegression& model,
+    const gpr::Observation& observation,
+    const gpr::AtomsConfiguration& conf_info,
+    const bool disable_output_normalization, const double physical_sigma2,
+    const double training_sigma2)
+{
+    gpr::InputParameters input_parameters;
+    input_parameters.gp_sigma2.value = physical_sigma2;
+    input_parameters.sigma2.value = training_sigma2;
+    input_parameters.jitter_sigma2.value = 0.0;
+    input_parameters.magnSigma2.value = 1.0;
+    input_parameters.constSigma2.value = 0.0;
+    model.initialize(input_parameters, conf_info);
+    model.setDisableOutputNormalization(disable_output_normalization);
+    model.setHyperparameters(observation, conf_info, false, false, false);
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.sigma2 = physical_sigma2;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    model.setParameters(gpr_parameters);
+    model.getLikGaussian().setSigma2(training_sigma2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setOnes();
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+}
 
 }  // namespace
 
@@ -339,6 +723,11 @@ TEST_F(GaussianProcessRegressionTest,
         *this, x1_local, x2_local, x1_ind_local, x2_ind_local,
         this->getConstantCovarianceFunction());
 
+    EXPECT_GT((expected.block(3, 4, 3, 2) - expected.block(3, 2, 3, 2)).norm(),
+              threshold)
+        << "The audit fixture must distinguish prediction derivative block 2 "
+           "from block 1.";
+
     this->evaluateCovarianceMatrix(x1_local, x2_local, x1_ind_local,
                                    x2_ind_local, actual);
 
@@ -358,13 +747,11 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 {
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    gpr::EigenMatrix K;
-    gpr::EigenMatrix K_ref;
     gpr::PriorBase parameters;
     double energy;
     Eigen::VectorXd gradient;
     gpr::GPRSetup gpr_parameters;
-    double energy_ref = -2.04481678030626e+000;
+    double energy_ref = -28.951279344641254;
     Eigen::Vector3d gradient_ref;
 
     y.resize(14);
@@ -374,8 +761,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
-    gradient_ref = Eigen::Vector3d(
-        3.02932909658129e+000, -2.72358921850395e+000, -7.57715196734936e+000);
+    gradient_ref = Eigen::Vector3d(3.529329079428027, -1.7235900087417584,
+                                   -6.5771527576491877);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
@@ -414,14 +801,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->evaluateEnergyAndGradient(w, x1, x1_ind, y, energy_and_gradient);
 
-    // Energy reference came from a Matlab-equivalent reduction order; the
-    // SCALAPACK build performs the Cholesky-based reduction in a permuted
-    // tile-aligned order, which produces a small reordering noise (~1e-9
-    // relative on energies near 1). The original 1e3 * DBL_EPSILON
-    // threshold was tied to bit-identical Matlab parity and is no longer
-    // achievable across the permuted distributed path; relax to the same
-    // 1e5x scaling already applied to the gradient comparison below.
-    const double energy_threshold = threshold * 1e5;
+    const double energy_threshold = 1e-10;
     EXPECT_LE(std::fabs(energy_and_gradient.energy - energy_ref),
               energy_threshold)
         << "Calculated energy is not equal to the expected one.";
@@ -430,25 +810,65 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
         << "Number of elements in gradient field is not equal to the "
            "expected one.";
 
-    // Gradient tolerance is relaxed beyond the energy tolerance because the
-    // gradient computation uses a Cholesky-based inverse (numerically stable
-    // but different rounding path than the Matlab reference LU decomposition).
-    const double grad_threshold = threshold * 1e5;
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) -
-                        gradient_ref(0)),
+    const double grad_threshold = 1e-8;
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) - gradient_ref(0)),
               grad_threshold)
         << "X-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(1) -
-                        gradient_ref(1)),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(1) - gradient_ref(1)),
               grad_threshold)
         << "Y-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(2) -
-                        gradient_ref(2)),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(2) - gradient_ref(2)),
               grad_threshold)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
+
+    const double fd_step = 1e-4;
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        const double fd =
+            centralDifferenceEnergy(*this, w, x1, x1_ind, y, i, fd_step);
+        const double scale = std::max(
+            {1.0, std::fabs(fd), std::fabs(energy_and_gradient.gradient(i))});
+        EXPECT_NEAR(energy_and_gradient.gradient(i), fd, 1e-4 * scale)
+            << "Gradient component " << i
+            << " does not match the central-difference energy derivative.";
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, ProfileSplitAccumulatesWithoutHotPathLog)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient energy_and_gradient(energy, gradient);
+
+    this->setProfileEnergySplit(true);
+    this->setProfileGradientSplit(true);
+    testing::internal::CaptureStderr();
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y,
+                                    energy_and_gradient);
+    const std::string hot_path_log = testing::internal::GetCapturedStderr();
+
+    EXPECT_EQ(hot_path_log.find("Energy phase split"), std::string::npos);
+    EXPECT_EQ(hot_path_log.find("Gradient phase split"), std::string::npos);
+
+    const auto& totals = this->profileSplitTotals();
+    EXPECT_EQ(totals.energy_calls, 1U);
+    EXPECT_EQ(totals.gradient_calls, 1U);
+    EXPECT_GE(totals.energy_factor_seconds, 0.0);
+    EXPECT_GE(totals.energy_posterior_seconds, 0.0);
+    EXPECT_GE(totals.gradient_alpha_seconds, 0.0);
+    EXPECT_GE(totals.gradient_const_seconds, 0.0);
+    EXPECT_GE(totals.gradient_sexpat_seconds, 0.0);
+
+    testing::internal::CaptureStderr();
+    this->logProfileSplitSummary();
+    const std::string summary_log = testing::internal::GetCapturedStderr();
+    EXPECT_NE(summary_log.find("GP profile split summary"), std::string::npos);
+    EXPECT_NE(summary_log.find("energy_calls=1"), std::string::npos);
+    EXPECT_NE(summary_log.find("gradient_calls=1"), std::string::npos);
 }
 
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
@@ -459,6 +879,1960 @@ TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
 
     EXPECT_THROW(this->initialize(params, conf_info), std::invalid_argument);
 }
+
+TEST_F(GaussianProcessRegressionTest, setHyperparametersAcceptsEmptyObservation)
+{
+    gpr::Observation empty;
+    empty.clear();
+
+    this->setHyperparameters(empty, conf_info);
+
+    const auto& lengthscale =
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_EQ(lengthscale.rows(), 1);
+    ASSERT_EQ(lengthscale.cols(), conf_info.n_pt);
+    EXPECT_TRUE(lengthscale.allFinite());
+    EXPECT_GT(lengthscale.minCoeff(), 0.0);
+    EXPECT_TRUE(
+        std::isfinite(this->getSexpAtCovarianceFunction().getMagnSigma2()));
+    EXPECT_TRUE(
+        std::isfinite(this->getConstantCovarianceFunction().getConstSigma2()));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingEntryPointsRejectIncompleteJointObservations)
+{
+    gpr::Observation missing_gradient;
+    missing_gradient.R = gpr::EigenMatrix::Zero(1, 6);
+    missing_gradient.E = gpr::FieldMatrixd::Zero(1, 1);
+
+    EXPECT_THROW(this->setHyperparameters(missing_gradient, conf_info),
+                 std::invalid_argument);
+    EXPECT_THROW(this->optimize(missing_gradient), std::invalid_argument);
+    EXPECT_THROW(this->updateModelWithFullData(missing_gradient),
+                 std::invalid_argument);
+
+    gpr::Observation missing_energy;
+    missing_energy.R = gpr::EigenMatrix::Zero(1, 6);
+    missing_energy.G = gpr::FieldMatrixd::Zero(1, 6);
+
+    EXPECT_THROW(this->setHyperparameters(missing_energy, conf_info),
+                 std::invalid_argument);
+    EXPECT_THROW(this->optimize(missing_energy), std::invalid_argument);
+    EXPECT_THROW(this->updateModelWithFullData(missing_energy),
+                 std::invalid_argument);
+}
+
+TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
+{
+    gpr::InputParameters params;
+
+    params.laplace_skip_scg_threshold.value = 0.25;
+    params.use_training_geometry_handle.value = false;
+    params.profile_predict_mean.value = true;
+    params.profile_energy_split.value = true;
+    params.profile_gradient_split.value = true;
+    params.log_training_geometry.value = true;
+    params.log_rank_block_cholesky.value = true;
+    params.scalapack_block_size.value = 32;
+    params.scalapack_nprow.value = 2;
+    params.cutlass_plugin_path.value = "/tmp/libgpr_cutlass_gemm.so";
+
+    this->initialize(params, conf_info);
+
+    EXPECT_DOUBLE_EQ(this->getLaplaceSkipScgThreshold(), 0.25);
+    EXPECT_FALSE(this->getUseTrainingGeometryHandle());
+    EXPECT_TRUE(this->getProfilePredictMean());
+    EXPECT_TRUE(this->getProfileEnergySplit());
+    EXPECT_TRUE(this->getProfileGradientSplit());
+    EXPECT_TRUE(this->getLogTrainingGeometry());
+    EXPECT_TRUE(this->getLogRankBlockCholesky());
+    EXPECT_EQ(this->getScalapackBlockSize(), 32);
+    EXPECT_EQ(this->getScalapackNprow(), 2);
+    EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ZBLPriorMeanPredictsPhysicalMeanForZeroResidualTargets)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    // Distances inside the switched-ZBL active region (H-H covalent sum
+    // 0.62 A puts the switch cutoff at 0.465 A); beyond it the mean is
+    // identically zero and the round-trip would be vacuous.
+    const gpr::Observation obs =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    this->updateModelWithFullData(obs);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.38);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+
+    const auto expected = prior.evaluate(query.R.row(0));
+    EXPECT_NEAR(query.E(0, 0), expected.energy,
+                std::abs(expected.energy) * 1.0e-12);
+    EXPECT_TRUE(query.G.isApprox(expected.gradient,
+                                 expected.gradient.norm() * 1.0e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
+{
+    EXPECT_TRUE(this->getHssvdBackend());
+    EXPECT_TRUE(this->getHssvdObjectiveContractions());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdRankBlockAppendRefreshesObservationBasis)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix R3(3, x1.cols());
+    R3.topRows(2) = R2;
+    R3.row(2) = R2.row(1);
+    R3(2, 0) += 2.5e-3;
+    R3(2, 3) -= 1.5e-3;
+
+    gpr::EigenMatrix X2, X3;
+    Eigen::VectorXd ind2, ind3;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R2, X2, ind2);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R3, X3, ind3);
+
+    auto make_observation = [](const gpr::EigenMatrix& R) {
+        gpr::Observation obs;
+        obs.R = R;
+        obs.E.resize(1, R.rows());
+        obs.G.resize(R.rows(), R.cols());
+        for (Eigen::Index i = 0; i < R.rows(); ++i) {
+            obs.E(0, i) = 0.01 * static_cast<double>(i + 1);
+            for (Eigen::Index j = 0; j < R.cols(); ++j) {
+                obs.G(i, j) = 0.001 * static_cast<double>((i + 1) * (j + 2));
+            }
+        }
+        return obs;
+    };
+
+    this->updateModelWithFullData(make_observation(R2));
+    EXPECT_TRUE(this->is_decomposed_succesfully);
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X2.rows());
+
+    this->resetHssvdAppendCountersForTesting();
+    this->updateModelWithFullData(make_observation(R3));
+    EXPECT_TRUE(this->is_decomposed_succesfully);
+
+    EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 1u);
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X3.rows());
+    EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdFullDataRefreshAvoidsTrainingCholeskyAssembly)
+{
+    constexpr double likelihood_sigma2 = 1.0e-8;
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(likelihood_sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    this->updateModelWithFullData(observation_all);
+
+    EXPECT_EQ(this->getL().rows(), 0);
+    EXPECT_EQ(this->getL().cols(), 0);
+    EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 0U);
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), 14);
+    EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    gpr::Observation query;
+    query.R = R2.topRows(1);
+    this->calculatePotentialDispatched(query);
+    ASSERT_EQ(query.E.cols(), 1);
+    ASSERT_EQ(query.G.rows(), 1);
+    EXPECT_TRUE(query.E.allFinite());
+    EXPECT_TRUE(query.G.allFinite());
+
+    gpr::Observation variance = query;
+    this->calculateVarianceDispatched(variance);
+    ASSERT_EQ(variance.E.cols(), 1);
+    ASSERT_EQ(variance.G.rows(), 1);
+    EXPECT_TRUE(variance.E.allFinite());
+    EXPECT_TRUE(variance.G.allFinite());
+
+    gpr::Observation full_variance;
+    full_variance.R = R2;
+    this->calculateVarianceDispatched(full_variance);
+
+    gpr::EigenMatrix observation_covariance;
+    this->calculateObservationPosteriorCovariance(R2,
+                                                  observation_covariance);
+    const Eigen::Index n_query = R2.rows();
+    const Eigen::Index n_dimensions = R2.cols();
+    const Eigen::Index n_channels = n_query * (n_dimensions + 1);
+    ASSERT_EQ(observation_covariance.rows(), n_channels);
+    ASSERT_EQ(observation_covariance.cols(), n_channels);
+    EXPECT_TRUE(observation_covariance.allFinite());
+    EXPECT_NEAR((observation_covariance - observation_covariance.transpose())
+                    .norm(),
+                0.0, 1.0e-12);
+
+    const double variance_calibration =
+        this->hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_TRUE(std::isfinite(variance_calibration));
+    ASSERT_GT(variance_calibration, 0.0);
+    EXPECT_DOUBLE_EQ(this->reportedVarianceCalibrationFactor(),
+                     variance_calibration);
+    const double observed_row_ceiling = std::nextafter(
+        variance_calibration * likelihood_sigma2,
+        std::numeric_limits<double>::infinity());
+    for (Eigen::Index image = 0; image < n_query; ++image) {
+        EXPECT_NEAR(variance_calibration *
+                        observation_covariance(image, image),
+                    full_variance.E(0, image), 1.0e-10);
+        EXPECT_GE(full_variance.E(0, image), 0.0);
+        EXPECT_LE(full_variance.E(0, image), observed_row_ceiling);
+        for (Eigen::Index dimension = 0; dimension < n_dimensions;
+             ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + image;
+            EXPECT_NEAR(variance_calibration *
+                            observation_covariance(channel, channel),
+                        full_variance.G(image, dimension), 1.0e-10);
+            EXPECT_GE(full_variance.G(image, dimension), 0.0);
+            EXPECT_LE(full_variance.G(image, dimension),
+                      observed_row_ceiling);
+        }
+    }
+    EXPECT_TRUE(observation_covariance.isApprox(
+        observation_covariance.transpose(), 1.0e-12));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdStatisticalVarianceExcludesNumericalJitter)
+{
+    constexpr double physical_likelihood_sigma2 = 1.0e-5;
+    constexpr double training_likelihood_sigma2 = 5.0e-6;
+    constexpr double training_jitter_sigma2 = 1.0e-4;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = observation.R.topRows(1);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = physical_likelihood_sigma2;
+    params.sigma2.value = training_likelihood_sigma2;
+    params.jitter_sigma2.value = training_jitter_sigma2;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 1.0;
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setHyperparameters(observation, hssvd_conf, false, false, false);
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.sigma2 = physical_likelihood_sigma2;
+    gpr_parameters.jitter_sigma2 = training_jitter_sigma2;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(training_likelihood_sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        0.0318205633854612;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+    this->updateModelWithFullData(observation);
+
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_EQ(this->getL().rows(), 0);
+    ASSERT_EQ(this->hssvdBasisObservationCountForTesting(),
+              observation.R.rows() * (observation.R.cols() + 1));
+    ASSERT_TRUE(this->hssvdDualAlphaKPreparedForTesting());
+    ASSERT_DOUBLE_EQ(this->getSigma2(), physical_likelihood_sigma2);
+    ASSERT_DOUBLE_EQ(this->getLikGaussian().getSigma2(),
+                     training_likelihood_sigma2);
+
+    gpr::Observation reported_variance;
+    reported_variance.R = observation.R;
+    this->calculateVarianceDispatched(reported_variance);
+
+    gpr::EigenMatrix latent_covariance;
+    this->calculateObservationPosteriorCovariance(
+        observation.R, latent_covariance, /*allow_hssvd_local=*/false);
+
+    const Eigen::Index n_query = observation.R.rows();
+    const Eigen::Index dimensions = observation.R.cols();
+    const double calibration =
+        this->hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_TRUE(std::isfinite(calibration));
+    ASSERT_GE(calibration, 1.0);
+    const double latent_ceiling = std::nextafter(
+        physical_likelihood_sigma2, std::numeric_limits<double>::infinity());
+    const double reported_ceiling = std::nextafter(
+        calibration * physical_likelihood_sigma2,
+        std::numeric_limits<double>::infinity());
+
+    for (Eigen::Index image = 0; image < n_query; ++image) {
+        EXPECT_LE(latent_covariance(image, image), latent_ceiling);
+        EXPECT_LE(reported_variance.E(0, image), reported_ceiling);
+        for (Eigen::Index dimension = 0; dimension < dimensions; ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + image;
+            EXPECT_LE(latent_covariance(channel, channel), latent_ceiling);
+            EXPECT_LE(reported_variance.G(image, dimension),
+                      reported_ceiling);
+        }
+    }
+
+    gpr::EigenMatrix nearby_query(1, dimensions);
+    nearby_query.row(0) =
+        0.5 * (observation.R.row(0) + observation.R.row(1));
+    nearby_query(0, 0) += 1.0e-3;
+    nearby_query(0, dimensions - 1) -= 1.0e-3;
+
+    gpr::EigenMatrix covariance_with_jitter;
+    this->calculateObservationPosteriorCovariance(
+        nearby_query, covariance_with_jitter, /*allow_hssvd_local=*/false);
+
+    this->setJitterSigma2(0.0);
+    this->updateModelWithFullData(observation);
+    gpr::EigenMatrix covariance_without_jitter;
+    this->calculateObservationPosteriorCovariance(
+        nearby_query, covariance_without_jitter,
+        /*allow_hssvd_local=*/false);
+
+    ASSERT_EQ(covariance_with_jitter.rows(), covariance_without_jitter.rows());
+    ASSERT_EQ(covariance_with_jitter.cols(), covariance_without_jitter.cols());
+    EXPECT_TRUE(covariance_with_jitter.isApprox(covariance_without_jitter,
+                                                1.0e-10));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdFullDataRefreshReusesIdenticalPosterior)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->resetHssvdFactorizationCountersForTesting();
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    const std::size_t first_factorizations =
+        this->hssvdFullFactorizationsForTesting();
+    ASSERT_EQ(first_factorizations, 1u);
+
+    gpr::Observation first_query;
+    first_query.R = R2;
+    this->calculatePotentialDispatched(first_query);
+    ASSERT_EQ(first_query.E.cols(), R2.rows());
+    ASSERT_EQ(first_query.G.rows(), R2.rows());
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), first_factorizations);
+
+    gpr::Observation second_query;
+    second_query.R = R2;
+    this->calculatePotentialDispatched(second_query);
+    EXPECT_NEAR((second_query.E - first_query.E).norm(), 0.0, 1.0e-14);
+    EXPECT_NEAR((second_query.G - first_query.G).norm(), 0.0, 1.0e-14);
+}
+
+TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    auto configure = [&](gpr::GaussianProcessRegression& model) {
+        model.initialize(params, hssvd_conf);
+        model.setDisableOutputNormalization(true);
+        gpr::GPRSetup gpr_parameters;
+        gpr_parameters.jitter_sigma2 = 0.0;
+        model.setParameters(gpr_parameters);
+        model.getLikGaussian().setSigma2(1.0e-8);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+            1.01550784341955e+000;
+        model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+            31.8205633854612e-003;
+        model.getSexpAtCovarianceFunction().setMagnSigma2(
+            8.17015647431529e-006);
+        model.getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+    };
+
+    gpr::GaussianProcessRegression dense_model;
+    configure(dense_model);
+    dense_model.updateModelWithFullData(observation_all);
+
+    gpr::GaussianProcessRegression hssvd_model;
+    configure(hssvd_model);
+    hssvd_model.setHssvdBackend(true);
+    hssvd_model.setHssvdDualLapackRrr(true);
+    hssvd_model.updateModelWithFullData(observation_all);
+    ASSERT_TRUE(hssvd_model.hssvdDualAlphaKPreparedForTesting());
+
+    gpr::Observation dense_query;
+    dense_query.R = R2;
+    gpr::Observation hssvd_query = dense_query;
+    dense_model.calculatePotentialDispatched(dense_query);
+    hssvd_model.calculatePotentialDispatched(hssvd_query);
+
+    ASSERT_EQ(dense_query.E.rows(), hssvd_query.E.rows());
+    ASSERT_EQ(dense_query.E.cols(), hssvd_query.E.cols());
+    ASSERT_EQ(dense_query.G.rows(), hssvd_query.G.rows());
+    ASSERT_EQ(dense_query.G.cols(), hssvd_query.G.cols());
+    EXPECT_NEAR((dense_query.E - hssvd_query.E).norm(), 0.0, 1.0e-10);
+    EXPECT_NEAR((dense_query.G - hssvd_query.G).norm(), 0.0, 1.0e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualBatchPredictionMatchesScalarQueries)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualAlphaKPreparedForTesting());
+    EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    gpr::EigenMatrix query_R(3, R2.cols());
+    query_R.row(0) = R2.row(0);
+    query_R.row(1) = R2.row(1);
+    query_R.row(2) = 0.5 * (R2.row(0) + R2.row(1));
+    query_R(2, 0) += 1.0e-3;
+    query_R(2, 4) -= 1.0e-3;
+
+    gpr::Observation batch_mean;
+    batch_mean.R = query_R;
+    this->calculatePotentialDispatched(batch_mean);
+    ASSERT_EQ(batch_mean.E.rows(), 1);
+    ASSERT_EQ(batch_mean.E.cols(), query_R.rows());
+    ASSERT_EQ(batch_mean.G.rows(), query_R.rows());
+    ASSERT_EQ(batch_mean.G.cols(), query_R.cols());
+
+    gpr::Observation batch_variance;
+    batch_variance.R = query_R;
+    this->calculateVarianceDispatched(batch_variance);
+    ASSERT_EQ(batch_variance.E.rows(), 1);
+    ASSERT_EQ(batch_variance.E.cols(), query_R.rows());
+    ASSERT_EQ(batch_variance.G.rows(), query_R.rows());
+    ASSERT_EQ(batch_variance.G.cols(), query_R.cols());
+
+    for (Eigen::Index row = 0; row < query_R.rows(); ++row) {
+        gpr::Observation scalar_mean;
+        scalar_mean.R = query_R.row(row);
+        this->calculatePotentialDispatched(scalar_mean);
+        ASSERT_EQ(scalar_mean.E.rows(), 1);
+        ASSERT_EQ(scalar_mean.E.cols(), 1);
+        ASSERT_EQ(scalar_mean.G.rows(), 1);
+        ASSERT_EQ(scalar_mean.G.cols(), query_R.cols());
+        EXPECT_NEAR(batch_mean.E(0, row), scalar_mean.E(0, 0), 1.0e-12);
+        EXPECT_NEAR((batch_mean.G.row(row) - scalar_mean.G.row(0)).norm(), 0.0,
+                    1.0e-12);
+
+        gpr::Observation scalar_variance;
+        scalar_variance.R = query_R.row(row);
+        this->calculateVarianceDispatched(scalar_variance);
+        ASSERT_EQ(scalar_variance.E.rows(), 1);
+        ASSERT_EQ(scalar_variance.E.cols(), 1);
+        ASSERT_EQ(scalar_variance.G.rows(), 1);
+        ASSERT_EQ(scalar_variance.G.cols(), query_R.cols());
+        EXPECT_NEAR(batch_variance.E(0, row), scalar_variance.E(0, 0), 1.0e-12);
+        EXPECT_NEAR((batch_variance.G.row(row) - scalar_variance.G.row(0))
+                        .norm(),
+                    0.0, 1.0e-12);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualFullCrossCovarianceMatchesDenseAssembly)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix query_R(2, R2.cols());
+    query_R.row(0) = R2.row(0);
+    query_R.row(1) = R2.row(1);
+    query_R(1, 0) += 2.0e-3;
+    query_R(1, 4) -= 1.0e-3;
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(
+        this->assembleHssvdDualFullCrossCovarianceForTesting(query_R, fast));
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix R_q;
+    Eigen::VectorXd R_q_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query_R, R_q, R_q_ind);
+    gpr::EigenMatrix dense;
+    this->evaluateCovarianceMatrix(this->R_matrix, R_q, this->R_indices,
+                                   R_q_ind, dense,
+                                   /*serial_per_rank=*/true);
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualTrainingKernelMatchesDenseAssembly)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(0.25);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
+
+    gpr::EigenMatrix dense;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
+                                           /*serial_per_rank=*/true);
+    dense.diagonal().array() -= this->getLikGaussian().getSigma2();
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualTrainingKernelMatchesThreeConfigAssembly)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R3(3, x1.cols());
+    R3.row(0) = x1.row(0);
+    R3.row(1) = x1.row(1);
+    R3.row(2) = x2.row(0);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R3.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R3;
+    observation_all.E.resize(1, 3);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.E(0, 2) = -214.0e-006;
+    observation_all.G.resize(3, R3.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+    observation_all.G(2, 0) = -11.0e-003;
+    observation_all.G(2, 1) = 17.0e-003;
+    observation_all.G(2, 2) = -19.0e-003;
+    observation_all.G(2, 3) = 13.0e-003;
+    observation_all.G(2, 4) = -7.0e-003;
+    observation_all.G(2, 5) = 5.0e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
+
+    gpr::EigenMatrix dense;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
+                                           /*serial_per_rank=*/true);
+    dense.diagonal().array() -= this->getLikGaussian().getSigma2();
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualTrainingKernelMatchesFourAtomDenseAssembly)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R(3, 12);
+    R << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.1, 1.1, 0.2, 0.2, 0.0, 1.3, 0.03,
+        -0.02, 0.01, 1.17, 0.14, -0.01, 0.14, 1.07, 0.22, 0.16, 0.03, 1.28,
+        -0.02, 0.04, -0.03, 1.24, 0.08, 0.03, 0.06, 1.16, 0.18, 0.23, -0.04,
+        1.35;
+
+    gpr::AtomsConfiguration four_atom_conf;
+    four_atom_conf.atoms_mov.positions = R.topRows(1);
+    four_atom_conf.atoms_mov.type.resize(1, 4);
+    four_atom_conf.atoms_mov.type.setZero();
+    four_atom_conf.atoms_froz_active.positions.resize(0, 0);
+    four_atom_conf.atoms_froz_active.type.resize(0, 0);
+    four_atom_conf.pairtype.resize(1, 1);
+    four_atom_conf.pairtype(0, 0) = 0;
+    four_atom_conf.n_pt = 1;
+
+    this->initialize(params, four_atom_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(13);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(0.5);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 0.73;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(2.5e-4);
+    this->getSexpAtCovarianceFunction().setConfInfo(four_atom_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R;
+    observation_all.E.resize(1, 3);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 1.0e-4;
+    observation_all.E(0, 2) = -2.0e-4;
+    observation_all.G.resize(3, R.cols());
+    for (Eigen::Index i = 0; i < observation_all.G.rows(); ++i) {
+        for (Eigen::Index j = 0; j < observation_all.G.cols(); ++j) {
+            observation_all.G(i, j) =
+                1.0e-3 * std::sin(static_cast<double>((i + 1) * (j + 2)));
+        }
+    }
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
+
+    gpr::EigenMatrix dense;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
+                                           /*serial_per_rank=*/true);
+    dense.diagonal().array() -= this->getLikGaussian().getSigma2();
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+
+    gpr::InputParameters params;
+    this->initialize(params, conf_info);
+    this->setScalapackBlockSize(4);
+    this->setScalapackNprow(2);
+
+    EXPECT_EQ(st.configured_block_size(), 4);
+    EXPECT_EQ(st.configured_nprow(), 2);
+
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 4);
+    st.configure(0, 0);
+}
+#endif
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryEnergyAndGradientMatchesLivePath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    expectTrainingGeometryMatchesLivePath(*this, inputs);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryDirectionalDerivativesMatchLivePath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    if (direction.size() > 0) direction(0) = 0.375;
+    if (direction.size() > 1) direction(1) = -0.5;
+    if (direction.size() > 2) direction(2) = 0.125;
+
+    EigenMatrix live_first, live_second;
+    this->assembleDirectionalCovarianceDerivatives(
+        this->x1, this->x1_ind, uDdim, direction, live_first, live_second,
+        /*serial_per_rank=*/true);
+
+    EigenMatrix geometry_first, geometry_second;
+    ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+        geom, this->x1, this->x1_ind, uDdim, direction, geometry_first,
+        geometry_second, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(geometry_first.rows(), live_first.rows());
+    ASSERT_EQ(geometry_first.cols(), live_first.cols());
+    ASSERT_EQ(geometry_second.rows(), live_second.rows());
+    ASSERT_EQ(geometry_second.cols(), live_second.cols());
+
+    const double first_scale = std::max(1.0, live_first.cwiseAbs().maxCoeff());
+    const double second_scale =
+        std::max(1.0, live_second.cwiseAbs().maxCoeff());
+    EXPECT_LE((geometry_first - live_first).cwiseAbs().maxCoeff(),
+              1e-10 * first_scale);
+    EXPECT_LE((geometry_second - live_second).cwiseAbs().maxCoeff(),
+              1e-10 * second_scale);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryNp1KeepsRankSubsetForAssemblyParity)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    EXPECT_TRUE(geom.valid);
+    EXPECT_TRUE(geom.has_per_rank_subset);
+    EXPECT_TRUE(geom.rows_cols.valid);
+    EXPECT_TRUE(geom.cols_rows.valid);
+    EXPECT_EQ(geom.rows_cols.n_rows, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.rows_cols.n_cols, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.cols_rows.n_rows, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.cols_rows.n_cols, geom.num_repetitive_indices);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryNp1ReusesFullObsSubsetDerivativeGeometry)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    const std::size_t ndim = static_cast<std::size_t>(geom.uDdim.size());
+    ASSERT_GT(ndim, 0U);
+    const std::size_t offdiag_pairs = ndim * (ndim - 1U) / 2U;
+    const std::size_t expected_builds = 2U * ndim + offdiag_pairs;
+
+    EXPECT_EQ(geom.derivative_geometry_build_calls_for_testing,
+              expected_builds);
+}
+#endif
+
+// The training-geometry covariance primitive must equal the per-block
+// reference assembly to FP-reorder level: same const block, same SexpAt
+// kernel, same noise diagonal, only a different summation order.
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryMatchesReferenceTrainingCovariance)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::EigenMatrix K_legacy;
+    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind, K_legacy,
+                                           /*serial_per_rank=*/true);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    gpr::EigenMatrix K_geom;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, this->x1, this->x1_ind, K_geom, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(K_geom.rows(), K_legacy.rows());
+    ASSERT_EQ(K_geom.cols(), K_legacy.cols());
+
+    double max_abs_diff = 0.0;
+    for (gpr::Index_t i = 0; i < K_legacy.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_legacy.cols(); ++j) {
+            max_abs_diff = std::max(max_abs_diff,
+                                    std::fabs(K_geom(i, j) - K_legacy(i, j)));
+        }
+    }
+    EXPECT_LT(max_abs_diff, 1e-12)
+        << "shared-exp geometry assembly diverged from the per-block reference "
+           "assembly by "
+        << max_abs_diff << " (expected FP-reorder level only)";
+}
+
+// np=1 is deterministic: the geometry assembly must reproduce bit-for-bit on a
+// second call. This is required by the objective and gradient paths that reuse
+// the same geometry handle across hyperparameter evaluations.
+TEST_F(GaussianProcessRegressionTest, TrainingGeometryIsBitReproducible)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::TrainingKernelGeometry geom_a;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom_a));
+    gpr::EigenMatrix K_a;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom_a, this->x1, this->x1_ind, K_a, /*serial_per_rank=*/true));
+
+    gpr::TrainingKernelGeometry geom_b;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom_b));
+    gpr::EigenMatrix K_b;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom_b, this->x1, this->x1_ind, K_b, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(K_a.rows(), K_b.rows());
+    ASSERT_EQ(K_a.cols(), K_b.cols());
+    for (gpr::Index_t i = 0; i < K_a.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_a.cols(); ++j) {
+            EXPECT_EQ(K_a(i, j), K_b(i, j))
+                << "non-deterministic refresh assembly at (" << i << ", " << j
+                << ")";
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdObjectiveGradientMatchesCholeskyPath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->setHssvdBackend(false);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
+    EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+    EXPECT_NEAR(this->hssvdObjectiveTraceInvNoiseForTesting(),
+                1.0 / this->getLikGaussian().getSigma2(), 1.0);
+    EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
+    ASSERT_EQ(hssvd.gradient.rows(), reference.gradient.rows());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference.energy));
+    const double gradient_scale =
+        std::max(1.0, reference.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(std::fabs(hssvd.energy - reference.energy),
+              1.0e-6 * energy_scale);
+    EXPECT_LE((hssvd.gradient - reference.gradient).cwiseAbs().maxCoeff(),
+              1.0e-6 * gradient_scale);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(std::isfinite(hssvd.energy));
+    // The kept factorization of the noisy training kernel is the HS-SVD dual
+    // STABLE BASIS, not a replicated dense Cholesky factor: the dual-RRR path
+    // (setHssvdDualLapackRrr) solves through the basis eigenspace with
+    // cond(Psi) == 1, so no Cholesky factor is materialized (this is the path
+    // the production --gp-hssvd board runs on). The contract is that the
+    // objective keeps a valid, full-rank, well-conditioned basis over all n
+    // observations; the exact solve is exercised by the gradient reproduction
+    // below and, exhaustively, by
+    // TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive.
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-6);
+
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, gradient_after));
+    ASSERT_EQ(gradient_after.rows(), hssvd.gradient.rows());
+    EXPECT_NEAR(0.0, (gradient_after - hssvd.gradient).cwiseAbs().maxCoeff(),
+                1.0e-9);
+}
+#endif
+
+TEST_F(GaussianProcessRegressionTest,
+       DirectEnergyUsesHssvdObjectiveContractions)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    this->setHssvdBackend(false);
+    const double reference =
+        this->evaluateEnergy(inputs.w, this->x1, this->x1_ind, inputs.y);
+    ASSERT_TRUE(std::isfinite(reference));
+
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    const double hssvd_energy =
+        this->evaluateEnergy(inputs.w, this->x1, this->x1_ind, inputs.y);
+
+    ASSERT_TRUE(std::isfinite(hssvd_energy));
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
+    EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+    EXPECT_NEAR(this->hssvdObjectiveTraceInvNoiseForTesting(),
+                1.0 / this->getLikGaussian().getSigma2(), 1.0);
+    EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference));
+    EXPECT_LE(std::fabs(hssvd_energy - reference), 1.0e-6 * energy_scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdObjectiveGradientMatchesCholeskyForNearDuplicates)
+{
+    TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const double perturb = std::sqrt(std::numeric_limits<double>::epsilon());
+    for (Eigen::Index row = 1; row < this->x1.rows(); row += 2) {
+        this->x1.row(row) = this->x1.row(row - 1);
+        const Eigen::Index col = (row / 2) % this->x1.cols();
+        this->x1(row, col) += perturb;
+    }
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->setHssvdBackend(false);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
+    EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+    EXPECT_NEAR(this->hssvdObjectiveTraceInvNoiseForTesting(),
+                1.0 / this->getLikGaussian().getSigma2(), 1.0);
+    EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
+    ASSERT_EQ(hssvd.gradient.rows(), reference.gradient.rows());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference.energy));
+    const double gradient_scale =
+        std::max(1.0, reference.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(std::fabs(hssvd.energy - reference.energy),
+              1.0e-10 * energy_scale);
+    EXPECT_LE((hssvd.gradient - reference.gradient).cwiseAbs().maxCoeff(),
+              1.0e-8 * gradient_scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryGradientAfterEnergyUsesActiveEnergyState)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+    ASSERT_TRUE(std::isfinite(reference.energy));
+    ASSERT_EQ(reference.gradient.size(), inputs.w.size());
+
+    const double energy = this->evaluateEnergyFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+    Eigen::VectorXd nonactive_w = inputs.w;
+    nonactive_w(0) += std::log(2.0);
+
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        nonactive_w, geom, this->x1, this->x1_ind, inputs.y, gradient_after));
+
+    ASSERT_EQ(gradient_after.size(), reference.gradient.size());
+    const double gradient_scale =
+        std::max(1.0, reference.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE((gradient_after - reference.gradient).cwiseAbs().maxCoeff(),
+              1.0e-12 * gradient_scale);
+    EXPECT_LE(
+        (this->getSexpAtCovarianceFunction().combineParameters() - inputs.w)
+            .cwiseAbs()
+            .maxCoeff(),
+        1.0e-14);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       BlockContributionTraceOnlyLeavesQuadraticAccumulatorUntouched)
+{
+    Eigen::VectorXd ind(6);
+    ind << 0.0, 0.0, 0.0, 1.0, 1.0, 1.0;
+
+    gpr::FieldMatrixd field(3, 3);
+    field << 1.0, 2.0, -3.0, 4.0, -5.0, 6.0, -7.0, 8.0, 9.0;
+
+    gpr::EigenMatrix invC(6, 6);
+    invC << 0.1, 0.2, -0.3, 0.4, 0.5, -0.6, -0.2, 0.7, 0.8, -0.9, 1.0, 1.1, 1.2,
+        -1.3, 1.4, 1.5, -1.6, 1.7, -1.8, 1.9, 2.0, -2.1, 2.2, 2.3, 2.4, -2.5,
+        2.6, 2.7, -2.8, 2.9, -3.0, 3.1, 3.2, -3.3, 3.4, 3.5;
+
+    Eigen::VectorXd b(6);
+    b << 0.5, -0.25, 0.75, -1.0, 1.25, -1.5;
+
+    const auto logical_block = field.transpose();
+    const double trace_ref =
+        (invC.block(0, 3, 3, 3).array() * logical_block.array()).sum();
+    const double quad_ref = b.head(3).dot(logical_block * b.segment(3, 3));
+
+    double trace_full = 0.0;
+    double quad_full = 0.0;
+    accumulateBlockContribution(ind, ind, 0, 1, field, invC, b, trace_full,
+                                quad_full, /*transpose_field=*/true,
+                                /*accumulate_quad=*/true);
+    EXPECT_NEAR(trace_full, trace_ref, 1e-14);
+    EXPECT_NEAR(quad_full, quad_ref, 1e-14);
+
+    double trace_only = 0.0;
+    double untouched_quad = 17.0;
+    accumulateBlockContribution(ind, ind, 0, 1, field, invC, b, trace_only,
+                                untouched_quad, /*transpose_field=*/true,
+                                /*accumulate_quad=*/false);
+    EXPECT_NEAR(trace_only, trace_ref, 1e-14);
+    EXPECT_DOUBLE_EQ(untouched_quad, 17.0);
+}
+
+// Viability gate for the directional-curvature eigenbasis fold
+// (scripts/derive_directional_curvature_fold.py) on the PRODUCTION
+// gradient-enhanced kernel, not the value-observation model used as a bound.
+// The script proves the fold for a well-conditioned synthetic G; this test
+// measures the two properties that decide whether the fold can replace the
+// production directional-curvature oracle BIT-IDENTICALLY:
+//
+//   1. Fold vs dense agreement.  G = K + sigma^2 I on this fixture is extremely
+//      ill-conditioned (magn=6.9e-9, sigma2=1e-8), so the eigenbasis fold and
+//      the explicit-inverse dense formula accumulate different rounding: they
+//      agree only to ~1e-10 relative, NOT the 1e-12 bit-identity the d016
+//      parity envelope requires.  We assert the achieved (loose) agreement and
+//      document that bit-identity through an alternate factorization is
+//      unattainable here.
+//
+//   2. Separable rank of the Hadamard multiplier first ./ K.  Part D claims
+//      first = K (Had) M1 with rank(M1) <= d_feat + 2 so the dense N x N
+//      assembly can be skipped.  That holds only for the energy-energy block.
+//      The full gradient-enhanced multiplier is FULL RANK (measured == N), so
+//      the assembly-avoidance branch -- the only part of the fold that could
+//      lower the d016 wall -- is mathematically invalid for this kernel.
+TEST_F(GaussianProcessRegressionTest,
+       DirectionalCurvatureEigenbasisFoldViabilityOnGradientKernel)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    // Decompose at the configured theta so b / L / alpha are live, exactly as
+    // the MAP line-search caller leaves them before
+    // evaluateDirectionalCurvature.
+    this->setHssvdBackend(false);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind, inputs.y,
+                                    eg);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    ASSERT_GE(direction.size(), 3);
+    direction(0) = 0.7;
+    direction(1) = -0.45;
+    direction(2) = 0.2;
+
+    // Production dense directional derivatives D = first, E = second.
+    gpr::EigenMatrix first;
+    gpr::EigenMatrix second;
+    this->assembleDirectionalCovarianceDerivatives(
+        this->x1, this->x1_ind, uDdim, direction, first, second,
+        /*serial_per_rank=*/true);
+    ASSERT_GT(first.size(), 0);
+    ASSERT_GT(second.size(), 0);
+    const Eigen::Index N = first.rows();
+
+    // Rebuild G = K + sigma^2 I in the un-permuted atom order (the order in
+    // which first / second are assembled).  K is the noiseless training kernel.
+    this->setParameters(inputs.w);
+    gpr::EigenMatrix K;
+    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind, K,
+                                           /*serial_per_rank=*/true);
+    const double sigma2 = this->getLikGaussian().getSigma2();
+    gpr::EigenMatrix G = K;
+    G.diagonal().array() += sigma2;
+    G = 0.5 * (G + G.transpose().eval());
+
+    const double prior_curvature =
+        -this->getSexpAtCovarianceFunction()
+             .calculateDirectionalLogPriorCurvature(direction);
+
+    // Dense Williams-Rasmussen 5.9 reference (forms G^-1 explicitly).
+    const Eigen::LLT<gpr::EigenMatrix> llt(G);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = llt.solve(inputs.y);
+    const gpr::EigenMatrix invG = llt.solve(gpr::EigenMatrix::Identity(N, N));
+    const gpr::EigenMatrix AD = invG * first;
+    const double trace_adad = (AD.array() * AD.transpose().array()).sum();
+    const double trace_ae = (invG.array() * second.array()).sum();
+    const Eigen::VectorXd v = first * alpha;
+    const double quad = v.dot(invG * v);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double c_dense =
+        0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+        prior_curvature;
+
+    // Eigenbasis fold: G = Phi Lambda Phi^T, full spectrum (no inverse formed).
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> es(G);
+    ASSERT_EQ(es.info(), Eigen::Success);
+    const Eigen::VectorXd lam = es.eigenvalues();
+    const gpr::EigenMatrix Phi = es.eigenvectors();
+    const gpr::EigenMatrix Dt = Phi.transpose() * first * Phi;
+    const gpr::EigenMatrix Et = Phi.transpose() * second * Phi;
+    const Eigen::VectorXd at =
+        (Phi.transpose() * inputs.y).array() / lam.array();
+    const Eigen::ArrayXd inv = lam.array().inverse();
+    double fold_adad = 0.0;
+    for (Eigen::Index i = 0; i < N; ++i) {
+        for (Eigen::Index j = 0; j < N; ++j) {
+            fold_adad += Dt(i, j) * Dt(j, i) * inv(i) * inv(j);
+        }
+    }
+    const double fold_ae = (Et.diagonal().array() * inv).sum();
+    const Eigen::VectorXd p = Dt * at;
+    const double fold_quad = (p.array() * p.array() * inv).sum();
+    const double fold_aea = at.dot(Et * at);
+    const double c_fold =
+        0.5 * (-fold_adad + fold_ae + 2.0 * fold_quad - fold_aea) +
+        prior_curvature;
+
+    const double rel =
+        std::fabs(c_dense - c_fold) / std::max(1.0, std::fabs(c_dense));
+    // The fold reproduces the dense formula only to ~1e-10 on this
+    // ill-conditioned kernel, never the 1e-12 bit-identity the d016 envelope
+    // demands.  Assert the achieved agreement (sanity that the fold is the same
+    // formula) AND assert it is NOT bit-identical (the viability finding).
+    EXPECT_LE(rel, 1e-9) << "eigenbasis fold curvature " << c_fold
+                         << " != dense curvature " << c_dense << " (rel=" << rel
+                         << ")";
+    EXPECT_GT(rel, 1e-13)
+        << "fold unexpectedly bit-identical (rel=" << rel
+        << "); re-examine whether the d016 parity envelope is reachable";
+
+    // Measure the separable rank of the Hadamard multiplier first ./ K on the
+    // gradient-enhanced kernel.  Only entries with |K| above a relative floor
+    // are reliable (K = 0 entries carry no multiplier information).  The
+    // value-channel marginal has rank <= d_feat + 2; we report what the
+    // production joint kernel actually shows.
+    const double kmax = K.cwiseAbs().maxCoeff();
+    gpr::EigenMatrix M1 = gpr::EigenMatrix::Zero(N, N);
+    for (Eigen::Index i = 0; i < N; ++i) {
+        for (Eigen::Index j = 0; j < N; ++j) {
+            if (std::fabs(K(i, j)) > 1e-10 * kmax) {
+                M1(i, j) = first(i, j) / K(i, j);
+            }
+        }
+    }
+    Eigen::JacobiSVD<gpr::EigenMatrix> svd(M1);
+    const Eigen::VectorXd sv = svd.singularValues();
+    const double sv_floor = 1e-9 * (sv.size() > 0 ? sv(0) : 0.0);
+    Eigen::Index mult_rank = 0;
+    for (Eigen::Index i = 0; i < sv.size(); ++i) {
+        if (sv(i) > sv_floor) ++mult_rank;
+    }
+    RecordProperty("multiplier_rank", static_cast<int>(mult_rank));
+    RecordProperty("matrix_dim", static_cast<int>(N));
+    std::fprintf(stderr,
+                 "[fold-rank] N=%ld rank(first./K)=%ld (value-channel bound "
+                 "d_feat+2; production gradient-enhanced kernel measured)\n",
+                 static_cast<long>(N), static_cast<long>(mult_rank));
+    // The gradient-enhanced multiplier is full rank, so the Part D separable
+    // assembly-avoidance (rank <= d_feat+2) does not apply: there is no O(p
+    // N^2) fold of the dense first / second assembly for this kernel.
+    EXPECT_EQ(mult_rank, N)
+        << "multiplier rank " << mult_rank << " < N=" << N
+        << "; the value-channel separable bound would make assembly-avoidance "
+           "viable -- re-derive Part D for the gradient blocks";
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdDirectionalCurvatureMatchesCholeskyPath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->setHssvdBackend(false);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    if (direction.size() > 0) direction(0) = 1.0;
+    if (direction.size() > 1) direction(1) = -0.25;
+    if (direction.size() > 2) direction(2) = 0.125;
+
+    double reference_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, reference_curvature));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    double hssvd_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, hssvd_curvature));
+
+    double hssvd_geometry_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, hssvd_geometry_curvature,
+        &geom));
+
+    const double curvature_scale =
+        std::max(1.0, std::fabs(reference_curvature));
+    EXPECT_LE(std::fabs(hssvd_curvature - reference_curvature),
+              1.0e-6 * curvature_scale);
+    EXPECT_LE(std::fabs(hssvd_geometry_curvature - hssvd_curvature),
+              1.0e-12 * std::max(1.0, std::fabs(hssvd_curvature)));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(false);
+    this->evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    this->setParameters(inputs.w);
+    gpr::EigenMatrix noisy_cov;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, this->x1, this->x1_ind, noisy_cov));
+    noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose().eval());
+    noisy_cov = this->symmetricMatrixInTrainingFactorLayout(noisy_cov);
+    const Eigen::VectorXd y_factor = this->hasTrainingPermutation()
+                                         ? this->permuteTrainingVector(inputs.y)
+                                         : inputs.y;
+
+    const double sigma2 = this->getLikGaussian().getSigma2();
+    ASSERT_GT(sigma2, 0.0);
+    gpr::EigenMatrix kernel = noisy_cov;
+    kernel.diagonal().array() -= sigma2;
+    kernel = 0.5 * (kernel + kernel.transpose().eval());
+    gpr::StableBasisND reference_basis;
+    reference_basis.factorizeKernel(kernel, /*sv_rtol=*/0.0,
+                                    /*sv_abs_tol=*/0.0,
+                                    /*sv_chop_tol=*/0.0);
+    ASSERT_GT(reference_basis.rank(), 0);
+    ASSERT_EQ(reference_basis.numObs(), y_factor.size());
+
+    // Production groups the leave-one-out objective by GEOMETRY, not by
+    // derivative channel (evaluateLeaveOneOutEnergyAndGradientFromGeometry):
+    // x1_ind tags the channel (0 = energy, 1..D = gradient component) and the
+    // targets are channel-major, so geometry g owns rows g + c * n_geom.
+    // Match that grouping here so the reference computes the SAME grouped LOO
+    // the production HS-SVD path does -- an ungrouped per-row reference is a
+    // different objective and never matches.
+    const Eigen::Index n_rows = y_factor.size();
+    const Eigen::Index n_channels =
+        this->x1_ind.size() > 0
+            ? static_cast<Eigen::Index>(std::llround(this->x1_ind.maxCoeff())) +
+                  1
+            : 1;
+    const Eigen::Index n_geom =
+        (n_channels > 0 && n_rows % n_channels == 0) ? n_rows / n_channels
+                                                     : n_rows;
+    Eigen::VectorXd geometry_id(n_rows);
+    for (Eigen::Index i = 0; i < n_rows; ++i) {
+        geometry_id(i) = static_cast<double>(n_geom > 0 ? i % n_geom : i);
+    }
+    const Eigen::VectorXd geometry_id_factor =
+        this->hasTrainingPermutation() ? this->permuteTrainingVector(geometry_id)
+                                       : geometry_id;
+    std::vector<std::vector<Eigen::Index>> loo_groups;
+    {
+        std::unordered_map<long long, std::size_t> geom_to_group;
+        for (Eigen::Index i = 0; i < geometry_id_factor.size(); ++i) {
+            const long long gid =
+                static_cast<long long>(std::llround(geometry_id_factor(i)));
+            auto it = geom_to_group.find(gid);
+            if (it == geom_to_group.end()) {
+                geom_to_group.emplace(gid, loo_groups.size());
+                loo_groups.emplace_back(1, i);
+            } else {
+                loo_groups[it->second].push_back(i);
+            }
+        }
+    }
+
+    const double eprior =
+        -this->getSexpAtCovarianceFunction().calculateLogPrior() -
+        this->getConstantCovarianceFunction().calculateLogPrior() -
+        this->getLikGaussian().evaluateLogPrior();
+    const double reference_energy =
+        reference_basis.leaveOneOutNegativeLogPredictiveDensityGrouped(
+            y_factor, sigma2, loo_groups) +
+        eprior;
+
+    ASSERT_EQ(hssvd_gradient.size(), inputs.w.size());
+    Eigen::VectorXd reference_gradient(inputs.w.size());
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+    for (Eigen::Index j = 0; j < inputs.w.size(); ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+        direction(j) = 1.0;
+        gpr::EigenMatrix dK;
+        gpr::EigenMatrix d2K;
+        ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+            geom, this->x1, this->x1_ind, uDdim, direction, dK, d2K,
+            /*serial_per_rank=*/true));
+        dK = 0.5 * (dK + dK.transpose().eval());
+        dK = this->symmetricMatrixInTrainingFactorLayout(dK);
+        reference_gradient(j) =
+            reference_basis
+                .leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+                    y_factor, sigma2, dK, loo_groups);
+    }
+    const gpr::FieldMatrixd gprior =
+        -this->getSexpAtCovarianceFunction().calculateLogPriorGradient();
+    ASSERT_EQ(gprior.size(), reference_gradient.size());
+    reference_gradient +=
+        Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference_energy));
+    const double gradient_scale =
+        std::max(1.0, reference_gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(std::fabs(hssvd.energy - reference_energy),
+              1.0e-6 * energy_scale);
+    const Eigen::VectorXd gradient_diff = hssvd.gradient - reference_gradient;
+    EXPECT_LE(gradient_diff.cwiseAbs().maxCoeff(), 1.0e-6 * gradient_scale)
+        << "hssvd=" << hssvd.gradient.transpose()
+        << " reference=" << reference_gradient.transpose()
+        << " diff=" << gradient_diff.transpose();
+}
+
+// HyperparameterObjectiveMode::LOCAL_LOO: each held-out training geometry
+// is conditioned ONLY on its own kernel-metric neighborhood (r <= 1), not
+// the full training set. See evaluateLocalNeighborhoodLooEnergy /
+// evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry in
+// gpr/ml/gp/EnergyGradient.cpp.
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooMatchesDenseReferenceWhenRadiusCoversEverything)
+{
+    // Distances 0.65..0.85 A keep every pairwise kernel-metric distance
+    // under R_support = 1 at lengthscale = 1 (max pairwise r ~= 0.51), so
+    // the radius rule includes every OTHER geometry in each neighborhood --
+    // the neighborhood LOO term must then equal an ordinary "train on the
+    // other n-1, predict the held-out one" dense GP computation.
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.65, 0.70, 0.75, 0.80, 0.85});
+
+    const double reference = denseLocalLooReferenceAllPoints(*this, in);
+    const double local_loo =
+        this->evaluateLocalNeighborhoodLooEnergy(in.w, in.x, in.x_ind, in.y);
+
+    ASSERT_TRUE(std::isfinite(local_loo));
+    const double scale = std::max(1.0, std::fabs(reference));
+    // denseLocalLooReferenceAllPoints applies the identical Marchildon-
+    // Zingg principled nugget to K_JJ that evaluateLocalLooGeometryTerm
+    // uses (see the applyPrincipledDiagonalNugget call above): the
+    // gradient-enhanced neighborhood kernel here is close enough to
+    // singular that a relative ~1/sqrt(eps)-bounded nugget shifts the
+    // Schur complement by orders of magnitude more than its own relative
+    // size, so a nugget-free reference does not converge to this tolerance.
+    EXPECT_LE(std::fabs(local_loo - reference), 1.0e-5 * scale)
+        << "local_loo=" << local_loo << " reference=" << reference;
+}
+
+TEST_F(GaussianProcessRegressionTest, LocalLooIsInvariantToAFarAwayGeometry)
+{
+    // Same tight cluster as above, plus one geometry at 30 A. The
+    // inverse-distance descriptor saturates as separation grows (invr ->
+    // 0), so the achievable kernel-metric distance from any cluster point
+    // to the far point is bounded near r ~= 1.6-2.0 at lengthscale = 1 --
+    // comfortably past R_support = 1 for every cluster member. The far
+    // point therefore never enters any cluster geometry's neighborhood, so
+    // that geometry's OWN local-LOO term must be identical whether or not
+    // the far point is present in the training set.
+    const std::vector<double> cluster = {0.65, 0.70, 0.75, 0.80, 0.85};
+    std::vector<double> with_far = cluster;
+    with_far.push_back(30.0);
+
+    const LocalLooModelInputs cluster_only =
+        configureLocalLooModel(*this, cluster);
+    const LocalLooModelInputs cluster_plus_far =
+        configureLocalLooModel(*this, with_far);
+
+    const Eigen::Index probe = 2;  // a cluster geometry, not the far one
+    const double term_cluster_only =
+        this->evaluateLocalNeighborhoodLooGeometryTermForTesting(
+            cluster_only.w, cluster_only.x, cluster_only.x_ind,
+            cluster_only.y, probe);
+    const double term_with_far =
+        this->evaluateLocalNeighborhoodLooGeometryTermForTesting(
+            cluster_plus_far.w, cluster_plus_far.x, cluster_plus_far.x_ind,
+            cluster_plus_far.y, probe);
+
+    ASSERT_TRUE(std::isfinite(term_cluster_only));
+    ASSERT_TRUE(std::isfinite(term_with_far));
+    EXPECT_DOUBLE_EQ(term_cluster_only, term_with_far);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooWidensToNearestTwoWhenRadiusIsEmpty)
+{
+    // Three geometries spread so every pairwise kernel-metric distance
+    // exceeds R_support = 1 (invr(0.3)=3.33, invr(0.9)=1.11, invr(5.0)=0.2;
+    // every pairwise |invr_a - invr_b| > 1/sqrt(2), so r = sqrt(2)*diff > 1
+    // for all three pairs). Every geometry's radius-only neighborhood is
+    // therefore empty, so every held-out term must go through the "widen
+    // to the nearest 2" degenerate guard rather than fail (with n_geom=3
+    // that fallback happens to use both other points either way).
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.3, 0.9, 5.0});
+
+    const double energy =
+        this->evaluateLocalNeighborhoodLooEnergy(in.w, in.x, in.x_ind, in.y);
+    EXPECT_TRUE(std::isfinite(energy));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooGradientMatchesIndependentFiniteDifference)
+{
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.65, 0.70, 0.75, 0.80, 0.85});
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    gpr::TrainingKernelGeometry unused_geom;
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg);
+
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), in.w.size());
+
+    // Independent finite-difference cross-check with a step DIFFERENT from
+    // (coarser than) the relative cbrt(eps) step the production gradient
+    // uses internally (see localLooFiniteDifferenceStep in
+    // EnergyGradient.cpp), computed here directly against the public
+    // energy-channel projection. This does not re-derive an analytic formula
+    // -- LOCAL_LOO's own gradient is itself a finite difference, by
+    // deliberate choice (see the comment on
+    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) -- but it
+    // DOES independently exercise the wiring: index mapping into
+    // gradient(j), sign, and that a step/index/state bug would show up as
+    // a visibly wrong number here.
+    const double step = 1.0e-4;
+    for (Eigen::Index j = 0; j < in.w.size(); ++j) {
+        Eigen::VectorXd w_plus = in.w;
+        Eigen::VectorXd w_minus = in.w;
+        w_plus(j) += step;
+        w_minus(j) -= step;
+        const double e_plus = this->evaluateLocalNeighborhoodLooEnergy(
+            w_plus, in.x, in.x_ind, in.y);
+        const double e_minus = this->evaluateLocalNeighborhoodLooEnergy(
+            w_minus, in.x, in.x_ind, in.y);
+        ASSERT_TRUE(std::isfinite(e_plus));
+        ASSERT_TRUE(std::isfinite(e_minus));
+        const double fd = (e_plus - e_minus) / (2.0 * step);
+        const double scale = std::max(1.0, std::fabs(fd));
+        EXPECT_LE(std::fabs(gradient(j) - fd), 1.0e-4 * scale)
+            << "component " << j << " production=" << gradient(j)
+            << " independent_fd=" << fd;
+    }
+
+    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry perturbs
+    // theta internally while sweeping the finite-difference stencil; the
+    // hyperparameter state it leaves behind must be AT w, not at the last
+    // perturbed point.
+    EXPECT_DOUBLE_EQ(this->getSexpAtCovarianceFunction().getMagnSigma2(),
+                    std::exp(in.w(0)));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LocalLooEnergyIsBitDeterministicAcrossRepeatedCalls)
+{
+    const LocalLooModelInputs in = configureLocalLooModel(
+        *this, {0.65, 0.70, 0.75, 0.80, 0.85, 30.0});
+
+    double energy1 = 0.0;
+    double energy2 = 0.0;
+    Eigen::VectorXd gradient1;
+    Eigen::VectorXd gradient2;
+    gpr::EnergyAndGradient eg1(energy1, gradient1);
+    gpr::EnergyAndGradient eg2(energy2, gradient2);
+    gpr::TrainingKernelGeometry unused_geom;
+
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg1);
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg2);
+
+    ASSERT_TRUE(std::isfinite(energy1));
+    EXPECT_EQ(energy1, energy2);
+    ASSERT_EQ(gradient1.size(), gradient2.size());
+    for (Eigen::Index j = 0; j < gradient1.size(); ++j)
+        EXPECT_EQ(gradient1(j), gradient2(j));
+}
+
+// The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
+// converge to the exact dense-inverse gradient as m grows, and the
+// energy must be untouched (only the trace term of the gradient changes).
+// The estimator seed is fixed, so each m is deterministic and reproducible.
+// Guarded to the Eigen backend: the ScaLAPACK build leaves the dense inverse
+// empty on this path, so the estimator is intentionally inert there.
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    auto eval = [&](const char* probes) {
+        if (probes != nullptr)
+            setenv("GPR_HUTCH_PROBES", probes, 1);
+        else
+            unsetenv("GPR_HUTCH_PROBES");
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, eg);
+        return std::make_pair(energy, gradient);
+    };
+
+    // Exact reference (estimator disabled).
+    const auto exact = eval(nullptr);
+    // Few probes -> coarse; many probes -> fine.
+    const auto coarse = eval("64");
+    const auto fine = eval("16384");
+    unsetenv("GPR_HUTCH_PROBES");
+
+    ASSERT_EQ(exact.second.rows(), fine.second.rows());
+
+    // Energy is independent of the trace estimator.
+    EXPECT_LE(std::fabs(coarse.first - exact.first),
+              1e-12 * std::max(1.0, std::fabs(exact.first)));
+    EXPECT_LE(std::fabs(fine.first - exact.first),
+              1e-12 * std::max(1.0, std::fabs(exact.first)));
+
+    const double exact_norm = std::max(1e-30, exact.second.norm());
+    const double err_coarse =
+        (coarse.second - exact.second).norm() / exact_norm;
+    const double err_fine = (fine.second - exact.second).norm() / exact_norm;
+
+    // Convergence: more probes -> closer to the exact gradient. The absolute
+    // bound is generous because the Hutchinson variance on this small,
+    // ill-conditioned N=14 fixture is sizeable; the convergence check
+    // (fine strictly better than coarse) is the primary correctness signal.
+    EXPECT_LT(err_fine, err_coarse);
+    EXPECT_LT(err_fine, 0.10);
+}
+#endif  // !GPR_LINALG_SCALAPACK
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryConfiguredScalapackBlockFallbackMatchesLivePath)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    expectTrainingGeometryMatchesLivePath(*this, inputs);
+}
+#endif
 
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 {
@@ -515,11 +2889,281 @@ TEST_F(GaussianProcessRegressionTest,
 
     final_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
-    EXPECT_TRUE(reg.failedOptimizer);
+    EXPECT_TRUE(reg.failedOptim());
     ASSERT_EQ(initial_parameters.size(), final_parameters.size());
     for (Eigen::Index i = 0; i < initial_parameters.size(); ++i) {
         EXPECT_DOUBLE_EQ(initial_parameters(i), final_parameters(i));
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorUsesTrainingUnitsWithOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.4, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.2);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceSynchronizesPhysicalAndTrainingUnits)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4, observation),
+              Update::Rebuilt);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.2);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4, observation),
+              Update::Unchanged);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceInvalidatesOrRebuildsTrainingFactor)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(observation);
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.4), Update::Updated);
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.8, observation),
+              Update::Rebuilt);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       DistributedTrainingFactorIsUsableOnlyByItsOwner)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(observation);
+    this->claimActiveTrainingCholeskyFactor();
+
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(state.cached_L_owned_by(this));
+
+    ExposedRegression other;
+    configureLikelihoodNoiseFloorModel(other, observation, conf_info, false,
+                                       0.1, 0.05);
+    other.setHssvdBackend(false);
+    other.updateModelWithFullData(observation);
+    other.claimActiveTrainingCholeskyFactor();
+
+    ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(state.cached_L_owned_by(&other));
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+
+    this->claimActiveTrainingCholeskyFactor();
+    EXPECT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+    EXPECT_TRUE(state.cached_L_owned_by(&other));
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       MapVarianceReturnsPriorWithoutOwnedTrainingFactor)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.configure(0, 0);
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    this->updateModelWithFullData(observation);
+    this->claimActiveTrainingCholeskyFactor();
+
+    gpr::Observation query;
+    query.R = observation.R.topRows(1);
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    gpr::EigenMatrix query_covariance;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        query.R, query_rows, query_indices);
+    this->evaluateTrainingCovarianceMatrix(
+        query_rows, query_indices, query_covariance);
+    const Eigen::VectorXd prior_variance = query_covariance.diagonal();
+
+    gpr::Observation other_observation = observation;
+    other_observation.R.array() += 0.25;
+    ExposedRegression other;
+    configureLikelihoodNoiseFloorModel(
+        other, other_observation, conf_info, false, 0.1, 0.05);
+    other.setHssvdBackend(false);
+    other.updateModelWithFullData(other_observation);
+    other.claimActiveTrainingCholeskyFactor();
+
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_FALSE(this->hasTrainingCholeskyFactor(training_rows));
+    ASSERT_TRUE(other.hasTrainingCholeskyFactor(training_rows));
+
+    this->calculateVariance(query);
+
+    ASSERT_EQ(query.E.size(), 1);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), query.R.cols());
+    EXPECT_NEAR(query.E(0, 0), prior_variance(0), 1.0e-12);
+    for (Eigen::Index dimension = 0; dimension < query.G.cols();
+         ++dimension) {
+        EXPECT_NEAR(query.G(0, dimension),
+                    prior_variance(dimension + 1), 1.0e-12);
+    }
+
+    state.invalidate_L();
+    state.invalidate_inv();
+    state.configure(0, 0);
+}
+#endif
+
+TEST_F(GaussianProcessRegressionTest,
+       SetLikelihoodNoiseVarianceRejectsInvalidPhysicalVariance)
+{
+    using Update =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(
+                  std::numeric_limits<double>::quiet_NaN(), observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(
+                  std::numeric_limits<double>::infinity(), observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(0.0, observation),
+              Update::Invalid);
+    EXPECT_EQ(this->setLikelihoodNoiseVariance(-0.1, observation),
+              Update::Invalid);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.05);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorUsesPhysicalUnitsWithoutOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, true,
+                                       0.05, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.4, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+
+    this->resetFullDataRebuildCountersForTesting();
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorRejectsInvalidPhysicalVariance)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(
+        std::numeric_limits<double>::quiet_NaN(), observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(
+        std::numeric_limits<double>::infinity(), observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(0.0, observation));
+    EXPECT_FALSE(this->applyLikelihoodNoiseVarianceFloor(-0.1, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.05);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorSynchronizesStalePhysicalMirrorAndRebuilds)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.25, 0.25);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_TRUE(this->applyLikelihoodNoiseVarianceFloor(0.2, observation));
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.5);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.25);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseParameterKeepsPhysicalMirrorWithOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    Eigen::VectorXd parameters(4);
+    parameters << 0.0, 0.0, 0.0, std::log(0.25);
+
+    this->setParameters(parameters);
+
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.25);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.5);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseFallbackUsesTrainingUnitsWithOutputNormalization)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.5, 0.25);
+    this->getLikGaussian().setSigma2(0.0);
+
+    EXPECT_DOUBLE_EQ(this->likelihoodNoiseVariance(), 0.25);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -675,6 +3319,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
 TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
 {
+    configureNonTileScalapackBlock(*this, conf_info);
+
     gpr::Observation observation_image1;
     gpr::Observation observation_all;
     aux::AuxiliaryFunctionality aux_func;
@@ -791,6 +3437,54 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       calculateVarianceEmptyTrainingReturnsPrior)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R << 8.98237316483057e+000, 9.93723083577204e+000,
+        7.89441632385049e+000, 7.65248322727496e+000, 9.95590549457398e+000,
+        7.87787958998366e+000;
+    query.E.resize(0, 0);
+    query.G.resize(0, 0);
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    this->R_matrix.resize(0, query.R.cols());
+    this->R_indices.resize(0);
+    this->L.resize(0, 0);
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    gpr::EigenMatrix query_cov;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+    this->evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, query_cov);
+    const Eigen::VectorXd expected_var = query_cov.diagonal();
+
+    this->calculateVariance(query);
+
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), 1);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), query.R.cols());
+    EXPECT_NEAR(query.E(0, 0), expected_var(0), 1e-12);
+    for (Eigen::Index c = 0; c < query.R.cols(); ++c) {
+        EXPECT_NEAR(query.G(0, c), expected_var(c + 1), 1e-12);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 {
     gpr::FieldMatrixd tmp;
@@ -901,9 +3595,10 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     // Under SCALAPACK, decomposeCovarianceMatrix permutes the training
     // rows (block-tiled layout for the 2D process grid), so `this->a`
-    // lives in the permuted index space. a_ref is in the original
+    // lives in the permuted index space. a_ref is in the caller
     // training-row order, so unpermute before comparing.
-    const Eigen::VectorXd a_caller_order = this->unpermuteTrainingVector(this->a);
+    const Eigen::VectorXd a_caller_order =
+        this->unpermuteTrainingVector(this->a);
 
     EXPECT_EQ(a_caller_order.rows(), a_ref.rows())
         << "Number of rows in the 'a' vector is not equal to the "
@@ -922,6 +3617,122 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     }
 }
 
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       IncrementalCholeskyAppendMatchesDenseFactorization)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    ASSERT_EQ(this->L.rows(), this->C.rows());
+    ASSERT_EQ(this->L.cols(), this->C.cols());
+
+    gpr::EigenMatrix L_ref;
+    ASSERT_TRUE(gpr::linalg::cholesky(this->C, L_ref));
+    ASSERT_EQ(this->L.rows(), L_ref.rows());
+    ASSERT_EQ(this->L.cols(), L_ref.cols());
+    for (Eigen::Index row = 0; row < this->L.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->L(row, col), L_ref(row, col), 1e-10)
+                << "Incremental Cholesky mismatch at (" << row << ", " << col
+                << ")";
+        }
+    }
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       IncrementalCholeskyAppendKeepsObservationTilesSeparateFromBlockSize)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+    this->setScalapackBlockSize(1);
+    this->setScalapackNprow(1);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+#ifdef GPR_LINALG_SLATE
+    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+#endif
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+#ifdef GPR_LINALG_SLATE
+    EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
+              std::size_t{1});
+#endif
+    this->calculateMeanPrediction(inputs.y);
+    this->calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_append =
+        this->unpermuteTrainingVector(this->getAlpha());
+
+    ExposedRegression full_model;
+    full_model.setScalapackBlockSize(1);
+    full_model.setScalapackNprow(1);
+    configureTrainingGeometryModel(full_model, conf_info);
+    ASSERT_TRUE(full_model.decomposeCovarianceMatrix(x1, x1_ind));
+    full_model.calculateMeanPrediction(inputs.y);
+    full_model.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_full =
+        full_model.unpermuteTrainingVector(full_model.getAlpha());
+
+    ASSERT_EQ(alpha_append.rows(), alpha_full.rows());
+    const double rel =
+        (alpha_append - alpha_full).norm() / std::max(1.0, alpha_full.norm());
+    const double alpha_rel_tol =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    EXPECT_LE(rel, alpha_rel_tol)
+        << "relative posterior-alpha mismatch = " << rel;
+
+    st.configure(0, 0);
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Regression tests for latent bugs found during PR 173 ship.
 //
@@ -939,7 +3750,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 // The well-conditioned conditional variance at a training point is bounded
 // by the noise variance plus the kernel discretisation noise, so this
 // asymptotic check is robust across both Eigen and SCALAPACK backends.
-TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrior)
+TEST_F(GaussianProcessRegressionTest,
+       VarianceAtTrainingPointMuchSmallerThanPrior)
 {
     gpr::Observation observation_image1;
     gpr::Observation observation_all;
@@ -1018,8 +3830,8 @@ TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrio
         const double v = observation_image1.E(0, i);
         EXPECT_TRUE(std::isfinite(v))
             << "Variance E(" << i << ") = " << v << " is not finite";
-        EXPECT_GE(v, 0.0)
-            << "Variance E(" << i << ") = " << v << " is negative";
+        EXPECT_GE(v, 0.0) << "Variance E(" << i << ") = " << v
+                          << " is negative";
         EXPECT_LT(v, prior_bound)
             << "Variance E(" << i << ") = " << v
             << " >= 0.1 * magnSigma2 = " << prior_bound
@@ -1027,13 +3839,136 @@ TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrio
     }
 }
 
+// Cross-validate the joint posterior covariance against calculateVariance on
+// every energy and gradient diagonal. Both use the closed-form posterior
+// variance k(x_i, x_i) - k(x_i, X)^T K^{-1} k(X, x_i), and the distributed
+// bilinear-form helper must agree with the variance path.
+TEST_F(GaussianProcessRegressionTest,
+       calculateObservationPosteriorCovariance_diagonal_matches_joint_variance)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+
+    gpr::Observation observation_all;
+    aux::AuxiliaryFunctionality aux_func;
+
+    observation_all.R.resize(2, 6);
+    observation_all.E.resize(1, 2);
+    observation_all.G.resize(2, 6);
+
+    observation_all.R(0, 0) = 8.98237316483057e+000;
+    observation_all.R(0, 1) = 9.93723083577204e+000;
+    observation_all.R(0, 2) = 7.89441632385049e+000;
+    observation_all.R(0, 3) = 7.65248322727496e+000;
+    observation_all.R(0, 4) = 9.95590549457398e+000;
+    observation_all.R(0, 5) = 7.87787958998366e+000;
+
+    observation_all.R(1, 0) = 8.97856277303058e+000;
+    observation_all.R(1, 1) = 9.93211628067229e+000;
+    observation_all.R(1, 2) = 7.89882761414426e+000;
+    observation_all.R(1, 3) = 7.64888749663556e+000;
+    observation_all.R(1, 4) = 9.95517051512886e+000;
+    observation_all.R(1, 5) = 7.87274215046670e+000;
+
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    const double sigma2 = 1e-9;
+    this->getLikGaussian().setSigma2(sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    const double magnSigma2 = 8.17015647431529e-006;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(magnSigma2);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        observation_all.R, this->R_matrix, this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation_all,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    // Query at the training positions themselves. Joint observation variance
+    // here should be tiny because cross-covariance subtraction recovers the
+    // known energy and gradient data.
+    gpr::Observation obs_var;
+    obs_var.R = observation_all.R;
+    this->calculateVariance(obs_var);
+
+    gpr::EigenMatrix observation_covariance;
+    this->calculateObservationPosteriorCovariance(observation_all.R,
+                                                  observation_covariance);
+
+    const Eigen::Index n_query = observation_all.R.rows();
+    const Eigen::Index n_dimensions = observation_all.R.cols();
+    const Eigen::Index n_channels = n_query * (n_dimensions + 1);
+    ASSERT_EQ(observation_covariance.rows(), n_channels);
+    ASSERT_EQ(observation_covariance.cols(), n_channels);
+    EXPECT_TRUE(observation_covariance.allFinite());
+
+    for (Eigen::Index i = 0; i < observation_covariance.rows(); ++i) {
+        for (Eigen::Index j = i + 1; j < observation_covariance.cols(); ++j) {
+            EXPECT_NEAR(observation_covariance(i, j),
+                        observation_covariance(j, i), 1e-10)
+                << "posterior covariance not symmetric at (" << i << ", "
+                << j << ")";
+        }
+    }
+
+    // Each diagonal must equal the corresponding joint variance computed by
+    // calculateVariance minus sigma_n^2: calculateVariance returns
+    // the observation-channel posterior variance (Var[y* | y] =
+    // sigma_n^2 + Var[f* | y], R&W Eq. 2.26 with the noise term),
+    // while observation_covariance returns the latent posterior variance
+    // (Var[f* | y], R&W Eq. 2.24).
+    ASSERT_GE(obs_var.E.size(),
+              static_cast<Eigen::Index>(observation_all.R.rows()));
+    for (Eigen::Index i = 0; i < n_query; ++i) {
+        EXPECT_NEAR(observation_covariance(i, i),
+                    obs_var.E(0, i) - sigma2, 1e-12);
+        for (Eigen::Index dimension = 0; dimension < n_dimensions;
+             ++dimension) {
+            const Eigen::Index channel =
+                n_query + dimension * n_query + i;
+            EXPECT_NEAR(observation_covariance(channel, channel),
+                        obs_var.G(i, dimension) - sigma2, 1e-12);
+        }
+    }
+
+    EXPECT_TRUE(observation_covariance.isApprox(
+        observation_covariance.transpose(), 1e-12));
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> observation_solver(
+        observation_covariance);
+    ASSERT_EQ(observation_solver.info(), Eigen::Success);
+    EXPECT_GE(observation_solver.eigenvalues().minCoeff(), -1e-9);
+}
+
 // Property test for the dimer outer-loop NaN guard. A symmetric LJ-style
 // reference with no saddle, fed into a freshly-initialised GP, produces
-// non-finite curvature on the GP surrogate's directional probes. Without
-// the guard added in commit 0a31c48f, NaN propagates into the LBFGS R_new
-// and hangs the EMD Hungarian solve. This test verifies that the guard
-// catches the non-finite case and breaks out of the inner loop.
-TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRejected)
+// non-finite curvature on the GP surrogate's directional probes. Non-finite
+// curvature must be rejected before it can propagate into LBFGS state and the
+// EMD Hungarian solve.
+TEST_F(GaussianProcessRegressionTest,
+       EvaluateDirectionalCurvature_NonFiniteIsRejected)
 {
     // Trivial 2-row training set with deliberately mismatched energies so
     // the GP cannot find a meaningful curvature. evaluateDirectionalCurvature
@@ -1049,8 +3984,8 @@ TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRe
     direction << 1.0, 0.0, 0.0;
 
     double curv = std::numeric_limits<double>::quiet_NaN();
-    const bool ok = this->evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                       curv);
+    const bool ok =
+        this->evaluateDirectionalCurvature(x_ind, x, y, direction, curv);
     if (ok) {
         EXPECT_TRUE(std::isfinite(curv))
             << "evaluateDirectionalCurvature returned true with non-finite "
@@ -1058,6 +3993,475 @@ TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRe
     } else {
         SUCCEED() << "Oracle correctly refused on uninitialised GP state.";
     }
+}
+
+// =====================================================================
+// AccumulateCrossCovarianceMatVecLocal numerical-equivalence harness.
+//
+// Predict-mean dispatch in calculatePotential routes both the const
+// and the sexpat kernel through accumulateCrossCovarianceMatVecLocal,
+// which computes per-block (D_train x D_test) matvecs into a single
+// (D + 1) * n_test output vector. The Schmitz / Chmiela alpha-K path
+// introduces a contracted GG-block code path. The fixture computes the dense
+// reference KK^T * alpha and asserts the matvec accumulator agrees within
+// DBL_EPSILON-scaled tolerance.
+// =====================================================================
+
+namespace {
+
+template <typename CovFunc>
+Eigen::VectorXd accumulateMatVecViaPublicHelper(
+    gpr::tests::GaussianProcessRegressionTest& gpr_model,
+    const gpr::EigenMatrix& x1, const gpr::EigenMatrix& x2,
+    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+    CovFunc& cov_func, const Eigen::VectorXd& alpha)
+{
+    Eigen::VectorXd uDdim, uDdim2;
+    gpr_model.extractUniqueIndices(x1_ind, uDdim);
+    gpr_model.extractUniqueIndices(x2_ind, uDdim2);
+    Eigen::VectorXd out = Eigen::VectorXd::Zero(x2.rows());
+    gpr_model.accumulateCrossCovarianceMatVecLocal(
+        x1, x2, x1_ind, uDdim, x2_ind, uDdim2, cov_func, alpha, out,
+        /*do_reduce=*/false);
+    return out;
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    // Deterministic alpha vector sized to the training-side rows so
+    // both KK and KK^T * alpha are well-defined for the fixture's
+    // 14-row x1.
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    // Reference: dense KK built block-by-block (same path as
+    // evaluateCovarianceMatrixUsesPredictionDerivativeBlockIndex
+    // above), summed across const + sexpat, then KK^T * alpha.
+    gpr::EigenMatrix KK_sexpat = assembleCrossCovarianceReference(
+        *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction());
+    gpr::EigenMatrix KK_const = assembleCrossCovarianceReference(
+        *this, x1, x2, x1_ind, x2_ind, this->getConstantCovarianceFunction());
+
+    Eigen::VectorXd expected_sexpat = KK_sexpat.transpose() * alpha;
+    Eigen::VectorXd expected_const = KK_const.transpose() * alpha;
+    Eigen::VectorXd expected = expected_sexpat + expected_const;
+
+    // Per-block matvec accumulator.
+    Eigen::VectorXd actual_sexpat = accumulateMatVecViaPublicHelper(
+        *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction(),
+        alpha);
+    Eigen::VectorXd actual_const = accumulateMatVecViaPublicHelper(
+        *this, x1, x2, x1_ind, x2_ind, this->getConstantCovarianceFunction(),
+        alpha);
+    Eigen::VectorXd actual = actual_sexpat + actual_const;
+
+    ASSERT_EQ(actual.size(), expected.size()) << "matvec output size mismatch";
+    const double tol = 1e3 * DBL_EPSILON * expected.cwiseAbs().maxCoeff();
+    const double err = (actual - expected).cwiseAbs().maxCoeff();
+    EXPECT_LE(err, tol)
+        << "accumulateCrossCovarianceMatVecLocal disagrees with the "
+           "dense KK^T * alpha reference. max-abs error = "
+        << err << ", tol = " << tol;
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CalculatePotentialAlphaKMatchesBlockMatVecPath)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getLikGaussian().setSigma2(1e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    this->R_matrix = x1;
+    this->R_indices = x1_ind;
+    this->energy_and_gradient.resize(x1.rows());
+    for (Eigen::Index i = 0; i < this->energy_and_gradient.size(); ++i) {
+        this->energy_and_gradient(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                                       0.013 * static_cast<double>(i * i);
+    }
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows());
+
+    gpr::Observation query;
+    query.R = x2.topRows(num_test_pts);
+    query.E = gpr::FieldMatrixd::Zero(num_test_pts, 1);
+    query.G = gpr::FieldMatrixd::Zero(num_test_pts, D);
+
+    this->setUseAlphaKPredictMean(false);
+    gpr::Observation block_path = query;
+    this->calculatePotential(block_path);
+
+    this->setUseAlphaKPredictMean(true);
+    gpr::Observation alpha_k_path = query;
+    this->calculatePotential(alpha_k_path);
+
+    ASSERT_EQ(alpha_k_path.E.rows(), block_path.E.rows());
+    ASSERT_EQ(alpha_k_path.E.cols(), block_path.E.cols());
+    ASSERT_EQ(alpha_k_path.G.rows(), block_path.G.rows());
+    ASSERT_EQ(alpha_k_path.G.cols(), block_path.G.cols());
+
+    const double energy_scale =
+        std::max(1.0, block_path.E.cwiseAbs().maxCoeff());
+    const double gradient_scale =
+        std::max(1.0, block_path.G.cwiseAbs().maxCoeff());
+    const double energy_tol = 1e4 * DBL_EPSILON * energy_scale;
+    const double gradient_tol = 1e4 * DBL_EPSILON * gradient_scale;
+
+    EXPECT_LE((alpha_k_path.E - block_path.E).cwiseAbs().maxCoeff(),
+              energy_tol);
+    EXPECT_LE((alpha_k_path.G - block_path.G).cwiseAbs().maxCoeff(),
+              gradient_tol);
+}
+
+// =====================================================================
+// Path 2 (predictMeanAlphaK) end-to-end correctness test. The
+// AccumulateCrossCovMatVecMatchesDenseRef test above exercises only the block
+// accumulateCrossCovarianceMatVecLocal path because predictMeanAlphaK is wired
+// in calculatePotential and bypasses the accumulator entirely.
+//
+// Builds the dense KK_sexpat^T * alpha reference block-by-block, then
+// extracts the SexpAt-only predict-mean energy + gradient at each
+// test point and compares against SexpatCF::predictMeanAlphaK
+// directly. The CuH2 fixture provides 2 moving H + 26 frozen Cu, so
+// 1 moving-moving pair + 52 moving-frozen pairs exercise both the
+// is_frozen=false and is_frozen=true branches.
+// =====================================================================
+TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    // x1 has 14 rows = num_train_pts * (D + 1) with D = 6 (2 moving H
+    // atoms x 3 coords), num_train_pts = 2. x2 has 7 rows = 1 test
+    // point with same (D + 1) repetition.
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows())
+        << "fixture invariant: x1 rows must be num_train * (D+1)";
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows())
+        << "fixture invariant: x2 rows must be num_test * (D+1)";
+
+    // Deterministic alpha vector matching the layout
+    // alpha[d * num_train + i] (energy block first, then per-dim grad
+    // blocks), the SAME layout calculatePotential feeds to
+    // predictMeanAlphaK.
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    // Reference: dense KK_sexpat (SexpAt only, no constant kernel) and
+    // its transpose-matvec with alpha. EG_R layout: first num_test
+    // entries are energy predictions; remaining num_test * D entries
+    // are gradient predictions in column-major (m, d) order. Matches
+    // the splice at gpr/ml/gp/Predict.cpp:300-307.
+    gpr::EigenMatrix KK_sexpat =
+        assembleCrossCovarianceReference(*this, x1, x2, x1_ind, x2_ind, sexpat);
+    Eigen::VectorXd EG_ref = KK_sexpat.transpose() * alpha;
+
+    Eigen::VectorXd mu_E_ref = EG_ref.head(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_G_ref(num_test_pts, D);
+    for (Eigen::Index d = 0; d < D; ++d) {
+        for (Eigen::Index m = 0; m < num_test_pts; ++m) {
+            mu_G_ref(m, d) = EG_ref(num_test_pts + d * num_test_pts + m);
+        }
+    }
+
+    // Path 2: per-pair predictMeanAlphaK. Extract unique training
+    // positions (first num_train_pts rows of x1 = the d=0 energy
+    // obs slab; matches the extraction at
+    // gpr/ml/gp/Predict.cpp:275-276) and similarly for test
+    // positions.
+    gpr::Coord x_train_pts(num_train_pts, D);
+    for (Eigen::Index i = 0; i < num_train_pts; ++i) {
+        for (Eigen::Index c = 0; c < D; ++c) {
+            x_train_pts(i, c) = x1(i, c);
+        }
+    }
+    gpr::Coord x_test_pts(num_test_pts, D);
+    for (Eigen::Index m = 0; m < num_test_pts; ++m) {
+        for (Eigen::Index c = 0; c < D; ++c) {
+            x_test_pts(m, c) = x2(m, c);
+        }
+    }
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+
+    Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>::Zero(num_test_pts, D);
+
+    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha, mu_E_out,
+                             mu_G_out);
+
+    // Tolerances scaled by the reference magnitude. The per-pair fold
+    // reorders the sums vs the block-by-block reference, so do NOT
+    // require bit equality -- only that residuals stay at FP noise.
+    const double scale_E = std::max(1.0, mu_E_ref.cwiseAbs().maxCoeff());
+    const double scale_G = std::max(1.0, mu_G_ref.cwiseAbs().maxCoeff());
+    const double tol_E = 1e4 * DBL_EPSILON * scale_E;
+    const double tol_G = 1e4 * DBL_EPSILON * scale_G;
+
+    const double err_E = (mu_E_out - mu_E_ref).cwiseAbs().maxCoeff();
+    EXPECT_LE(err_E, tol_E) << "predictMeanAlphaK energy disagrees with dense "
+                               "KK_sexpat^T * alpha reference. max-abs error = "
+                            << err_E << ", tol = " << tol_E;
+
+    const double err_G = (mu_G_out - mu_G_ref).array().abs().maxCoeff();
+    EXPECT_LE(err_G, tol_G)
+        << "predictMeanAlphaK gradient disagrees with dense "
+           "KK_sexpat^T * alpha reference. max-abs error = "
+        << err_G << ", tol = " << tol_G;
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       PreparedPredictMeanAlphaKMatchesDirectPath)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows());
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows());
+
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i)
+        alpha(i) = 0.11 - 0.03 * static_cast<double>(i) +
+                   0.004 * static_cast<double>(i * i);
+
+    gpr::Coord x_train_pts = x1.topRows(num_train_pts);
+    gpr::Coord x_test_pts = x2.topRows(num_test_pts);
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+
+    Eigen::VectorXd direct_E = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        direct_G = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>::Zero(num_test_pts, D);
+    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha, direct_E,
+                             direct_G);
+
+    gpr::SexpatCF::PreparedAlphaK prepared;
+    ASSERT_TRUE(sexpat.prepareAlphaK(x_train_pts, alpha_E, alpha, prepared));
+    ASSERT_TRUE(prepared.valid);
+    ASSERT_EQ(prepared.num_train, num_train_pts);
+
+    Eigen::VectorXd prepared_E = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        prepared_G = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                   Eigen::RowMajor>::Zero(num_test_pts, D);
+    sexpat.predictMeanAlphaKPrepared(prepared, x_test_pts, prepared_E,
+                                     prepared_G);
+
+    const double scale_E = std::max(1.0, direct_E.cwiseAbs().maxCoeff());
+    const double scale_G = std::max(1.0, direct_G.cwiseAbs().maxCoeff());
+    EXPECT_LE((prepared_E - direct_E).cwiseAbs().maxCoeff(),
+              16.0 * DBL_EPSILON * scale_E);
+    EXPECT_LE((prepared_G - direct_G).array().abs().maxCoeff(),
+              16.0 * DBL_EPSILON * scale_G);
+}
+
+TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows());
+
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    const EigenMatrix x_train_pts = x1.topRows(num_train_pts);
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+    Eigen::VectorXd quad_alpha_k =
+        Eigen::VectorXd::Zero(sexpat.combineParameters().size());
+    sexpat.trainingGradientAlphaK(x_train_pts, alpha_E, alpha, quad_alpha_k);
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(x1_ind, uDdim);
+    Eigen::VectorXd quad_ref(quad_alpha_k.size());
+    for (Eigen::Index h = 0; h < quad_ref.size(); ++h) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(quad_ref.size());
+        direction(h) = 1.0;
+        EigenMatrix first;
+        EigenMatrix second;
+        this->assembleDirectionalCovarianceDerivatives(
+            x1, x1_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/true);
+        ASSERT_EQ(first.rows(), alpha.rows());
+        ASSERT_EQ(first.cols(), alpha.rows());
+        quad_ref(h) = alpha.dot(first * alpha);
+    }
+
+    const double err = (quad_alpha_k - quad_ref).norm();
+    const double tol = 1e-9 * std::max(1.0, quad_ref.norm());
+    EXPECT_LE(err, tol) << "trainingGradientAlphaK quadratic term disagrees "
+                           "with dense directional derivative reference";
+}
+
+TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
+{
+    // Collapse guard alone: diameter/1000 with a 1e-6 absolute minimum.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0.0), 0.01);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(1e-6, 0.0), 1.0e-6);
+
+    // Absolute resolution floor (the dimer stencil diameter) binds when
+    // it exceeds the collapse guard.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0.02), 0.02);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, -1.0), 0.01);
+
+    // The resolution floor guards sub-resolution collapse only: when
+    // the data spans less than the stencil (two-row bootstrap at
+    // dimer_sep), the floor is capped at the data diameter so the
+    // projection never forbids fits at the scale of the data itself.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0.02), 0.01);
+}
+
+// Classic GP families restore the published joint [E,F] path as one
+// indivisible bundle: NLML/SCG, raw targets, Sexpat PriorSqrtt /
+// PriorGaussian density. Local / RFF / PC overlays are cleared; HS-SVD dual
+// factor is left to the caller for NEB-scale training sets.
+TEST_F(GaussianProcessRegressionTest, ClassicModelProfilesClearExperimentalStack)
+{
+    ASSERT_TRUE(gpr::usesClassicJointEnergyForcePrior(GPModelProfile::CHEMGP));
+    ASSERT_TRUE(
+        gpr::usesClassicJointEnergyForcePrior(GPModelProfile::GPRD_ZBL));
+    ASSERT_FALSE(
+        gpr::usesClassicJointEnergyForcePrior(GPModelProfile::EXTENDED));
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setMagnSigma2(1.0e-3);
+    sexpat.getLengthScaleRef()(0, 0) = 0.5;
+    sexpat.setConfInfo(conf_info);
+
+    PriorBase prior;
+    prior.setMu(0.0);
+    prior.setNu(20.0);
+    prior.setS2(1.0);
+    sexpat.setPriorParametersGaussian(prior);
+    sexpat.setPriorParametersSqrtt(prior);
+
+    // Arm experimental knobs that RunGuide enables by default so the
+    // classic profile has something real to clear / keep.
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdLocalActiveSetSize(12);
+    this->setHssvdLocalPosteriorActiveSetSize(8);
+    this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+    this->setDisableOutputNormalization(false);
+    this->setUseLsPrior(true);
+    this->setPrincipledNugget(true);
+    this->setRFFFeaturesRequested(64);
+    Eigen::VectorXd mu_log(2);
+    mu_log << 0.0, 0.0;
+    this->setHierarchicalPrior(mu_log, 1.0);
+
+    for (const GPModelProfile profile :
+         {GPModelProfile::GPRD_ZBL, GPModelProfile::CHEMGP}) {
+        // Re-arm knobs: classic forces NLML/SCG and clears local/RFF/PC overlays
+        // while keeping HS-SVD dual factor if the caller enabled it.
+        this->setHssvdBackend(true);
+        this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+        this->setHssvdLocalActiveSetSize(12);
+        this->setRFFFeaturesRequested(64);
+        this->setModelProfile(profile);
+
+        EXPECT_EQ(this->getModelProfile(), profile);
+        EXPECT_EQ(sexpat.getModelProfile(), profile);
+        EXPECT_TRUE(this->getHssvdBackend());
+        EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+                  HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(this->getHssvdLocalActiveSetSize(), 0);
+        EXPECT_EQ(this->getHssvdLocalPosteriorActiveSetSize(), 0);
+        EXPECT_EQ(this->getHyperparameterOptimizationMode(),
+                  HyperparameterOptimizationMode::SCG);
+        EXPECT_TRUE(this->getDisableOutputNormalization());
+        // Caller knobs: ls-prior / principled-nugget are preserved (armed true above).
+        EXPECT_TRUE(this->getUseLsPrior());
+        EXPECT_TRUE(this->getPrincipledNugget());
+        EXPECT_EQ(this->getRFFFeaturesRequested(), 0);
+
+        // Classic prior density is finite and non-flat (PriorSqrtt + Jacobian).
+        const double lp = sexpat.calculateLogPrior();
+        EXPECT_TRUE(std::isfinite(lp));
+        EXPECT_NE(lp, 0.0) << "classic Sexpat prior must not be flat";
+    }
+
+    // EXTENDED leaves independent knobs alone after re-arming.
+    this->setHssvdBackend(true);
+    this->setHyperparameterObjectiveMode(HyperparameterObjectiveMode::LOO);
+    this->setModelProfile(GPModelProfile::EXTENDED);
+    EXPECT_EQ(this->getModelProfile(), GPModelProfile::EXTENDED);
+    EXPECT_TRUE(this->getHssvdBackend());
+    EXPECT_EQ(this->getHyperparameterObjectiveMode(),
+              HyperparameterObjectiveMode::LOO);
 }
 
 } /* namespace tests */

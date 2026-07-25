@@ -1,0 +1,1 @@
+RFF training routes Cholesky and the linear solve through `KernelInverse` (proper A14 path), and the Z assembly plus `Zᵀ P Z` accumulation are now distributed across MPI ranks instead of being replicated. `use_mpi=true` is rejected outside the ScaLAPACK linalg backend so the multi-rank RFF path always has a working linear-algebra distribution underneath it.

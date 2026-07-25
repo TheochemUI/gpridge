@@ -54,6 +54,10 @@ void FileManager::readInputFile(const std::string file_name,
             line.erase(std::remove(line.begin(), line.end(), '\t'), line.end());
             line.erase(std::remove(line.begin(), line.end(), ' '), line.end());
 
+            // A line that was only whitespace is now empty; skip it before the
+            // line[0] access below (otherwise an out-of-range read aborts).
+            if (line.empty()) continue;
+
             // Skip the following steps if the line is a comment
             if (line[0] == comment_char) continue;
 
@@ -65,6 +69,14 @@ void FileManager::readInputFile(const std::string file_name,
 
             // Split the line using the assignment character
             split_line = splitString(line, std::string(1, assignment_char));
+
+            // A well-formed entry is exactly "key = value" (two fields). A line
+            // with no assignment char -- a stray token, or binary bytes from a
+            // file handed to the text reader by mistake -- splits into fewer
+            // than two fields; skip it instead of indexing split_line[1] out of
+            // range (which aborts the process). The size()==2 assert below then
+            // only guards the genuine too-many-fields case.
+            if (split_line.size() < 2) continue;
 
             // Check if the value is a valid array. It should have both opening
             // and closing brackets
@@ -165,6 +177,13 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.start_prune_at);
     convertStringToValue(input_data, parameters.nprune_vals);
     convertStringToValue(input_data, parameters.prune_threshold);
+    convertStringToValue(input_data, parameters.es_threshold);
+    convertStringToValue(input_data, parameters.es_use_adaptive_threshold);
+    convertStringToValue(input_data, parameters.es_adaptive_A);
+    convertStringToValue(input_data, parameters.es_adaptive_floor);
+    convertStringToValue(input_data, parameters.es_t_min);
+    convertStringToValue(input_data, parameters.es_delta_explore);
+    convertStringToValue(input_data, parameters.es_half_life);
 
     convertStringToString(input_data, parameters.method_rot);
     convertStringToString(input_data, parameters.method_trans);

@@ -43,15 +43,24 @@ public:
      */
     void setHyperpriorParameters(double a, double b);
 
-    double getHyperpriorA() const { return hp_a_; }
-    double getHyperpriorB() const { return hp_b_; }
+    double getHyperpriorA() const
+    {
+        return hp_a_;
+    }
+    double getHyperpriorB() const
+    {
+        return hp_b_;
+    }
 
     /**
      * @brief TP prefactor (signal variance estimate from hyperprior).
      *
      * Valid after training. Used to scale prediction variance.
      */
-    double getTPPrefactor() const { return tp_prefactor_; }
+    double getTPPrefactor() const
+    {
+        return tp_prefactor_;
+    }
 
     void calculateVariance(Observation& image1) override;
 

@@ -1,0 +1,112 @@
+#+TITLE: First GP-accelerated dimer search
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+Run a complete GP-accelerated dimer saddle-point search with an ASE
+calculator in a few lines. By the end of this tutorial you will have a
+working baseline you can swap the oracle on.
+
+* What you need
+
+- =gpr_optim= installed with the Python bindings enabled.
+- =ase= available in the same environment.
+- A terminal in any directory; the tutorial uses ASE's built-in EMT
+  calculator, no input files.
+
+* The dimer search
+
+#+begin_src python
+from ase import Atoms
+from ase.calculators.emt import EMT
+from gpr_optim import GaussianProcess
+from gpr_optim.dimer import GPDimer
+
+# Two-atom toy with an ASE oracle
+atoms = Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]],
+              cell=[12.0, 12.0, 12.0], pbc=False)
+oracle = EMT()
+
+gp = GaussianProcess(uncertainty="map")
+dimer = GPDimer(atoms, oracle=oracle, gp=gp)
+dimer.run(fmax=0.05, steps=200)
+
+print(dimer.atoms.positions)
+print(gp.n_observations)
+#+end_src
+
+That's it. =GaussianProcess= is the surrogate; =GPDimer= is the
+saddle search driver; =uncertainty="map"= picks the fast MAP
+predict-mean arm.
+
+* Reading what happened
+
+The dimer reports the production result through the driver and the
+surrogate:
+
+- =dimer.atoms= -- the converged geometry. Same =ase.Atoms= shape as
+  the input.
+- =dimer.converged= -- whether the force criterion was reached before
+  the step cap.
+- =dimer.oracle_calls= -- number of expensive oracle evaluations.
+- =gp.n_observations= -- number of oracle-evaluated geometries kept in
+  the GP training set.
+
+* What changes if you swap the oracle
+
+Replace the =EMT()= oracle with any
+=ase.calculators.calculator.Calculator= instance:
+
+#+begin_src python
+from metatomic.torch.ase_calculator import MetatomicCalculator
+oracle = MetatomicCalculator("pet-mad-s-v1.5.0.pt")
+
+dimer = GPDimer(atoms, oracle=oracle, gp=gp)
+dimer.run(fmax=0.05, steps=200)
+#+end_src
+
+The dimer pattern is identical; only the oracle changes. PET-MAD is
+the published benchmark target; the surrogate keeps every PET-MAD
+evaluation as a training observation.
+
+* Choosing an uncertainty mode
+
+Production saddle searches usually use the Laplace-slice uncertainty
+path with Delta variance and the RFF mean path:
+
+#+begin_src python
+gp_full = GaussianProcess(
+    uncertainty="laplace",
+    psis=True,
+    psis_deterministic=True,
+    use_delta=True,
+    rff_features=512,
+    hyperparameters="inla",
+)
+#+end_src
+
+This picks the slice-Laplace posterior cache (16 hyperparameter
+samples), enables PSIS correction with the reproducible axial-grid
+sampler, uses the INLA-Delta variance estimator (analytical, no
+per-query sampling loop), and routes the predict-mean through a
+512-feature Random Fourier Feature approximation. Advanced code can
+still pass =chain= with a =gpr_optim.surrogate.Surrogate= object when it
+needs an exact internal configuration.
+
+* If something goes wrong
+
+- =dimer.run= reports =Stopped relaxation phase: converged after N
+  inner iterations= per outer iteration. If you see the dimer hit the
+  step cap with no progress, the trust radius is too tight; try
+  passing =trust_radius=0.5= to =GPDimer=.
+- =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
+  Check that the analytical potential is being asked at finite
+  positions (the toy potential is undefined at the origin).
+
+* Where to go next
+
+- =docs/orgmode/howto/add_uncertainty_arm.org= -- if you want to
+  contribute a new uncertainty arm.
+- =docs/orgmode/explanation/surrogate_loop.org= -- the math behind why
+  this works.
+- =docs/orgmode/design/gp_module_layout.org= -- the C++ module
+  structure if you want to step into the underlying implementation.

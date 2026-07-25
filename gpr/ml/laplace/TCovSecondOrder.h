@@ -11,8 +11,8 @@
 
 namespace gpr {
 class GaussianProcessRegression;  // fwd
-struct Observation;                // fwd (from structures/Structures.h)
-}
+struct Observation;               // fwd (from structures/Structures.h)
+}  // namespace gpr
 
 namespace gpr {
 namespace laplace {
@@ -48,7 +48,8 @@ namespace laplace {
 ///
 ///   K_d        = dK / d theta_d |_*  for d in {0 (magn), 1..nls (ls)}
 ///   z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size m_tr)
-///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in {0..nls}
+///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in
+///   {0..nls}
 ///                (beta_{00} = K_star^{-1} * (2 K_0 z_0 - K_0 alpha_star))
 ///                 using A2: K_{0,0} = K_0 and K_{0,d} = K_d
 ///
@@ -84,10 +85,16 @@ public:
                          Observation& image1);
 
     /// Is the cache populated and usable?
-    [[nodiscard]] bool valid() const noexcept { return valid_; }
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return valid_;
+    }
 
     /// Number of cached lengthscale dimensions (0..n_ls).
-    [[nodiscard]] std::size_t nLs() const noexcept { return n_ls_; }
+    [[nodiscard]] std::size_t nLs() const noexcept
+    {
+        return n_ls_;
+    }
 
     /// Invalidate (drops all cached vectors).
     void invalidate() noexcept
@@ -110,7 +117,8 @@ private:
     [[nodiscard]] std::size_t ijFlatIndex(std::size_t i,
                                           std::size_t j) const noexcept
     {
-        // Row-major upper-triangular flattening: index = i*p_eff - i*(i-1)/2 + (j - i)
+        // Row-major upper-triangular flattening: index = i*p_eff - i*(i-1)/2 +
+        // (j - i)
         const std::size_t p_eff = n_ls_ + 1;
         return i * p_eff - (i * (i - 1)) / 2 + (j - i);
     }
@@ -128,9 +136,9 @@ private:
         Eigen::MatrixXd* K_first_out, Eigen::MatrixXd* K_second_out);
 
     bool valid_{false};
-    std::size_t n_ls_{0};                  // number of lengthscale dims
-    Eigen::VectorXd alpha_star_;           // MAP alpha = K_star^-1 y
-    Eigen::MatrixXd H_inv_;                // p x p Hessian inverse
+    std::size_t n_ls_{0};         // number of lengthscale dims
+    Eigen::VectorXd alpha_star_;  // MAP alpha = K_star^-1 y
+    Eigen::MatrixXd H_inv_;       // p x p Hessian inverse
     // K_d for d in {0 (magn), 1..n_ls (ls)}; size (n_ls_ + 1) matrices
     // of shape (m_tr x m_tr) where m_tr = gpr.R_matrix.rows().
     std::vector<Eigen::MatrixXd> K_d_;
