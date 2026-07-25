@@ -2682,11 +2682,12 @@ private:
         return training_variance * outputVarianceScaleSquared();
     }
     void invalidateLikelihoodNoiseDependentState();
-    // Latch: the no-output-norm constant prior mean is computed on the first
-    // data-bearing setHyperparameters and never overwritten. Incremental
-    // target-dependent caches (HS-SVD rank-block appends) assume the output
-    // transform is fixed between full rebuilds; see setHyperparameters.
-    bool y_mean_frozen_ = false;
+    // Latch: the output transform (both the centring mean and the scale) is
+    // computed on the first data-bearing setHyperparameters and never
+    // overwritten. Incremental target-dependent caches (HS-SVD rank-block
+    // appends) assume the output transform is fixed between full rebuilds;
+    // see setHyperparameters.
+    bool y_transform_frozen_ = false;
 
     // Standardize an assembled [E ; G] target vector in place: centre the
     // energy block by y_mean_ and scale the whole vector by 1/y_scale_ (so
