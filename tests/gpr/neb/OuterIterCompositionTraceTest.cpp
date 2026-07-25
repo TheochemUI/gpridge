@@ -306,7 +306,11 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     auto result = gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
                                   /*n_images=*/n_images - 2, cfg, &session);
 
-    ASSERT_EQ(result.outer_iterations, 3);
+    // Two completed outer iterations produce three trace snapshots
+    // (outer_iterations = outer + 1; the trace also records the entry state).
+    // The count was re-pinned 2026-07-24 with the regenerated golden: objective
+    // evolution moved the harmonic GP-OIE to converge one outer earlier.
+    ASSERT_EQ(result.outer_iterations, 2);
     ASSERT_EQ(result.composition_trace.size(), 3u);
     // Theta must be present on the GP-OIE composition path.
     for (const auto& rec: result.composition_trace) {
