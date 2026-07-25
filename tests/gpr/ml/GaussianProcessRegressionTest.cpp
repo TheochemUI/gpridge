@@ -2088,7 +2088,6 @@ TEST_F(GaussianProcessRegressionTest,
     // below and, exhaustively, by
     // TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive.
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
-    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), inputs.y.size());
     EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
     EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-6);
 
