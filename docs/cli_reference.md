@@ -146,7 +146,7 @@ surrogate is built, trained, and trusted.
 | `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
 | `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
-| `--gp-model-profile <profile>` | string | `gprd_zbl` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`), `extended` (or `EXTENDED`); any other value falls back to `gprd_zbl`. |
+| `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
 | `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see [theory/README.md](theory/README.md)). |
 | `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
 | `--gp-no-output-norm <bool>` | bool | false | Disable output (energy/force target) normalization. |
