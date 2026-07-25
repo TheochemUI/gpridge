@@ -319,6 +319,8 @@ repro-debug/
 bench_data/*
 !bench_data/baker/
 !bench_data/baker/**
+!bench_data/hermes/
+!bench_data/hermes/**
 
 # Stray exploration artifacts.
 _apalache-out/
