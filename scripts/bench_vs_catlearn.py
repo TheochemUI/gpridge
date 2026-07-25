@@ -13,7 +13,7 @@ Compare against: builddir/benchmarks/bench_sexpatcf --benchmark_format=console
 
 import sys
 
-sys.path.insert(0, "/home/rgoswami/Git/Github/Python/CatLearn")
+sys.path.insert(0, __import__("os").environ.get("CATLEARN_PATH", "CatLearn"))
 
 import time
 import numpy as np

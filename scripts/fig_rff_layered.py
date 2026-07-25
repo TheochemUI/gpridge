@@ -31,7 +31,7 @@ import numpy as np
 
 matplotlib.use("Agg")
 
-# rgoswami palette per ~/.claude/graphviz-style.md
+# project graphviz palette (Jost font, teal/coral)
 COLOR = {
     "map": "#004D40",  # teal (reference)
     "delta": "#7E57C2",  # purple (layer 2 baseline)

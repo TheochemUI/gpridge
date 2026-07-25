@@ -4,10 +4,10 @@ category: baker_gpu
 # Must be a JSON *string* for FWorker.from_file (not a YAML mapping).
 query: '{}'
 env:
-  GPR_OPTIM_ROOT: /home/rgoswami/Git/Github/TheochemUI/gpr_optim
-  BAKER_FIXTURES: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints
-  PETMAD_MODEL: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-v1.1.0.pt
-  GPRN_BIN: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-current/gprn
+  GPR_OPTIM_ROOT: /path/to/gpr_optim
+  BAKER_FIXTURES: /path/to/gpr_optim/bench_data/baker/endpoints
+  PETMAD_MODEL: /path/to/gpr_optim/bench_data/petmad/pet-mad-v1.1.0.pt
+  GPRN_BIN: /path/to/gpr_optim/build-terra-current/gprn
   CUDA_VISIBLE_DEVICES: "0"
   OMP_NUM_THREADS: "1"
   OPENBLAS_NUM_THREADS: "1"

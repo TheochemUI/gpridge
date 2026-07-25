@@ -41,7 +41,7 @@ def make_data(n_obs, n_atoms=2):
 
 def benchmark_catlearn(X, Y, n_test=5, n_repeat=3):
     """Benchmark catlearn GP training + prediction."""
-    sys.path.insert(0, "/home/goswami/bench_compare/dtu_catlearn")
+    sys.path.insert(0, __import__("os").environ.get("CATLEARN_PATH", "dtu_catlearn"))
     from catlearn.regression.gp.models.gp import GaussianProcess
     from catlearn.regression.gp.models.tp import TProcess
     from catlearn.regression.gp.kernel.se import SE

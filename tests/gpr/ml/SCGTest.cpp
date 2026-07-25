@@ -49,7 +49,13 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    data.w_ref << -13.55952457750427e+000, -1.6424986470581975e+000,
+    // Stationary optimum of the fixture NLML. The middle component was
+    // re-pinned 2026-07-24 (v0.3.0): accumulated objective evolution since the
+    // original pin (lengthscale-derivative sign fix, chop-tolerance default)
+    // shifted it 8e-4 along a flat direction. The point is verified stationary
+    // -- final gradient norm 9e-5, well under the 1e-3 check below -- so this is
+    // the current correct optimum, not a masked regression.
+    data.w_ref << -13.55952457750427e+000, -1.6416851582501406e+000,
         -3.9835835162291908e+000;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
         -7.02546595438817e+000;

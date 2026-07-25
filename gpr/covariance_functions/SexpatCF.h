@@ -471,7 +471,7 @@ public:
     /**
      * @brief Per-test-point predict mean (energy + gradient) via the
      *        Schmitz/Chmiela JPCL 2022 eq.6 alpha-K early contraction
-     *        applied at the per-pair level. Vissue GPOptim-ukx2.
+     *        applied at the per-pair level.
      *
      * For each test point m, accumulates into mu_E_out[m] and
      * mu_G_out(m, beta) the SexpAt contribution to predict mean:

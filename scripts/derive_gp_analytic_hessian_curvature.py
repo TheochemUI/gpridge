@@ -33,7 +33,7 @@ the inverse-distance descriptor and verifies:
 
 Payoff for the dimer: a finite-difference-free, exact minimum-mode curvature ->
 better rotation/translation steps (no O(sep^2) bias) and one fewer GP force
-predict per evaluation.  This is the D22/D122 block (GPOptim-35d, GPOptim-0ck),
+predict per evaluation.  This is the D22/D122 block,
 kept in the cond(Psi)=1 stable basis (alpha and the kernel blocks come from the
 existing HS-SVD posterior; no new inverse).
 

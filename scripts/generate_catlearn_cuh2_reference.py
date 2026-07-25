@@ -6,7 +6,7 @@ Run via: pixi run -e python python scripts/generate_catlearn_cuh2_reference.py
 
 import sys
 
-sys.path.insert(0, "/home/rgoswami/Git/Github/Python/dtu_catlearn")
+sys.path.insert(0, __import__("os").environ.get("CATLEARN_PATH", "dtu_catlearn"))
 
 import json
 import numpy as np
