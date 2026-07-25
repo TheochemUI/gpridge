@@ -81,7 +81,7 @@ def numerical_rank(s, rtol=1e-10):
 
 def main():
     con = (
-        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_pos.con"
+        __import__("os").environ.get("GPR_OPTIM_ROOT", ".") + "/bench_data/petmad/d016_pos.con"
     )
     x0 = parse_con(con)
     N = x0.shape[0]
@@ -95,7 +95,7 @@ def main():
     # geometry x0 plus the search direction, and a few random internal
     # perturbations to mimic the late-phase training set (N_obs ~ 20 configs).
     rng = np.random.default_rng(0)
-    direction_path = "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_direction.dat"
+    direction_path = __import__("os").environ.get("GPR_OPTIM_ROOT", ".") + "/bench_data/petmad/d016_direction.dat"
     try:
         dirv = np.loadtxt(direction_path).reshape(-1)
         if dirv.size != D:

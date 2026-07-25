@@ -244,7 +244,7 @@ def resolve_campaign_out_dir(campaign: str, explicit: Path | None) -> Path:
     "--baker-root",
     type=click.Path(path_type=Path),
     default=Path(
-        "/home/rgoswami/Git/Github/TheochemUI/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"
+        __import__("os").environ.get("EON_BAKER_RESOURCES", "eonRuns/resources/icFSM/baker")
     ),
     show_default=True,
 )

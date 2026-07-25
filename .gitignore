@@ -344,7 +344,9 @@ uv.lock
 /*.ckpt
 /upet
 
-# Stray obsidian-notes vault fragment (index/issues) that lands here when a
-# vault-tools command is run from the repo root by mistake. It belongs in
-# ~/Git/Gitlab/obsidian-notes, never in this public repo.
+# A stray Software/ index/notes directory can land here when an external
+# notes tool is run from the repo root by mistake; keep it out.
 /Software/
+
+# FireWorks runtime workflow dump (personal, generated)
+/FW.json
