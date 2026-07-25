@@ -185,7 +185,15 @@ enum class DimerProposalGlobalizationAction {
 
 /// Resolve a surrogate action against the larger of its live force signal and
 /// the final convergence scale. This is the denominator of the dimensionless
-/// posterior action ratio tr(Sigma_F) / max(||F||^2, tau^2).
+/// posterior action ratio sigma_F^2 / max(||F||^2, tau^2).
+///
+/// Both sides must be the SAME norm of the same object. The posterior term is
+/// read per force component (Linf over the predictive variance vector), so the
+/// residual is taken in the matching component norm rather than as an L2
+/// aggregate: a trace-summed variance grows with 3N while a converged force
+/// does not, so mixing the two makes the test tighten with system size for no
+/// physical reason, and a large molecule is refused surrogate steps a small
+/// one is granted at identical model quality.
 [[nodiscard]] inline double dimerPosteriorActionForceScale(
     double current_residual, double force_tolerance) noexcept
 {

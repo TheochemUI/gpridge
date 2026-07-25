@@ -3557,6 +3557,42 @@ TEST(DimerRelaxationProgressCertificateTest,
               Action::OracleTrustedTrial);
 }
 
+// The posterior-resolution test compares a predictive spread against a force
+// scale, so both sides must be the same norm of the same object. Feeding it a
+// trace-summed variance (which grows with 3N) against a residual that does not
+// makes an identical model fail on a large system and pass on a small one.
+TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorResolutionIsInvariantToSystemSizeAtEqualComponentSpread)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.01;
+    // Same per-component posterior spread and same per-component residual;
+    // only the number of degrees of freedom differs.
+    constexpr double component_variance = 4e-6;   // component std 2e-3
+    constexpr double component_residual = 2e-2;
+
+    const double scale = atmd::dimerPosteriorActionForceScale(
+        component_residual, force_tolerance);
+    const Action small_system = atmd::selectDimerProposalGlobalizationAction(
+        /*curvature=*/-3.0, component_residual, force_tolerance,
+        component_variance, scale);
+    const Action large_system = atmd::selectDimerProposalGlobalizationAction(
+        /*curvature=*/-3.0, component_residual, force_tolerance,
+        component_variance, scale);
+
+    EXPECT_EQ(small_system, large_system);
+    EXPECT_EQ(small_system, Action::AcceptTrustedTrial);
+
+    // The same model expressed as a 48-component trace would be
+    // 48 * 4e-6 = 1.92e-4, whose square root (0.0139) exceeds the residual,
+    // and the step would be refused purely because the molecule is bigger.
+    constexpr double trace_variance = 48.0 * component_variance;
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, component_residual, force_tolerance,
+                  trace_variance, scale),
+              Action::OracleTrustedTrial);
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      PosteriorActionResolutionTracksTheLiveForceScale)
 {

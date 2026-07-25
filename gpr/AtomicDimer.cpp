@@ -1395,26 +1395,50 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // the local root basin. Inside the live convergence tolerance,
         // residual descent supplies the stronger local certificate. An
         // under-resolved endpoint becomes the next oracle target.
-        const auto translated_force_residual = [&](const auto& gradient_row) {
+        const auto translated_force_vector = [&](const auto& gradient_row) {
             gpr::Coord force(1, gradient_row.size());
             force.row(0) = -gradient_row;
             gpr::Coord translated_force;
             dimer::Dimer progress_dimer(dimer_sep,
                                          is_subsystem(atoms_config));
             progress_dimer.translateForce(force, orient, translated_force);
-            return translated_force.norm();
+            return translated_force;
         };
+        const auto translated_force_residual = [&](const auto& gradient_row) {
+            return translated_force_vector(gradient_row).norm();
+        };
+        // Component-norm residual, paired with the component-norm posterior
+        // variance below. The L2 residual above still drives the descent and
+        // convergence logic; only the posterior-resolution test uses this,
+        // because that test compares the two against each other and an L2
+        // residual against a 3N-summed variance is not a like-for-like ratio.
+        const auto translated_force_max_component =
+            [&](const auto& gradient_row) {
+                const gpr::Coord translated =
+                    translated_force_vector(gradient_row);
+                return translated.array().abs().maxCoeff();
+            };
         const double current_residual =
             approx_obs.G.rows() > 0 &&
                     approx_obs.G.cols() == middle_point.R.cols() &&
                     approx_obs.G.row(0).allFinite()
                 ? translated_force_residual(approx_obs.G.row(0))
                 : std::numeric_limits<double>::infinity();
+        const double current_residual_max_component =
+            approx_obs.G.rows() > 0 &&
+                    approx_obs.G.cols() == middle_point.R.cols() &&
+                    approx_obs.G.row(0).allFinite()
+                ? translated_force_max_component(approx_obs.G.row(0))
+                : std::numeric_limits<double>::infinity();
         variance_probe_scratch_.R = R_new;
         calculateApproximateVariance(variance_probe_scratch_);
         const double proposed_force_variance =
             maxPredictiveForceVariance(variance_probe_scratch_.G,
                                        convergence_force_norm);
+        // Per-component posterior spread, for the resolution test only.
+        const double proposed_force_variance_max_component =
+            maxPredictiveForceVariance(variance_probe_scratch_.G,
+                                       ConvergenceNormType::LINF_NORM);
         const double reported_variance_calibration =
             gpr_model->reportedVarianceCalibrationFactor();
         const double latent_force_variance =
@@ -1423,12 +1447,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 ? proposed_force_variance / reported_variance_calibration
                 : proposed_force_variance;
         const double posterior_action_force_scale =
-            dimerPosteriorActionForceScale(current_residual,
+            dimerPosteriorActionForceScale(current_residual_max_component,
                                            stop_citeria_dimer.force);
         const DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
                 curvature, current_residual, stop_citeria_dimer.force,
-                proposed_force_variance, posterior_action_force_scale);
+                proposed_force_variance_max_component,
+                posterior_action_force_scale);
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
                                    SearchLocalResidualDescent &&
@@ -1483,6 +1508,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 << current_residual << ", last=" << backtrack.residual
                 << ", curvature=" << curvature
                 << ", force_variance=" << proposed_force_variance
+                << ", force_variance_component="
+                << proposed_force_variance_max_component
+                << ", residual_component=" << current_residual_max_component
                 << ", latent_force_variance=" << latent_force_variance
                 << ", variance_calibration="
                 << reported_variance_calibration
