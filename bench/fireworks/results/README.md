@@ -26,6 +26,31 @@ The exact records are
 [`b24n_exact_all.manifest.json`](b24n_exact_all.manifest.json) and
 [`b24n_exact_all.score.txt`](b24n_exact_all.score.txt).
 
+## `relCPU` and `relGPU` (0.3.0 band-refinement passes)
+
+These are the two passes behind the 0.3.0 changelog line "Baker-24 reaches 24/24
+barriers on reference". Both score 24/24 converged with every barrier inside or
+adjacent to the `baker_bench.csv` reference interval:
+
+| Pass | Converged | Reference barriers | Accepted | Mean oracle calls | Median | Mean wall (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `relCPU` | 24/24 | 24/24 | 0/24 | 69.2 | 59 | 24.2 |
+| `relGPU` | 24/24 | 24/24 | 0/24 | 76.0 | 63 | 34.2 |
+
+`accepted=0/24` is the full `BAKER24_CONTRACT.org` verdict, which also demands a
+wall time below the faster eOn row and an oracle-call count below Marks--Gomes
+`TOTAL_RIC`. Against the call target 22 of 24 systems are over budget
+(`12_ethane_h2_abstraction` and `13_hf_abstraction` are under); against the wall
+target 13 of 24 are inside.
+
+The two `*.score.txt` files carry no paired manifest because the per-cell
+summaries hold only `bar`, `conv`, `device`, `label`, `nimages`, `np`, `oracle`,
+`pass_id`, `rc`, and `wall`. There is no recorded argv, model hash, endpoint
+hash, or source revision, and both passes record `device: cuda`, so the pass
+names are the only record of the CPU/GPU split. Like the `pass*` rows below,
+these do not meet the archived-input acceptance contract; `b24n_exact_all`
+remains the only fully provenanced manifest.
+
 ## Complete run ledger
 
 [`baker_campaign_runs.json.gz`](baker_campaign_runs.json.gz) (gzip; see `.sha256`) inventories every
