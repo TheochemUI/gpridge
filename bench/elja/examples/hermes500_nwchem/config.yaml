@@ -11,11 +11,17 @@
 #   FLUX_RESULTS_DIR=results_hermes500 \
 #   sbatch scripts/sbatch_flux_in_slurm.sh examples/hermes500_nwchem/config.yaml
 
+# The published comparison is the gprd_zbl configuration -- the harness that
+# produced the reference counts is named for it. Running the default EXTENDED
+# profile measures a different model: on identical fixtures it cost 69 calls
+# on singlet_000 where gprd_zbl cost 45, and 61 vs 50 on singlet_003.
+hermes_params_toml: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/hermes/hermes_params.toml"
+
 configs:
   map_scg:
     uncertainty_mode: map
     hyperparameter_mode: scg
-    flags: []
+    flags: ["--gp-model-profile", "gprd_zbl", "--gp-zbl-prior-mean", "true"]
     notes: >
       MAP+SCG on NWChem HF/3-21G. Dual-RRR auto-disabled for --potential
       nwchem (libnwchemc exports colliding LAPACK symbols).

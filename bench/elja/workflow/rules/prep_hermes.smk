@@ -28,9 +28,13 @@ _HERMES_ZIP = config.get(
     "hermes_zip",
     "/users/home/rog32/gprd_zbl/data/sella_si_data.zip",
 )
+# The Hermes recipe, not the d016 silicon-slab one: the two differ in early
+# stopping, prior degrees of freedom, hyperparameter tolerances, and the
+# initial rotation budget, so a d016-parameterised Hermes run is not
+# comparable to the published oracle-call counts.
 _PARAMS_TOML = config.get(
     "hermes_params_toml",
-    config["paths"]["repo"] + "/bench_data/petmad/d016_params.toml",
+    config["paths"]["repo"] + "/bench_data/hermes/hermes_params.toml",
 )
 _PARAMS_SCHEMA = config.get(
     "hermes_params_schema",
