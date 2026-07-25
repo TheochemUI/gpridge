@@ -108,7 +108,11 @@ TEST(GprdCliTest, NwchemScfTheoryWithXcPromotesToDft)
     EXPECT_EQ(recipe.dft_input_block.find("odft"), std::string::npos);
 }
 
-TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
+// Closed-shell HF emits an scf stanza rather than a dft one, and carries the
+// same raised iteration cap the DFT branch uses: NWChem's default of 30 is
+// exhausted by dimer geometries away from equilibrium, and libnwchemc answers
+// a non-convergent SCF with MPI_ABORT, taking the whole search with it.
+TEST(GprdCliTest, NwchemClosedShellHfEmitsScfBlockWithRaisedMaxiter)
 {
     CliArgs cli;
     cli.nwchem_theory = "scf";
@@ -119,5 +123,22 @@ TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
 
     EXPECT_EQ(recipe.theory, "scf");
     EXPECT_EQ(recipe.scf_type, "rhf");
-    EXPECT_TRUE(recipe.dft_input_block.empty());
+    EXPECT_NE(recipe.dft_input_block.find("scf"), std::string::npos);
+    EXPECT_NE(recipe.dft_input_block.find("maxiter 200"), std::string::npos);
+    EXPECT_EQ(recipe.dft_input_block.find("xc "), std::string::npos);
+    EXPECT_EQ(recipe.dft_input_block.find("uhf"), std::string::npos);
+}
+
+TEST(GprdCliTest, NwchemOpenShellHfEmitsUhfWithNopen)
+{
+    CliArgs cli;
+    cli.nwchem_theory = "scf";
+    cli.nwchem_scf_type = "";
+    cli.nwchem_multiplicity = 2;
+
+    const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
+
+    EXPECT_NE(recipe.dft_input_block.find("maxiter 200"), std::string::npos);
+    EXPECT_NE(recipe.dft_input_block.find("uhf"), std::string::npos);
+    EXPECT_NE(recipe.dft_input_block.find("nopen 1"), std::string::npos);
 }
