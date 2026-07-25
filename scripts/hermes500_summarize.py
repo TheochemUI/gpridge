@@ -28,13 +28,24 @@ def read_baseline(path: Path) -> dict[tuple[str, str], dict[str, str]]:
 
 
 def load_cells(root: Path) -> list[dict]:
+    """Accept either the Snakemake layout (``<system>/<cfg>/np*/trial*/run.json``)
+    or a flat ``<system>/status.json`` tree."""
     cells = []
-    for p in sorted(root.glob("*/status.json")):
-        try:
-            cells.append(json.loads(p.read_text()))
-        except json.JSONDecodeError:
-            continue
+    for pattern in ("*/*/np*/trial*/run.json", "*/status.json"):
+        for path in sorted(root.glob(pattern)):
+            try:
+                cells.append(json.loads(path.read_text()))
+            except json.JSONDecodeError:
+                continue
+        if cells:
+            break
     return cells
+
+
+def split_system(name: str) -> tuple[str, str]:
+    """``hermes_singlet_003`` -> ``('003', 'singlets')``."""
+    _, spin, idx = name.split("_", 2)
+    return idx, f"{spin}s"
 
 
 def as_int(value) -> int | None:
@@ -79,7 +90,7 @@ def main() -> int:
         if n is None:
             continue
         ours.append(n)
-        key = (c["idx"], f"{c['spin']}s")
+        key = split_system(c["system"])
         ref_g = as_int(gprd.get(key, {}).get("pes_calls"))
         ref_s = as_int(sella.get(key, {}).get("pes_calls"))
         if ref_g is not None:
