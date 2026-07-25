@@ -23,6 +23,16 @@ configs:
 ranks: [1]
 trials: 1
 
+# The Flux executor maps resources.runtime to a Jobspec duration in SECONDS,
+# where the Slurm executor reads minutes. This campaign is submitted through
+# flux-in-slurm, so these are seconds: 6 h per cell, which covers the tail
+# measured on the ten-system smoke (longest converged cell 10158 s at sto-3g,
+# and 3-21G is a larger basis). Memory is per cell, not per allocation -- the
+# 120 GB default in config/config.yaml would admit a single concurrent job.
+resources:
+  default_runtime: 21600
+  default_mem_mb: 4000
+
 restrict_configs: [map_scg]
 
 paths:
