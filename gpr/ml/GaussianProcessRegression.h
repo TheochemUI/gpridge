@@ -2392,7 +2392,11 @@ private:
     // the nugget. Cholesky baselines opt out through setHssvdBackend(false).
     bool use_hssvd_backend_ = true;
     bool use_hssvd_objective_contractions_ = true;
-    double hssvd_dual_chop_tol_ = 0.0;
+    // Aurentz-Trefethen standardChop tolerance on the retained dual
+    // spectrum. Matches the gprd/gprn CLI default so a library or Python
+    // caller gets the same truncation as the documented command line; a
+    // caller wanting the untruncated spectrum sets 0.0 explicitly.
+    double hssvd_dual_chop_tol_ = 1e-6;
     int hssvd_dual_randomized_sketch_ = 0;
     // Production default: the dual route eigendecomposes the
     // nobs x nobs kernel instead of the full N x N primal (30
