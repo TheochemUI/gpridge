@@ -254,8 +254,15 @@ latest_reverse_barrier() {
 }
 
 latest_converged() {
-    grep -aoE 'Converged: (yes|no)' "$LOG" \
-        | tail -1 | awk '{print $2}' || true
+    # gprn prints "Converged: yes|no"; the dimer driver instead prints
+    # "Final convergence obtained after N relaxation phases". Reading only the
+    # first form scores every converged dimer cell as unconverged.
+    local value
+    value=$(grep -aoE 'Converged: (yes|no)' "$LOG" | tail -1 | awk '{print $2}')
+    if [[ -z "$value" ]] && grep -aq 'Final convergence obtained' "$LOG"; then
+        value=yes
+    fi
+    printf '%s\n' "$value"
 }
 
 latest_outer_iters() {
