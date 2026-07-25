@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -2522,13 +2523,52 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_GT(reference_basis.rank(), 0);
     ASSERT_EQ(reference_basis.numObs(), y_factor.size());
 
+    // Production groups the leave-one-out objective by GEOMETRY, not by
+    // derivative channel (evaluateLeaveOneOutEnergyAndGradientFromGeometry):
+    // x1_ind tags the channel (0 = energy, 1..D = gradient component) and the
+    // targets are channel-major, so geometry g owns rows g + c * n_geom.
+    // Match that grouping here so the reference computes the SAME grouped LOO
+    // the production HS-SVD path does -- an ungrouped per-row reference is a
+    // different objective and never matches.
+    const Eigen::Index n_rows = y_factor.size();
+    const Eigen::Index n_channels =
+        this->x1_ind.size() > 0
+            ? static_cast<Eigen::Index>(std::llround(this->x1_ind.maxCoeff())) +
+                  1
+            : 1;
+    const Eigen::Index n_geom =
+        (n_channels > 0 && n_rows % n_channels == 0) ? n_rows / n_channels
+                                                     : n_rows;
+    Eigen::VectorXd geometry_id(n_rows);
+    for (Eigen::Index i = 0; i < n_rows; ++i) {
+        geometry_id(i) = static_cast<double>(n_geom > 0 ? i % n_geom : i);
+    }
+    const Eigen::VectorXd geometry_id_factor =
+        this->hasTrainingPermutation() ? this->permuteTrainingVector(geometry_id)
+                                       : geometry_id;
+    std::vector<std::vector<Eigen::Index>> loo_groups;
+    {
+        std::unordered_map<long long, std::size_t> geom_to_group;
+        for (Eigen::Index i = 0; i < geometry_id_factor.size(); ++i) {
+            const long long gid =
+                static_cast<long long>(std::llround(geometry_id_factor(i)));
+            auto it = geom_to_group.find(gid);
+            if (it == geom_to_group.end()) {
+                geom_to_group.emplace(gid, loo_groups.size());
+                loo_groups.emplace_back(1, i);
+            } else {
+                loo_groups[it->second].push_back(i);
+            }
+        }
+    }
+
     const double eprior =
         -this->getSexpAtCovarianceFunction().calculateLogPrior() -
         this->getConstantCovarianceFunction().calculateLogPrior() -
         this->getLikGaussian().evaluateLogPrior();
     const double reference_energy =
-        reference_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
-                                                                sigma2) +
+        reference_basis.leaveOneOutNegativeLogPredictiveDensityGrouped(
+            y_factor, sigma2, loo_groups) +
         eprior;
 
     ASSERT_EQ(hssvd_gradient.size(), inputs.w.size());
@@ -2547,8 +2587,8 @@ TEST_F(GaussianProcessRegressionTest,
         dK = this->symmetricMatrixInTrainingFactorLayout(dK);
         reference_gradient(j) =
             reference_basis
-                .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
-                    y_factor, sigma2, dK);
+                .leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+                    y_factor, sigma2, dK, loo_groups);
     }
     const gpr::FieldMatrixd gprior =
         -this->getSexpAtCovarianceFunction().calculateLogPriorGradient();
