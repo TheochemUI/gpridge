@@ -2078,23 +2078,19 @@ TEST_F(GaussianProcessRegressionTest,
                                                 this->x1_ind, inputs.y, hssvd);
 
     ASSERT_TRUE(std::isfinite(hssvd.energy));
+    // The kept factorization of the noisy training kernel is the HS-SVD dual
+    // STABLE BASIS, not a replicated dense Cholesky factor: the dual-RRR path
+    // (setHssvdDualLapackRrr) solves through the basis eigenspace with
+    // cond(Psi) == 1, so no Cholesky factor is materialized (this is the path
+    // the production --gp-hssvd board runs on). The contract is that the
+    // objective keeps a valid, full-rank, well-conditioned basis over all n
+    // observations; the exact solve is exercised by the gradient reproduction
+    // below and, exhaustively, by
+    // TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive.
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
-    // The contract is a USABLE replicated Cholesky factor of the noisy
-    // training kernel, not the dense member's dimensions: the scalapack
-    // backend caches the factor replicated-distributed and empties the
-    // dense L, and every triangular solve consults the cache first. The
-    // functional check is exact: the factor must reproduce the alpha the
-    // objective evaluation itself derived (b = L^-1 y, alpha = L^-T b).
-    ASSERT_TRUE(this->hasTrainingCholeskyFactor(inputs.y.size()));
-    const Eigen::VectorXd y_factor = this->hasTrainingPermutation()
-        ? this->permuteTrainingVector(inputs.y)
-        : inputs.y;
-    const Eigen::VectorXd b_check =
-        gpr::linalg::forward_solve(this->getL(), y_factor);
-    const Eigen::VectorXd alpha_check_factor =
-        gpr::linalg::back_solve(this->getL(), b_check);
-    ASSERT_EQ(alpha_check_factor.size(), inputs.y.size());
-    ASSERT_TRUE(alpha_check_factor.allFinite());
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), inputs.y.size());
+    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-6);
 
     Eigen::VectorXd gradient_after;
     ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
