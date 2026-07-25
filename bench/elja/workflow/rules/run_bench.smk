@@ -64,6 +64,8 @@ def _nwchem_args(s):
         ("nwchem_dft_energy_convergence", "--nwchem-dft-energy-convergence"),
         ("nwchem_charge", "--nwchem-charge"),
         ("nwchem_multiplicity", "--nwchem-multiplicity"),
+        ("nwchem_scf_thresh", "--nwchem-scf-thresh"),
+        ("nwchem_maxiter", "--nwchem-maxiter"),
     ]
     for key, flag in mapping:
         if key not in s or s[key] is None or s[key] == "":
