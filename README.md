@@ -132,21 +132,55 @@ the Flux residual / MMF / nimages-18 harness under `bench/elja/examples/baker_fl
 pixi run -e scalapack build-slate
 # Binary: build-slate-real/gprn
 
-# Production cell (swap 01_hcn for any of the 24 labels):
+# Determinism environment. --metatomic-deterministic true aborts on CUDA
+# without CUBLAS_WORKSPACE_CONFIG, and mixing torch builds across pixi envs
+# makes metatomic fail to find the device; pin one env.
+export ENV_DIR=.pixi/envs/gpu-scalapack
+export PATH="$ENV_DIR/bin:$PATH"
+export LD_LIBRARY_PATH="$ENV_DIR/lib:$LD_LIBRARY_PATH"
+for sub in torch/lib metatensor/lib metatomic/torch/torch-2.8/lib vesin/lib; do
+  for sp in "$ENV_DIR"/lib/python3.*/site-packages; do
+    [ -d "$sp/$sub" ] && export LD_LIBRARY_PATH="$sp/$sub:$LD_LIBRARY_PATH"
+  done
+done
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 NVIDIA_TF32_OVERRIDE=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export MKL_DYNAMIC=FALSE HDF5_USE_FILE_LOCKING=FALSE
+export OMPI_MCA_btl=tcp,self OMPI_MCA_pml=ob1
+
+# Production cell (swap 01_hcn for any of the 24 labels). Every flag below is
+# load-bearing: the board does not reproduce without the band parameters, and
+# --spring-constant defaults to 0.1 rather than the 9.72 the board uses.
 ./build-slate-real/gprn \
     --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
     --product bench_data/baker/endpoints/01_hcn/product.con \
-    --nimages 8 \
+    --nimages 8 --converged-force 0.05 --max-iterations 1000 \
+    --climbing-image true --idpp true --sidpp true --sidpp-geodesic true \
+    --geometric-spring false --use-mmf false --mmf-perturb 0.05 \
     --potential metatomic \
-    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
-    --nebmode gp_oie \
-    --gp-model-profile gprd_zbl \
-    --acquisition max_variance \
-    --use-mmf false \
-    --band-refinements 1 \
-    --first-attempt-wall-seconds 180 \
-    --quiet
+    --model bench_data/petmad/pet-mad-v1.1.0.pt \
+    --device cuda \
+    --metatomic-rotations 1 --metatomic-so3-policy raw \
+    --metatomic-uncertainty 1.0 --metatomic-deterministic true \
+    --spring-constant 9.72 --spring-constant-min 0.972 \
+    --uncertainty-mode map --hyperparameter-mode scg \
+    --hyperparameter-objective loo \
+    --gp-hssvd true --gp-no-output-norm true \
+    --inner-unc-relative 0.5 --endpoint-assign false \
+    --ls-prior true --rho-trust true \
+    --acquisition max_variance --gp-model-profile gprd_zbl \
+    --gp-zbl-prior-mean true --gp-learn-noise true --seed-full-chain true \
+    --oie-fixed-point-measured-step true \
+    --oie-fixed-point-reparam false --oie-hook-reparam false \
+    --band-refinements 1 --first-attempt-wall-seconds 180
 ```
+
+The model is the archived PET-MAD **v1.1.0** pinned by
+[BAKER24_CONTRACT.org](bench/BAKER24_CONTRACT.org), not `pet-mad-s-v1.5.0.pt`:
+the reference barriers in `baker_bench.csv` were generated on v1.1.0, so a
+different checkpoint is a different potential energy surface and a different
+barrier. This argv is the same one `bench/fireworks/scripts/baker_firetasks.py`
+(`run_guide_argv`) builds for the campaign; keep the two in step.
 
 `--band-refinements 1` is what makes the board reach **24/24 on reference on
 both CPU and CUDA**. The climbing-image criterion certifies the climbing image
