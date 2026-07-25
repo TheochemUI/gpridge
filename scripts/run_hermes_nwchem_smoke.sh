@@ -15,6 +15,7 @@ PIXI_ENV="${PIXI_ENV:-scalapack}"
 ENV_DIR="${ENV_DIR:-$ROOT/.pixi/envs/$PIXI_ENV}"
 RANKS="${RANKS:-1}"
 WALL_S="${WALL_S:-3600}"
+JOBS="${JOBS:-1}"
 NWCHEMC_LIBRARY="${NWCHEMC_LIBRARY:-${RGPOT_NWCHEMC_ENGINE:-}}"
 
 if [[ -z "${NWCHEMC_LIBRARY}" ]]; then
@@ -146,14 +147,25 @@ print(json.dumps(row, sort_keys=True))
 PY
 }
 
+# Cells write only into their own directory, so JOBS>1 runs them concurrently.
+spawn_cell() {
+  if [[ "$JOBS" -le 1 ]]; then
+    run_cell "$@"
+    return
+  fi
+  while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n; done
+  run_cell "$@" &
+}
+
 # Closed-shell HF
 for i in 000 001 002 003 004; do
-  run_cell "hermes_singlet_${i}" singlet "$i" 1 scf --nwchem-scf-type rhf
+  spawn_cell "hermes_singlet_${i}" singlet "$i" 1 scf --nwchem-scf-type rhf
 done
 # Open-shell DFT B3LYP (scf-type left for recipe promotion via --nwchem-dft-xc)
 for i in 000 001 002 003 004; do
-  run_cell "hermes_doublet_${i}" doublet "$i" 2 dft --nwchem-dft-xc b3lyp
+  spawn_cell "hermes_doublet_${i}" doublet "$i" 2 dft --nwchem-dft-xc b3lyp
 done
+wait
 
 python3 - "$OUT" <<'PY'
 import json, sys
