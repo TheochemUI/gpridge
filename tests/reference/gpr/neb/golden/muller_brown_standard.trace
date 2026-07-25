@@ -77,9 +77,9 @@ theta_n 0
 ---
 outer_idx 4
 oracle_target_image -1
-barrier_estimate 1.18982920286149820e+02
+barrier_estimate 1.18982920286149806e+02
 ci_index -1
-max_oracle_force 9.67072072556438940e+01
+max_oracle_force 9.67072072556438798e+01
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
@@ -97,7 +97,7 @@ outer_idx 5
 oracle_target_image -1
 barrier_estimate 1.10465903113625274e+02
 ci_index -1
-max_oracle_force 8.13505202533558389e+01
+max_oracle_force 8.13505202533558673e+01
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
@@ -115,7 +115,7 @@ outer_idx 6
 oracle_target_image -1
 barrier_estimate 1.04398900104676571e+02
 ci_index -1
-max_oracle_force 4.83895977178414114e+01
+max_oracle_force 4.83895977178414256e+01
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
@@ -133,7 +133,7 @@ outer_idx 7
 oracle_target_image -1
 barrier_estimate 1.02679516239145585e+02
 ci_index -1
-max_oracle_force 7.52071357831902443e+00
+max_oracle_force 7.52071357831904486e+00
 n_uneval 0
 ci_active 0
 cert.n_uneval_zero 1
