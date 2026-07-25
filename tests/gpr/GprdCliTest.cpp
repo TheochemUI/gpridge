@@ -142,3 +142,58 @@ TEST(GprdCliTest, NwchemOpenShellHfEmitsUhfWithNopen)
     EXPECT_NE(recipe.dft_input_block.find("uhf"), std::string::npos);
     EXPECT_NE(recipe.dft_input_block.find("nopen 1"), std::string::npos);
 }
+
+// NWChem reals must survive the round trip: std::to_string uses %f, so a
+// 1e-8 threshold renders as "0.000000" and the engine reads zero, which
+// fails the SCF rather than tightening it.
+TEST(GprdCliTest, NwchemSmallRealsSurviveInputFormatting)
+{
+    CliArgs cli;
+    cli.nwchem_theory = "scf";
+    cli.nwchem_scf_type = "rhf";
+    cli.nwchem_multiplicity = 1;
+    cli.nwchem_scf_thresh = 1e-8;
+
+    const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
+
+    EXPECT_NE(recipe.dft_input_block.find("thresh 1e-08"), std::string::npos)
+        << recipe.dft_input_block;
+    EXPECT_EQ(recipe.dft_input_block.find("0.000000"), std::string::npos)
+        << recipe.dft_input_block;
+}
+
+TEST(GprdCliTest, NwchemMaxiterIsConfigurableOnBothTheories)
+{
+    CliArgs scf_cli;
+    scf_cli.nwchem_theory = "scf";
+    scf_cli.nwchem_maxiter = 77;
+    EXPECT_NE(normalizeNwchemRecipe(scf_cli).dft_input_block.find("maxiter 77"),
+              std::string::npos);
+
+    CliArgs dft_cli;
+    dft_cli.nwchem_theory = "dft";
+    dft_cli.nwchem_dft_xc = "b3lyp";
+    dft_cli.nwchem_maxiter = 77;
+    EXPECT_NE(
+        normalizeNwchemRecipe(dft_cli).dft_input_block.find("iterations 77"),
+        std::string::npos);
+}
+
+// The published Hermes comparison is HF/3-21G at thresh 1e-8, maxiter 200,
+// with uhf + nopen on the doublets. The CLI has to express all of it.
+TEST(GprdCliTest, NwchemReproducesPublishedHermesRecipe)
+{
+    CliArgs cli;
+    cli.nwchem_theory = "scf";
+    cli.nwchem_basis = "3-21G";
+    cli.nwchem_scf_thresh = 1e-8;
+    cli.nwchem_maxiter = 200;
+    cli.nwchem_multiplicity = 2;
+
+    const std::string block = normalizeNwchemRecipe(cli).dft_input_block;
+
+    EXPECT_NE(block.find("maxiter 200"), std::string::npos) << block;
+    EXPECT_NE(block.find("thresh 1e-08"), std::string::npos) << block;
+    EXPECT_NE(block.find("uhf"), std::string::npos) << block;
+    EXPECT_NE(block.find("nopen 1"), std::string::npos) << block;
+}

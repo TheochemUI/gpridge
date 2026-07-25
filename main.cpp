@@ -3,6 +3,8 @@
 // See LICENSE for details.
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -339,6 +341,9 @@ struct CliArgs {
     // SCF convergence threshold on the HF path; non-positive leaves the
     // engine default in place.
     double nwchem_scf_thresh = 0.0;  // --nwchem-scf-thresh
+    // Engine iteration cap for both the HF and DFT paths. The engine default
+    // of 30 aborts the search on geometries away from equilibrium.
+    int nwchem_maxiter = 200;  // --nwchem-maxiter
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
     std::string curvature_mode;  // --curvature-mode exact|finite_difference
@@ -536,6 +541,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.nwchem_dft_energy_convergence =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--nwchem-maxiter")
+                   .argName("N")
+                   .help("nwchem-maxiter <int> (SCF/DFT iteration cap)")
+                   .handler([&](std::string_view value) {
+                       args.nwchem_maxiter = parseCliInt(value);
                    }));
     parser.add(Option("--nwchem-scf-thresh")
                    .argName("THRESH")
@@ -1031,6 +1042,15 @@ struct NwchemNormalizedRecipe {
     std::string dft_input_block;
 };
 
+/// NWChem reals must survive as written: std::to_string uses %f, so a
+/// threshold of 1e-8 renders as "0.000000" and the engine reads zero.
+std::string formatNwchemReal(double value)
+{
+    std::array<char, 32> buf{};
+    std::snprintf(buf.data(), buf.size(), "%.10g", value);
+    return std::string(buf.data());
+}
+
 bool isNwchemDftTheory(const std::string& theory)
 {
     return theory == "dft" || theory == "sodft" || theory == "b3lyp" ||
@@ -1068,25 +1088,27 @@ NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
                 ? out.xc
                 : (!isNwchemHfScfType(out.scf_type) ? out.scf_type
                                                     : std::string("b3lyp"));
-        std::string block = "dft\n  xc " + xc_out + "\n  iterations 200\n";
+        std::string block = "dft\n  xc " + xc_out + "\n  iterations " +
+                            std::to_string(cli.nwchem_maxiter) + "\n";
         if (cli.nwchem_multiplicity > 1) block += "  odft\n";
         if (cli.nwchem_dft_energy_convergence > 0.0) {
             block += "  convergence energy " +
-                     std::to_string(cli.nwchem_dft_energy_convergence) + "\n";
+                     formatNwchemReal(cli.nwchem_dft_energy_convergence) + "\n";
         }
         block += "end\n";
         out.dft_input_block = std::move(block);
         if (out.xc.empty()) out.xc = xc_out;
     } else if (out.theory == "scf") {
-        // The DFT branch above raises the SCF iteration cap to 200 so a
-        // gradient call does not abort mid-search. The HF branch emitted no
-        // block at all, so closed-shell runs took NWChem's default cap of 30
-        // -- a dimer geometry away from equilibrium exhausts it, and
-        // libnwchemc answers a non-convergent SCF with MPI_ABORT, which kills
-        // the whole search. Both theories now carry the same cap.
-        std::string block = "scf\n  maxiter 200\n";
+        // A gradient call must not abort mid-search. The engine default SCF
+        // cap of 30 is exhausted by a dimer geometry away from equilibrium,
+        // and libnwchemc answers a non-convergent SCF with MPI_ABORT, which
+        // kills the whole search rather than returning a recoverable error.
+        // Both theories therefore carry the same explicit cap.
+        std::string block =
+            "scf\n  maxiter " + std::to_string(cli.nwchem_maxiter) + "\n";
         if (cli.nwchem_scf_thresh > 0.0) {
-            block += "  thresh " + std::to_string(cli.nwchem_scf_thresh) + "\n";
+            block += "  thresh " + formatNwchemReal(cli.nwchem_scf_thresh) +
+                     "\n";
         }
         if (cli.nwchem_multiplicity > 1) {
             block += "  uhf\n  nopen " +
