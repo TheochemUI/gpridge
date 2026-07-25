@@ -1,0 +1,1 @@
+ScaLAPACK training gradients accumulate trace terms matrix-free from owned lower-triangle derivative entries against a temporary distributed inverse, with SymPy and C++ regression coverage against the solve-based trace.

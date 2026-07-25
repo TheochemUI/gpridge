@@ -1,18 +1,19 @@
-#+TITLE: GPR Optimisation Library
+#+TITLE: gpridge
 #+AUTHOR: [[https://rgoswami.me][Rohit Goswami]]
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-============
-``gproptim``
-============
+========
+gpridge
+========
 
 :Author: `Rohit Goswami <https://rgoswami.me>`_, Maxim Masterov, Satish Kamath
 #+end_export
 
 * Overview
-~gproptim~ is a Gaussian Process Regression library for accelerated saddle
-point searches on potential energy surfaces.  It provides:
+~gpridge~ is a Gaussian Process Regression library for accelerated saddle
+point searches on potential energy surfaces (display/branding name for the
+gpr_optim project).  It provides:
 
 - Squared-exponential atom-type (SexpatCF) covariance functions designed for
   atomic configurations
@@ -38,6 +39,7 @@ point searches on potential energy surfaces.  It provides:
    :caption: Tutorial
 
    tutorial_muller_brown
+   tutorials/first_gp_dimer
    tutorial_fortran
    tutorials/mpi_scaling
 #+end_export
@@ -51,7 +53,9 @@ point searches on potential energy surfaces.  It provides:
 
    howto_tprocess
    howto_gpneb
+   howto_gpu
    howto_fortran_capi
+   howto/add_uncertainty_arm
 #+end_export
 
 * User Guide
@@ -65,7 +69,22 @@ point searches on potential energy surfaces.  It provides:
    eessi_overlay
    usage
    performance
+   explanation/surrogate_loop
    rpc
+#+end_export
+
+* Mathematics
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :caption: Mathematics
+
+   theory/index
+   theory/joint_energy_force_gp
+   theory/soft_geodesic_heat_kernel
+   theory/riemannian_tangent_projection
+   theory/switched_zbl_prior_mean
 #+end_export
 
 * Developer Reference
@@ -76,6 +95,9 @@ point searches on potential energy surfaces.  It provides:
    :caption: Reference
 
    contributing/index
+   contributing/docs
+   design/cutlass_rff_kernelinverse
+   design/gp_oie_state_machine
    changelog
 #+end_export
 

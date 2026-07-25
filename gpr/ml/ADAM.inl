@@ -115,9 +115,8 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             break;
         }
 
-        if (t > 1 &&
-            std::abs(last_energy - current_energy) <
-                settings.common.tolerance_func) {
+        if (t > 1 && std::abs(last_energy - current_energy) <
+                         settings.common.tolerance_func) {
             if (settings.common.report_level >= 1)
                 log_man << "ADAM Converged: Function value change below "
                            "tolerance.\n";

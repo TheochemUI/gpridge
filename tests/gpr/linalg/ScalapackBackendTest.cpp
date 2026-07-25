@@ -4,9 +4,16 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
+#ifdef GPR_LINALG_SLATE
+#include <dlfcn.h>
+#endif
 
+#include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
+#include "../../../gpr/linalg/DistributedState.h"
 
 namespace {
 
@@ -14,18 +21,17 @@ namespace {
 gpr::EigenMatrix make_spd_3x3()
 {
     gpr::EigenMatrix C(3, 3);
-    C << 4, 2, 1,
-         2, 5, 3,
-         1, 3, 6;
+    C << 4, 2, 1, 2, 5, 3, 1, 3, 6;
     return C;
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-gpr::EigenMatrix gather_cached_L_root()
+gpr::EigenMatrix gather_cached_L(bool broadcast_result = false)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
-    gpr::EigenMatrix L = st.gather(st.cached_L(), st.cached_L_desc(),
-                                   st.cached_n(), st.cached_n(), false);
+    auto& st = gpr::linalg::DistributedState::instance();
+    gpr::EigenMatrix L =
+        st.gather(st.cached_L(), st.cached_L_desc(), st.cached_n(),
+                  st.cached_n(), broadcast_result);
     if (L.size() != 0) {
         for (int j = 1; j < L.cols(); ++j)
             for (int i = 0; i < j; ++i)
@@ -33,6 +39,23 @@ gpr::EigenMatrix gather_cached_L_root()
     }
     return L;
 }
+
+class ScopedDistributedGrid {
+public:
+    ScopedDistributedGrid(int block_size, int nprow)
+    {
+        auto& st = gpr::linalg::DistributedState::instance();
+        st.configure(block_size, nprow);
+        st.initialize();
+    }
+
+    ~ScopedDistributedGrid()
+    {
+        auto& st = gpr::linalg::DistributedState::instance();
+        st.configure(0, 0);
+        st.initialize();
+    }
+};
 #endif
 
 }  // namespace
@@ -44,7 +67,7 @@ TEST(ScalapackBackendTest, CholeskyPD)
 
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
+    L = gather_cached_L();
     if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
 #endif
 
@@ -57,11 +80,137 @@ TEST(ScalapackBackendTest, CholeskyPD)
     }
 }
 
+TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
+{
+#ifdef GPR_LINALG_SLATE
+    EXPECT_STREQ(gpr_backend_name(), "slate");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_STREQ(gpr_backend_name(), "scalapack");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#else
+    EXPECT_STREQ(gpr_backend_name(), "eigen");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#endif
+}
+
+TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+#ifdef GPR_LINALG_SLATE
+    EXPECT_EQ(state.backend_kind(), gpr::linalg::DistributedBackendKind::Slate);
+    EXPECT_STREQ(state.backend_name(), "slate");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::Slate);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_EQ(state.backend_kind(),
+              gpr::linalg::DistributedBackendKind::Scalapack);
+    EXPECT_STREQ(state.backend_name(), "scalapack");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::Scalapack);
+#else
+    EXPECT_EQ(state.backend_kind(), gpr::linalg::DistributedBackendKind::None);
+    EXPECT_STREQ(state.backend_name(), "eigen");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::None);
+#endif
+}
+
+#ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
+{
+    using GetThreads = int (*)();
+    auto* symbol = dlsym(RTLD_DEFAULT, "openblas_get_num_threads");
+    if (symbol == nullptr) {
+        GTEST_SKIP() << "OpenBLAS thread control symbol unavailable";
+    }
+    auto get_threads = reinterpret_cast<GetThreads>(symbol);
+
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    EXPECT_EQ(get_threads(), 1);
+}
+
+TEST(ScalapackBackendTest, SlateKernelsUseSingleOpenMpTeam)
+{
+    using GetThreads = int (*)();
+    auto* symbol = dlsym(RTLD_DEFAULT, "omp_get_max_threads");
+    ASSERT_NE(symbol, nullptr);
+    auto get_threads = reinterpret_cast<GetThreads>(symbol);
+
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    EXPECT_EQ(get_threads(), 1);
+}
+
+TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+
+    const int n = 96;
+    gpr::EigenMatrix X(n, n);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            const double row = static_cast<double>(i + 1);
+            const double col = static_cast<double>(j + 1);
+            X(i, j) = std::sin(0.013 * row * col) +
+                      0.25 * std::cos(0.017 * (row + col));
+        }
+    }
+    const gpr::EigenMatrix C =
+        X * X.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+
+    int desc_ref[9];
+    int desc_slate[9];
+    std::vector<double> ref = st.scatter(C, n, n, desc_ref);
+    std::vector<double> slate = st.scatter(C, n, n, desc_slate);
+
+    int info = 0;
+    int one = 1;
+    pdpotrf_("L", &n, ref.data(), &one, &one, desc_ref, &info);
+    ASSERT_EQ(info, 0);
+    ASSERT_TRUE(
+        gpr::linalg::slate_kernels::potrf_lower(slate.data(), desc_slate, n));
+
+    gpr::EigenMatrix ref_factor = st.gather(ref.data(), desc_ref, n, n, true);
+    gpr::EigenMatrix slate_factor =
+        st.gather(slate.data(), desc_slate, n, n, true);
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            const double scale = std::max(1.0, std::fabs(ref_factor(i, j)));
+            EXPECT_NEAR(slate_factor(i, j), ref_factor(i, j), 5e-12 * scale)
+                << "factor entry (" << i << ", " << j << ")";
+        }
+    }
+
+    pdpotri_("L", &n, ref.data(), &one, &one, desc_ref, &info);
+    ASSERT_EQ(info, 0);
+    ASSERT_TRUE(
+        gpr::linalg::slate_kernels::potri_lower(slate.data(), desc_slate, n));
+
+    gpr::EigenMatrix ref_inverse = st.gather(ref.data(), desc_ref, n, n, true);
+    gpr::EigenMatrix slate_inverse =
+        st.gather(slate.data(), desc_slate, n, n, true);
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            const double scale = std::max(1.0, std::fabs(ref_inverse(i, j)));
+            EXPECT_NEAR(slate_inverse(i, j), ref_inverse(i, j), 5e-12 * scale)
+                << "inverse entry (" << i << ", " << j << ")";
+        }
+    }
+}
+#endif
+
 TEST(ScalapackBackendTest, CholeskyNonPD)
 {
     gpr::EigenMatrix M(2, 2);
-    M << 1, 0,
-         0, -1;
+    M << 1, 0, 0, -1;
 
     gpr::EigenMatrix L;
     EXPECT_FALSE(gpr::linalg::cholesky(M, L));
@@ -73,8 +222,9 @@ TEST(ScalapackBackendTest, ForwardSolve)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     Eigen::VectorXd b(3);
@@ -83,7 +233,7 @@ TEST(ScalapackBackendTest, ForwardSolve)
     Eigen::VectorXd x = gpr::linalg::forward_solve(L, b);
 
     // Verify L * x = b
-    Eigen::VectorXd Lx = L * x;
+    Eigen::VectorXd Lx = L_dense * x;
     for (int i = 0; i < 3; ++i) {
         EXPECT_NEAR(Lx(i), b(i), 1e-12);
     }
@@ -95,8 +245,9 @@ TEST(ScalapackBackendTest, BackSolve)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     Eigen::VectorXd b(3);
@@ -105,7 +256,7 @@ TEST(ScalapackBackendTest, BackSolve)
     Eigen::VectorXd x = gpr::linalg::back_solve(L, b);
 
     // Verify L^T * x = b
-    Eigen::VectorXd LTx = L.transpose() * x;
+    Eigen::VectorXd LTx = L_dense.transpose() * x;
     for (int i = 0; i < 3; ++i) {
         EXPECT_NEAR(LTx(i), b(i), 1e-12);
     }
@@ -117,19 +268,18 @@ TEST(ScalapackBackendTest, ForwardSolveMat)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
 
     // Verify L * X = B
-    gpr::EigenMatrix LX = L * X;
+    gpr::EigenMatrix LX = L_dense * X;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 2; ++j) {
             EXPECT_NEAR(LX(i, j), B(i, j), 1e-12);
@@ -143,16 +293,16 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNorm)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     const gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
+    ASSERT_EQ(L_dense.rows(), B.rows());
     const Eigen::VectorXd expected = X.colwise().squaredNorm().transpose();
     const Eigen::VectorXd actual =
         gpr::linalg::forward_solve_mat_colwise_squared_norm(L, B);
@@ -169,15 +319,12 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
-    gpr::EigenMatrix L_dense = gather_cached_L_root();
-    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    gpr::EigenMatrix L_dense = gather_cached_L(true);
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, 3, 2, desc_b);
 
@@ -201,13 +348,15 @@ TEST(ScalapackBackendTest, CholeskyInverse)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix Cinv = gpr::linalg::cholesky_inverse(L);
 
     // Verify Cinv * C = I
+    ASSERT_EQ(L_dense.rows(), C.rows());
     gpr::EigenMatrix I = Cinv * C;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -220,21 +369,29 @@ TEST(ScalapackBackendTest, CholeskyInverse)
 TEST(ScalapackBackendTest, TraceProduct)
 {
     gpr::EigenMatrix A(2, 2);
-    A << 1, 2,
-         3, 4;
+    A << 1, 2, 3, 4;
 
     gpr::EigenMatrix B(2, 2);
-    B << 5, 6,
-         7, 8;
+    B << 5, 6, 7, 8;
 
     // sum(A .* B) = 1*5 + 2*6 + 3*7 + 4*8 = 5 + 12 + 21 + 32 = 70
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, DefaultGridUsesSquareFactorization)
+{
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(1, 4), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(2, 4), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(4, 4), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(8, 4), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(12, 4), 3);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 4), 4);
+}
+
 TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
 
     const int initial_block = st.block_size();
@@ -246,6 +403,18 @@ TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
     st.initialize(initial_block);
     EXPECT_EQ(st.block_size(), initial_block);
 }
+
+TEST(ScalapackBackendTest, ConfigureOverridesCallSiteBlockSize)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(11, 0);
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 11);
+
+    st.configure(0, 0);
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 7);
+}
 #endif
 
 TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
@@ -254,14 +423,11 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    L = gather_cached_L(true);
 #endif
 
     gpr::EigenMatrix B(3, 3);
-    B << 2, 1, 0,
-         1, 3, 1,
-         0, 1, 4;
+    B << 2, 1, 0, 1, 3, 1, 0, 1, 4;
 
     const gpr::EigenMatrix Cinv = C.inverse();
     const double dense_trace = (Cinv * B).trace();
@@ -271,14 +437,102 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     EXPECT_NEAR(solve_trace, dense_trace, 1e-12);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix B(3, 3);
+    B << 2, 1, 0, 1, 3, 1, 0, 1, 4;
+
+    auto& st = gpr::linalg::DistributedState::instance();
+    int desc_b[9];
+    std::vector<double> b_buf = st.scatter(B, 3, 3, desc_b);
+
+    const double solve_trace =
+        gpr::linalg::trace_cholesky_solve_scalapack_distributed(L, b_buf.data(),
+                                                                desc_b, 3, 3);
+
+    gpr::linalg::cache_cholesky_inverse(L);
+    const double cached_inverse_trace =
+        gpr::linalg::trace_cached_inverse_times_symmetric_distributed(
+            b_buf.data(), desc_b, 3);
+
+    EXPECT_NEAR(cached_inverse_trace, solve_trace,
+                1e-12 * std::max(1.0, std::fabs(solve_trace)));
+}
+
+TEST(ScalapackBackendTest, CachedInverseObservationTileTraceMatchesDense)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    if (st.nprocs() != 1) GTEST_SKIP() << "np=1 local-buffer contraction";
+
+    gpr::EigenMatrix C(6, 6);
+    C << 7.0, 0.4, 0.3, 0.2, 0.1, 0.05, 0.4, 6.5, 0.6, 0.25, 0.15, 0.1, 0.3,
+        0.6, 7.2, 0.35, 0.2, 0.12, 0.2, 0.25, 0.35, 6.8, 0.45, 0.18, 0.1, 0.15,
+        0.2, 0.45, 7.4, 0.3, 0.05, 0.1, 0.12, 0.18, 0.3, 6.9;
+
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    gpr::linalg::cache_cholesky_inverse(L);
+
+    gpr::EigenMatrix block(3, 3);
+    block << 0.2, -0.1, 0.4, 1.3, 0.5, -0.7, -0.2, 0.9, 0.8;
+
+    const gpr::EigenMatrix Cinv = C.inverse();
+    const int tile_size = 2;
+    const int row_component = 1;
+    const int col_component = 0;
+
+    double expected = 0.0;
+    double expected_transpose = 0.0;
+    for (int local_j = 0; local_j < block.cols(); ++local_j) {
+        const int global_col = local_j * tile_size + col_component;
+        for (int local_i = 0; local_i < block.rows(); ++local_i) {
+            const int global_row = local_i * tile_size + row_component;
+            if (global_row < global_col) continue;
+            const double weight = (global_row == global_col) ? 1.0 : 2.0;
+            expected +=
+                weight * Cinv(global_row, global_col) * block(local_i, local_j);
+            expected_transpose +=
+                weight * Cinv(global_row, global_col) * block(local_j, local_i);
+        }
+    }
+
+    const double actual =
+        gpr::linalg::cached_inverse_observation_tile_trace_np1(
+            block, row_component, col_component, tile_size);
+    const double actual_transpose =
+        gpr::linalg::cached_inverse_observation_tile_trace_np1(
+            block, row_component, col_component, tile_size, true);
+    const double unchecked =
+        gpr::linalg::observation_tile_lower_trace_colmajor_unchecked(
+            Cinv.data(), static_cast<int>(Cinv.rows()),
+            static_cast<int>(Cinv.rows()), block, row_component, col_component,
+            tile_size);
+    const double unchecked_transpose =
+        gpr::linalg::observation_tile_lower_trace_colmajor_unchecked(
+            Cinv.data(), static_cast<int>(Cinv.rows()),
+            static_cast<int>(Cinv.rows()), block, row_component, col_component,
+            tile_size, true);
+
+    EXPECT_NEAR(actual, expected, 1e-12);
+    EXPECT_NEAR(actual_transpose, expected_transpose, 1e-12);
+    EXPECT_NEAR(unchecked, expected, 1e-12);
+    EXPECT_NEAR(unchecked_transpose, expected_transpose, 1e-12);
+}
+#endif
+
 TEST(ScalapackBackendTest, LogDetCholesky)
 {
 #ifdef GPR_LINALG_SCALAPACK
     gpr::EigenMatrix C = make_spd_3x3();
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
-    gpr::EigenMatrix L_dense = gather_cached_L_root();
-    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    gpr::EigenMatrix L_dense = gather_cached_L(true);
     double expected = 0.0;
     for (int i = 0; i < L_dense.rows(); ++i)
         expected += std::log(L_dense(i, i));
@@ -299,18 +553,283 @@ TEST(ScalapackBackendTest, LogDetCholesky)
 #ifdef GPR_LINALG_SCALAPACK
 TEST(ScalapackBackendTest, RecommendedBlockSizeIsStableAcrossRanks)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 1), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 2), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 8), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 16), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 1), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 2), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 8), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 16), 7);
 }
 
-TEST(ScalapackBackendTest, RecommendedProcessGridFavorsTallTwoRankSplit)
+TEST(ScalapackBackendTest, RecommendedProcessGridStaysCloseToSquare)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 4);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(2, 7), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(4, 7), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(8, 7), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 14), 4);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 129), 4);
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+#include <Eigen/SVD>
+// Distributed thin SVD (pdgesvd) must reproduce the serial Eigen SVD: same
+// singular values and a reconstruction U S V^T == A. Runs at np=1 and np=4
+// (the harness wires both); the result is gathered to replicated, so every rank
+// asserts the same. This is the HS-SVD strong-scaling kernel (#89).
+TEST(ScalapackBackendTest, DistributedThinSvdMatchesSerial)
+{
+    const int m = 12, n = 30;  // short-fat design (nobs x N modes)
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j)
+            A(i, j) = std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) +
+                      0.01 * (i - j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(gpr::linalg::distributed_thin_svd(A, U, S, V));
+
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    // Singular values match (descending order, both libraries).
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    // Reconstruction U S V^T == A (sign-robust: tests the product, not
+    // factors).
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    // Left factor orthonormal (cond(Psi)=1, the HS-SVD invariant).
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
+
+// Mode-distributed thin SVD (#89 strong-scaling entry): each rank passes ONLY
+// the contiguous column block it owns (col_block_range) -- the full m x n
+// design is never formed on one rank -- and the Cpdgemr2d redistribution +
+// pdgesvd must reproduce the serial Eigen SVD identically. At np=1 one rank
+// owns all columns (degenerate-but-valid); at np=4 the four ranks own disjoint
+// contiguous mode blocks.
+TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
+{
+    const int m = 12, n = 30;  // short-fat design (nobs x N modes)
+    auto column = [](int i, int j) {
+        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) + 0.01 * (i - j);
+    };
+
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    int start = 0, count = 0;
+    st.col_block_range(n, start, count);
+
+    // This rank builds ONLY its contiguous column slice [start, start+count).
+    gpr::EigenMatrix A_local(m, count);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < count; ++j)
+            A_local(i, j) = column(i, start + j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(
+        gpr::linalg::distributed_thin_svd_colblock(A_local, m, n, U, S, V));
+
+    // Reference: full design assembled serially, Eigen SVD.
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j)
+            A(i, j) = column(i, j);
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
+
+// TSQR thin SVD (#90): each rank passes only its contiguous mode-column block;
+// the local-QR + R-reduction + small-SVD pipeline (pure MPI + Eigen, no
+// ScaLAPACK) must reproduce the serial Eigen SVD. At np=4 the four ranks hold
+// disjoint mode-row blocks of A^T; at np=1 one rank holds all of it.
+TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
+{
+    const int m = 12, n = 30;  // nobs x N modes (A^T is N x nobs, tall-skinny)
+    auto column = [](int i, int j) {
+        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) + 0.01 * (i - j);
+    };
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    int start = 0, count = 0;
+    st.col_block_range(n, start, count);
+    gpr::EigenMatrix A_local(m, count);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < count; ++j)
+            A_local(i, j) = column(i, start + j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(gpr::linalg::distributed_thin_svd_tsqr(A_local, m, n, U, S, V));
+
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j)
+            A(i, j) = column(i, j);
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
+
+#include "../../../gpr/ml/gp/StableBasis.h"
+
+TEST(ScalapackBackendTest, GpuEigensolverPolicyMatchesMpiWorldSize)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    int process_count = 0;
+    ASSERT_EQ(MPI_Comm_size(MPI_COMM_WORLD, &process_count), MPI_SUCCESS);
+    EXPECT_EQ(gpr::detail::useGpuEigensolverForProcessCount(process_count),
+              process_count == 1);
+}
+
+// The mode-distributed design build (factorizeGPCartesianDistributed, #89) must
+// produce the SAME gradient-enhanced GP as the serial factorizeGPCartesian.
+// The posterior mean A^T (K+sigma2 I)^{-1} y is basis-independent, so the
+// predicted energy is sign-robust under SVD sign/degeneracy ambiguity: serial
+// and distributed predictEnergy must agree to ~1e-9. At np=4 the four ranks
+// each build a disjoint block of the N mode-columns; at np=1 one rank builds
+// all of them (so this also guards the serial-equivalent code path).
+TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
+{
+    const int d = 3, M = 6, C = 3;  // 3 descriptors, 6 configs, 3 force comps
+    const int max_degree = 8;
+    gpr::EigenMatrix X(M, d);
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < d; ++j)
+            X(i, j) = 0.4 + 0.15 * std::sin(1.7 * i + 0.9 * j);
+    std::vector<gpr::EigenMatrix> jac(M, gpr::EigenMatrix(d, C));
+    for (int i = 0; i < M; ++i)
+        for (int k = 0; k < d; ++k)
+            for (int c = 0; c < C; ++c)
+                jac[i](k, c) = std::cos(0.5 * i + 1.3 * k - 0.7 * c) + 0.05 * k;
+    Eigen::VectorXd eps(d);
+    for (int j = 0; j < d; ++j)
+        eps(j) = 0.8 + 0.1 * j;
+
+    gpr::StableBasisND serial, dist;
+    serial.factorizeGPCartesian(X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
+                                max_degree, jac, /*component_major=*/true);
+    ASSERT_TRUE(dist.factorizeGPCartesianDistributed(
+        X, eps, 1.0, 1.0, max_degree, jac, /*component_major=*/true));
+
+    // Same Mercer mode count and (truncation is data-driven) numerical rank.
+    EXPECT_EQ(serial.numBasis(), dist.numBasis());
+    EXPECT_EQ(serial.rank(), dist.rank());
+
+    // Targets in [E ; G] order (component_major G); arbitrary smooth values.
+    const int nobs = M + M * C;
+    Eigen::VectorXd y(nobs);
+    for (int i = 0; i < nobs; ++i)
+        y(i) = std::sin(0.3 * i) + 0.2 * i;
+    const double sigma2 = 1e-6;
+    const Eigen::VectorXd p_s = serial.posteriorMeanReducedCoeffs(y, sigma2);
+    const Eigen::VectorXd p_d = dist.posteriorMeanReducedCoeffs(y, sigma2);
+
+    gpr::EigenMatrix Xstar(4, d);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < d; ++j)
+            Xstar(i, j) = 0.45 + 0.1 * i - 0.03 * j;
+    const Eigen::VectorXd mu_s = serial.predictEnergy(Xstar, p_s);
+    const Eigen::VectorXd mu_d = dist.predictEnergy(Xstar, p_d);
+    EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
+}
+
+TEST(ScalapackBackendTest,
+     DistributedDualKernelFactorizationMatchesSerialPosteriorAction)
+{
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size != 6) {
+        GTEST_SKIP() << "six-rank distributed grid contract";
+    }
+    ScopedDistributedGrid grid(/*block_size=*/4, /*nprow=*/2);
+
+    constexpr Eigen::Index n = 36;
+    constexpr Eigen::Index r = 18;
+    gpr::EigenMatrix Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = 0; j < r; ++j) {
+            Z(i, j) = std::sin(0.17 * static_cast<double>((i + 1) * (j + 2))) +
+                      0.3 * std::cos(0.11 * static_cast<double>(i + 3 * j + 1));
+        }
+    }
+    const Eigen::HouseholderQR<gpr::EigenMatrix> qr(Z);
+    const gpr::EigenMatrix Q =
+        qr.householderQ() * gpr::EigenMatrix::Identity(n, r);
+
+    Eigen::VectorXd eig(r);
+    for (Eigen::Index i = 0; i < r; ++i) {
+        const double band = static_cast<double>(i / 3);
+        const double split = static_cast<double>(i % 3);
+        eig(i) = std::pow(0.38, band) * (1.0 + 2.0e-10 * split);
+    }
+    const gpr::EigenMatrix K = Q * eig.asDiagonal() * Q.transpose();
+
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        y(i) = std::sin(0.23 * static_cast<double>(i + 1)) +
+               0.4 * std::cos(0.07 * static_cast<double>(i * i + 3));
+    }
+    gpr::EigenMatrix rhs(n, 5);
+    for (Eigen::Index i = 0; i < rhs.rows(); ++i) {
+        for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+            rhs(i, j) = std::cos(0.13 * static_cast<double>((i + 2) * (j + 1)));
+        }
+    }
+
+    constexpr double sigma2 = 1.0e-6;
+    gpr::StableBasisND serial;
+    if (!serial.factorizeKernelLapackRrr(K, /*sv_rtol=*/0.0,
+                                         /*sv_abs_tol=*/0.0,
+                                         /*sv_chop_tol=*/0.0)) {
+        serial.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                               /*sv_chop_tol=*/0.0);
+    }
+    gpr::StableBasisND distributed;
+    ASSERT_TRUE(distributed.factorizeKernelDistributed(
+        K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0));
+
+    const gpr::EigenMatrix K_serial = serial.reconstructKernel(true);
+    const gpr::EigenMatrix K_distributed = distributed.reconstructKernel(true);
+    const double kernel_rel =
+        (K_distributed - K_serial).norm() / std::max(1.0, K_serial.norm());
+
+    const gpr::StableBasisPosteriorWeights serial_weights =
+        serial.noisyPosteriorWeights(y, sigma2);
+    const gpr::StableBasisPosteriorWeights distributed_weights =
+        distributed.noisyPosteriorWeights(y, sigma2);
+    const Eigen::VectorXd serial_mu = K * serial_weights.alpha;
+    const Eigen::VectorXd distributed_mu = K * distributed_weights.alpha;
+    const double mu_rel =
+        (distributed_mu - serial_mu).norm() / std::max(1.0, serial_mu.norm());
+    const Eigen::VectorXd serial_quad =
+        serial.noisyRangeSelfQuadratic(rhs, sigma2);
+    const Eigen::VectorXd distributed_quad =
+        distributed.noisyRangeSelfQuadratic(rhs, sigma2);
+    const double quad_rel = (distributed_quad - serial_quad).norm() /
+                            std::max(1.0, serial_quad.norm());
+
+    EXPECT_LE(kernel_rel, 1.0e-10) << "kernel_rel=" << kernel_rel;
+    EXPECT_LE(mu_rel, 1.0e-10) << "mu_rel=" << mu_rel;
+    EXPECT_LE(quad_rel, 1.0e-10) << "quad_rel=" << quad_rel;
 }
 #endif

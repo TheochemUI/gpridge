@@ -46,19 +46,25 @@ def _blockwise_quadratic_from_blocks(b0, b1, dk00, dk01, dk10, dk11):
 
 def test_trace_block_contraction_matches_dense_formula_symbolically():
     """Sum of block Frobenius products equals trace(invC * dK) exactly."""
-    a = sp.Matrix([[sp.Symbol("a00"), sp.Symbol("a01")],
-                   [sp.Symbol("a01"), sp.Symbol("a11")]])
-    b = sp.Matrix([[sp.Symbol("b00"), sp.Symbol("b01")],
-                   [sp.Symbol("b10"), sp.Symbol("b11")]])
-    d = sp.Matrix([[sp.Symbol("d00"), sp.Symbol("d01")],
-                   [sp.Symbol("d01"), sp.Symbol("d11")]])
+    a = sp.Matrix(
+        [[sp.Symbol("a00"), sp.Symbol("a01")], [sp.Symbol("a01"), sp.Symbol("a11")]]
+    )
+    b = sp.Matrix(
+        [[sp.Symbol("b00"), sp.Symbol("b01")], [sp.Symbol("b10"), sp.Symbol("b11")]]
+    )
+    d = sp.Matrix(
+        [[sp.Symbol("d00"), sp.Symbol("d01")], [sp.Symbol("d01"), sp.Symbol("d11")]]
+    )
 
-    p = sp.Matrix([[sp.Symbol("p00"), sp.Symbol("p01")],
-                   [sp.Symbol("p01"), sp.Symbol("p11")]])
-    q = sp.Matrix([[sp.Symbol("q00"), sp.Symbol("q01")],
-                   [sp.Symbol("q10"), sp.Symbol("q11")]])
-    r = sp.Matrix([[sp.Symbol("r00"), sp.Symbol("r01")],
-                   [sp.Symbol("r01"), sp.Symbol("r11")]])
+    p = sp.Matrix(
+        [[sp.Symbol("p00"), sp.Symbol("p01")], [sp.Symbol("p01"), sp.Symbol("p11")]]
+    )
+    q = sp.Matrix(
+        [[sp.Symbol("q00"), sp.Symbol("q01")], [sp.Symbol("q10"), sp.Symbol("q11")]]
+    )
+    r = sp.Matrix(
+        [[sp.Symbol("r00"), sp.Symbol("r01")], [sp.Symbol("r01"), sp.Symbol("r11")]]
+    )
 
     inv_c = _block_matrix(a, b, b.T, d)
     dk = _block_matrix(p, q, q.T, r)
@@ -84,14 +90,43 @@ def test_trace_cholesky_operator_matches_inverse_trace_symbolically():
     assert sp.simplify(inverse_trace - solve_trace) == 0
 
 
+def test_cached_lower_triangle_symmetric_trace_matches_dense_symbolically():
+    """Lower-triangle inverse storage is enough for trace(invC * dK)."""
+    a00, a10, a11, a20, a21, a22 = sp.symbols("a00 a10 a11 a20 a21 a22")
+    d00, d10, d11, d20, d21, d22 = sp.symbols("d00 d10 d11 d20 d21 d22")
+
+    inv_c = sp.Matrix(
+        [
+            [a00, a10, a20],
+            [a10, a11, a21],
+            [a20, a21, a22],
+        ]
+    )
+    dk = sp.Matrix(
+        [
+            [d00, d10, d20],
+            [d10, d11, d21],
+            [d20, d21, d22],
+        ]
+    )
+
+    dense = sp.trace(inv_c * dk)
+    lower = a00 * d00 + a11 * d11 + a22 * d22 + 2 * (a10 * d10 + a20 * d20 + a21 * d21)
+
+    assert sp.simplify(dense - lower) == 0
+
+
 def test_quadratic_block_contraction_matches_dense_formula_symbolically():
     """Sum of block vector contractions equals b^T dK b exactly."""
-    p = sp.Matrix([[sp.Symbol("p00"), sp.Symbol("p01")],
-                   [sp.Symbol("p01"), sp.Symbol("p11")]])
-    q = sp.Matrix([[sp.Symbol("q00"), sp.Symbol("q01")],
-                   [sp.Symbol("q10"), sp.Symbol("q11")]])
-    r = sp.Matrix([[sp.Symbol("r00"), sp.Symbol("r01")],
-                   [sp.Symbol("r01"), sp.Symbol("r11")]])
+    p = sp.Matrix(
+        [[sp.Symbol("p00"), sp.Symbol("p01")], [sp.Symbol("p01"), sp.Symbol("p11")]]
+    )
+    q = sp.Matrix(
+        [[sp.Symbol("q00"), sp.Symbol("q01")], [sp.Symbol("q10"), sp.Symbol("q11")]]
+    )
+    r = sp.Matrix(
+        [[sp.Symbol("r00"), sp.Symbol("r01")], [sp.Symbol("r01"), sp.Symbol("r11")]]
+    )
 
     dk = _block_matrix(p, q, q.T, r)
     b0 = sp.Matrix([[sp.Symbol("u0")], [sp.Symbol("u1")]])

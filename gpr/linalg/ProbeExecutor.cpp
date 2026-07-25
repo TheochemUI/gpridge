@@ -43,11 +43,10 @@ Eigen::VectorXd run_sequential(int n_probes,
 
 }  // namespace
 
-Eigen::VectorXd ProbeExecutor::run(
-    int n_probes,
-    const std::function<double(int)>& probe_fn,
-    KernelInverse::Kind kind,
-    const MpiContext& ctx) const
+Eigen::VectorXd ProbeExecutor::run(int n_probes,
+                                   const std::function<double(int)>& probe_fn,
+                                   KernelInverse::Kind kind,
+                                   const MpiContext& ctx) const
 {
     if (n_probes <= 0) return Eigen::VectorXd();
 
@@ -98,8 +97,8 @@ Eigen::VectorXd ProbeExecutor::run(
     // extend this pairing to bool* buffers; std::vector<bool> is bit-packed
     // and has the wrong storage class for MPI buffer semantics.
     bool global_failed = false;
-    MPI_Allreduce(&local_failed, &global_failed, 1, MPI_C_BOOL,
-                  MPI_LOR, ctx.comm);
+    MPI_Allreduce(&local_failed, &global_failed, 1, MPI_C_BOOL, MPI_LOR,
+                  ctx.comm);
 
     if (global_failed) {
         // Bypass the result Allreduce on global failure: every rank
@@ -111,9 +110,8 @@ Eigen::VectorXd ProbeExecutor::run(
     }
 
     Eigen::VectorXd global = Eigen::VectorXd::Zero(n_probes);
-    MPI_Allreduce(local.data(), global.data(),
-                  static_cast<int>(local.size()), MPI_DOUBLE,
-                  MPI_SUM, ctx.comm);
+    MPI_Allreduce(local.data(), global.data(), static_cast<int>(local.size()),
+                  MPI_DOUBLE, MPI_SUM, ctx.comm);
     return global;
 #else
     // Non-SCALAPACK build with nprocs > 1 cannot happen on the supported
@@ -124,7 +122,8 @@ Eigen::VectorXd ProbeExecutor::run(
     // A user who hand-constructs `MpiContext{0, 4, 0}` would get silently
     // partitioned probes without a reduce, returning per-rank-incorrect
     // results. Fail loudly in that case.
-    assert(ctx.nprocs == 1 && "ProbeExecutor: nprocs > 1 requires the SCALAPACK build");
+    assert(ctx.nprocs == 1 &&
+           "ProbeExecutor: nprocs > 1 requires the SCALAPACK build");
     (void)kind;
     return run_sequential(n_probes, probe_fn);
 #endif

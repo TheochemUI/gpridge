@@ -63,6 +63,32 @@ TEST(ParameterLoading, LegacyVsCapnp)
     EXPECT_EQ(static_cast<bool>(params_legacy.initrot_nogp.value),
               static_cast<bool>(params_capnp.initrot_nogp.value));
     EXPECT_EQ(params_legacy.use_prune.value, params_capnp.use_prune.value);
+    EXPECT_EQ(params_legacy.es_use_adaptive_threshold.value,
+              params_capnp.es_use_adaptive_threshold.value);
+    EXPECT_EQ(params_legacy.es_half_life.value,
+              params_capnp.es_half_life.value);
+    EXPECT_EQ(params_legacy.use_alpha_k_predict_mean.value,
+              params_capnp.use_alpha_k_predict_mean.value);
+    EXPECT_EQ(params_legacy.use_alpha_k_laplace_mean.value,
+              params_capnp.use_alpha_k_laplace_mean.value);
+    EXPECT_EQ(params_legacy.use_training_geometry_handle.value,
+              params_capnp.use_training_geometry_handle.value);
+    EXPECT_EQ(params_legacy.profile_predict_mean.value,
+              params_capnp.profile_predict_mean.value);
+    EXPECT_EQ(params_legacy.profile_energy_split.value,
+              params_capnp.profile_energy_split.value);
+    EXPECT_EQ(params_legacy.profile_gradient_split.value,
+              params_capnp.profile_gradient_split.value);
+    EXPECT_EQ(params_legacy.profile_dimer_times.value,
+              params_capnp.profile_dimer_times.value);
+    EXPECT_EQ(params_legacy.log_training_geometry.value,
+              params_capnp.log_training_geometry.value);
+    EXPECT_EQ(params_legacy.log_rank_block_cholesky.value,
+              params_capnp.log_rank_block_cholesky.value);
+    EXPECT_EQ(params_legacy.scalapack_block_size.value,
+              params_capnp.scalapack_block_size.value);
+    EXPECT_EQ(params_legacy.scalapack_nprow.value,
+              params_capnp.scalapack_nprow.value);
 
     // Doubles
     EXPECT_DOUBLE_EQ(params_legacy.dimer_sep.value,
@@ -83,6 +109,8 @@ TEST(ParameterLoading, LegacyVsCapnp)
     EXPECT_DOUBLE_EQ(params_legacy.prior_mu.value, params_capnp.prior_mu.value);
     EXPECT_DOUBLE_EQ(params_legacy.prior_nu.value, params_capnp.prior_nu.value);
     EXPECT_DOUBLE_EQ(params_legacy.prior_s2.value, params_capnp.prior_s2.value);
+    EXPECT_DOUBLE_EQ(params_legacy.laplace_skip_scg_threshold.value,
+                     params_capnp.laplace_skip_scg_threshold.value);
     EXPECT_DOUBLE_EQ(params_legacy.lambda.value, params_capnp.lambda.value);
     EXPECT_DOUBLE_EQ(params_legacy.lambda_limit.value,
                      params_capnp.lambda_limit.value);
@@ -94,6 +122,15 @@ TEST(ParameterLoading, LegacyVsCapnp)
                      params_capnp.prune_threshold.value);
     EXPECT_DOUBLE_EQ(params_legacy.rotation_removal_projection_threshold.value,
                      params_capnp.rotation_removal_projection_threshold.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_threshold.value,
+                     params_capnp.es_threshold.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_adaptive_A.value,
+                     params_capnp.es_adaptive_A.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_adaptive_floor.value,
+                     params_capnp.es_adaptive_floor.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_t_min.value, params_capnp.es_t_min.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_delta_explore.value,
+                     params_capnp.es_delta_explore.value);
 
     // Strings
     EXPECT_STREQ(params_legacy.method_rot.value.c_str(),
@@ -108,6 +145,8 @@ TEST(ParameterLoading, LegacyVsCapnp)
                  params_capnp.curvature_mode.value.c_str());
     EXPECT_STREQ(params_legacy.debug_output_dir.value.c_str(),
                  params_capnp.debug_output_dir.value.c_str());
+    EXPECT_STREQ(params_legacy.cutlass_plugin_path.value.c_str(),
+                 params_capnp.cutlass_plugin_path.value.c_str());
 
     // Arrays
     for (int i = 0; i < 4; ++i) {

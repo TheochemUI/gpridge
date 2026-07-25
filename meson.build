@@ -1,6 +1,7 @@
 project(
     'gpr_optim',
-    'cpp', 'c',
+    'cpp',
+    'c',
     version: '0.3.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
@@ -9,7 +10,29 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+gpr_optim_extra_sources = []
+gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
+cpp_compiler = meson.get_compiler('cpp')
+
+# Build-to-build FP reproducibility. GCC and Clang default to
+# -ffp-contract=fast for C++, which fuses a*b+c into a single FMA whenever
+# the target ISA exposes one. Whether a given expression gets contracted
+# then depends on the -march level (FMA absent on e.g. -march=nocona,
+# present on AVX2+ targets) and on inlining decisions, so two builds of
+# identical source can round differently. The GP kernel solve here is
+# ill-conditioned, so an FMA-level rounding change (~1e-15) amplifies into
+# percent-level posterior-variance shifts and flips the convergence verdict
+# on borderline NEB systems. Pinning contraction off makes every build
+# evaluate a*b+c with two roundings regardless of -march or inlining, so
+# any two builds of the same source produce bit-identical trajectories.
+if cpp_compiler.has_argument('-ffp-contract=off')
+    gpr_optim_args += ['-ffp-contract=off']
+endif
+dl_dep = cpp_compiler.find_library('dl', required: false)
+if dl_dep.found()
+    gpr_optim_deps += dl_dep
+endif
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -38,6 +61,7 @@ if get_option('use_openblas')
 endif
 
 linalg_backend = get_option('linalg_backend')
+distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 if linalg_backend == 'cusolver'
     gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
     # Runtime CUDA loading via gpulite: no link-time CUDA dependency.
@@ -57,9 +81,8 @@ elif linalg_backend == 'stdpar'
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
     # for std::execution::par_unseq (GCC libstdc++ parallel STL).
     if not get_option('use_openblas')
-        cc = meson.get_compiler('cpp')
-        gpr_optim_deps += cc.find_library('lapacke', required: true)
-        gpr_optim_deps += cc.find_library('cblas', required: true)
+        gpr_optim_deps += cpp_compiler.find_library('lapacke', required: true)
+        gpr_optim_deps += cpp_compiler.find_library('cblas', required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
 elif linalg_backend == 'scalapack'
@@ -67,33 +90,153 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        c_compiler = meson.get_compiler('cpp')
-        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
     endif
     gpr_optim_deps += scalapack_dep
+elif linalg_backend == 'slate'
+    gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
+    slate_kernel_deps = []
+    mpi_dep = dependency('mpi', language: 'c', required: true)
+    slate_dep = dependency('slate', method: 'cmake', required: true)
+    gpr_optim_deps += [mpi_dep, slate_dep]
+    slate_kernel_deps += [mpi_dep, slate_dep]
+    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+    if not scalapack_dep.found()
+        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
+    endif
+    gpr_optim_deps += scalapack_dep
+    slate_kernel_deps += [
+        eigen_dep,
+        scalapack_dep,
+        dependency('openmp', language: 'cpp', required: true),
+    ]
+endif
+
+if get_option('use_cutlass')
+    add_languages('cuda', native: false, required: true)
+    gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
+    cuda_dep = dependency('cuda', version: '>=10', required: true, static: false)
+    gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
+    gpr_optim_deps += gpulite_dep
+    gpr_optim_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
+    add_project_arguments('-DGPR_HAVE_CUTLASS', language: 'cuda')
+    add_project_arguments('-std=c++17', language: 'cuda')
+    add_project_arguments('--expt-relaxed-constexpr', language: 'cuda')
+
+    cutlass_include_dir = get_option('cutlass_include_dir')
+    cutlass_header_args = []
+    if cutlass_include_dir != ''
+        cutlass_header_args += ['-I' + cutlass_include_dir]
+        add_project_arguments('-I' + cutlass_include_dir, language: 'cuda')
+    endif
+    if not cpp_compiler.has_header(
+        'cutlass/gemm/device/gemm.h',
+        args: cutlass_header_args,
+    )
+        error(
+            'use_cutlass=true requires CUTLASS headers. Pass ' + '-Dcutlass_include_dir=/path/to/cutlass/include or install ' + 'CUTLASS on the CUDA compiler include path.',
+        )
+    endif
+
+    cutlass_cuda_arch = get_option('cutlass_cuda_arch')
+    if cutlass_cuda_arch != ''
+        add_project_arguments(
+            '-arch=sm_' + cutlass_cuda_arch,
+            language: 'cuda',
+        )
+        if cutlass_cuda_arch.startswith('90')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM90', language: 'cuda')
+        elif cutlass_cuda_arch.startswith('89')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM89', language: 'cuda')
+        elif cutlass_cuda_arch.startswith('86')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM86', language: 'cuda')
+        elif cutlass_cuda_arch.startswith('80')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM80', language: 'cuda')
+        elif cutlass_cuda_arch.startswith('75')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM75', language: 'cuda')
+        endif
+    endif
+
+    shared_library(
+        'gpr_cutlass_gemm',
+        files('gpr/linalg/CutlassGemm.cu'),
+        dependencies: [cuda_dep],
+        link_language: 'cpp',
+        install: get_option('do_install'),
+    )
+endif
+
+# MPI link gate. Distributed backends pull MPI in above; use_mpi=true is
+# accepted only with those backends so multi-rank RFF assembly can finish
+# through the distributed KernelInverse path.
+if get_option('use_mpi') and not distributed_linalg_backend
+    error('use_mpi=true requires linalg_backend=scalapack or slate')
+endif
+
+if distributed_linalg_backend or get_option('use_mpi')
+    gpr_optim_args += ['-DGPR_HAVE_MPI']
+    if not distributed_linalg_backend
+        gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    endif
+endif
+
+if not get_option('deterministic_reductions')
+    gpr_optim_args += ['-DGPR_NATIVE_REDUCTIONS']
+endif
+
+if get_option('gp_predict_via_pcg')
+    gpr_optim_args += ['-DGPR_PREDICT_VIA_PCG']
 endif
 
 gpr_optim_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
     'gpr/AtomicDimerInit.cpp',
+    'gpr/ParameterDefaults.cpp',
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
+    'gpr/auxiliary/InternalCoordinates.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
+    'gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp',
+    'gpr/covariance_functions/GeodesicCovarianceEvidence.cpp',
+    'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
+    'gpr/irc/IRCDriver.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
+    'gpr/linalg/CusolverInverse.cpp',
+    'gpr/linalg/CusolverEigh.cpp',
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
+    'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
+    'gpr/neb/OCINEBController.cpp',
+    'gpr/neb/OuterIterCompositionTrace.cpp',
+    'gpr/neb/TrustGuard.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
+    'gpr/ml/ObservationAcquisition.cpp',
+    'gpr/ml/gp/BMA.cpp',
+    'gpr/ml/gp/CovarianceAssembly.cpp',
+    'gpr/ml/gp/Decompose.cpp',
+    'gpr/ml/gp/EnergyGradient.cpp',
+    'gpr/ml/gp/Hessian.cpp',
+    'gpr/ml/gp/INLA.cpp',
+    'gpr/ml/gp/LaplacePosterior.cpp',
+    'gpr/ml/gp/LaplaceSlice.cpp',
+    'gpr/ml/gp/Optimize.cpp',
+    'gpr/ml/gp/Predict.cpp',
+    'gpr/ml/gp/RFF.cpp',
+    'gpr/ml/gp/StableBasis.cpp',
+    'gpr/ml/gp/LowRankSolve.cpp',
+    'gpr/ml/gp/SVGD.cpp',
+    'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
@@ -106,10 +249,12 @@ gpr_optim_sources = files(
     'gpr/ml/RandomFourierFeatures.cpp',
     'gpr/ml/RFFModel.cpp',
     'gpr/ml/StudentTProcessRegression.cpp',
+    'gpr/ml/ScaleFreeTrustRegion.cpp',
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
     'gpr/optimization/LBFGS.cpp',
+    'gpr/optimization/SketchedHessianH0.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
@@ -119,32 +264,45 @@ gpr_optim_sources = files(
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
 )
+gpr_optim_sources += gpr_optim_extra_sources
 
-if linalg_backend == 'scalapack'
+if distributed_linalg_backend
     # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
-    # pdpotrf / pdtrsm kernels. The wrapper is meaningful only with
-    # -DGPR_LINALG_SCALAPACK and the MPI / scalapack link deps already
-    # added above, so it only enters the source list under the scalapack
-    # backend.
+    # factor / solve kernels. The SLATE backend shares the BLACS buffer
+    # ownership and swaps the factorization kernel under GPR_LINALG_SLATE.
     gpr_optim_sources += files(
         'gpr/linalg/ScalapackPDPotrfInverse.cpp',
     )
 endif
 
-if get_option('use_highway')
+if linalg_backend == 'slate'
+    slate_kernels_lib = static_library(
+        'gpr_slate_kernels',
+        files('gpr/linalg/SlateKernels.cpp'),
+        include_directories: gpr_optim_incdirs,
+        dependencies: slate_kernel_deps,
+        cpp_args: gpr_optim_args,
+        install: false,
+    )
+    gpr_optim_link_with += slate_kernels_lib
+endif
+
+hwy_feature = get_option('use_highway')
+hwy_dep = dependency('libhwy', method: 'pkg-config', required: hwy_feature)
+if hwy_dep.found()
     gpr_optim_args += ['-DUSE_HIGHWAY']
-    hwy_dep = dependency('libhwy', method: 'pkg-config', required: true)
     gpr_optim_deps += hwy_dep
     gpr_optim_sources += files(
         'gpr/auxiliary/DistanceHwy.cpp',
+        'gpr/auxiliary/GradientHwy.cpp',
         'gpr/covariance_functions/SexpatCFHwy.cpp',
     )
 endif
 
 if get_option('use_openmp')
-    # Project-level OpenMP is incompatible with the ScaLAPACK backend:
-    # the post-PR-168 tile-based assembly already saturates cores via MPI
-    # ranks, and the threaded BLAS used by pdpotrf / pdtrsm contends with
+    # Project-level OpenMP is incompatible with distributed linear algebra:
+    # distributed tile assembly saturates cores via MPI ranks, and the
+    # threaded BLAS used by factor / solve kernels contends with
     # `#pragma omp parallel for` regions in the gradient kernels. Empirically
     # this oversubscribes the host (np * OMP_NUM_THREADS easily exceeds the
     # core count) and regresses the cuh2 single-rank wall by ~2x even at
@@ -156,16 +314,10 @@ if get_option('use_openmp')
     # particle gradient on each rank, with no MPI collectives) use
     # use_openmp_local_oracle instead. That carve-out activates only inside
     # the local oracle regions, never inside any code that enters
-    # pdpotrf / pdtrsm / MPI_Allreduce.
-    if linalg_backend == 'scalapack'
+    # distributed factor / solve kernels or MPI_Allreduce.
+    if distributed_linalg_backend
         error(
-            'use_openmp=true is incompatible with linalg_backend=scalapack. '
-            + 'Pick one: ScaLAPACK already parallelises the hot path via MPI '
-            + 'ranks (use bench-mpi-scaling), and OpenMP threading on top '
-            + 'oversubscribes the host. For OpenMP scaling benchmarks, build '
-            + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use '
-            + 'bench-omp-scaling. For per-rank gradient threading on top of '
-            + 'ScaLAPACK use -Duse_openmp_local_oracle=true.',
+            'use_openmp=true is incompatible with distributed linalg_backend. ' + 'Pick one: distributed factorisation parallelises the hot path via MPI ' + 'ranks (use bench-mpi-scaling), and OpenMP threading on top ' + 'oversubscribes the host. For OpenMP scaling benchmarks, build ' + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use ' + 'bench-omp-scaling. For per-rank gradient threading on top of ' + 'distributed MPI use -Duse_openmp_local_oracle=true.',
         )
     endif
     gpr_optim_args += ['-DUSE_OPENMP']
@@ -193,8 +345,7 @@ if get_option('use_openmp_local_oracle')
     # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
     gpr_optim_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
     if not get_option('use_openmp')
-        omp_local_dep = dependency('openmp', language: 'cpp',
-                                   required: true)
+        omp_local_dep = dependency('openmp', language: 'cpp', required: true)
         gpr_optim_deps += omp_local_dep
     endif
 endif
@@ -239,9 +390,20 @@ if get_option('use_hdf5')
     # HighFive: its CMake config hardcoded the HDF5::HDF5 target it was built
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
     # in that feedstock -- defeating EESSI-module HDF5 at link time.
-    hdf5_dep = dependency('hdf5', language: 'c', required: false)
+    # pkg-config first: it honours the active environment's
+    # PKG_CONFIG_PATH (pixi/conda), so headers and the linked library
+    # come from the same HDF5. The generic detector probes h5cc and
+    # system CMake configs, which can resolve to the distribution's
+    # HDF5 while the compile includes come from the environment --
+    # H5check_version then aborts at runtime on the version mismatch.
+    hdf5_dep = dependency(
+        'hdf5',
+        language: 'c',
+        method: 'pkg-config',
+        required: false,
+    )
     if not hdf5_dep.found()
-        hdf5_dep = dependency('hdf5', method: 'pkg-config', required: true)
+        hdf5_dep = dependency('hdf5', language: 'c', required: true)
     endif
     gpr_optim_deps += hdf5_dep
     gpr_optim_sources += files('managers/io/H5Dump.cpp')
@@ -323,8 +485,23 @@ _rgpot_opts = [
     'with_tests=false',
     'with_examples=false',
 ]
-if get_option('use_readcon')
-    _rgpot_opts += ['with_xtb=true', 'with_metatomic=true']
+if get_option('use_rgpot_xtb')
+    _rgpot_opts += ['with_xtb=true']
+endif
+if get_option('use_rgpot_metatomic')
+    _rgpot_opts += ['with_metatomic=true']
+endif
+# NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
+# + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
+# public switch until rgpot exposes a lighter client-only recipe that still
+# links the full potential library.
+if get_option('use_rgpot_nwchem')
+    _rgpot_opts += ['with_rpc=true']
+    if not get_option('use_capnp')
+        warning(
+            'use_rgpot_nwchem=true but use_capnp=false: gprd/gprn --potential nwchem needs Cap\'n Proto params; enable -Duse_capnp=true',
+        )
+    endif
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
@@ -335,6 +512,8 @@ libgpr_optim = library(
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
+    link_with: gpr_optim_link_with,
+    link_language: 'cpp',
     install: get_option('do_install'),
 )
 
@@ -370,14 +549,123 @@ if get_option('use_capnp')
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
+        'managers/io/CapnProtoNebLoader.cpp',
         dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
         cpp_args: gpr_optim_args,
         link_with: param_capnp,
+        link_language: 'cpp',
         install: get_option('do_install'),
     )
 endif
 
 if get_option('with_tests')
+    # IRA (Iterative Rotations and Assignments): Fortran library used by
+    # gprn for endpoint pre-assignment (product permuted + rotated +
+    # translated onto the reactant frame before interpolation). Mirrors
+    # eOn's client/meson.build wiring: the meson Fortran scanner chokes
+    # on IRA's sources, so the subproject is built via cmake at configure
+    # time and the resulting libira is linked as a plain library.
+    ira_enabled = false
+    ira_libdir_used = ''
+    if get_option('with_ira')
+        fs = import('fs')
+        ira_dep = dependency('ira', required: false)
+        if not ira_dep.found()
+            ira_libdir = get_option('ira_libdir')
+            ira_incdir = get_option('ira_includedir')
+            if ira_libdir == '' or ira_incdir == ''
+                ira_src = meson.project_source_root() / 'subprojects' / 'ira'
+                if not fs.is_dir(ira_src / 'src')
+                    # wrap-git checkout (subprojects/ira.wrap); meson only
+                    # fetches wraps through subproject(), which the Fortran
+                    # scanner workaround bypasses, so download explicitly.
+                    run_command(
+                        'meson',
+                        'subprojects',
+                        'download',
+                        'ira',
+                        check: true,
+                    )
+                endif
+                ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
+                message(
+                    'IRA: building subproject via cmake (meson Fortran scanner workaround)',
+                )
+                run_command(
+                    'cmake',
+                    '-S',
+                    ira_src,
+                    '-B',
+                    ira_bld,
+                    '-DCMAKE_BUILD_TYPE=Release',
+                    check: true,
+                )
+                run_command(
+                    'cmake',
+                    '--build',
+                    ira_bld,
+                    '--parallel',
+                    '4',
+                    check: true,
+                )
+                ira_includes = ['-I' + ira_src / 'interface']
+                ira_candidates = [ira_bld / 'src', ira_src / 'lib']
+                ira_lib = disabler()
+                foreach candidate : ira_candidates
+                    ira_lib = cpp_compiler.find_library(
+                        'ira',
+                        dirs: [candidate],
+                        required: false,
+                    )
+                    if ira_lib.found()
+                        ira_libdir_used = candidate
+                        break
+                    endif
+                endforeach
+                if not ira_lib.found()
+                    error(
+                        'with_ira=true but libira was not found in the built or vendored library directories',
+                    )
+                endif
+            else
+                ira_includes = ['-I' + ira_incdir]
+                ira_lib = cpp_compiler.find_library(
+                    'ira',
+                    dirs: [ira_libdir],
+                    required: false,
+                )
+                if not ira_lib.found()
+                    error(
+                        'with_ira=true but libira was not found in ira_libdir=' + ira_libdir,
+                    )
+                endif
+                ira_libdir_used = ira_libdir
+            endif
+            ira_dep = declare_dependency(
+                dependencies: ira_lib,
+                compile_args: ira_includes,
+            )
+        endif
+        ira_enabled = true
+    endif
+
+    # IRAAlign / ChainRealign compile in both configurations: without
+    # WITH_IRA the helper returns available=false and gprn skips
+    # endpoint assignment with a warning. The sources compile directly
+    # into each consumer (no intermediate static library: readcon's
+    # cargo-built archive in gpr_optim_deps breaks meson's thin-archive
+    # ar invocation for static_library targets).
+    ira_align_sources = files(
+        'gpr/auxiliary/ChainRealign.cpp',
+        'gpr/auxiliary/IRAAlign.cpp',
+    )
+    ira_align_args = []
+    ira_align_deps = []
+    if ira_enabled
+        ira_align_args += ['-DWITH_IRA']
+        ira_align_deps += [ira_dep]
+    endif
+
     subdir('tests')
 
     gprd_extra_deps = []
@@ -395,7 +683,61 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
         install: true,
+    )
+
+    gprd_cli_test = executable(
+        'test_gprd_cli',
+        files('tests/gpr/GprdCliTest.cpp'),
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+    )
+    test(
+        'test_gprd_cli',
+        gprd_cli_test,
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+
+    # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
+    # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
+    # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
+    # (endpoint pre-assignment) links in always; libira itself only when
+    # with_ira built it, with an rpath onto the cmake-built libira.so.
+    gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
+    executable(
+        'gprn',
+        ['main_neb.cpp'] + ira_align_sources,
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args + ira_align_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+        build_rpath: gprn_rpath,
+        install_rpath: gprn_rpath,
+        install: true,
+    )
+
+    gprn_cli_test = executable(
+        'test_gprn_cli',
+        [files('tests/gpr/GprnCliTest.cpp')] + ira_align_sources,
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args + ira_align_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+        build_rpath: gprn_rpath,
+    )
+    test(
+        'test_gprn_cli',
+        gprn_cli_test,
+        workdir: meson.project_source_root(),
+        env: test_env,
     )
 
     run_command(
@@ -428,32 +770,58 @@ if get_option('do_install')
         'structures': ['Structures.h'],
         'gpr': ['AtomicDimer.h', 'AtomicDimer.inl', 'Enums.h'],
         'gpr/auxiliary': [
-            'AdditionalFunctionality.h', 'AdditionalFunctionality.inl',
-            'Distance.h', 'Gradient.h', 'ProblemSetUp.h', 'ProblemSetUp.inl',
+            'AdditionalFunctionality.h',
+            'AdditionalFunctionality.inl',
+            'Distance.h',
+            'Gradient.h',
+            'ProblemSetUp.h',
+            'ProblemSetUp.inl',
         ],
         'gpr/covariance_functions': [
-            'ConstantCF.h', 'ConstantCF.inl', 'SexpatCF.h', 'SexpatCF.inl',
+            'ConstantCF.h',
+            'ConstantCF.inl',
+            'SexpatCF.h',
+            'SexpatCF.inl',
         ],
         'gpr/dimer': ['Dimer.h'],
         'gpr/linalg': [
-            'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
-            'KokkosBackend.h', 'CusolverBackend.h',
-            'KernelInverse.h', 'DenseLLTInverse.h', 'MpiContext.h',
+            'Backend.h',
+            'EigenBackend.h',
+            'StdParBackend.h',
+            'KokkosBackend.h',
+            'CusolverBackend.h',
+            'KernelInverse.h',
+            'DenseLLTInverse.h',
+            'MpiContext.h',
             'ProbeExecutor.h',
         ],
         'gpr/ml': [
-            'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',
-            'GaussianProcessRegression.inl', 'ParamOpt.h', 'SCG.h', 'SCG.inl',
+            'Ceres.h',
+            'Ceres.inl',
+            'GaussianProcessRegression.h',
+            'GaussianProcessRegression.inl',
+            'ParamOpt.h',
+            'SCG.h',
+            'SCG.inl',
         ],
         'gpr/observation_models': ['LikGaussian.h', 'LikGaussian.inl'],
         'gpr/optimization': ['LBFGS.h'],
         'gpr/potentials': ['PotentialWrapper.h'],
         'gpr/prior': [
-            'PriorBase.h', 'PriorGaussian.h', 'PriorLogNormal.h',
-            'PriorLogUnif.h', 'PriorSqrtt.h', 'PriorT.h', 'PriorUnif.h',
+            'PriorBase.h',
+            'PriorGaussian.h',
+            'PriorLogNormal.h',
+            'PriorLogUnif.h',
+            'PriorSqrtt.h',
+            'PriorT.h',
+            'PriorUnif.h',
+            'ZBLPriorMean.h',
         ],
         'managers/io': [
-            'ErrorManager.h', 'FileManager.h', 'FileManager.inl', 'LogManager.h',
+            'ErrorManager.h',
+            'FileManager.h',
+            'FileManager.inl',
+            'LogManager.h',
         ],
         'gpr/capi': ['gpr_optim_c.h'],
     }

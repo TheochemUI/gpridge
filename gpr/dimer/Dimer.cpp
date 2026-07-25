@@ -133,31 +133,17 @@ void Dimer::translateDimerForNegCurv(
     }
 
     lbfgs.execute(F_trans, transinfo, r_raw);
-    Eigen::VectorXd r_projected = r_raw;
     Eigen::VectorXd r_final;
 
     if (this->is_subsystem) {
         r_final = r_raw;
     } else {
-        Eigen::VectorXd r_projected = r_raw;
-        double removed_magnitude =
-            project_out_rot_trans_with_feedback(R, r_projected);
-
-        if (removed_magnitude > param_trans.rotrem_thresh) {
-            // The rotational component is large. So the GPR model is likely
-            // producing a large, unphysical torque. Use the original,
-            // unprojected step. This large rotation will be caught by the
-            // existing step length checks, triggering the original resampling
-            // mechanism.
-            // NOTE(rg): In practice this should never happen, just remove all
-            // rotations with a gaint threshold
-            r_final = r_raw;
-        } else {
-            // The rotational component is small. The GPR is behaving.
-            // We use the cleaned-up, projected step for a more precise
-            // movement.
-            r_final = r_projected;
-        }
+        // Always project rigid rotation/translation out of the GPR step:
+        // a raw-step fallback feeds torqued s/y pairs into the L-BFGS
+        // memory, and nothing catches steps under max_step_length
+        // (updateLBFGSInfoStructTrans only rescales overlong steps).
+        r_final = r_raw;
+        (void)project_out_rot_trans_with_feedback(R, r_final);
     }
 
     updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
@@ -193,6 +179,23 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                    gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
                    double& Curv, gpr::Observation& image1)
 {
+    auto image1_evaluator = [&](gpr::Observation& candidate) {
+        calculatePotential(potential, gpr_model, candidate);
+        return candidate.G.rows() == 1 && candidate.G.cols() == G01.cols() &&
+               candidate.G.allFinite() && candidate.E.rows() >= 1 &&
+               candidate.E.cols() >= 1 && candidate.E.allFinite();
+    };
+    (void)rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
+                                    image1_evaluator, rotinfo, orient_new, Curv,
+                                    image1);
+}
+
+Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
+    const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+    const double T_anglerot, const bool estim_Curv,
+    const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
+    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
+{
     gpr::Index_t m = rotinfo.deltaOrient.rows();
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
@@ -209,10 +212,13 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     // esp. without rotation removal..
     lbfgs.execute(F_rot, rotinfo, r);
 
-    optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
-                          false, r, F_rot, gpr_model, orient_new, Curv, image1);
+    const RotationStepResult result = optimizeRotationAngle(
+        R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
+        image1_evaluator, orient_new, Curv, image1);
 
-    updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    if (result != RotationStepResult::EvaluationFailed)
+        updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    return result;
 }
 
 void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
@@ -262,16 +268,15 @@ void Dimer::updateLBFGSInfoStructTrans(
     }
 }
 
-void Dimer::optimizeRotationAngle(
+Dimer::RotationStepResult Dimer::optimizeRotationAngle(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const uint8_t potential, const double T_anglerot, const bool estim_Curv,
-    const bool estim_G1, const Eigen::VectorXd& r, const gpr::Coord& F_rot,
-    gpr::GaussianProcessRegression* gpr_model, gpr::Coord& orient_new,
+    const double T_anglerot, const bool estim_Curv,
+    const Eigen::VectorXd& r, const gpr::Coord& F_rot,
+    const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
     double& Curv, gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
     gpr::Coord orient_rot_new;
-    gpr::Coord G1;
     double F_0 = 0.;
     double C_0 = 0.;
     double omega_est = 0.;  // Estimated rotational angle
@@ -288,12 +293,12 @@ void Dimer::optimizeRotationAngle(
         orient_new = orient;
         orient_rot_new.setConstant(0.);
         Curv = 0.;
-        G1.resize(0, 0);
         image1.R.resize(0, 0);
         image1.E.resize(0, 0);
         image1.G.resize(0, 0);
         log_man << "Dimer rotation converged (omega < T_anglerot); "
                 << "skipping image-1 update\n";
+        return RotationStepResult::Converged;
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_est;
@@ -314,7 +319,16 @@ void Dimer::optimizeRotationAngle(
         // New location of image 1
         image1.R = R + orient_est * dimer_sep;
 
-        calculatePotential(potential, gpr_model, image1);
+        if (!image1_evaluator(image1) || image1.G.rows() != 1 ||
+            image1.G.cols() != G01.cols() || !image1.G.allFinite()) {
+            orient_new = orient;
+            orient_rot_new.setConstant(0.);
+            Curv = 0.;
+            image1.R.resize(0, 0);
+            image1.E.resize(0, 0);
+            image1.G.resize(0, 0);
+            return RotationStepResult::EvaluationFailed;
+        }
 
         tmp_G = G01;
         for (gpr::Index_t j = 0; j < tmp_G.cols(); ++j)
@@ -335,25 +349,7 @@ void Dimer::optimizeRotationAngle(
         else
             Curv = 0.;
 
-        if (estim_G1) {
-            // Eq. 19 from "Minimum mode saddle point searches using Gaussian
-            // process regression with inverse-distance covariance function",
-            // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
-            // Hannes Jonsson
-            double tmp_1 = sin(omega_est - omega) / sin(omega_est);
-            double tmp_2 = sin(omega) / sin(omega_est);
-            double tmp_3 =
-                (1. - cos(omega) - sin(omega) * tan(omega_est * 0.5));
-
-            G1.resize(1, G01.cols());
-
-            for (gpr::Index_t j = 0; j < G1.cols(); ++j) {
-                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * image1.G(0, j) +
-                           tmp_3 * G01(0, j);
-            }
-        } else {
-            G1.resize(0, 0);
-        }
+        return RotationStepResult::Updated;
     }
 }
 
@@ -410,7 +406,12 @@ void Dimer::calculatePotential(const uint8_t potential,
         case POTENTIAL_GP:
             gpr::assertMsg(gpr_model != nullptr,
                            "Error! NULL pointer is passed!");
-            gpr_model->calculatePotential(image1);
+            // Dispatched predict: the inner calculatePotential returns the
+            // standardized residual E~ = (E - y_mean_)/y_scale_; only the
+            // dispatched wrapper restores physical units and the prior
+            // mean. The dimer's energies meet raw oracle energies in the
+            // saddle certificates, so they must be physical.
+            gpr_model->calculatePotentialDispatched(image1);
             break;
 
         // This case is used in unit tests
@@ -452,11 +453,9 @@ void Dimer::calculatePotential(const uint8_t potential,
     }
 }
 
-void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
-                                             const Eigen::VectorXd& r,
-                                             const gpr::Coord& F_rot,
-                                             [[maybe_unused]] const gpr::Coord& G01,
-                                             gpr::Coord& F_rot_oriented)
+void Dimer::calculateOrientedRotationalForce(
+    const gpr::Coord& orient, const Eigen::VectorXd& r, const gpr::Coord& F_rot,
+    [[maybe_unused]] const gpr::Coord& G01, gpr::Coord& F_rot_oriented)
 {
     Eigen::VectorXd orient_rot(r.rows());
     double tmp = 0.;

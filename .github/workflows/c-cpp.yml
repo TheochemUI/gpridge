@@ -62,9 +62,6 @@ jobs:
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
-      - name: Install coverage tools
-        run: pip install gcovr
-
       - name: Configure with coverage
         run: |
           meson setup covdir -Dwith_tests=True \
@@ -79,8 +76,20 @@ jobs:
 
       - name: Generate coverage report
         run: |
-          ninja -C covdir coverage-xml
-          ninja -C covdir coverage-text
+          mkdir -p covdir/meson-logs
+          gcovr --root . \
+                --object-directory covdir \
+                --filter gpr/ \
+                --filter backend/ \
+                --filter managers/ \
+                --filter main.cpp \
+                --filter main_neb.cpp \
+                --txt covdir/meson-logs/coverage.txt \
+                --xml-pretty \
+                --xml covdir/meson-logs/coverage.xml \
+                --print-summary \
+                --fail-under-line 66.5 \
+                covdir
 
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref_name == 'main'
@@ -107,4 +116,4 @@ jobs:
       - name: Build and test Python bindings
         run: |
           pixi run -e python build
-          pixi run -e python test
+          pixi run -e python test-coverage

@@ -3,7 +3,7 @@
 
   The joint [E; G] GP uses a block kernel matrix that includes
   derivative covariance entries. This gives STRICTLY more information
-  than energy-only observations at the same points.
+  than value-channel observations at the same points.
 
   Key result: the posterior variance (power function squared) with
   derivative observations is STRICTLY LESS than without:
@@ -29,7 +29,7 @@ noncomputable section
 
 /-! ## Power Function with and without Derivatives
 
-  Energy-only GP at one training point x1:
+  Value-channel marginal of the joint GP at one training point x1:
     P_E^2(x) = k(x,x) - k(x,x1)^2 / k(x1,x1)
 
   Joint [E; G] GP at one training point x1 (1D):
@@ -43,7 +43,7 @@ noncomputable section
   Schur complement of the energy block.
 -/
 
--- Energy-only power function squared (1 training point)
+-- Value-channel power function squared (1 training point)
 def power_energy_sq (kxx kx1 k11 : ℝ) : ℝ :=
   kxx - kx1 ^ 2 / k11
 
@@ -62,7 +62,7 @@ def derivative_variance_reduction (kx1_deriv : ℝ) (schur : ℝ) : ℝ :=
 theorem joint_power_decomposition (kxx kx1 k11 kx1_deriv k11_deriv k11_cross : ℝ)
     (hk11 : k11 > 0)
     (hschur : schur_complement k11 k11_cross k11_deriv > 0) :
-    -- The joint variance is LESS than the energy-only variance
+    -- The joint variance is LESS than the value-channel variance
     -- by exactly the derivative contribution.
     -- P_joint^2 = P_energy^2 - kx1_deriv^2 / schur
     -- (This is the block matrix inversion formula.)
@@ -76,7 +76,7 @@ theorem derivative_reduces_variance (kx1_deriv schur : ℝ) (hs : 0 < schur) :
 
 -- Therefore P_joint^2 <= P_energy^2
 -- (The joint posterior variance is ALWAYS less than or equal to
---  the energy-only posterior variance.)
+--  the value-channel posterior variance.)
 theorem joint_variance_le_energy_variance
     (P_E_sq P_J_sq deriv_reduction : ℝ)
     (h_decomp : P_J_sq = P_E_sq - deriv_reduction)
@@ -95,9 +95,9 @@ theorem joint_variance_strict_lt
 
 /-! ## Information Content of Derivative Observations
 
-  Each energy observation gives 1 constraint on the GP.
-  Each d-dimensional gradient observation gives d constraints.
-  So one joint (E, G) observation at a point gives (1 + d) constraints.
+  The energy channel contributes 1 constraint to each observation.
+  The d-dimensional gradient channel contributes d constraints.
+  Every observation is joint (E, G), giving (1 + d) constraints.
 
   For a quadratic function in d dimensions (d*(d+1)/2 + d + 1 parameters),
   the minimum number of joint observations needed to determine it exactly:
@@ -106,7 +106,7 @@ theorem joint_variance_strict_lt
 
   For d = 3 (molecular 3D):
     parameters = 10, constraints per obs = 4, so n_joint = 3.
-  With energy only: n_energy = 10.
+  With the energy channel alone: n_energy = 10.
 
   This 3.3x reduction is why derivative observations are essential
   for efficient saddle point searches.
@@ -125,14 +125,14 @@ def quadratic_params (d : ℕ) : ℕ := (d + 1) * (d + 2) / 2
 -- 3D quadratic: 10 parameters
 example : quadratic_params 3 = 10 := by unfold quadratic_params; rfl
 
--- Energy-only needs >= 10 observations for 3D quadratic
+-- Value-channel needs >= 10 observations for 3D quadratic
 -- Joint needs >= 3 observations (3 * 4 = 12 >= 10)
 example : 10 ≤ 3 * constraints_joint 3 := by unfold constraints_joint; norm_num
 -- But 2 joint observations aren't enough (2 * 4 = 8 < 10)
 example : ¬(10 ≤ 2 * constraints_joint 3) := by unfold constraints_joint; omega
 
 -- The reduction factor: joint needs ~d+1 fewer observations
--- than energy-only for a d-dimensional quadratic.
+-- than value-channel for a d-dimensional quadratic.
 -- For d=3: 10/4 ~ 2.5, so ~3x fewer observations.
 
 end

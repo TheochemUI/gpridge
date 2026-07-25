@@ -28,6 +28,30 @@ TEST(LBFGSTest, EmptyHistory)
     EXPECT_NEAR(z(2), -0.03, 1e-15);
 }
 
+TEST(LBFGSTest, DegenerateHistoryFallsBackToDefaultScale)
+{
+    gpr::optim::LBFGS lbfgs;
+
+    gpr::FieldMatrixd F(1, 3);
+    F(0, 0) = 1.0;
+    F(0, 1) = -2.0;
+    F(0, 2) = 3.0;
+
+    gpr::LBFGSInfo info;
+    info.deltaOrient.resize(1, 3);
+    info.deltaF.resize(1, 3);
+    info.deltaOrient << 1.0, 0.0, 0.0;
+    info.deltaF.setZero();
+
+    Eigen::VectorXd z;
+    lbfgs.execute(F, info, z);
+
+    ASSERT_EQ(z.size(), 3);
+    EXPECT_NEAR(z(0), -0.01, 1e-15);
+    EXPECT_NEAR(z(1), 0.02, 1e-15);
+    EXPECT_NEAR(z(2), -0.03, 1e-15);
+}
+
 TEST(LBFGSTest, DescentDirection)
 {
     gpr::optim::LBFGS lbfgs;

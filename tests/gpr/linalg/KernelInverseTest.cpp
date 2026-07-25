@@ -22,13 +22,17 @@
 #include <random>
 #include <stdexcept>
 
+#include "../../../gpr/linalg/CusolverInverse.h"
 #include "../../../gpr/linalg/DenseLLTInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <vector>
 
 #include "../../../gpr/linalg/Backend.h"
+#include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
-#include "../../../gpr/linalg/ScalapackState.h"
+#ifdef GPR_LINALG_SLATE
+#include "../../../gpr/linalg/SlateKernels.h"
+#endif
 #endif
 
 namespace {
@@ -83,12 +87,12 @@ constexpr double kRelTol = 1e-10;
 
 // Tile-aligned fixture for the np=4 ScalapackPDPotrfInverse path.
 //
-// The default ScalapackState::block_size_ is 64 (see ScalapackState::initialize
-// fall-through when neither GPR_SCALAPACK_BLOCK_SIZE is set nor the caller
-// passes a non-zero override). At np=4 the ScalapackState::recommended_nprow
-// rule (block_size > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS
-// grid. block-cyclic divisibility on a 2x2 grid with mb=64 wants
-// N % (block_size * sqrt(nprocs)) == 0, so 64 * 2 = 128 must divide N.
+// The default DistributedState::block_size_ is 64 (see
+// DistributedState::initialize fall-through when the caller does not configure
+// an override. At np=4 the DistributedState::recommended_nprow rule (block_size
+// > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS grid. block-cyclic
+// divisibility on a 2x2 grid with mb=64 wants N % (block_size * sqrt(nprocs))
+// == 0, so 64 * 2 = 128 must divide N.
 //
 // Picking N = 256 satisfies 256 % 128 == 0 and gives every rank a 128x128
 // local slab spanning 2 tiles per dim per rank. This is genuine non-trivial
@@ -181,6 +185,96 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
                  std::logic_error);
 }
 
+// CusolverInverse routes K^{-1} through the compile-time linalg backend
+// free functions (Backend.h). Under the default Eigen backend (this test
+// binary) it runs on the CPU and must match the Eigen LLT reference on the
+// shared PSD fixture; under -Dlinalg_backend=cusolver the same operator
+// runs the factor+solves on the GPU. The two-step trsm route differs from
+// a direct LLT solve only at round-off, so 1e-9 rel tol.
+namespace {
+constexpr double kCusolverRelTol = 1e-9;
+}
+
+TEST(CusolverInverseTest, FactoriseSucceedsOnPSD)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::RankLocal);
+}
+
+TEST(CusolverInverseTest, SolveMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const Eigen::VectorXd x = op.solve(b);
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kCusolverRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(CusolverInverseTest, SolveMatMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, 5, 11);
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const gpr::EigenMatrix X = op.solve_mat(B);
+    const gpr::EigenMatrix X_ref = ref.solve(B);
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kCusolverRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(CusolverInverseTest, LogDetMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double ref_logdet =
+        2.0 * ref.matrixL().toDenseMatrix().diagonal().array().log().sum();
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.log_det(), ref_logdet,
+                kCusolverRelTol * std::fabs(ref_logdet));
+}
+
+TEST(CusolverInverseTest, TraceInvTimesMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());
+
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double t_ref = ref.solve(A).trace();
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.trace_inv_times(A), t_ref,
+                kCusolverRelTol * std::fabs(t_ref));
+}
+
+TEST(CusolverInverseTest, ThrowsBeforeFactorise)
+{
+    gpr::linalg::CusolverInverse op;
+    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
+    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 
 namespace {
@@ -203,13 +297,12 @@ namespace {
 constexpr double kScalapackRelTol = 1e-10;
 
 // Assemble the tile-distributed K buffer from a dense fixture by routing
-// through ScalapackState::scatter. At np=1 this is a memcpy under a 1x1
-// BLACS grid; at np>1 it would use Cpdgemr2d / Bcast as wired in
-// ScalapackState. The descriptor is filled in-place by scatter().
-std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
-                                     int* desc_out)
+// through DistributedState::scatter. At np=1 this is a memcpy under a 1x1
+// BLACS grid; at np>1 Cpdgemr2d redistributes root-owned dense input into the
+// block-cyclic layout. The descriptor is filled in-place by scatter().
+std::vector<double> makeDistributedK(const gpr::EigenMatrix& K, int* desc_out)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     const int n = static_cast<int>(K.rows());
     return st.scatter(K, n, n, desc_out);
@@ -217,7 +310,7 @@ std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
 
 std::vector<double> copyScalapackLCache(int n)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     const int lr = st.local_rows(n);
     const int lc = st.local_cols(n);
     return std::vector<double>(
@@ -225,13 +318,21 @@ std::vector<double> copyScalapackLCache(int n)
         st.cached_L() + static_cast<size_t>(lr) * static_cast<size_t>(lc));
 }
 
-void expectScalapackLCacheUnchanged(const std::vector<double>& expected,
-                                    int n)
+void expectScalapackLCacheUnchanged(const std::vector<double>& expected, int n)
 {
     const std::vector<double> actual = copyScalapackLCache(n);
     ASSERT_EQ(actual.size(), expected.size());
     EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expected.begin()));
 }
+
+struct ResetScalapackConfig {
+    ~ResetScalapackConfig()
+    {
+        auto& st = gpr::linalg::DistributedState::instance();
+        st.configure(0, 0);
+        st.initialize();
+    }
+};
 
 }  // namespace
 
@@ -439,10 +540,17 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
     auto K_dist = makeDistributedK(K, desc);
     gpr::linalg::ScalapackPDPotrfInverse op;
     ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureNp4));
+#ifdef GPR_LINALG_SLATE
+    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+#endif
     const Eigen::VectorXd x = op.solve(b);
 
     const double rel = (x - x_ref).norm() / x_ref.norm();
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+#ifdef GPR_LINALG_SLATE
+    EXPECT_EQ(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
+              std::size_t{2});
+#endif
 }
 
 TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
@@ -466,6 +574,47 @@ TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
 
     EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref))
         << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(ScalapackPDPotrfInverseTest, ConfiguredTallGridMatchesDenseLLT)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+    st.initialize();
+    if (st.nprocs() < 2) {
+        GTEST_SKIP() << "configured tall-grid path requires multiple ranks";
+    }
+    ResetScalapackConfig reset_config;
+    st.configure(/*block_size=*/4, /*nprow=*/st.nprocs());
+    st.initialize();
+    ASSERT_EQ(st.block_size(), 4);
+    ASSERT_EQ(st.nprow(), st.nprocs());
+    ASSERT_EQ(st.npcol(), 1);
+
+    constexpr int n = 64;
+    const auto K = makeFixture(n);
+    const Eigen::VectorXd b = makeRhsVector(n, 103);
+    const gpr::EigenMatrix B = makeRhsMatrix(n, /*k=*/7, /*seed=*/107);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, n));
+
+    const Eigen::VectorXd x = op.solve(b);
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    EXPECT_LT((x - x_ref).norm() / x_ref.norm(), kScalapackRelTol);
+
+    const gpr::EigenMatrix X = op.solve_mat(B);
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+    EXPECT_LT((X - X_ref).norm() / X_ref.norm(), kScalapackRelTol);
+
+    const double ld = op.log_det();
+    const double ld_ref = ref.log_det();
+    EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref));
 }
 
 TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleavedNp4)

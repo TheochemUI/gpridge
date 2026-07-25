@@ -8,6 +8,15 @@
 
 #include "AtomicDimerTest.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
@@ -21,12 +30,14 @@ namespace {
 void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
                                      const int num_bigiter_initloc,
                                      const gpr::Observation& middle_point_init,
-                                     const gpr::Coord& orient_init)
+                                     const gpr::Coord& orient_init,
+                                     const bool assume_many_iterations = false)
 {
     gpr::InputParameters params;
     params.num_bigiter_initloc.value = num_bigiter_initloc;
     params.num_iter.value = 5;
     params.num_bigiter.value = 5;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
 
     gpr::Observation init_obs;
     gpr::AtomsConfiguration config;
@@ -53,10 +64,241 @@ void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
     dimer.initialize(params, init_obs, middle_point_init, orient_init, config);
 }
 
+void appendHarmonicBondObservation(gpr::Observation& observed_data,
+                                   const double z)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, 6);
+    obs.R.setZero();
+    obs.R(0, 5) = z;
+
+    obs.E.resize(1, 1);
+    obs.G.resize(1, 6);
+    const double k = 1.0;
+    const double r0 = 2.9;
+    const double dr = z - r0;
+    obs.E(0, 0) = 0.5 * k * dr * dr;
+    obs.G.setZero();
+    obs.G(0, 2) = k * dr;
+    obs.G(0, 5) = -k * dr;
+
+    observed_data.append(obs);
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart>
+makeHarmonicBondChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    Eigen::VectorXd anchor(6);
+    anchor << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
+}
+
+double forceToleranceAboveVarianceTrace(const double force_variance_trace)
+{
+    double tolerance = std::sqrt(std::max(force_variance_trace, 0.0));
+    if (!(tolerance > 0.0))
+        tolerance = std::sqrt(std::numeric_limits<double>::min());
+    while (!(force_variance_trace < tolerance * tolerance))
+        tolerance =
+            std::nextafter(tolerance, std::numeric_limits<double>::infinity());
+    return tolerance;
+}
+
+double varianceThresholdAbove(const double variance)
+{
+    double threshold = std::max(std::abs(variance), 0.0);
+    if (!(threshold > 0.0)) threshold = std::numeric_limits<double>::min();
+    while (!(variance < threshold))
+        threshold =
+            std::nextafter(threshold, std::numeric_limits<double>::infinity());
+    return threshold;
+}
+
+void initializeDimerForFirstStepTrustTest(
+    atmd::AtomicDimer& dimer, const double force_tolerance = 0.05,
+    const bool assume_many_iterations = false,
+    const double es_threshold = 1e-14,
+    const gpr::Index_t inner_iteration_limit = 2)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = force_tolerance;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.num_iter_rot_gp.value = 0;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.5;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = inner_iteration_limit;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 10;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = es_threshold;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+}
+
+gpr::AtomsConfiguration makeTriatomicConfig(const gpr::Coord& positions)
+{
+    gpr::AtomsConfiguration config;
+    config.positions = positions;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 3);
+    config.id << 0, 1, 2;
+    config.type.resize(1, 3);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 3);
+    config.pairtype.setZero();
+    config.n_pt = 1;
+    config.atoms_mov.resize(3);
+    config.atoms_mov.type.resize(1, 3);
+    config.atoms_mov.type.setZero();
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        gpr::coord::set(config.atoms_mov.positions, 0, atom,
+                        {positions(0, 3 * atom + 0), positions(0, 3 * atom + 1),
+                         positions(0, 3 * atom + 2)});
+    }
+    return config;
+}
+
+void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
+                                         const gpr::Coord& reference,
+                                         const Eigen::VectorXd& displacement)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, reference.cols());
+    obs.R.row(0) = reference.row(0) + displacement.transpose();
+
+    Eigen::VectorXd curvature(reference.cols());
+    curvature << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7, 0.5, 1.4, -0.9;
+    const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = 0.5 * displacement.dot(gradient);
+    obs.G.resize(1, reference.cols());
+    obs.G.row(0) = gradient.transpose();
+    observed_data.append(obs);
+}
+
+void initializeTriatomicDimerForHssvdTest(
+    atmd::AtomicDimer& dimer, const gpr::Coord& positions,
+    gpr::GaussianProcessRegression* external_gp = nullptr)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.num_iter.value = 2;
+    params.num_bigiter.value = 1;
+    params.num_iter_rot_gp.value = 0;
+    params.T_anglerot_gp.value = 0.01;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-8;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1e-14;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.use_prune.value = false;
+
+    gpr::Coord orient(1, positions.cols());
+    orient.setZero();
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient /= orient.norm();
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = positions;
+    gpr::AtomsConfiguration config = makeTriatomicConfig(positions);
+    if (external_gp != nullptr) {
+        external_gp->initialize(params, config);
+        dimer.attachExternalGP(external_gp);
+    }
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+}
+
 }  // namespace
 
 AtomicDimerTest::AtomicDimerTest()
 {
+    dimer.setHdf5TracePath("gpr_optim_atomic_dimer_test_out.h5");
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
                                     // Due to difference in the precision
@@ -66,18 +308,397 @@ AtomicDimerTest::AtomicDimerTest()
 
 AtomicDimerTest::~AtomicDimerTest() { }
 
-void AtomicDimerTest::defineStartPath(const gpr::Coord& R_latest_conv,
-                                      const gpr::Coord& orient_latest_conv,
-                                      const gpr::Coord& orient_init_gpr,
-                                      const gpr::Index_t outer_iter_idx,
-                                      gpr::Coord& R_previous,
-                                      gpr::Coord& orient_previous,
-                                      gpr::Observation& middle_point,
-                                      gpr::Coord& orient)
+void AtomicDimerTest::defineStartPath(
+    const gpr::Coord& R_latest_conv, const gpr::Coord& orient_latest_conv,
+    const gpr::Coord& orient_init_gpr, const gpr::Index_t outer_iter_idx,
+    gpr::Coord& R_previous, gpr::Coord& orient_previous,
+    gpr::Observation& middle_point, gpr::Coord& orient)
 {
     dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
                           outer_iter_idx, R_previous, orient_previous,
                           middle_point, orient);
+}
+
+bool AtomicDimerTest::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                                  const gpr::Coord& R_all,
+                                                  gpr::Index_t& num_es1)
+{
+    return dimer.isInterAtomicDistanceTooBig(R_new, R_all, num_es1);
+}
+
+bool AtomicDimerTest::projectInterAtomicTrustBoundaryForTest(
+    const gpr::Coord& R_current, const gpr::Coord& R_trial,
+    const gpr::Coord& R_all, gpr::Coord& R_projected)
+{
+    return dimer.projectInterAtomicTrustBoundary(R_current, R_trial, R_all,
+                                                 R_projected);
+}
+
+void AtomicDimerTest::setObservedDataAndFitGPR(
+    const gpr::Observation& observed_data)
+{
+    dimer.all_obs = observed_data;
+    dimer.markObservedDataChanged();
+    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
+                                        true, true);
+    dimer.gpr_model->updateModelWithFullData(dimer.all_obs);
+}
+
+bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
+{
+    return dimer.maybeSkipAccurateViaVariance(obs);
+}
+
+gpr::Coord AtomicDimerTest::lowestModeFromGradientJacobian(
+    const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
+{
+    return dimer.lowestModeFromGradientJacobian(gradient_jacobian, R);
+}
+
+gpr::Coord AtomicDimerTest::estimateLowestModeFromGP(const gpr::Coord& R)
+{
+    return dimer.estimateLowestModeFromGP(R);
+}
+
+gpr::Coord AtomicDimerTest::estimateLowestModeFromGP(
+    const gpr::Coord& R, const gpr::Coord& seed_orient)
+{
+    return dimer.estimateLowestModeFromGP(R, &seed_orient);
+}
+
+std::pair<gpr::Coord, double>
+AtomicDimerTest::estimateLowestModeAndCurvatureFromGP(
+    const gpr::Coord& R, const gpr::Coord& seed_orient)
+{
+    return dimer.estimateLowestModeAndCurvatureFromGP(R, &seed_orient);
+}
+
+double AtomicDimerTest::calculateCurvatureForTest(
+    const gpr::Coord& orient, const gpr::Observation& approx_obs)
+{
+    return dimer.calculateCurvature(orient, approx_obs, true);
+}
+
+double AtomicDimerTest::performRotationAndTranslationWithGPR(
+    const double stop_dimer_gp, gpr::Observation& middle_point,
+    gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+    gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+    gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+    const size_t& outer_iter_idx)
+{
+    bool require_midpoint_oracle = false;
+    return dimer.performRotationAndTranslationWithGPR(
+        stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+        outer_iter_idx, require_midpoint_oracle);
+}
+
+void AtomicDimerTest::expectFirstSurrogateActionPreviewMatchesExecutedStep(
+    bool use_hssvd)
+{
+    initializeDimerForFirstStepTrustTest(
+        dimer, 0.05, false, 1e-14,
+        /*inner_iteration_limit=*/0);
+    dimer.setUseHssvdAnalyticCurvature(use_hssvd);
+    if (use_hssvd) {
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+        dimer.setPreserveInitialAlignmentReference(true);
+    }
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+
+    const atmd::DimerSurrogateActionCertificate preview =
+        dimer.previewFirstSurrogateAction(middle_point, orient);
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+    const atmd::DimerSurrogateActionCertificate& executed =
+        dimer.getFirstSurrogateActionCertificate();
+
+    ASSERT_TRUE(preview.valid);
+    ASSERT_TRUE(executed.valid);
+    EXPECT_EQ(preview.termination, executed.termination);
+    EXPECT_EQ(preview.proposal_action, executed.proposal_action);
+    EXPECT_EQ(preview.residual_action, executed.residual_action);
+    EXPECT_EQ(std::signbit(preview.curvature),
+              std::signbit(executed.curvature));
+    ASSERT_EQ(preview.mode.size(), executed.mode.size());
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(preview.mode, executed.mode)), 1.0,
+                1e-12);
+}
+
+std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    return performPureWithApproxOrientCallDeltasForTest(R, orient, orient)
+        .first;
+}
+
+std::size_t AtomicDimerTest::performPureWithApproxOrientPredictDeltaForTest(
+    const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
+{
+    return performPureWithApproxOrientCallDeltasForTest(R, approx_orient,
+                                                        orient)
+        .first;
+}
+
+std::size_t AtomicDimerTest::performPureWithInitialApproxHssvdHvpDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    return performPureWithApproxOrientCallDeltasForTest(R, orient, orient)
+        .second;
+}
+
+std::size_t AtomicDimerTest::performPureWithCertifiedApproxHssvdHvpDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    approx_obs.G.resize(2, R.cols());
+    approx_obs.G.row(0).setZero();
+    approx_obs.G.row(1) = orient.row(0);
+    approx_obs.E.resize(1, 2);
+    approx_obs.E.setZero();
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    const auto hvp_before =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto hvp_after =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    return hvp_after - hvp_before;
+}
+
+std::pair<std::size_t, std::size_t>
+AtomicDimerTest::performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    dimer.calculateApproximatePotential(approx_obs);
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    auto* gp = dimer.getGPRModel();
+    const auto potential_before =
+        static_cast<std::size_t>(gp->getNumberOfPotentialCalls());
+    const auto hvp_before = gp->getHssvdHessianVectorCallsForTesting();
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto potential_after =
+        static_cast<std::size_t>(gp->getNumberOfPotentialCalls());
+    const auto hvp_after = gp->getHssvdHessianVectorCallsForTesting();
+    return {potential_after - potential_before, hvp_after - hvp_before};
+}
+
+std::pair<std::size_t, std::size_t>
+AtomicDimerTest::performPureWithApproxOrientCallDeltasForTest(
+    const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(approx_orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    dimer.calculateApproximatePotential(approx_obs);
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    const auto calls_before =
+        static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
+    const auto hvp_before =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto calls_after =
+        static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
+    const auto hvp_after =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    return {calls_after - calls_before, hvp_after - hvp_before};
+}
+
+void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
+{
+    dimer.stop_citeria_gpr.angle_rotation = angle;
+}
+
+void AtomicDimerTest::setGPRRotationIterationsForTest(gpr::Index_t iterations)
+{
+    dimer.max_iter_relax_rot.inner = iterations;
+}
+
+void AtomicDimerTest::setDimerForceToleranceForTest(double force)
+{
+    dimer.stop_citeria_dimer.force = force;
+}
+
+double AtomicDimerTest::initialRotationStopCriterionForTest() const
+{
+    return dimer.initialRotationStopCriterion();
+}
+
+bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
+    gpr::Index_t consecutive_probes, double alignment_abort_tol)
+{
+    dimer.consecutive_degenerate_probes_ = consecutive_probes;
+    dimer.alignment_abort_tol_ = alignment_abort_tol;
+    return dimer.shouldAbortDegenerateProbeBurst();
+}
+
+bool AtomicDimerTest::appendObservationIfInformativeForTest(
+    const gpr::Observation& observed_data)
+{
+    return dimer.appendObservationIfInformative(observed_data);
+}
+
+void AtomicDimerTest::appendConvergenceCertificateObservationForTest(
+    const gpr::Observation& observed_data)
+{
+    dimer.appendConvergenceCertificateObservation(observed_data);
+}
+
+double AtomicDimerTest::effectiveEmdDedupThresholdForTest() const
+{
+    return dimer.effectiveEmdDedupThreshold();
+}
+
+void AtomicDimerTest::setLatestModeCurvatureFromDimerScaleForTest()
+{
+    dimer.latest_mode_curvature_ =
+        dimer.stop_citeria_dimer.force / dimer.emd_dedup_threshold_;
+}
+
+gpr::Index_t AtomicDimerTest::consecutiveDegenerateProbesForTest() const
+{
+    return dimer.consecutive_degenerate_probes_;
+}
+
+void AtomicDimerTest::setObservedDataForOptimizationTest(
+    const gpr::Observation& observed_data)
+{
+    dimer.all_obs = observed_data;
+    dimer.markObservedDataChanged();
+    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
+                                        true, true);
+    dimer.setProfilePhaseTiming(true);
+}
+
+bool AtomicDimerTest::hasOptimizedCurrentObservedDataForTest() const
+{
+    return dimer.hasOptimizedCurrentObservedData();
+}
+
+void AtomicDimerTest::optimizeGPRModelForTest()
+{
+    dimer.optimizeGPRModel();
+}
+
+gpr::Index_t AtomicDimerTest::gpOptimizeCallsForTest() const
+{
+    return dimer.gp_optimize_calls_;
+}
+
+void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
+{
+    atmd::AtomicDimer::DimerPhaseRecord record;
+    record.curvature = curvature;
+    dimer.phase_history_.push_back(record);
+}
+
+void AtomicDimerTest::assignFinalResultsForTest(
+    const gpr::Observation& middle_point)
+{
+    dimer.assignFinalResults(middle_point, {0.0, gpr::Coord{}});
+}
+
+void AtomicDimerTest::clearDimerForTest()
+{
+    dimer.clear();
+}
+
+TEST(DimerPhaseBudgetTest, NonpositiveLimitIsConditionDriven)
+{
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/0, /*limit=*/0));
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/1000, /*limit=*/0));
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/1000, /*limit=*/-1));
+}
+
+TEST(DimerPhaseBudgetTest, PositiveLimitStopsAtRequestedPhase)
+{
+    EXPECT_TRUE(atmd::dimerPhaseBudgetAllows(/*phase=*/18, /*limit=*/19));
+    EXPECT_FALSE(atmd::dimerPhaseBudgetAllows(/*phase=*/19, /*limit=*/19));
+}
+
+TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
+{
+    EXPECT_FALSE(atmd::shouldLogDimerFinalState(DEBUG_L0));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L1));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L2));
+    EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L3));
 }
 
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
@@ -141,6 +762,313 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
         EXPECT_LE(fabs(*(middle_point.G.data() + n) - *(G_ref.data() + n)),
                   threshold)
             << "A component of the gradient is not equal to the expected one.";
+}
+
+TEST_F(AtomicDimerTest, ClearDropsPhaseHistory)
+{
+    appendPhaseRecordForTest(-2.0);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
+
+    clearDimerForTest();
+
+    EXPECT_TRUE(dimer.getPhaseHistory().empty());
+}
+
+TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
+{
+    appendPhaseRecordForTest(-2.0);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
+
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.R(0, 5) = 3.0;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    initializeDimerForStartPathTest(dimer, 0, middle_point, orient);
+
+    EXPECT_TRUE(dimer.getPhaseHistory().empty());
+}
+
+TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
+{
+    gpr::InputParameters params;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.0});
+    const double configured_initial_rotation =
+        std::acos(-1.0) / static_cast<double>(config.positions.cols());
+    params.T_anglerot_init.value = configured_initial_rotation;
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    EXPECT_DOUBLE_EQ(initialRotationStopCriterionForTest(),
+                     configured_initial_rotation);
+}
+
+TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
+{
+    EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
+    EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
+    EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
+}
+
+TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
+{
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.E.resize(1, 1);
+    middle_point.E.setZero();
+    middle_point.G.resize(1, 6);
+    middle_point.G << 3.0, 4.0, 0.0, 0.0, 0.0, 12.0;
+    assignFinalResultsForTest(middle_point);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::L2_NORM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 13.0);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::LINF_NORM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
+}
+
+TEST_F(AtomicDimerTest, MolecularConvergenceIgnoresRigidGaugeForces)
+{
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    middle_point.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle_point.G.resize(1, 6);
+    // Internal bond stretch plus a uniform translation and rotation about z.
+    middle_point.G << -1.0, -1.0, 0.0, 1.0, 5.0, 0.0;
+    assignFinalResultsForTest(middle_point);
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::L2_NORM));
+    dimer.setProjectRigidModesForConvergence(true);
+
+    EXPECT_NEAR(dimer.getFinalForceNormForConvergence(), std::sqrt(2.0),
+                1e-12);
+}
+
+TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    ASSERT_FALSE(hasOptimizedCurrentObservedDataForTest());
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    ASSERT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1));
+
+    if (!hasOptimizedCurrentObservedDataForTest()) optimizeGPRModelForTest();
+
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1))
+        << "Unchanged all_obs must not pay a second GP optimization.";
+}
+
+TEST_F(AtomicDimerTest, FixedChartRefitConditionsCompleteGeometryRows)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::GaussianProcessRegression* model = dimer.getGPRModel();
+    ASSERT_NE(model, nullptr);
+    model->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model->setInternalCoordinateChart(makeHarmonicBondChart(), 0.35);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    ASSERT_EQ(observed_data.R.rows(), observed_data.E.rows());
+    ASSERT_EQ(observed_data.R.rows(), observed_data.G.rows());
+    ASSERT_EQ(observed_data.R.cols(), observed_data.G.cols());
+    ASSERT_TRUE(model->getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_EQ(model->getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+              1);
+    EXPECT_DOUBLE_EQ(
+        model->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0), 0.35);
+
+    EXPECT_NO_THROW(optimizeGPRModelForTest());
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(0));
+    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(),
+              static_cast<gpr::Index_t>(1));
+
+    gpr::Observation prediction;
+    prediction.R = observed_data.R.middleRows(1, 1);
+    model->calculatePotentialDispatched(prediction);
+    ASSERT_EQ(prediction.E.rows(), 1);
+    ASSERT_EQ(prediction.E.cols(), 1);
+    ASSERT_EQ(prediction.G.rows(), 1);
+    ASSERT_EQ(prediction.G.cols(), observed_data.G.cols());
+    EXPECT_TRUE(prediction.E.allFinite());
+    EXPECT_TRUE(prediction.G.allFinite());
+}
+
+TEST_F(AtomicDimerTest, MutableObservationAccessInvalidatesOptimizeGuard)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+
+    dimer.getEnergyForAllObservationPointsRef()(0, 0) += 1.0e-3;
+
+    EXPECT_FALSE(hasOptimizedCurrentObservedDataForTest());
+}
+
+TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.num_iter_rot_gp.value = 0;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.5;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = 1;
+    params.islarge_num_iter.value = 2;
+    params.eval_image1.value = 1;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1.2;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.start_prune_at.value = 10;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    appendHarmonicBondObservation(init_obs, 3.0);
+    appendHarmonicBondObservation(init_obs, 3.2);
+
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord expected_probe =
+        init_mid.R + orient * params.dimer_sep.value;
+
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    pot::PotentialWrapper potential(
+        [](long N, const double* R, const int* /*atomicNrs*/, double* F,
+           double* U, double* /*variance*/, const double* /*box*/) {
+            U[0] = 0.0;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 0.0;
+            F[5] = 1.0 + 0.01 * R[5];
+        });
+    dimer.execute(potential);
+
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    bool found_probe = false;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if ((observed.row(row) - expected_probe.row(0)).norm() < 1e-12) {
+            found_probe = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found_probe);
 }
 
 TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
@@ -209,6 +1137,2044 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     // state (Assuming we add a getter or friend access for testing) For this
     // test, let's assume we added `getAtomsConfig()` to GPR for inspection.
     EXPECT_EQ(gpr->getAtomsConfig().atoms_froz_active.positions.size(), 3);
+}
+
+TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
+{
+    gpr::InputParameters params;
+    params.num_iter.value = 5;
+    params.num_bigiter.value = 5;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 2.0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {1.0, 0.0, 0.0});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    gpr::Coord R_new(1, 6);
+    R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+    gpr::Index_t num_es1 = 0;
+
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions, num_es1));
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, VarianceGateRequiresForceVarianceBelowConvergenceScale)
+{
+    constexpr double force_tolerance = 1e-12;
+    initializeDimerForFirstStepTrustTest(dimer, force_tolerance);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.15;
+
+    gpr::Observation variance_probe = probe;
+    dimer.getGPRModel()->calculateVarianceDispatched(variance_probe);
+    ASSERT_GT(variance_probe.E.size(), 0);
+    ASSERT_GT(variance_probe.G.size(), 0);
+
+    const double energy_var = variance_probe.E.cwiseAbs().maxCoeff();
+    const double force_var_trace = variance_probe.G.cwiseAbs().sum();
+    ASSERT_TRUE(std::isfinite(energy_var));
+    ASSERT_TRUE(std::isfinite(force_var_trace));
+    ASSERT_GT(force_var_trace, force_tolerance * force_tolerance);
+
+    dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
+    EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.15;
+
+    gpr::Observation variance_probe = probe;
+    dimer.getGPRModel()->calculateVarianceDispatched(variance_probe);
+    ASSERT_GT(variance_probe.E.size(), 0);
+    ASSERT_GT(variance_probe.G.size(), 0);
+
+    const double energy_var = variance_probe.E.cwiseAbs().maxCoeff();
+    const double force_var_trace = variance_probe.G.cwiseAbs().sum();
+    ASSERT_TRUE(std::isfinite(energy_var));
+    ASSERT_TRUE(std::isfinite(force_var_trace));
+
+    const double force_tolerance =
+        forceToleranceAboveVarianceTrace(force_var_trace);
+    setDimerForceToleranceForTest(force_tolerance);
+    ASSERT_LT(force_var_trace, force_tolerance * force_tolerance);
+
+    dimer.setVarianceAcceptTau(varianceThresholdAbove(energy_var));
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+    EXPECT_GT(probe.E.size(), 0);
+    EXPECT_GT(probe.G.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsNewBestForceCandidate)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.01;
+    probe.G(0, 5) = -0.01;
+
+    EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
+
+    gpr::Observation stale_probe = probe;
+    stale_probe.G.setZero();
+    stale_probe.G(0, 2) = 1.0;
+    stale_probe.G(0, 5) = -1.0;
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(stale_probe));
+}
+
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 1.0;
+    probe.G(0, 5) = -1.0;
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+    EXPECT_GT(probe.E.size(), 0);
+    EXPECT_GT(probe.G.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleUsesDimerStencilDiameter)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+    setDimerForceToleranceForTest(1e-12);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.53;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 1.0;
+    probe.G(0, 5) = -1.0;
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+}
+
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsConvergenceCandidate)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+    setDimerForceToleranceForTest(1e6);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setConstant(123.0);
+
+    EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation certificate;
+    certificate.R.resize(1, 6);
+    certificate.R.setZero();
+    certificate.R(0, 5) = 3.5001;
+    certificate.E.resize(1, 1);
+    certificate.E.setZero();
+    certificate.G.resize(1, 6);
+    certificate.G.setZero();
+    certificate.G(0, 2) = 0.06;
+    certificate.G(0, 5) = -0.06;
+
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    ASSERT_TRUE(appendObservationIfInformativeForTest(certificate));
+    ASSERT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+
+    appendConvergenceCertificateObservationForTest(certificate);
+
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& gradients =
+        dimer.getGradientForAllObservationPointsRef();
+    bool found_coalesced_row = false;
+    gpr::Index_t coalesced_row = 0;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - certificate.R(0, 5)) < 1e-12) {
+            coalesced_row = row;
+            found_coalesced_row = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found_coalesced_row);
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), certificate.G(0, 2));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), certificate.G(0, 5));
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, SelfOwnedGpTakesStencilLengthscaleFloor)
+{
+    // initializeDimerForFirstStepTrustTest configures dimer_sep = 0.01;
+    // the stencil diameter (2 * dimer_sep) bounds the finest PES
+    // structure the dimer's sampling resolves, so the self-owned GP's
+    // MAP projection must not admit a shorter kernel length scale.
+    initializeDimerForFirstStepTrustTest(dimer);
+    ASSERT_NE(dimer.getGPRModel(), nullptr);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getLengthscaleFloor(), 0.02);
+}
+
+TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    setDimerForceToleranceForTest(0.01);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_DOUBLE_EQ(effectiveEmdDedupThresholdForTest(), 0.02);
+
+    gpr::Coord orient(1, reference.cols());
+    orient.setZero();
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient /= orient.norm();
+
+    gpr::Observation middle_point;
+    middle_point.R = reference;
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    const double curvature = performRotationAndTranslationWithGPR(
+        0.0, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    ASSERT_TRUE(std::isfinite(curvature));
+    ASSERT_GT(std::abs(curvature), 0.0);
+    const double expected = std::min(0.02, 0.01 / std::abs(curvature));
+    ASSERT_LT(expected, 0.02);
+    EXPECT_NEAR(effectiveEmdDedupThresholdForTest(), expected,
+                std::max(1e-12, expected * 1e-12));
+}
+
+TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // A paid oracle row: EMD-near the z=3.5 representative and below the
+    // IMSPE information floor, yet its true gradient contradicts the
+    // harmonic model the GP was fitted on. Dropping it freezes the GP at
+    // exactly the point where it is wrong; the residual must reach the
+    // training set through the nearest representative.
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.31;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.06;
+    probe.G(0, 5) = -0.06;
+
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
+
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& energies =
+        dimer.getEnergyForAllObservationPointsRef();
+    const gpr::FieldMatrixd& gradients =
+        dimer.getGradientForAllObservationPointsRef();
+    bool found_coalesced_row = false;
+    gpr::Index_t coalesced_row = 0;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - probe.R(0, 5)) < 1e-12) {
+            coalesced_row = row;
+            found_coalesced_row = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found_coalesced_row);
+    EXPECT_DOUBLE_EQ(energies(coalesced_row, 0), probe.E(0, 0));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), probe.G(0, 5));
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    dimer.getGPRModel()->setHssvdBackend(true);
+    setObservedDataAndFitGPR(observed_data);
+    setLatestModeCurvatureFromDimerScaleForTest();
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.31;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.06;
+    probe.G(0, 5) = -0.06;
+
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
+    ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
+              rows_before + 1);
+    EXPECT_DOUBLE_EQ(
+        dimer.getGradientForAllObservationPointsRef()(rows_before, 2),
+        probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(
+        dimer.getGradientForAllObservationPointsRef()(rows_before, 5),
+        probe.G(0, 5));
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, ExactDuplicateOracleRowRemainsRejected)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg = dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // An exact re-observation of an existing training location carries
+    // no residual (the oracle is deterministic): it must stay rejected
+    // and advance the degenerate-probe counter.
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.5 * (3.5 - 2.9) * (3.5 - 2.9);
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 3.5 - 2.9;
+    probe.G(0, 5) = -(3.5 - 2.9);
+
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_FALSE(appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(1));
+}
+
+TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
+{
+    gpr::InputParameters params;
+    params.num_iter.value = 5;
+    params.num_bigiter.value = 5;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_use_adaptive_threshold.value = true;
+    params.es_t_min.value = 1.25;
+    params.es_delta_explore.value = 0.0;
+    params.es_half_life.value = 1;
+    params.es_adaptive_A.value = 10.0;
+    params.es_adaptive_floor.value = 0.0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {1.0, 0.0, 0.0});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    gpr::Coord R_new(1, 6);
+    R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+    gpr::Index_t num_es1 = 0;
+
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions, num_es1));
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.1);
+
+    gpr::Coord R_reference(1, 6);
+    R_reference.setZero();
+    R_reference(0, 5) = 3.5;
+
+    gpr::Coord R_current = R_reference;
+    R_current(0, 5) = 3.55;
+
+    gpr::Coord R_trial = R_reference;
+    R_trial(0, 5) = 3.9;
+
+    gpr::Index_t num_es1 = 0;
+    ASSERT_FALSE(isInterAtomicDistanceTooBig(R_current, R_reference, num_es1));
+    ASSERT_TRUE(isInterAtomicDistanceTooBig(R_trial, R_reference, num_es1));
+
+    gpr::Coord R_projected;
+    ASSERT_TRUE(projectInterAtomicTrustBoundaryForTest(
+        R_current, R_trial, R_reference, R_projected));
+
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(
+        isInterAtomicDistanceTooBig(R_projected, R_reference, projected_es1));
+    EXPECT_EQ(projected_es1, static_cast<gpr::Index_t>(0));
+    EXPECT_GT((R_projected - R_current).norm(), 0.0);
+    EXPECT_LT((R_projected - R_trial).norm(), (R_current - R_trial).norm());
+
+    const gpr::Coord step = R_trial - R_current;
+    const gpr::Coord projected_step = R_projected - R_current;
+    const double alpha =
+        projected_step.cwiseProduct(step).sum() / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-12));
+}
+
+TEST_F(AtomicDimerTest, ConditionDrivenFirstGPRStepHonorsEMDTrustThreshold)
+{
+    initializeDimerForFirstStepTrustTest(
+        dimer, 0.05, false, 0.001,
+        /*inner_iteration_limit=*/0);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    ASSERT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    ASSERT_FALSE(middle_point.R.isApprox(initial_R, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(middle_point.R, observed_data.R,
+                                             projected_es1));
+
+    const gpr::Coord step = R_new - initial_R;
+    const gpr::Coord projected_step = middle_point.R - initial_R;
+    const double alpha =
+        projected_step.cwiseProduct(step).sum() / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-10));
+}
+
+TEST_F(AtomicDimerTest, TrustBoundaryStopStoresProjectedResumePoint)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord initial_orient = orient;
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    ASSERT_EQ(R_previous.rows(), initial_R.rows());
+    ASSERT_EQ(R_previous.cols(), initial_R.cols());
+    ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
+    ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
+    EXPECT_FALSE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(R_previous.isApprox(middle_point.R, 1e-12));
+    EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_previous, observed_data.R,
+                                             projected_es1));
+}
+
+TEST_F(AtomicDimerTest, TrustBoundaryStopKeepsProjectedOraclePoint)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord initial_orient = orient;
+
+    gpr::Coord R_latest_conv = initial_R;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv = initial_orient;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    ASSERT_EQ(R_previous.rows(), initial_R.rows());
+    ASSERT_EQ(R_previous.cols(), initial_R.cols());
+    ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
+    ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
+    EXPECT_FALSE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(R_previous.isApprox(middle_point.R, 1e-12));
+    EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_previous, observed_data.R,
+                                             projected_es1));
+}
+
+TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord initial_orient = orient;
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e6, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+    EXPECT_EQ(R_latest_conv.size(), 0);
+    EXPECT_EQ(orient_latest_conv.size(), 0);
+    ASSERT_EQ(R_previous.rows(), initial_R.rows());
+    ASSERT_EQ(R_previous.cols(), initial_R.cols());
+    ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
+    ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
+    EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+}
+
+TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
+{
+    expectFirstSurrogateActionPreviewMatchesExecutedStep(false);
+}
+
+TEST_F(AtomicDimerTest, HssvdFirstSurrogateActionPreviewMatchesExecutedStep)
+{
+    expectFirstSurrogateActionPreviewMatchesExecutedStep(true);
+}
+
+TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
+{
+    gpr::FieldMatrixd gradient_jacobian(3, 3);
+    gradient_jacobian.setZero();
+    gradient_jacobian(0, 0) = -2.0;
+    gradient_jacobian(1, 1) = 1.0;
+    gradient_jacobian(2, 2) = 4.0;
+
+    gpr::Coord mode = lowestModeFromGradientJacobian(gradient_jacobian, {});
+
+    gpr::Coord expected(1, 3);
+    expected << 1.0, 0.0, 0.0;
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), 3);
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
+}
+
+TEST_F(AtomicDimerTest, ReferenceConnectedSelectionTracksNegativePathMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << -8.0, -1.0, 2.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::VectorXd reference(3);
+    reference << 0.01, 0.8, 0.6;
+    reference.normalize();
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::LowestCurvature),
+              0);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              1);
+}
+
+TEST_F(AtomicDimerTest,
+       ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << 0.5, 1.0, 2.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+    Eigen::VectorXd reference(3);
+    reference << 0.0, 1.0, 0.0;
+
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+}
+
+TEST_F(AtomicDimerTest,
+       ReferenceConnectedSelectionDoesNotDriftFromInitialPathMode)
+{
+    Eigen::VectorXd eigenvalues(3);
+    eigenvalues << -4.0, -2.0, 1.0;
+    const Eigen::MatrixXd eigenvectors = Eigen::MatrixXd::Identity(3, 3);
+
+    gpr::Coord initial_path_mode(1, 3);
+    initial_path_mode << 1.0, 0.0, 0.0;
+    gpr::Coord current_mode(1, 3);
+    current_mode << 0.2, 0.98, 0.0;
+    current_mode.normalize();
+
+    const gpr::Coord& reference = atmd::selectHssvdModeReference(
+        initial_path_mode, current_mode,
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative, true);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, reference.transpose(),
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, eigenvectors, current_mode.transpose(),
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              1);
+}
+
+TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
+{
+    gpr::Coord R(1, 6);
+    R << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+
+    Eigen::VectorXd translation_x(6);
+    translation_x << 1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    translation_x.normalize();
+
+    Eigen::VectorXd stretch_z(6);
+    stretch_z << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    stretch_z.normalize();
+
+    gpr::FieldMatrixd gradient_jacobian =
+        -10.0 * (translation_x * translation_x.transpose()) -
+        (stretch_z * stretch_z.transpose());
+
+    gpr::Coord mode = lowestModeFromGradientJacobian(gradient_jacobian, R);
+
+    gpr::Coord expected(1, 6);
+    expected = stretch_z.transpose();
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), 6);
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPUsesHssvdHessianVectorPath)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+
+    const gpr::Coord mode = estimateLowestModeFromGP(reference);
+
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    EXPECT_TRUE(mode.allFinite());
+    EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
+    EXPECT_GT(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 0u);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPReturnsRitzCurvature)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    setGPRRotationToleranceForTest(0.0);
+
+    const auto [mode, ritz_curvature] =
+        estimateLowestModeAndCurvatureFromGP(reference, seed);
+
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    ASSERT_TRUE(mode.allFinite());
+    ASSERT_TRUE(std::isfinite(ritz_curvature));
+
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(
+        gp->calculateMeanHessianVectorHssvd(reference, mode.transpose(), hv));
+    ASSERT_EQ(hv.size(), reference.cols());
+    ASSERT_TRUE(hv.allFinite());
+    const double direct_curvature = mode.row(0).dot(hv.transpose());
+
+    EXPECT_NEAR(ritz_curvature, direct_curvature,
+                std::max(1.0, std::abs(direct_curvature)) * 1.0e-8);
+}
+
+TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    EXPECT_EQ(dimer.getGPRModel()->hssvdDualForceWeightRowsForTesting(),
+              observed_data.R.rows());
+    EXPECT_GT(dimer.getGPRModel()->hssvdDualForceWeightColsForTesting(), 0);
+
+    gpr::Coord direction(1, 9);
+    direction << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    direction.normalize();
+    Eigen::VectorXd hv;
+    EXPECT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), hv));
+    EXPECT_EQ(hv.size(), reference.cols());
+    EXPECT_TRUE(hv.allFinite());
+
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(dimer.getGPRModel()->prepareMeanHessianVectorHssvd(reference,
+                                                                   prepared));
+    Eigen::VectorXd hv_prepared;
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
+        prepared, direction.transpose(), hv_prepared));
+    EXPECT_EQ(hv_prepared.size(), hv.size());
+    EXPECT_NEAR((hv - hv_prepared).norm(), 0.0, 1e-10);
+
+    gpr::Coord direction2(1, 9);
+    direction2 << 0.0, 0.0, 0.0, 0.1, -0.3, 0.2, -0.1, 0.3, -0.2;
+    direction2.normalize();
+    Eigen::VectorXd hv2;
+    Eigen::VectorXd hv2_prepared;
+    EXPECT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, direction2.transpose(), hv2));
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
+        prepared, direction2.transpose(), hv2_prepared));
+    EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
+
+    Eigen::MatrixXd directions(reference.cols(), 2);
+    directions.col(0) = direction.transpose();
+    directions.col(1) = direction2.transpose();
+    Eigen::MatrixXd hessian_block;
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianBlockHssvd(
+        prepared, directions, hessian_block));
+    ASSERT_EQ(hessian_block.rows(), reference.cols());
+    ASSERT_EQ(hessian_block.cols(), directions.cols());
+    EXPECT_NEAR((hessian_block.col(0) - hv_prepared).norm(), 0.0, 1e-10);
+    EXPECT_NEAR((hessian_block.col(1) - hv2_prepared).norm(), 0.0, 1e-10);
+    EXPECT_EQ(
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 1u);
+}
+
+TEST_F(AtomicDimerTest,
+       HssvdDualHessianVectorMatchesPredictedGradientDerivative)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    Eigen::VectorXd direction(reference.cols());
+    direction << 0.0, 0.0, 0.0, -0.5, 0.1, -0.2, 0.5, -0.1, 0.2;
+    direction.normalize();
+
+    Eigen::VectorXd analytic_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction, analytic_hv));
+    ASSERT_TRUE(analytic_hv.allFinite());
+
+    const double step = std::cbrt(std::numeric_limits<double>::epsilon()) *
+                        std::max(1.0, reference.norm());
+    gpr::Observation plus;
+    plus.R = reference + step * direction.transpose();
+    gp->calculatePotentialDispatched(plus);
+    gpr::Observation minus;
+    minus.R = reference - step * direction.transpose();
+    gp->calculatePotentialDispatched(minus);
+    ASSERT_EQ(plus.G.rows(), 1);
+    ASSERT_EQ(minus.G.rows(), 1);
+    const Eigen::VectorXd finite_difference_hv =
+        (plus.G.row(0) - minus.G.row(0)).transpose() / (2.0 * step);
+
+    const double scale =
+        std::max({1.0, analytic_hv.norm(), finite_difference_hv.norm()});
+    EXPECT_LT((analytic_hv - finite_difference_hv).norm() / scale,
+              64.0 * std::cbrt(std::numeric_limits<double>::epsilon()));
+}
+
+TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_TRUE(dimer.getGPRModel()->hasReusableHssvdPosterior());
+
+    gpr::Coord orient(1, 9);
+    orient << 0.0, 0.0, 0.0, -0.45, 0.05, -0.1, 0.45, -0.05, 0.1;
+    orient.normalize();
+
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, orient.transpose(), hv));
+    ASSERT_EQ(hv.size(), reference.cols());
+    ASSERT_TRUE(hv.allFinite());
+    const double analytic_curvature = orient.row(0).dot(hv.transpose());
+
+    constexpr double finite_difference_curvature = 50.0;
+    ASSERT_GT(std::abs(analytic_curvature - finite_difference_curvature), 1.0);
+
+    gpr::Observation approx_obs;
+    constexpr double dimer_sep = 0.01;
+    approx_obs.R.resize(2, reference.cols());
+    approx_obs.R.row(0) = reference.row(0);
+    approx_obs.R.row(1) = reference.row(0) + dimer_sep * orient.row(0);
+    approx_obs.G.resize(2, reference.cols());
+    approx_obs.G.row(0).setZero();
+    approx_obs.G.row(1) =
+        finite_difference_curvature * dimer_sep * orient.row(0);
+    approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
+
+    const double curvature = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_NEAR(curvature, analytic_curvature,
+                std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
+}
+
+TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation variance_probe;
+    variance_probe.R = reference;
+    variance_probe.R(0, 4) += 0.07;
+    variance_probe.R(0, 8) -= 0.05;
+
+    gp->calculateVarianceDispatched(variance_probe);
+
+    ASSERT_EQ(variance_probe.E.rows(), 1);
+    ASSERT_EQ(variance_probe.E.cols(), 1);
+    ASSERT_EQ(variance_probe.G.rows(), 1);
+    ASSERT_EQ(variance_probe.G.cols(), reference.cols());
+    EXPECT_TRUE(variance_probe.E.allFinite());
+    EXPECT_TRUE(variance_probe.G.allFinite());
+    EXPECT_GT(variance_probe.G.cwiseAbs().maxCoeff(), 0.0);
+}
+
+TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord direction(1, 9);
+    direction << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    direction.normalize();
+
+    Eigen::VectorXd full_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), full_hv));
+
+    gp->setHssvdLocalActiveSetSize(static_cast<int>(observed_data.R.rows()));
+    Eigen::VectorXd full_cap_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), full_cap_hv));
+    ASSERT_EQ(full_hv.size(), full_cap_hv.size());
+    EXPECT_NEAR((full_hv - full_cap_hv).norm(), 0.0, 1e-10);
+
+    gp->setHssvdLocalActiveSetSize(4);
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(), 4);
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetObservationCountForTesting(),
+              4 * (reference.cols() + 1));
+    EXPECT_NEAR(gp->hssvdLastLocalActiveSetConditionNumberForTesting(), 1.0,
+                1e-12);
+
+    Eigen::VectorXd local_hv;
+    EXPECT_TRUE(gp->applyMeanHessianVectorHssvd(prepared, direction.transpose(),
+                                                local_hv));
+    EXPECT_EQ(local_hv.size(), reference.cols());
+    EXPECT_TRUE(local_hv.allFinite());
+}
+
+TEST_F(AtomicDimerTest,
+       HssvdLocalActiveSetAcceleratesJointObservationCovariance)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord chain(3, 9);
+    chain.row(0) = reference.row(0);
+    chain.row(1) = observed_data.R.row(2);
+    chain.row(2) = observed_data.R.row(4);
+
+    gpr::EigenMatrix full_cov;
+    gp->setHssvdLocalPosteriorActiveSetSize(0);
+    gp->calculateObservationPosteriorCovariance(chain, full_cov);
+    const Eigen::Index observation_channels =
+        chain.rows() * (chain.cols() + 1);
+    ASSERT_EQ(full_cov.rows(), observation_channels);
+    ASSERT_EQ(full_cov.cols(), observation_channels);
+
+    gpr::EigenMatrix full_cap_cov;
+    gp->setHssvdLocalPosteriorActiveSetSize(
+        static_cast<int>(observed_data.R.rows()));
+    gp->calculateObservationPosteriorCovariance(chain, full_cap_cov);
+    ASSERT_EQ(full_cap_cov.rows(), full_cov.rows());
+    ASSERT_EQ(full_cap_cov.cols(), full_cov.cols());
+    EXPECT_NEAR((full_cap_cov - full_cov).norm(), 0.0, 1e-10);
+
+    gpr::EigenMatrix local_cov;
+    gp->setHssvdLocalActiveSetSize(0);
+    gp->setHssvdLocalPosteriorActiveSetSize(4);
+    gp->calculateObservationPosteriorCovariance(chain, local_cov);
+    ASSERT_EQ(local_cov.rows(), observation_channels);
+    ASSERT_EQ(local_cov.cols(), observation_channels);
+    EXPECT_TRUE(local_cov.allFinite());
+    EXPECT_EQ(gp->hssvdLastLocalPosteriorConfigCountForTesting(), 4);
+    EXPECT_EQ(gp->hssvdLastLocalPosteriorObservationCountForTesting(),
+              4 * (reference.cols() + 1));
+    EXPECT_NEAR(gp->hssvdLastLocalPosteriorConditionNumberForTesting(), 1.0,
+                1e-12);
+    for (Eigen::Index i = 0; i < local_cov.rows(); ++i) {
+        EXPECT_GE(local_cov(i, i), 0.0);
+        for (Eigen::Index j = i + 1; j < local_cov.cols(); ++j)
+            EXPECT_NEAR(local_cov(i, j), local_cov(j, i), 1e-12);
+    }
+
+    gpr::EigenMatrix exact_cov_with_local_cap;
+    gp->calculateObservationPosteriorCovariance(
+        chain, exact_cov_with_local_cap, /*allow_hssvd_local=*/false);
+    ASSERT_EQ(exact_cov_with_local_cap.rows(), full_cov.rows());
+    ASSERT_EQ(exact_cov_with_local_cap.cols(), full_cov.cols());
+    EXPECT_NEAR((exact_cov_with_local_cap - full_cov).norm(), 0.0, 1e-10);
+    EXPECT_EQ(gp->hssvdLastLocalPosteriorConfigCountForTesting(), 0);
+
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(),
+              observed_data.R.rows());
+
+    gp->setHssvdLocalActiveSetSize(4);
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(), 4);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const gpr::Coord mode = estimateLowestModeFromGP(reference, seed);
+
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    EXPECT_TRUE(mode.allFinite());
+    EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
+    EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 3u);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPUsesDimerAngularTolerance)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+
+    setGPRRotationToleranceForTest(0.0);
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const gpr::Coord tight_mode = estimateLowestModeFromGP(reference, seed);
+    const auto tight_calls =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+
+    setGPRRotationToleranceForTest(0.2);
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const gpr::Coord angular_mode = estimateLowestModeFromGP(reference, seed);
+    const auto angular_calls =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+
+    ASSERT_EQ(tight_mode.rows(), 1);
+    ASSERT_EQ(angular_mode.rows(), 1);
+    ASSERT_EQ(angular_mode.cols(), reference.cols());
+    EXPECT_TRUE(angular_mode.allFinite());
+    EXPECT_GE(std::abs(gpr::field::flatDot(tight_mode, angular_mode)),
+              std::cos(0.2));
+    EXPECT_GT(angular_calls, 0u);
+    EXPECT_LT(angular_calls, tight_calls);
+}
+
+TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+
+    const std::size_t extra_predict_calls =
+        performPureWithInitialApproxPredictDeltaForTest(reference, orient);
+
+    EXPECT_EQ(extra_predict_calls, 0u);
+}
+
+TEST_F(AtomicDimerTest, PureStepSkipsHssvdModeWhenFiniteDimerIsAligned)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const std::size_t hvp_calls =
+        performPureWithCertifiedApproxHssvdHvpDeltaForTest(reference, orient);
+
+    EXPECT_EQ(hvp_calls, 0u);
+}
+
+TEST_F(AtomicDimerTest, AnalyticHssvdPureStepUsesModeDespiteAlignedStencil)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    dimer.setUseHssvdAnalyticCurvature(true);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const std::size_t hvp_calls =
+        performPureWithCertifiedApproxHssvdHvpDeltaForTest(reference, orient);
+
+    EXPECT_GT(hvp_calls, 0u);
+}
+
+TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Coord start = reference;
+    start(0, 1) += 0.35;
+    start(0, 4) -= 0.15;
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.num_iter.value = 2;
+    params.num_bigiter.value = 3;
+    params.num_iter_rot_gp.value = 0;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.T_dimer.value = 1.0e-8;
+    params.T_anglerot_gp.value = 0.01;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-8;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1e-14;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.use_prune.value = false;
+
+    gpr::AtomsConfiguration config = makeTriatomicConfig(start);
+    gpr::Observation init_mid;
+    init_mid.R = start;
+
+    gpr::Coord provisional_seed(1, reference.cols());
+    provisional_seed.setZero();
+    provisional_seed(0, 3) = 1.0;
+    provisional_seed(0, 6) = -1.0;
+    provisional_seed /= provisional_seed.norm();
+    dimer.initialize(params, observed_data, init_mid, provisional_seed, config);
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    const gpr::Coord mode = estimateLowestModeFromGP(start);
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    Eigen::VectorXd seed_vec = Eigen::VectorXd::Unit(reference.cols(), 0);
+    const Eigen::VectorXd mode_vec = mode.row(0).transpose();
+    seed_vec -= mode_vec.dot(seed_vec) * mode_vec;
+    if (seed_vec.norm() < 1e-12) {
+        seed_vec = Eigen::VectorXd::Unit(reference.cols(), 1);
+        seed_vec -= mode_vec.dot(seed_vec) * mode_vec;
+    }
+    seed_vec.normalize();
+    gpr::Coord seed(1, reference.cols());
+    seed.row(0) = seed_vec.transpose();
+    ASSERT_LT(std::abs(gpr::field::flatDot(seed, mode)), 0.85);
+
+    dimer.initialize(params, observed_data, init_mid, seed, config);
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setAlignmentAbortTol(0.85);
+
+    const Eigen::VectorXd curvature =
+        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7,
+         0.5, 1.4, -0.9)
+            .finished();
+    pot::PotentialWrapper quadratic([reference, curvature](
+                                        long N, const double* R,
+                                        const int* /*atomicNrs*/, double* F,
+                                        double* U, double* /*variance*/,
+                                        const double* /*box*/) {
+        const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+        const Eigen::VectorXd displacement = x - reference.row(0).transpose();
+        const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+        U[0] = 0.5 * displacement.dot(gradient);
+        for (long i = 0; i < 3 * N; ++i)
+            F[i] = gradient(i);
+    });
+
+    dimer.execute(quadratic);
+
+    EXPECT_GT(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
+
+    atmd::AtomicDimer path_leashed_dimer;
+    path_leashed_dimer.initialize(params, observed_data, init_mid, seed, config);
+    path_leashed_dimer.getGPRModel()->setHssvdBackend(true);
+    path_leashed_dimer.getGPRModel()->setDisableOutputNormalization(true);
+    path_leashed_dimer.setUseHssvdAnalyticCurvature(true);
+    path_leashed_dimer.setAlignmentAbortTol(0.85);
+    path_leashed_dimer.setPreserveInitialAlignmentReference(true);
+    path_leashed_dimer.execute(quadratic);
+
+    EXPECT_EQ(path_leashed_dimer.getPhaseHistory().size(),
+              static_cast<std::size_t>(1));
+    EXPECT_EQ(path_leashed_dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::AlignmentLoss);
+
+    atmd::AtomicDimer non_descent_dimer;
+    non_descent_dimer.initialize(params, observed_data, init_mid, seed, config);
+    non_descent_dimer.getGPRModel()->setHssvdBackend(true);
+    non_descent_dimer.getGPRModel()->setDisableOutputNormalization(true);
+    non_descent_dimer.setUseHssvdAnalyticCurvature(true);
+    non_descent_dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    non_descent_dimer.setAlignmentAbortTol(0.85);
+    non_descent_dimer.setPreserveInitialAlignmentReference(true);
+    non_descent_dimer.setLeashRelaxWhenClose(true);
+    non_descent_dimer.execute(quadratic);
+
+    const auto& non_descent_history = non_descent_dimer.getPhaseHistory();
+    ASSERT_EQ(non_descent_history.size(), static_cast<std::size_t>(1));
+    EXPECT_EQ(non_descent_dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::MeasuredNonDescent);
+    EXPECT_TRUE(non_descent_history.back().oracle_certified);
+    EXPECT_FALSE(non_descent_history.back().measured_descent_certified);
+    EXPECT_LT(non_descent_history.back().curvature, 0.0);
+}
+
+TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.01);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    const gpr::Coord mode = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+
+    Eigen::VectorXd tangent = Eigen::VectorXd::Zero(reference.cols());
+    tangent(1) = 1.0;
+    const Eigen::VectorXd mode_vec = mode.transpose();
+    tangent -= mode_vec.dot(tangent) * mode_vec;
+    tangent.normalize();
+    constexpr double theta = 0.005;
+    Eigen::VectorXd perturbed =
+        std::cos(theta) * mode_vec + std::sin(theta) * tangent;
+    gpr::Coord approx_orient(1, reference.cols());
+    approx_orient.row(0) = perturbed.transpose();
+    gpr::Coord orient = mode;
+
+    const std::size_t extra_predict_calls =
+        performPureWithApproxOrientPredictDeltaForTest(reference, approx_orient,
+                                                       orient);
+
+    EXPECT_EQ(extra_predict_calls, 1u);
+}
+
+TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.0);
+    setGPRRotationIterationsForTest(3);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    (void)estimateLowestModeFromGP(reference, orient);
+    const std::size_t certificate_hvp =
+        gp->getHssvdHessianVectorCallsForTesting();
+    ASSERT_GT(certificate_hvp, 0u);
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
+
+    (void)potential_delta;
+    EXPECT_GT(hvp_delta, certificate_hvp);
+}
+
+TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.01);
+    setGPRRotationIterationsForTest(3);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
+
+    EXPECT_GT(potential_delta, 0u);
+    EXPECT_GT(hvp_delta, 0u);
+}
+
+TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.1);
+    setGPRRotationIterationsForTest(3);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    (void)estimateLowestModeFromGP(reference, orient);
+    const std::size_t certificate_hvp =
+        gp->getHssvdHessianVectorCallsForTesting();
+    ASSERT_GT(certificate_hvp, 0u);
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+
+    (void)potential_delta;
+    (void)hvp_delta;
+    EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("  Inner rotational iteration: 1"),
+              std::string::npos);
+    EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
+              std::string::npos);
+}
+
+TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)
+{
+    gpr::GaussianProcessRegression external_gp;
+
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference, &external_gp);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.0);
+    setGPRRotationIterationsForTest(3);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    (void)estimateLowestModeFromGP(reference, orient);
+    const std::size_t certificate_hvp =
+        gp->getHssvdHessianVectorCallsForTesting();
+    ASSERT_GT(certificate_hvp, 0u);
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(reference,
+                                                                      orient);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
+
+    (void)potential_delta;
+    (void)hvp_delta;
+    EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("  Inner rotational iteration: 1"),
+              std::string::npos);
+    EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
+              std::string::npos);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
@@ -293,6 +3259,377 @@ TEST_F(AtomicDimerTest, DefineStartPathResumesPreviousStopPoint)
     EXPECT_TRUE(orient.isApprox(expected_orient_previous));
     EXPECT_EQ(R_previous.size(), 0);
     EXPECT_EQ(orient_previous.size(), 0);
+}
+
+TEST_F(AtomicDimerTest,
+       DefineStartPathResumesStoredStopPointWithoutAcceptedDimer)
+{
+    gpr::Coord R_latest_conv;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_init_gpr(1, 3);
+    gpr::Coord R_previous(1, 3);
+    gpr::Coord orient_previous(1, 3);
+    gpr::Observation middle_point;
+    gpr::Coord orient;
+
+    orient_init_gpr << 1.0, 0.0, 0.0;
+    R_previous << 4.0, 5.0, 6.0;
+    orient_previous << 0.0, 0.0, 1.0;
+    const gpr::Coord expected_R_previous = R_previous;
+    const gpr::Coord expected_orient_previous = orient_previous;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 7.0, 8.0, 9.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init,
+                                    orient_init_gpr, true);
+
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
+                    R_previous, orient_previous, middle_point, orient);
+
+    EXPECT_TRUE(middle_point.R.isApprox(expected_R_previous));
+    EXPECT_TRUE(orient.isApprox(expected_orient_previous));
+    EXPECT_EQ(R_previous.size(), 0);
+    EXPECT_EQ(orient_previous.size(), 0);
+}
+
+TEST_F(AtomicDimerTest,
+       DefineStartPathResumesStoredStopPointBeforeSurrogateDimer)
+{
+    gpr::Coord R_latest_conv(1, 3);
+    gpr::Coord orient_latest_conv(1, 3);
+    gpr::Coord orient_init_gpr(1, 3);
+    gpr::Coord R_previous(1, 3);
+    gpr::Coord orient_previous(1, 3);
+    gpr::Observation middle_point;
+    gpr::Coord orient;
+
+    R_latest_conv << 1.0, 2.0, 3.0;
+    orient_latest_conv << 0.0, 1.0, 0.0;
+    orient_init_gpr << 1.0, 0.0, 0.0;
+    R_previous << 4.0, 5.0, 6.0;
+    orient_previous << 0.0, 0.0, 1.0;
+    const gpr::Coord expected_R_previous = R_previous;
+    const gpr::Coord expected_orient_previous = orient_previous;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 7.0, 8.0, 9.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init,
+                                    orient_init_gpr, true);
+
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
+                    R_previous, orient_previous, middle_point, orient);
+
+    EXPECT_TRUE(middle_point.R.isApprox(expected_R_previous));
+    EXPECT_TRUE(orient.isApprox(expected_orient_previous));
+    EXPECT_EQ(R_previous.size(), 0);
+    EXPECT_EQ(orient_previous.size(), 0);
+}
+
+TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
+{
+    gpr::Coord current(1, 3);
+    current << 0.0681049, 0.0, 0.0;
+    const gpr::Coord proposed = current;
+
+    const auto cert = atmd::certifyDimerRelaxationCycle(
+        current, proposed, /*preceding=*/nullptr, /*force_current=*/0.1,
+        /*force_preceding=*/0.2);
+
+    EXPECT_TRUE(cert.terminate);
+    EXPECT_EQ(cert.kind, atmd::DimerRelaxationCycleKind::PeriodOne);
+    EXPECT_TRUE(cert.retain_current);
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     PeriodTwoSelectsLowerForceMember)
+{
+    // Baker03-style two-state relaxation: distances 0.0681049 <-> 0.0703296.
+    gpr::Coord preceding(1, 3);
+    preceding << 0.0681049, 0.0, 0.0;
+    gpr::Coord current(1, 3);
+    current << 0.0703296, 0.0, 0.0;
+    // Map of current returns to preceding.
+    const gpr::Coord proposed = preceding;
+
+    {
+        const auto prefer_current = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.05,
+            /*force_preceding=*/0.20);
+        EXPECT_TRUE(prefer_current.terminate);
+        EXPECT_EQ(prefer_current.kind,
+                  atmd::DimerRelaxationCycleKind::PeriodTwo);
+        EXPECT_TRUE(prefer_current.retain_current);
+    }
+    {
+        const auto prefer_preceding = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.20,
+            /*force_preceding=*/0.05);
+        EXPECT_TRUE(prefer_preceding.terminate);
+        EXPECT_EQ(prefer_preceding.kind,
+                  atmd::DimerRelaxationCycleKind::PeriodTwo);
+        EXPECT_FALSE(prefer_preceding.retain_current);
+    }
+    {
+        // Equal force: retain current (stable selection).
+        const auto tie = atmd::certifyDimerRelaxationCycle(
+            current, proposed, &preceding, /*force_current=*/0.1,
+            /*force_preceding=*/0.1);
+        EXPECT_TRUE(tie.terminate);
+        EXPECT_TRUE(tie.retain_current);
+    }
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     ProgressingStateIsNotACycle)
+{
+    gpr::Coord preceding(1, 3);
+    preceding << 0.0, 0.0, 0.0;
+    gpr::Coord current(1, 3);
+    current << 0.1, 0.0, 0.0;
+    gpr::Coord proposed(1, 3);
+    proposed << 0.2, 0.0, 0.0;
+
+    const auto cert = atmd::certifyDimerRelaxationCycle(
+        current, proposed, &preceding, /*force_current=*/1.0,
+        /*force_preceding=*/1.0);
+
+    EXPECT_FALSE(cert.terminate);
+    EXPECT_EQ(cert.kind, atmd::DimerRelaxationCycleKind::None);
+}
+
+TEST(DimerRelaxationCycleCertificateTest,
+     FirstStepWithoutPrecedingCannotBePeriodTwo)
+{
+    gpr::Coord current(1, 3);
+    current << 0.1, 0.0, 0.0;
+    gpr::Coord proposed(1, 3);
+    proposed << 0.2, 0.0, 0.0;
+    gpr::Coord empty;
+
+    const auto no_prec = atmd::certifyDimerRelaxationCycle(
+        current, proposed, /*preceding=*/nullptr, 1.0, 1.0);
+    EXPECT_FALSE(no_prec.terminate);
+
+    const auto empty_prec = atmd::certifyDimerRelaxationCycle(
+        current, proposed, &empty, 1.0, 1.0);
+    EXPECT_FALSE(empty_prec.terminate);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     NegativeCurvatureRequiresStrictResidualDescent)
+{
+    EXPECT_FALSE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/1.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/2.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/-1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/3.0));
+
+    EXPECT_FALSE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/3.0));
+    EXPECT_TRUE(atmd::shouldTerminateDimerRelaxationForLostProgress(
+        /*curvature=*/1.0, /*current_residual=*/2.0,
+        /*proposed_residual=*/std::numeric_limits<double>::infinity()));
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     ResidualBacktrackAppliesAcrossNegativeCurvatureBasin)
+{
+    EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/-1975.1, /*current_residual=*/11.615));
+    EXPECT_TRUE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/-1.0, /*current_residual=*/0.2));
+    EXPECT_FALSE(atmd::shouldBacktrackDimerRelaxationForResidualDecrease(
+        /*curvature=*/1.0, /*current_residual=*/0.2));
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     BacktrackFindsFirstStrictResidualDecrease)
+{
+    gpr::Coord current(1, 1);
+    current << 0.0;
+    gpr::Coord proposed(1, 1);
+    proposed << 1.0;
+
+    const auto result = atmd::backtrackDimerRelaxationForResidualDecrease(
+        current, proposed, /*current_residual=*/1.0,
+        [](const gpr::Coord& positions) { return 4.0 * positions(0, 0); });
+
+    ASSERT_TRUE(result.accepted);
+    EXPECT_DOUBLE_EQ(result.positions(0, 0), 0.125);
+    EXPECT_DOUBLE_EQ(result.residual, 0.5);
+    EXPECT_EQ(result.evaluations, 4);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     BacktrackStopsAtCoordinateResolutionWithoutDescent)
+{
+    gpr::Coord current(1, 1);
+    current << 0.0;
+    gpr::Coord proposed(1, 1);
+    proposed << 1.0;
+
+    const auto result = atmd::backtrackDimerRelaxationForResidualDecrease(
+        current, proposed, /*current_residual=*/1.0,
+        [](const gpr::Coord&) { return 1.0; });
+
+    EXPECT_FALSE(result.accepted);
+    EXPECT_GT(result.evaluations, 0);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     ResidualGlobalizationHandsStalledTrustedTrialToOracle)
+{
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/true),
+              atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/1.0, /*current_residual=*/2.0,
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::AcceptTrial);
+    EXPECT_EQ(atmd::selectDimerResidualGlobalizationAction(
+                  /*curvature=*/-1.0,
+                  /*current_residual=*/
+                      std::numeric_limits<double>::infinity(),
+                  /*backtrack_accepted=*/false),
+              atmd::DimerResidualGlobalizationAction::OracleTrustedTrial);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     PathLeashedBurstHandsBackAtFirstMeasuredNonDescent)
+{
+    using Action = atmd::DimerOracleProgressAction;
+
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.4),
+              Action::ContinueBurst);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.5),
+              Action::RestoreBestAndHandBack);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::RestoreBestAndHandBack);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/false,
+                  /*oracle_certified=*/true, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::ContinueBurst);
+    EXPECT_EQ(atmd::selectDimerOracleProgressAction(
+                  /*path_leashed_recovery=*/true,
+                  /*oracle_certified=*/false, /*best_oracle_force=*/0.5,
+                  /*trial_oracle_force=*/0.6),
+              Action::ContinueBurst);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorTrustControlsGlobalizationOutsideLocalForceBasin)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/0.04),
+              Action::OracleTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance,
+                  std::numeric_limits<double>::infinity()),
+              Action::OracleTrustedTrial);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorActionResolutionTracksTheLiveForceScale)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    const double far_from_convergence_scale =
+        atmd::dimerPosteriorActionForceScale(
+            /*current_residual=*/1.0, force_tolerance);
+    EXPECT_DOUBLE_EQ(far_from_convergence_scale, 1.0);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/0.25,
+                  far_from_convergence_scale),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/1.0,
+                  force_tolerance, /*proposed_force_variance=*/1.0,
+                  far_from_convergence_scale),
+              Action::OracleTrustedTrial);
+
+    EXPECT_DOUBLE_EQ(atmd::dimerPosteriorActionForceScale(
+                         /*current_residual=*/0.1, force_tolerance),
+                     force_tolerance);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     PosteriorTrustedGlobalStepDoesNotUseLocalResidualSearch)
+{
+    using Proposal = atmd::DimerProposalGlobalizationAction;
+    using Residual = atmd::DimerResidualGlobalizationAction;
+
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/false),
+              Residual::AcceptTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::AcceptTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/true),
+              Residual::AcceptTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::OracleTrustedTrial, /*curvature=*/-3.0,
+                  /*current_residual=*/1.0, /*backtrack_accepted=*/true),
+              Residual::OracleTrustedTrial);
+
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::SearchLocalResidualDescent, /*curvature=*/-3.0,
+                  /*current_residual=*/0.2, /*backtrack_accepted=*/true),
+              Residual::AcceptBacktrackedTrial);
+    EXPECT_EQ(atmd::selectDimerPosteriorResidualGlobalizationAction(
+                  Proposal::SearchLocalResidualDescent, /*curvature=*/-3.0,
+                  /*current_residual=*/0.2, /*backtrack_accepted=*/false),
+              Residual::OracleTrustedTrial);
+}
+
+TEST(DimerRelaxationProgressCertificateTest,
+     TrustedLocalForceBasinRequiresResidualDescentSearch)
+{
+    using Action = atmd::DimerProposalGlobalizationAction;
+    constexpr double force_tolerance = 0.2;
+
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/0.2,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::SearchLocalResidualDescent);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/1.0, /*current_residual=*/0.2,
+                  force_tolerance, /*proposed_force_variance=*/0.01),
+              Action::AcceptTrustedTrial);
+    EXPECT_EQ(atmd::selectDimerProposalGlobalizationAction(
+                  /*curvature=*/-3.0, /*current_residual=*/0.1,
+                  force_tolerance, /*proposed_force_variance=*/0.05),
+              Action::OracleTrustedTrial);
 }
 
 } /* namespace tests */

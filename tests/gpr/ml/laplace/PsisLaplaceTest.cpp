@@ -30,9 +30,11 @@ TEST(PsisLaplaceFreeHelpers, SelfNormalisedWeightsUniformOnConstantLog)
     const auto w = gpr::laplace::selfNormalisedWeights(log_w);
     ASSERT_EQ(w.size(), 8u);
     double sum = 0.0;
-    for (double x : w) sum += x;
+    for (double x: w)
+        sum += x;
     EXPECT_NEAR(sum, 1.0, 1e-12);
-    for (double x : w) EXPECT_NEAR(x, 1.0 / 8.0, 1e-12);
+    for (double x: w)
+        EXPECT_NEAR(x, 1.0 / 8.0, 1e-12);
 }
 
 TEST(PsisLaplaceFreeHelpers, SelfNormalisedWeightsHandlesEmpty)
@@ -47,7 +49,8 @@ TEST(PsisLaplaceFreeHelpers, SelfNormalisedWeightsStableUnderLargeLog)
     std::vector<double> log_w = {-100.0, 0.0, 600.0, 700.0};
     const auto w = gpr::laplace::selfNormalisedWeights(log_w);
     double sum = 0.0;
-    for (double x : w) sum += x;
+    for (double x: w)
+        sum += x;
     EXPECT_NEAR(sum, 1.0, 1e-12);
     // The 700 sample dominates; exp(700 - 700) = 1, exp(600 - 700) ~ 4e-44.
     EXPECT_NEAR(w[3], 1.0, 1e-30);
@@ -67,7 +70,8 @@ TEST(PsisLaplaceFreeHelpers, ParetoKHatPositiveOnHeavyTail)
     // for alpha = 2 in our convention (k_hat = E[log(x_i / threshold)],
     // not 1/alpha). Just verify k_hat is positive and finite.
     std::vector<double> w(50);
-    for (int i = 0; i < 50; ++i) w[i] = 1.0 / std::pow(i + 1, 2.0);
+    for (int i = 0; i < 50; ++i)
+        w[i] = 1.0 / std::pow(i + 1, 2.0);
     const double k_hat = gpr::laplace::estimateParetoKHat(w, 30);
     EXPECT_GT(k_hat, 0.5);  // heavy tail diagnostic should fire
     EXPECT_TRUE(std::isfinite(k_hat));
@@ -85,8 +89,7 @@ TEST(PsisLaplaceFreeHelpers, LogGaussianDensityIntegratesToOne1D)
     const double log_q = gpr::laplace::logGaussianDensity(delta, L);
     // Reference: -0.5 (1/0.7)^2 - 0.5 log(2 pi 0.49)
     const double expected =
-        -0.5 * std::pow(1.0 / 0.7, 2)
-        - 0.5 * std::log(2.0 * M_PI * 0.49);
+        -0.5 * std::pow(1.0 / 0.7, 2) - 0.5 * std::log(2.0 * M_PI * 0.49);
     EXPECT_NEAR(log_q, expected, 1e-12);
 }
 
@@ -101,9 +104,7 @@ TEST(PsisLaplaceFit, MatchingGaussianProposalGivesUniformWeights)
     auto log_target = [](const Eigen::VectorXd& theta) {
         return -0.5 * theta.squaredNorm() - std::log(2.0 * M_PI);
     };
-    auto alpha_fn = [](const Eigen::VectorXd&) {
-        return Eigen::VectorXd();
-    };
+    auto alpha_fn = [](const Eigen::VectorXd&) { return Eigen::VectorXd(); };
 
     gpr::laplace::PsisLaplaceOptions opts;
     opts.n_samples = 64;
@@ -120,7 +121,7 @@ TEST(PsisLaplaceFit, MatchingGaussianProposalGivesUniformWeights)
     // Weights should be ~ uniform 1/K
     double sum = 0.0;
     double max_dev = 0.0;
-    for (double w : state.weights) {
+    for (double w: state.weights) {
         sum += w;
         max_dev = std::max(max_dev, std::abs(w - 1.0 / 64.0));
     }
@@ -145,9 +146,7 @@ TEST(PsisLaplaceFit, MismatchedProposalRecoversTargetMoment)
     auto log_target = [](const Eigen::VectorXd& theta) {
         return -0.5 * theta.squaredNorm() - std::log(2.0 * M_PI);
     };
-    auto alpha_fn = [](const Eigen::VectorXd&) {
-        return Eigen::VectorXd();
-    };
+    auto alpha_fn = [](const Eigen::VectorXd&) { return Eigen::VectorXd(); };
 
     gpr::laplace::PsisLaplaceOptions opts;
     opts.n_samples = 4000;

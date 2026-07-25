@@ -52,7 +52,6 @@ Run: pytest python/tests/test_sympy_laplace_trainable_cov.py
 from __future__ import annotations
 
 import numpy as np
-import pytest
 import sympy as sp
 
 
@@ -65,7 +64,9 @@ def test_T1_training_cov_taylor_expansion():
     log_magn, log_ls, log_sn = sp.symbols("lm ll ls", real=True)
 
     # Parameterize in log space: theta = (log magn, log ls, log sn)
-    K_scalar = sp.exp(log_magn) * sp.exp(-d**2 / (2 * sp.exp(2 * log_ls))) + sp.exp(2 * log_sn)
+    K_scalar = sp.exp(log_magn) * sp.exp(-(d**2) / (2 * sp.exp(2 * log_ls))) + sp.exp(
+        2 * log_sn
+    )
 
     # Evaluate at theta_star = (log_magn*, log_ls*, log_sn*)
     lmstar, llstar, lsstar = sp.symbols("lms lls lsns", real=True)
@@ -75,15 +76,17 @@ def test_T1_training_cov_taylor_expansion():
     # First-order Taylor: K(theta) ~= K_star + sum_d (dK/dtheta_d)|_star * dtheta_d
     dlm, dll, dls = sp.symbols("dlm dll dls", real=True)
 
-    grads = [sp.diff(K_scalar, log_magn).subs(subs_star),
-             sp.diff(K_scalar, log_ls).subs(subs_star),
-             sp.diff(K_scalar, log_sn).subs(subs_star)]
+    grads = [
+        sp.diff(K_scalar, log_magn).subs(subs_star),
+        sp.diff(K_scalar, log_ls).subs(subs_star),
+        sp.diff(K_scalar, log_sn).subs(subs_star),
+    ]
     K_taylor = K_star + grads[0] * dlm + grads[1] * dll + grads[2] * dls
 
     # Residual = K(theta*+delta) - Taylor expansion. Should be O(||delta||^2)
-    K_perturbed = K_scalar.subs({log_magn: lmstar + dlm,
-                                  log_ls: llstar + dll,
-                                  log_sn: lsstar + dls})
+    K_perturbed = K_scalar.subs(
+        {log_magn: lmstar + dlm, log_ls: llstar + dll, log_sn: lsstar + dls}
+    )
     residual = sp.simplify(K_perturbed - K_taylor)
 
     # The residual should have no linear terms in (dlm, dll, dls)
@@ -94,7 +97,9 @@ def test_T1_training_cov_taylor_expansion():
 
     # Second-order Taylor coefficient can be nonzero, which is expected.
     # We accept O(||delta||^2) approximation error.
-    print("  T1 passed: Taylor expansion exact to first order, residual starts at O(||delta||^2)")
+    print(
+        "  T1 passed: Taylor expansion exact to first order, residual starts at O(||delta||^2)"
+    )
 
 
 def test_T2_sensitivity_vectors_precompute():
@@ -130,11 +135,11 @@ def test_T2_sensitivity_vectors_precompute():
         sn2 = np.exp(2 * lns)
         D = X[:, None] - X[None, :]
         K_smooth = magn * np.exp(-0.5 * (D / ls) ** 2)
-        if d_idx == 0:        # d / d log magn
-            return K_smooth   # = K_smooth (magn factor)
-        if d_idx == 1:        # d / d log ls
+        if d_idx == 0:  # d / d log magn
+            return K_smooth  # = K_smooth (magn factor)
+        if d_idx == 1:  # d / d log ls
             return K_smooth * (D / ls) ** 2  # (d^2 / ls^2)
-        if d_idx == 2:        # d / d log sn
+        if d_idx == 2:  # d / d log sn
             return 2 * sn2 * np.eye(n)
         raise ValueError(d_idx)
 
@@ -168,7 +173,9 @@ def test_T2_sensitivity_vectors_precompute():
             f"rel_err={rel_err}, bound={second_order_bound}"
         )
 
-    print("  T2 passed: sensitivity-vector Taylor combination matches direct K*alpha to O(||delta||^2)")
+    print(
+        "  T2 passed: sensitivity-vector Taylor combination matches direct K*alpha to O(||delta||^2)"
+    )
 
 
 def test_T3_alpha_correction_via_sensitivity_solves():
@@ -231,10 +238,12 @@ def test_T3_alpha_correction_via_sensitivity_solves():
         # have magnitude-dependent coefficients.
         assert rel_err < 10 * np.linalg.norm(delta_theta) ** 2, (
             f"alpha correction too inaccurate for delta={delta_theta}: "
-            f"rel_err={rel_err} vs 10*||delta||^2={10 * np.linalg.norm(delta_theta)**2}"
+            f"rel_err={rel_err} vs 10*||delta||^2={10 * np.linalg.norm(delta_theta) ** 2}"
         )
 
-    print("  T3 passed: alpha(theta_k) via cached z_d linear combo matches direct solve to first order")
+    print(
+        "  T3 passed: alpha(theta_k) via cached z_d linear combo matches direct solve to first order"
+    )
 
 
 def test_T4_flop_accounting():
@@ -289,13 +298,16 @@ def test_T4_flop_accounting():
     current_per_outer_iter = 10 * current_per_predict
 
     speedup = current_per_outer_iter / per_outer_iter_flops
-    print(f"  T4 per outer iter: TCOV-INLA {per_outer_iter_flops:.2e} vs "
-          f"current {current_per_outer_iter:.2e}, speedup ~{speedup:.0f}x")
+    print(
+        f"  T4 per outer iter: TCOV-INLA {per_outer_iter_flops:.2e} vs "
+        f"current {current_per_outer_iter:.2e}, speedup ~{speedup:.0f}x"
+    )
     assert speedup > 100, f"expected >100x speedup but got {speedup}"
 
 
 if __name__ == "__main__":
     import sys
+
     print("Running TCOV-INLA symbolic + numerical proofs...")
     test_T1_training_cov_taylor_expansion()
     test_T2_sensitivity_vectors_precompute()

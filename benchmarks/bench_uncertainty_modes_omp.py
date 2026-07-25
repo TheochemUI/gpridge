@@ -22,7 +22,6 @@ Same EB / cuh2-LAPLACE exclusions as the MPI track.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -130,8 +129,12 @@ class TimeUncertaintyModesOmpPetMad(_OmpModesBase):
 
     def setup(self, mode, omp):
         super().setup(mode, omp)
-        for asset in ("d016_pos.con", "d016_direction.dat", "d016_params.bin",
-                      "pet-mad-s-v1.5.0.pt"):
+        for asset in (
+            "d016_pos.con",
+            "d016_direction.dat",
+            "d016_params.bin",
+            "pet-mad-s-v1.5.0.pt",
+        ):
             if not (PETMAD_DIR / asset).exists():
                 raise RuntimeError(
                     f"PET-MAD asset {asset!r} missing under {PETMAD_DIR}; "

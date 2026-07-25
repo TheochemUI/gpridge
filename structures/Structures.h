@@ -81,6 +81,18 @@ struct IterationsLimits {
     }
 };
 
+[[nodiscard]] constexpr bool iterationAllowedByLimit(
+    Index_t iteration, Index_t configured_limit) noexcept
+{
+    return configured_limit <= 0 || iteration < configured_limit;
+}
+
+/// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
+/// Annealed (default): prior weight = min(barrier_strength, 0.5).
+/// Full: prior weight identically 1.0; barrier terms still use annealed
+/// strength.
+enum class MapPriorWeightMode : uint8_t { Annealed = 0, Full = 1 };
+
 /**
  * @brief Structure of GPR properties.
  */
@@ -90,6 +102,24 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
+    // Two-sided log-Gaussian length-scale prior centred on the per-pairtype
+    // chemistry scale (Decompose-time hierarchical prior). Was env
+    // GPR_LS_PRIOR.
+    bool ls_prior;
+    // Marchildon-Zingg principled diagonal nugget on the (dual) kernel before
+    // factorization, bounding cond(K_tilde + eta I) <= kappa_max. Was env
+    // GPR_PRINCIPLED_NUGGET.
+    bool principled_nugget;
+    // Condition-number cap for the principled nugget. 0 (or <=1) means use
+    // detail::principledKappaMaxDefault(). Was env GPR_KAPPA_MAX.
+    double kappa_max;
+    // MAP hyperparameter prior weight mode (annealed default; full = weight 1).
+    // Applied to ScgOptimizationSettings when setParameters(GPRSetup) runs.
+    MapPriorWeightMode map_prior_weight_mode;
+    // When true, MAP optimizers use PriorSqrtt/PriorT|Gaussian params from
+    // setPriorParameters* instead of the hard-coded weakly-informative
+    // defaults. Default false so existing fits stay bit-identical.
+    bool map_use_configured_priors;
 
     GPRSetup()
     {
@@ -103,6 +133,11 @@ struct GPRSetup {
         tol_fun = 0.;
         tol_X = 0.;
         optimization_alg = 0;
+        ls_prior = false;
+        principled_nugget = false;
+        kappa_max = 0.;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_use_configured_priors = false;
     }
 };
 
@@ -110,14 +145,14 @@ struct GPRSetup {
  * @brief Selects how SCG computes the directional curvature term.
  *
  * EXACT uses the closed-form analytic curvature derived from the squared
- * exponential covariance + Cholesky factor. FINITE_DIFFERENCE keeps the
- * historical sigma-perturbation probe.
+ * exponential covariance + Cholesky factor. FINITE_DIFFERENCE uses a
+ * sigma-perturbation probe.
  */
 enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
 
 /// Selector for the uncertainty-quantification path consumed by
-/// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the historical
-/// default (point-estimate variance from calculateVariance); LAPLACE
+/// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the default
+/// point-estimate variance from calculateVariance; LAPLACE
 /// routes through a Rue et al. 2009 CCD mixture over the hyperparameter
 /// posterior; LAPLACE_SLICE replaces the CCD quadrature with Neal 2003
 /// doubling slice sampling on the same NLML target (asymptotically
@@ -126,8 +161,44 @@ enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
 /// new Cholesky); BMA uses BayesianModelAveraging's uniform grid (for
 /// reference timing only -- rarely used in production).
 enum class UncertaintyMode {
-    MAP = 0, BMA = 1, LAPLACE = 2, EB = 3, SVGD = 4, LAPLACE_SLICE = 5
+    MAP = 0,
+    BMA = 1,
+    LAPLACE = 2,
+    EB = 3,
+    SVGD = 4,
+    LAPLACE_SLICE = 5
 };
+
+/// Coherent Gaussian-process model families.
+///
+/// Each profile is an indivisible GP configuration (kernel prior density,
+/// hyperparameter objective, solver backend, and target frame). Independent
+/// knobs remain available under EXTENDED; classic profiles force the bundle
+/// that matches a published or reference code path.
+///
+/// CHEMGP: ChemGP-style joint energy-force inverse-distance GP (dense NLML,
+/// raw targets, Sexpat PriorSqrtt/PriorGaussian with log-space Jacobians).
+/// GPRD_ZBL: published C++ gpr_optim dimer snapshot vendored in the gprd_zbl
+/// paper repo (same classic Sexpat prior density and dense SCG MAP path as
+/// the JCTC dimer; no HS-SVD, hierarchical/PC priors, geodesic heat kernel,
+/// or local active-set posterior).
+/// EXTENDED: current experimental stack — solver, objective, normalization,
+/// and prior choices stay under their existing independent controls.
+enum class GPModelProfile : uint8_t {
+    CHEMGP = 0,
+    GPRD_ZBL = 1,
+    EXTENDED = 2
+};
+
+/// Classic joint [E, F] inverse-distance profiles share the original Sexpat
+/// prior density (PriorSqrtt on magnSigma2, PriorGaussian on length scales,
+/// plus the packed-parameter log Jacobian).
+[[nodiscard]] inline bool usesClassicJointEnergyForcePrior(
+    GPModelProfile profile) noexcept
+{
+    return profile == GPModelProfile::CHEMGP ||
+           profile == GPModelProfile::GPRD_ZBL;
+}
 
 /**
  * @brief Settings shared by every hyperparameter optimizer.
@@ -139,7 +210,10 @@ struct OptimizerCommonSettings {
     double tolerance_func;
     double tolerance_sol;
 
-    OptimizerCommonSettings() { setDefault(); }
+    OptimizerCommonSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -162,8 +236,27 @@ struct ScgOptimizationSettings {
     bool use_tail_lower_barrier;
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
+    GPModelProfile model_profile;
+    /// Annealed (default) or full prior weight; see MapPriorWeightMode.
+    MapPriorWeightMode map_prior_weight_mode;
+    /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
+    /// instead of the half-Cauchy default (from setPriorParametersSqrtt).
+    bool map_use_configured_magn_prior;
+    double map_magn_prior_mu;
+    double map_magn_prior_s2;
+    double map_magn_prior_nu;
+    /// When true, MAP objective uses configured PriorT (nu>0) or PriorGaussian
+    /// on lengthscales instead of the Student-t default
+    /// (setPriorParametersGaussian).
+    bool map_use_configured_lengthscale_prior;
+    double map_lengthscale_prior_mu;
+    double map_lengthscale_prior_s2;
+    double map_lengthscale_prior_nu;
 
-    ScgOptimizationSettings() { setDefault(); }
+    ScgOptimizationSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -173,6 +266,16 @@ struct ScgOptimizationSettings {
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
         curvature_mode = ScgCurvatureMode::EXACT;
+        model_profile = GPModelProfile::EXTENDED;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_use_configured_magn_prior = false;
+        map_magn_prior_mu = 0.;
+        map_magn_prior_s2 = 0.;
+        map_magn_prior_nu = 0.;
+        map_use_configured_lengthscale_prior = false;
+        map_lengthscale_prior_mu = 0.;
+        map_lengthscale_prior_s2 = 0.;
+        map_lengthscale_prior_nu = 0.;
     }
 };
 
@@ -189,7 +292,10 @@ struct AdamOptimizationSettings {
     double weight_decay;
     bool amsgrad;
 
-    AdamOptimizationSettings() { setDefault(); }
+    AdamOptimizationSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -212,7 +318,10 @@ struct AdamOptimizationSettings {
 struct CeresOptimizationSettings {
     OptimizerCommonSettings common;
 
-    CeresOptimizationSettings() { common.setDefault(); }
+    CeresOptimizationSettings()
+    {
+        common.setDefault();
+    }
 };
 
 /**
@@ -221,7 +330,8 @@ struct CeresOptimizationSettings {
 struct EnergyAndGradient {
     double& energy;
     Eigen::VectorXd& gradient;
-    EnergyAndGradient(double& e, Eigen::VectorXd& g) : energy(e), gradient(g) {}
+    EnergyAndGradient(double& e, Eigen::VectorXd& g)
+        : energy(e), gradient(g) { }
 };
 
 /**
@@ -237,7 +347,10 @@ struct InputParameters {
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active).
      */
-    KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
+    KeyValuePair<double> actdist_fro = {"actdist_fro", 5.0};
+    KeyValuePair<int> evict_frozen = {"evict_frozen", 0};
+    KeyValuePair<int> nn_frozen = {"nn_frozen", 0};
+    KeyValuePair<int> nn_auto = {"nn_auto", 1};
 
     /**
      * Coordinates of the initial data points (N_obs x D).
@@ -465,6 +578,25 @@ struct InputParameters {
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
     KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
     KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
+    KeyValuePair<bool> use_alpha_k_predict_mean = {"use_alpha_k_predict_mean",
+                                                   true};
+    KeyValuePair<bool> use_alpha_k_laplace_mean = {"use_alpha_k_laplace_mean",
+                                                   true};
+    KeyValuePair<double> laplace_skip_scg_threshold = {
+        "laplace_skip_scg_threshold", 0.0};
+    KeyValuePair<bool> use_training_geometry_handle = {
+        "use_training_geometry_handle", true};
+    KeyValuePair<bool> profile_predict_mean = {"profile_predict_mean", false};
+    KeyValuePair<bool> profile_energy_split = {"profile_energy_split", false};
+    KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
+                                                 false};
+    KeyValuePair<bool> profile_dimer_times = {"profile_dimer_times", false};
+    KeyValuePair<bool> log_training_geometry = {"log_training_geometry", false};
+    KeyValuePair<bool> log_rank_block_cholesky = {"log_rank_block_cholesky",
+                                                  false};
+    KeyValuePair<int> scalapack_block_size = {"scalapack_block_size", 0};
+    KeyValuePair<int> scalapack_nprow = {"scalapack_nprow", 0};
+    KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
@@ -473,6 +605,13 @@ struct InputParameters {
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
     KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
+    KeyValuePair<bool> es_use_adaptive_threshold = {"es_use_adaptive_threshold",
+                                                    false};
+    KeyValuePair<double> es_adaptive_A = {"es_adaptive_A", 1.3};
+    KeyValuePair<double> es_adaptive_floor = {"es_adaptive_floor", 0.25};
+    KeyValuePair<double> es_t_min = {"es_t_min", 0.15};
+    KeyValuePair<double> es_delta_explore = {"es_delta_explore", 0.35};
+    KeyValuePair<int> es_half_life = {"es_half_life", 50};
 
     KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
                                                    DistanceMetricType::EMD};
@@ -567,6 +706,32 @@ struct InputParameters {
         log_man << sigma2.key << " : " << sigma2.value << "\n";
         log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
         log_man << constSigma2.key << " : " << constSigma2.value << "\n";
+        log_man << use_alpha_k_predict_mean.key << " : "
+                << use_alpha_k_predict_mean.value << "\n";
+        log_man << use_alpha_k_laplace_mean.key << " : "
+                << use_alpha_k_laplace_mean.value << "\n";
+        log_man << laplace_skip_scg_threshold.key << " : "
+                << laplace_skip_scg_threshold.value << "\n";
+        log_man << use_training_geometry_handle.key << " : "
+                << use_training_geometry_handle.value << "\n";
+        log_man << profile_predict_mean.key << " : "
+                << profile_predict_mean.value << "\n";
+        log_man << profile_energy_split.key << " : "
+                << profile_energy_split.value << "\n";
+        log_man << profile_gradient_split.key << " : "
+                << profile_gradient_split.value << "\n";
+        log_man << profile_dimer_times.key << " : " << profile_dimer_times.value
+                << "\n";
+        log_man << log_training_geometry.key << " : "
+                << log_training_geometry.value << "\n";
+        log_man << log_rank_block_cholesky.key << " : "
+                << log_rank_block_cholesky.value << "\n";
+        log_man << scalapack_block_size.key << " : "
+                << scalapack_block_size.value << "\n";
+        log_man << scalapack_nprow.key << " : " << scalapack_nprow.value
+                << "\n";
+        log_man << cutlass_plugin_path.key << " : " << cutlass_plugin_path.value
+                << "\n";
 
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";
@@ -580,8 +745,7 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
-        log_man << curvature_mode.key << " : " << curvature_mode.value
-                << "\n";
+        log_man << curvature_mode.key << " : " << curvature_mode.value << "\n";
 
         log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
@@ -631,7 +795,38 @@ struct AtomsConfiguration {
         pairtype;  //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
-    Index_t n_pt;  //!< Number of active pairtypes
+    Index_t n_pt = 0;  //!< Number of active pairtypes
+
+    //!< Active-frozen-set policy (config options; default monotonic radius).
+    //!< evict_frozen returns active atoms that leave actdist_fro to the
+    //!< inactive set (non-monotonic radius window). nn_frozen, when > 0, keeps
+    //!< the nn_frozen frozen atoms nearest the moving atoms (a fixed-size set)
+    //!< and takes precedence over the radius rule.
+    bool evict_frozen = false;
+    Index_t nn_frozen = 0;
+    //!< Default policy: after the initial radius activation, fix the active set
+    //!< at that size and maintain it with the nearest-neighbour rule (seeds
+    //!< nn_frozen from the radius-activated count). Set false for the pure
+    //!< radius rule (monotonic, or eviction when evict_frozen). No effect when
+    //!< there are no frozen atoms (the count is zero) or nn_frozen/evict_frozen
+    //!< are set explicitly.
+    bool nn_auto = true;
+
+    /**
+     * @brief Seed the fixed-N nearest-neighbour set from the current active
+     * (radius-activated) frozen count. Call once after the initial radius
+     * activation. No-op unless nn_auto is set and neither an explicit
+     * nn_frozen nor eviction was requested, and when there are no active
+     * frozen atoms (molecular systems).
+     */
+    void seedNearestNeighbourFromActive()
+    {
+        if (nn_auto && nn_frozen == 0 && !evict_frozen) {
+            const Index_t n =
+                static_cast<Index_t>(atoms_froz_active.positions.cols() / 3);
+            if (n > 0) nn_frozen = n;
+        }
+    }
 
     /**
      * @brief Extract data from a 5-column \e field.
@@ -670,6 +865,8 @@ struct AtomsConfiguration {
         positions.resize(0, 0);
         is_frozen.resize(0, 0);
         id.resize(0, 0);
+        atomicNrs.resize(0, 0);
+        type.resize(0, 0);
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
@@ -691,6 +888,8 @@ struct AtomsConfiguration {
         positions = other.positions;
         is_frozen = other.is_frozen;
         id = other.id;
+        atomicNrs = other.atomicNrs;
+        type = other.type;
         atoms_froz_active = other.atoms_froz_active;
         atoms_froz_inactive = other.atoms_froz_inactive;
         atoms_mov = other.atoms_mov;

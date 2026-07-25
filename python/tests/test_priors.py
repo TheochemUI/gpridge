@@ -88,26 +88,32 @@ class TestPriorLogUnif:
 class TestAllPriors:
     """Cross-cutting tests for all prior types."""
 
-    @pytest.mark.parametrize("cls", [
-        gpr_optim.PriorGaussian,
-        gpr_optim.PriorLogNormal,
-        gpr_optim.PriorT,
-        gpr_optim.PriorSqrtt,
-        gpr_optim.PriorUnif,
-        gpr_optim.PriorLogUnif,
-    ])
+    @pytest.mark.parametrize(
+        "cls",
+        [
+            gpr_optim.PriorGaussian,
+            gpr_optim.PriorLogNormal,
+            gpr_optim.PriorT,
+            gpr_optim.PriorSqrtt,
+            gpr_optim.PriorUnif,
+            gpr_optim.PriorLogUnif,
+        ],
+    )
     def test_inherits_from_base(self, cls):
         p = cls()
         assert isinstance(p, gpr_optim.PriorBase)
 
-    @pytest.mark.parametrize("cls", [
-        gpr_optim.PriorGaussian,
-        gpr_optim.PriorLogNormal,
-        gpr_optim.PriorT,
-        gpr_optim.PriorSqrtt,
-        gpr_optim.PriorUnif,
-        gpr_optim.PriorLogUnif,
-    ])
+    @pytest.mark.parametrize(
+        "cls",
+        [
+            gpr_optim.PriorGaussian,
+            gpr_optim.PriorLogNormal,
+            gpr_optim.PriorT,
+            gpr_optim.PriorSqrtt,
+            gpr_optim.PriorUnif,
+            gpr_optim.PriorLogUnif,
+        ],
+    )
     def test_gradient_shape_matches_input(self, cls):
         p = cls()
         p.mu = 0.0

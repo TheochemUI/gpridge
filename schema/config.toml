@@ -48,6 +48,15 @@ force = 0.001
 gpSigma2 = 1.0e-8
 jitterSigma2 = 0.0
 noiseSigma2 = 1.0e-8 # from p.sigma2
+useAlphaKPredictMean = true
+useAlphaKLaplaceMean = true
+skipScgThreshold = 0.0
+useTrainingGeometryHandle = true
+profilePredictMean = false
+profileEnergySplit = false
+profileGradientSplit = false
+logTrainingGeometry = false
+logRankBlockCholesky = false
 
 [gpr.prior]
 mu = 0.0
@@ -79,6 +88,12 @@ curvatureMode = "exact"
 [early_stopping]
 dist_metric = "emd"
 threshold = 1.2
+use_adaptive_threshold = false
+adaptive_A = 1.3
+adaptive_floor = 0.25
+t_min = 0.15
+delta_explore = 0.35
+half_life = 50
 
 # --- Ancillary Modules ---
 [pruning]
@@ -98,3 +113,9 @@ debugOutExt = "dat"
 debugOffsetMidPoint = 3.0
 debugDy = 0.1
 debugDz = 0.1
+profileDimerTimes = false
+
+[linearAlgebra]
+scalapackBlockSize = 0
+scalapackNprow = 0
+cutlassPluginPath = ""

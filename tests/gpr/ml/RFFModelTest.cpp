@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "../../../gpr/linalg/CutlassGemm.h"
 #include "../../../gpr/ml/RFFModel.h"
 #include "../../../structures/Structures.h"
 
@@ -15,7 +16,8 @@ namespace tests {
 
 // Helper: build a minimal AtomsConfiguration for 3 moving atoms, no frozen.
 // All atoms same type (type 0), one pairtype (0-0 = 0).
-static AtomsConfiguration makeSimpleConfig3() {
+static AtomsConfiguration makeSimpleConfig3()
+{
     AtomsConfiguration conf;
     conf.atoms_mov.positions.resize(1, 9);  // 3 atoms * 3 coords
     conf.atoms_mov.type.resize(1, 3);
@@ -30,7 +32,8 @@ static AtomsConfiguration makeSimpleConfig3() {
 
 // Helper: build config for 2 moving + 1 frozen atom.
 // 2 atom types: moving=0, frozen=1. Pairtypes: (0,0)=0, (0,1)=(1,0)=1.
-static AtomsConfiguration makeConfigWithFrozen() {
+static AtomsConfiguration makeConfigWithFrozen()
+{
     AtomsConfiguration conf;
     conf.atoms_mov.positions.resize(1, 6);  // 2 atoms * 3 coords
     conf.atoms_mov.type.resize(1, 2);
@@ -50,7 +53,8 @@ static AtomsConfiguration makeConfigWithFrozen() {
     return conf;
 }
 
-TEST(InverseDistanceDescriptor, Dimension) {
+TEST(InverseDistanceDescriptor, Dimension)
+{
     auto conf = makeSimpleConfig3();
     // 3 moving atoms: 3*(3-1)/2 = 3 pairs, 0 frozen
     EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf), 3);
@@ -60,7 +64,8 @@ TEST(InverseDistanceDescriptor, Dimension) {
     EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf2), 3);
 }
 
-TEST(InverseDistanceDescriptor, Compute) {
+TEST(InverseDistanceDescriptor, Compute)
+{
     auto conf = makeSimpleConfig3();
     Coord x(1, 9);
     // 3 atoms at (0,0,0), (1,0,0), (0,2,0)
@@ -81,7 +86,8 @@ TEST(InverseDistanceDescriptor, Compute) {
     EXPECT_NEAR(phi(2), 1.0 / std::sqrt(5.0), 1e-12);
 }
 
-TEST(InverseDistanceDescriptor, Jacobian) {
+TEST(InverseDistanceDescriptor, Jacobian)
+{
     auto conf = makeSimpleConfig3();
     Coord x(1, 9);
     x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5, 0.5, 1.5, 1.0;
@@ -113,7 +119,8 @@ TEST(InverseDistanceDescriptor, Jacobian) {
     }
 }
 
-TEST(InverseDistanceDescriptor, JacobianWithFrozen) {
+TEST(InverseDistanceDescriptor, JacobianWithFrozen)
+{
     auto conf = makeConfigWithFrozen();
     Coord x(1, 6);
     x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
@@ -144,7 +151,43 @@ TEST(InverseDistanceDescriptor, JacobianWithFrozen) {
     }
 }
 
-TEST(InverseDistanceDescriptor, Pairtypes) {
+TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen)
+{
+    auto conf = makeConfigWithFrozen();
+    Coord x(1, 6);
+    x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.5, 0.1, 0.7;
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+    EigenMatrix HJ_phi;
+    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        x, conf, direction, phi, J_phi, HJ_phi);
+
+    double eps = 1e-6;
+    Coord x_plus = x;
+    Coord x_minus = x;
+    for (Eigen::Index d = 0; d < x.cols(); ++d) {
+        *(x_plus.data() + d) += eps * direction(d);
+        *(x_minus.data() + d) -= eps * direction(d);
+    }
+
+    Eigen::VectorXd phi_plus, phi_minus;
+    EigenMatrix J_plus, J_minus;
+    InverseDistanceDescriptor::computeWithJacobian(x_plus, conf, phi_plus,
+                                                   J_plus);
+    InverseDistanceDescriptor::computeWithJacobian(x_minus, conf, phi_minus,
+                                                   J_minus);
+
+    const EigenMatrix fd = (J_plus - J_minus) / (2.0 * eps);
+    ASSERT_EQ(HJ_phi.rows(), fd.rows());
+    ASSERT_EQ(HJ_phi.cols(), fd.cols());
+    EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
+}
+
+TEST(InverseDistanceDescriptor, Pairtypes)
+{
     auto conf = makeConfigWithFrozen();
     auto pt = InverseDistanceDescriptor::featurePairtypes(conf);
 
@@ -156,7 +199,8 @@ TEST(InverseDistanceDescriptor, Pairtypes) {
     EXPECT_EQ(pt[2], 1);  // mov1-fro0
 }
 
-TEST(RFFModel, Build) {
+TEST(RFFModel, Build)
+{
     auto conf = makeSimpleConfig3();
 
     // Create 3 training points
@@ -193,7 +237,49 @@ TEST(RFFModel, Build) {
     EXPECT_TRUE(rff.isBuilt());
 }
 
-TEST(RFFModel, PredictEnergy) {
+TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable)
+{
+    auto conf = makeSimpleConfig3();
+
+    Observation train;
+    train.R.resize(3, 9);
+    train.E.resize(3, 1);
+    train.G.resize(3, 9);
+
+    train.R.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0;
+    train.E(0, 0) = -1.0;
+    train.G.row(0).setZero();
+
+    train.R.row(1) << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 1.1, 0.0;
+    train.E(1, 0) = -0.9;
+    train.G.row(1).setZero();
+
+    train.R.row(2) << 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.9, 0.0;
+    train.E(2, 0) = -1.1;
+    train.G.row(2).setZero();
+
+    SexpatCF kernel;
+    kernel.setMagnSigma2(1.0);
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(1.0);
+    kernel.setConfInfo(conf);
+
+    RFFModel rff;
+    rff.build(kernel, conf, train, 128);
+
+#ifdef GPR_HAVE_CUTLASS
+    if (gpr::linalg::cutlass::available()) {
+        EXPECT_EQ(rff.normalEquationBackend(),
+                  RFFModel::NormalEquationBackend::Cutlass);
+        return;
+    }
+#endif
+    EXPECT_EQ(rff.normalEquationBackend(),
+              RFFModel::NormalEquationBackend::Eigen);
+}
+
+TEST(RFFModel, PredictsJointPotentialAtTrainingGeometry)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -228,12 +314,18 @@ TEST(RFFModel, PredictEnergy) {
     query.R.row(0) = train.R.row(0);
     rff.calculatePotential(query);
 
-    // Energy at training point should be close to training value
-    // (not exact because RFF is an approximation)
+    // Both channels are populated by every prediction. The value channel at a
+    // training point is approximate because the RFF basis is finite.
     EXPECT_NEAR(query.E(0, 0), -1.0, 0.5);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), 9);
+    for (Eigen::Index d = 0; d < query.G.cols(); ++d) {
+        EXPECT_TRUE(std::isfinite(query.G(0, d)));
+    }
 }
 
-TEST(RFFModel, PredictGradient) {
+TEST(RFFModel, PredictsJointPotentialWithNonzeroGradientData)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -267,7 +359,9 @@ TEST(RFFModel, PredictGradient) {
     query.R.row(0) = train.R.row(0);
     rff.calculatePotential(query);
 
-    // Check gradient is finite and not all zeros
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), 1);
+    EXPECT_TRUE(std::isfinite(query.E(0, 0)));
     EXPECT_EQ(query.G.rows(), 1);
     EXPECT_EQ(query.G.cols(), 9);
 
@@ -279,7 +373,8 @@ TEST(RFFModel, PredictGradient) {
     EXPECT_GT(grad_norm, 0.0);
 }
 
-TEST(RFFModel, Variance) {
+TEST(RFFModel, PredictsJointVariance)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -310,6 +405,8 @@ TEST(RFFModel, Variance) {
     near.R.row(0) = train.R.row(0);
     rff.calculateVariance(near);
     double var_near = near.E(0, 0);
+    ASSERT_EQ(near.G.rows(), 1);
+    ASSERT_EQ(near.G.cols(), 9);
 
     // Variance far from training data
     Observation far;
@@ -317,6 +414,15 @@ TEST(RFFModel, Variance) {
     far.R.row(0) << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 3.0, 0.0;
     rff.calculateVariance(far);
     double var_far = far.E(0, 0);
+    ASSERT_EQ(far.G.rows(), 1);
+    ASSERT_EQ(far.G.cols(), 9);
+
+    for (Eigen::Index d = 0; d < near.G.cols(); ++d) {
+        EXPECT_TRUE(std::isfinite(near.G(0, d)));
+        EXPECT_TRUE(std::isfinite(far.G(0, d)));
+        EXPECT_GE(near.G(0, d), 0.0);
+        EXPECT_GE(far.G(0, d), 0.0);
+    }
 
     // Both should be positive
     EXPECT_GT(var_near, 0.0);

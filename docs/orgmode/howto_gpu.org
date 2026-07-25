@@ -1,0 +1,240 @@
+#+TITLE: How to: Run gprn on the GPU
+#+OPTIONS: toc:t num:t
+
+* Overview
+
+The ~gprn~ NEB driver runs the PET-MAD (or any ~metatomic-torch~) oracle
+through libtorch. With a CUDA-built libtorch and a working NVIDIA driver,
+oracle evaluations dispatch to the GPU at runtime via ~--device cuda~. The
+GP surrogate and the band L-BFGS stay on the CPU; only the per-image
+potential calls move to the GPU. On PET-MAD-XS this is the dominant
+wall-time component for the OIE / AIE NEB sweep, so the speed-up is
+essentially the per-image potential call ratio.
+
+* Prerequisites
+
+** NVIDIA driver loaded
+
+~nvidia-smi~ must return a GPU.
+
+If the driver package is installed but the kernel module is not loaded
+(common after a kernel upgrade without reboot), install the matching
+kernel module package and ~modprobe~ it. No reboot needed:
+
+#+begin_src bash
+sudo apt-get install linux-modules-nvidia-${DRIVER}-open-$(uname -r)
+sudo depmod -a
+sudo modprobe nvidia
+#+end_src
+
+** CUDA toolkit in the build env
+
+Required for CMake / Caffe2 torch detection at build time. Conda-forge's
+~cuda-nvcc~, ~cuda-cudart-dev~, ~cuda-libraries-dev~ provide the unified
+~CONDA_PREFIX~ layout that ~TorchConfig.cmake~ probes. Distro CUDA
+toolkits with split paths (~/usr/bin/nvcc~ plus
+~/usr/lib/x86_64-linux-gnu~) do *not* satisfy ~Caffe2Config.cmake~ and
+fail with:
+
+#+begin_example
+Caffe2: CUDA cannot be found
+#+end_example
+
+The ~gpu-cuda~ feature in =pixi.toml= already pulls these.
+
+** CUDA-built libtorch
+
+The CPU torch wheel is the pixi default. The ~gpu-cuda~ feature
+overrides to a ~cu*~ index. See below.
+
+* Pixi environment
+
+The ~gpu-scalapack~ env layers the ~gpu-cuda~ feature on top of the
+~scalapack~ feature so the linear-algebra backend and the CUDA torch
+wheels resolve in the same solve group:
+
+#+begin_src bash
+pixi install -e gpu-scalapack
+#+end_src
+
+The ~gpu-cuda~ feature pulls:
+
+- CUDA-built ~torch~ from the ~cu128~ pip index (~torch 2.8.x~)
+- matching ~metatomic-torch~ / ~metatensor-torch~ / ~vesin-torch~
+  versions whose wheels ship a ~torch-2.8/~ ABI subdir
+- conda-forge ~cuda-nvcc 13.*~ for build-time CUDA detection
+
+If the metatensor-torch wheel does not ship a subdir matching the torch
+version in the env, the link step fails with:
+
+#+begin_example
+ld: cannot find -lmetatensor_torch
+#+end_example
+
+The fix is to align the torch wheel version with one of the
+~metatensor/torch/torch-X.Y/~ subdirs present in the env. List them:
+
+#+begin_src bash
+ls $CONDA_PREFIX/lib/python3.12/site-packages/metatensor/torch/
+#+end_src
+
+Older torch wheels for ~cu*~ indices cap at versions below the latest
+metatensor-torch subdirs; the ~cu128~ index ships torch 2.8.x which
+matches metatensor-torch 0.8.4's ~torch-2.8/~ subdir.
+
+* Building gprn
+
+The Meson build needs a native file pointing at the GPU env's torch +
+metatomic-torch + metatensor-torch + vesin paths. The CPU ~scalapack~
+env build uses ~torch-2.8/~ in ~$CONDA_PREFIX~; the same template works
+for the GPU env, just swap the env path.
+
+#+begin_src bash
+GPUENV=$PWD/.pixi/envs/gpu-scalapack
+SP=$GPUENV/lib/python3.12/site-packages
+cat > torch-native-gpu.ini <<EOF
+[built-in options]
+cmake_prefix_path = [
+  '$SP/torch/share/cmake',
+  '$SP/metatensor/lib/cmake',
+  '$SP/metatensor/torch/torch-2.8/lib/cmake',
+  '$SP/metatomic/torch/torch-2.8/lib/cmake',
+]
+cpp_args = [
+  '-D_GLIBCXX_USE_CXX11_ABI=1',
+  '-I$SP/metatensor/include',
+  '-I$SP/vesin/include',
+  '-I$SP/metatensor/torch/torch-2.8/include',
+  '-I$SP/metatomic/torch/torch-2.8/include',
+]
+c_link_args = [
+  '-L$SP/torch/lib', '-Wl,-rpath,$SP/torch/lib',
+  '-L$SP/metatensor/lib', '-Wl,-rpath,$SP/metatensor/lib',
+  '-L$SP/vesin/lib', '-Wl,-rpath,$SP/vesin/lib',
+  '-L$SP/metatensor/torch/torch-2.8/lib',
+    '-Wl,-rpath,$SP/metatensor/torch/torch-2.8/lib',
+  '-L$SP/metatomic/torch/torch-2.8/lib',
+    '-Wl,-rpath,$SP/metatomic/torch/torch-2.8/lib',
+]
+cpp_link_args = $c_link_args
+EOF
+
+CONDA_PREFIX=$GPUENV \
+CUDAToolkit_ROOT=$GPUENV \
+CUDA_HOME=$GPUENV \
+pixi run -e gpu-scalapack bash -c '
+  meson setup build-gpu-scalapack \
+    --buildtype=release \
+    --native-file=torch-native-gpu.ini \
+    -Dlinalg_backend=scalapack \
+    -Duse_hdf5=true \
+    -Duse_rgpot_metatomic=true \
+    -Ddeterministic_reductions=true \
+    -Dwith_python=false \
+    -Ddo_install=false
+  ninja -C build-gpu-scalapack gprn
+'
+#+end_src
+
+** Known link-time gotchas
+
+- ~cannot find -lz~: the env has ~libz.so.1~ but no unversioned
+  ~libz.so~ symlink. Create it:
+  #+begin_src bash
+  ln -sf libz.so.1.3.2 $GPUENV/lib/libz.so
+  #+end_src
+
+* Running gprn on GPU
+
+Pass ~--device cuda~ and run inside ~pixi run -e gpu-scalapack~ so
+~LD_LIBRARY_PATH~ resolves libtorch's CUDA runtime libraries from the
+GPU env.
+
+#+begin_src bash
+pixi run -e gpu-scalapack mpirun -np 1 \
+  -x PATH -x LD_LIBRARY_PATH \
+  build-gpu-scalapack/gprn \
+  --reactant reactant.con --product product.con \
+  --nimages 18 \
+  --idpp true \
+  --converged-force 0.0514 \
+  --max-iterations 70 \
+  --climbing-image true \
+  --potential metatomic \
+  --model bench_data/petmad/pet-mad-xs-v1.5.0.pt \
+  --device cuda \
+  --uncertainty-mode map \
+  --hyperparameter-mode scg
+#+end_src
+
+~mpirun -np 1~ is the right choice for the single-GPU box. The oracle
+dispatch path runs once per outer iter and benefits from the GPU; the
+ScaLAPACK distributed Cholesky path needs ~-np > 1~ to be useful but
+with 18 chain images and PET-MAD-XS the per-iter GP solve is
+sub-millisecond so single-rank is fine. For PET-MAD-S or larger
+training sets, profile both ~-np 1~ and ~-np 4~ and pick whichever wins
+on the target system.
+
+* Verifying GPU dispatch
+
+While the run is in flight:
+
+#+begin_src bash
+nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
+#+end_src
+
+Should show non-zero memory and periodic GPU utilization spikes (one
+spike per oracle call). PET-MAD-XS on bicyclobutane-class molecules
+uses about 300--500 MiB on the 4070 Ti SUPER.
+
+If memory stays at zero, ~--device cuda~ did not take effect. Check
+the binary was built against a ~+cu*~ torch wheel:
+
+#+begin_src bash
+pixi run -e gpu-scalapack python -c \
+  'import torch; print(torch.__version__, torch.cuda.is_available())'
+#+end_src
+
+The version string should be ~2.8.0+cu128~ (or whichever ~cu~ wheel
+matches the env's metatensor-torch subdir). ~True~ for
+~cuda.is_available()~ means the driver and runtime libraries are wired.
+
+* Troubleshooting checklist
+
+** nvidia-smi fails
+
+~NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA
+driver~: the kernel module is not loaded. Install
+~linux-modules-nvidia-${DRIVER}-open-$(uname -r)~, then ~depmod -a~
+and ~modprobe nvidia~.
+
+** ImportError on import torch
+
+~libcusparseLt.so.0: cannot open shared object file~: the cu128 torch
+wheel needs ~nvidia-cusparselt-cu12~ which is not pulled as a
+transitive dependency by all torch wheel versions:
+
+#+begin_src bash
+pixi run -e gpu-scalapack pip install nvidia-cusparselt-cu12
+#+end_src
+
+** CMake Caffe2: CUDA cannot be found
+
+~CUDAToolkit_ROOT~ or ~CUDA_HOME~ not pointing at a unified CUDA root,
+or no conda ~cuda-nvcc~ in the env. Verify with:
+
+#+begin_src bash
+$CONDA_PREFIX/bin/nvcc --version
+#+end_src
+
+** Runtime: no kernel image for execution on device
+
+Build links fine but ~--device cuda~ fails at runtime with:
+
+#+begin_example
+CUDA error: no kernel image is available for execution on the device
+#+end_example
+
+The torch wheel's compute capability set does not include the GPU's
+architecture. RTX 40 series is ~sm_89~; the cu124+ wheels cover it.
+cu118 wheels do not.

@@ -1,0 +1,174 @@
+#+TITLE: gpr_optim bench orchestrator (Elja)
+#+AUTHOR: Rohit Goswami
+#+OPTIONS: toc:nil num:nil
+
+Snakemake fan-out over =(system × config × ranks × trial)= for the
+production-default sweep, with one sbatch job per tuple via the slurm
+executor plugin. Mirrors the =eon_orchestrator= layout (pixi + snakemake +
+profile) but with no eOn dependency.
+
+* What gets benched
+
+The config matrix is data-driven from =config/config.yaml=. Defaults cover:
+
+| config             | uncertainty   | hyperparam | extra flags                                |
+|--------------------+---------------+------------+--------------------------------------------|
+| =map_scg=          | =map=         | =scg=      | -                                          |
+| =map_scg_psis=     | =map=         | =scg=      | =--use-psis-laplace true= (no-op check)    |
+| =lslice_psis_auto= | =laplace-slice= | =scg=    | =--use-psis-laplace true=                  |
+| =lslice_psis_tau1e6= | =laplace-slice= | =scg=  | =--use-psis-laplace true= + tau=1e-6       |
+| =lslice_delta=     | =laplace-slice= | =scg=    | =--use-delta-method true= (new default)    |
+
+Rank grid: =[1, 4, 8, 16]= for scaling sweeps. Endpoint-validation sweeps
+for Baker NEB systems use =np=1= so every cell follows the same serial
+trajectory. Multi-rank Baker cells are scaling probes: small PET-MAD molecules
+can be dominated by MPI launch, reduction, and broadcast latency even when the
+same endpoint is reached.
+
+* Prerequisites on Elja
+
+1. Clone the repo to =$HOME/gpr_optim= (matches =config.paths.repo=).
+2. Build the benchmark binaries once: =pixi run -e scalapack ninja -C build-slate-real gprd gprn=.
+3. Stage =bench_data/petmad/= (pos, orient, params, model) per the
+   =Elja_Bench_Infrastructure_2026_05_10= vault note.
+4. Install this orchestrator's pixi env: =cd bench/elja && pixi install=.
+
+* Usage
+
+Dry-run validation (no sbatch, no execution):
+
+#+begin_src bash
+cd bench/elja
+pixi run validate
+#+end_src
+
+Full sweep on Elja (one sbatch job per tuple, queue-managed):
+
+#+begin_src bash
+pixi run elja
+#+end_src
+
+Paper campaign layout:
+
+- =pixi run elja= runs the full Baker GP-OIE, Baker GP-OCI-OIE, and
+  Sella/Hermes dimer matrix at =np=16=.
+- =pixi run elja-scaling-reps= runs a short representative subset at
+  =np=1,2,4,8,16= for strong-scaling figures.
+- =pixi run validate-baker05-np-parity= dry-runs the focused
+  Baker05 GP-OCI-OIE np=1,2,6 reproducer.
+- =pixi run elja-baker05-np-parity= submits that focused reproducer on
+  Elja.
+
+Single-system fast loop (just d016):
+
+#+begin_src bash
+pixi run elja-d016
+#+end_src
+
+Baker MAP+SCG endpoint validation:
+
+#+begin_src bash
+pixi run elja-baker-mapscg
+#+end_src
+
+Re-aggregate after a partial sweep (idempotent):
+
+#+begin_src bash
+pixi run summary
+#+end_src
+
+Build the cross-fixture benchmark history ledger:
+
+#+begin_src bash
+pixi run history
+#+end_src
+
+* Output layout
+
+#+begin_example
+benchmark_history.csv                            cross-fixture ledger
+benchmark_history.org                            supplement-ready ledger
+profile_history.csv                              cachegrind/mpip ledger
+results/
+  {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
+  {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, accurate calls, endpoint
+  {system}/{config}/np{ranks}/trial{t}/benchmark.tsv  Snakemake wall/memory metrics
+  summary.csv                                     all records
+  summary.md                                      per-system markdown table
+#+end_example
+
+* Why one sbatch per tuple
+
+Each sbatch job claims its own =--ntasks= slots, so np=1 and np=16
+trials never interfere. With =jobs: 30= in =profile/elja/config.yaml=,
+Snakemake keeps the queue saturated up to that limit; the rest land as
+the cluster makes room. A partial sweep can be rerun: only missing
+=run.json= records trigger fresh sbatch jobs.
+
+* Adding a system
+
+Edit =config/config.yaml= under =systems:=. The pos/orient/config_bin/model
+paths are repo-relative; the wrapper resolves them against =paths.repo= at
+run time. No rule changes needed.
+
+* Adding a config
+
+Edit =config/config.yaml= under =configs:=. The =flags:= list is passed
+verbatim to =gprd= after =--uncertainty-mode= and =--hyperparameter-mode=.
+No rule changes needed.
+
+* Resources per job
+
+Defaults (=config.resources= + =profile/elja/config.yaml=): 90 min wall,
+120 GB RAM, =any_cpu= partition, =cpus_per_task=1=, =tasks=ranks=.
+Override per-rule in =resources:= if a specific config needs more.
+
+* Wall-time parsing
+
+The wrapper prefers gprd's own =Elapsed time:= line over the external
+=date= timer (=wall_internal_s= vs =wall_external_s= in the JSON).
+=wall_internal_s= excludes pixi/torch warmup; use it for paper / vault
+tables.
+
+For dimer runs, =evals= is parsed from the legacy "image evaluations"
+line and counts appended observations. When =--profile-dimer-times true=
+is present, =accurate_calls= is parsed from the phase-timing summary and
+counts accurate potential calls, including oracle rows rejected by the
+EMD/IMSPE admission filter.
+
+The same phase-timing block is parsed into =run.json= and the history
+ledger as =accurate_wall_s=, =gp_optimize_wall_s=,
+=gp_fixed_theta_refresh_wall_s=, =gp_predict_wall_s=, and
+=other_control_wall_s=. These columns keep PET-MAD oracle cost separate
+from GP optimization, posterior refresh, prediction, and control overhead.
+
+* Benchmark history
+
+=benchmark_history.csv= and =benchmark_history.org= are generated from all
+=config/config.yaml= and =examples/*/config.yaml= fixtures plus any available
+=results/*/summary.csv= files. Fixture =history:= metadata records whether a
+variant is retained, dominated, screened by parity, or included as a
+literature-motivated probe. This keeps valid negative results and dropped arms
+visible for supplementary tables.
+
+=profile_history.csv= records profiler rows such as cachegrind instruction and
+cache-miss counts. The history generator appends those rows to the org ledger's
+profile table.
+
+* Flux-under-Slurm (Baker pilot)
+
+Outer =sbatch= allocates the node; =flux start= farms Snakemake rule jobs
+with =--executor flux= (no per-leaf =sbatch=).
+
+#+begin_src bash
+cd bench/elja
+pixi install -e flux
+# host needs PET-MAD-xs at bench_data/petmad/pet-mad-xs-v1.5.0.pt
+# and gprn in paths.build_dir (terra: build-terra-current)
+pixi run -e flux flux-baker-smoke
+# full baker matrix under flux (same chemistry as elja-baker):
+# FLUX_SBATCH_NTASKS=32 FLUX_SNAKE_JOBS=8 pixi run -e flux flux-baker
+#+end_src
+
+Profile: =profile/flux/config.yaml=. Launcher: =scripts/sbatch_flux_in_slurm.sh=.
+Smoke config: =examples/baker_flux_smoke/= (2 systems, np=2).

@@ -7,8 +7,9 @@
 #include <Eigen/Dense>
 #include <cmath>
 
-#include "../../../gpr/ml/TrustRadius.h"
 #include "../../../backend/Macros.h"
+#include "../../../gpr/Enums.h"
+#include "../../../gpr/ml/TrustRadius.h"
 
 namespace gpr {
 namespace tests {
@@ -65,7 +66,8 @@ TEST_F(TrustRadiusTest, IsWithinTrustAtTrainingPoint)
 {
     Eigen::Vector3d x_at_train(0.0, 0.0, 0.0);
     EXPECT_TRUE(tr.isWithinTrust(x_at_train, 1.0));
-    EXPECT_TRUE(tr.isWithinTrust(x_at_train, 0.0));  // zero radius, zero distance
+    EXPECT_TRUE(
+        tr.isWithinTrust(x_at_train, 0.0));  // zero radius, zero distance
 }
 
 TEST_F(TrustRadiusTest, IsWithinTrustFarAway)
@@ -74,37 +76,33 @@ TEST_F(TrustRadiusTest, IsWithinTrustFarAway)
     EXPECT_FALSE(tr.isWithinTrust(x_far, 1.0));
 }
 
-TEST_F(TrustRadiusTest, ClipToTrustPreservesDirection)
+TEST_F(TrustRadiusTest, ProjectLineToTrustBoundaryClipsEuclideanCrossing)
 {
-    // Reference at origin, new point along x-axis at distance 2.0
-    Eigen::Vector3d x_ref(0.0, 0.0, 0.0);
-    Eigen::Vector3d x_new(2.0, 0.0, 0.0);
-    double radius = 1.0;
+    Eigen::Vector3d current(0.2, 0.0, 0.0);
+    Eigen::Vector3d trial(2.0, 0.0, 0.0);
+    Eigen::VectorXd projected;
 
-    Eigen::VectorXd clipped = tr.clipToTrust(x_new, x_ref, radius);
+    ASSERT_TRUE(tr.projectLineToTrustBoundary(current, trial, 0.5, projected));
+    EXPECT_LE(tr.distanceToTraining(projected), 0.5);
+    EXPECT_GT((projected - current).norm(), 0.0);
+    EXPECT_LT((projected - trial).norm(), (current - trial).norm());
 
-    // Should be scaled to 0.95 * radius along x-axis
-    EXPECT_NEAR(clipped(0), 0.95 * radius, 1e-12);
-    EXPECT_NEAR(clipped(1), 0.0, 1e-12);
-    EXPECT_NEAR(clipped(2), 0.0, 1e-12);
-
-    // Direction should be preserved (positive x)
-    Eigen::VectorXd direction = clipped - x_ref;
-    EXPECT_GT(direction(0), 0.0);
+    const Eigen::VectorXd step = trial - current;
+    const Eigen::VectorXd projected_step = projected - current;
+    const double alpha = projected_step.dot(step) / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-12));
 }
 
-TEST_F(TrustRadiusTest, ClipToTrustNoOpWithinRadius)
+TEST_F(TrustRadiusTest, ProjectLineToTrustBoundaryLeavesTrustedTrial)
 {
-    // Point within trust radius should not be clipped
-    Eigen::Vector3d x_ref(0.0, 0.0, 0.0);
-    Eigen::Vector3d x_new(0.3, 0.0, 0.0);
-    double radius = 1.0;
+    Eigen::Vector3d current(0.0, 0.0, 0.0);
+    Eigen::Vector3d trial(0.3, 0.0, 0.0);
+    Eigen::VectorXd projected;
 
-    Eigen::VectorXd clipped = tr.clipToTrust(x_new, x_ref, radius);
-
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_DOUBLE_EQ(clipped(i), x_new(i));
-    }
+    EXPECT_FALSE(tr.projectLineToTrustBoundary(current, trial, 0.5, projected));
+    EXPECT_TRUE(projected.isApprox(trial));
 }
 
 TEST_F(TrustRadiusTest, EmptyTrainingDataReturnsInfinity)
@@ -116,6 +114,57 @@ TEST_F(TrustRadiusTest, EmptyTrainingDataReturnsInfinity)
     Eigen::Vector3d x(1.0, 2.0, 3.0);
     EXPECT_TRUE(std::isinf(empty_tr.distanceToTraining(x)));
     EXPECT_FALSE(empty_tr.isWithinTrust(x, 100.0));
+}
+
+TEST(TrustRadiusAtomicDistanceTest, EMDTrustIsPermutationInvariant)
+{
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+
+    Eigen::VectorXd query(9);
+    query << 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    EXPECT_NEAR(tr.distanceToTraining(query), 0.0, 1e-9);
+    EXPECT_TRUE(tr.isWithinTrust(query, 1e-12));
+}
+
+TEST(TrustRadiusAtomicDistanceTest, ProjectLineToTrustBoundaryUsesEMDMetric)
+{
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    Eigen::VectorXd current = R_train.row(0).transpose();
+    current(2) += 0.05;
+    Eigen::VectorXd trial = R_train.row(0).transpose();
+    trial(2) += 1.0;
+
+    Eigen::VectorXd projected;
+    ASSERT_TRUE(tr.projectLineToTrustBoundary(current, trial, 0.2, projected));
+    EXPECT_LE(tr.distanceToTraining(projected), 0.2);
+    EXPECT_GT((projected - current).norm(), 0.0);
+    EXPECT_LT((projected - trial).norm(), (current - trial).norm());
 }
 
 }  // namespace tests

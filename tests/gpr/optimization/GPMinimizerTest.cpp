@@ -12,8 +12,8 @@
 namespace {
 
 // Simple 1D harmonic oracle: E = 0.5*(x-2)^2
-auto harmonic_oracle = [](const Eigen::VectorXd& x)
-    -> std::pair<double, Eigen::VectorXd> {
+auto harmonic_oracle =
+    [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
     double E = 0.0;
     Eigen::VectorXd G(x.size());
     for (int i = 0; i < x.size(); ++i) {
@@ -52,14 +52,15 @@ TEST(GPMinimizerTest, HarmonicMinimization)
     config.conv_tol = 0.1;
     config.verbose = false;
 
-    auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
-                                           atoms_config, config);
+    auto result =
+        gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config, config);
 
     EXPECT_GT(result.oracle_calls, 0);
     EXPECT_TRUE(std::isfinite(result.e_final));
     // Energy should decrease from initial
     double e_init = 0.0;
-    for (int i = 0; i < 6; ++i) e_init += 0.5 * (x_init(i) - 2.0) * (x_init(i) - 2.0);
+    for (int i = 0; i < 6; ++i)
+        e_init += 0.5 * (x_init(i) - 2.0) * (x_init(i) - 2.0);
     EXPECT_LT(result.e_final, e_init)
         << "Energy should decrease during minimization";
 }
@@ -83,13 +84,49 @@ TEST(GPMinimizerTest, TrajectoryTracked)
     config.n_initial_perturb = 1;
     config.verbose = false;
 
-    auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
-                                           atoms_config, config);
+    auto result =
+        gpr::optim::gp_minimize(harmonic_oracle, x_init, atoms_config, config);
 
     EXPECT_FALSE(result.energy_trajectory.empty());
     EXPECT_GE(result.oracle_calls,
               static_cast<int>(result.energy_trajectory.size()))
         << "Oracle calls should be >= trajectory entries";
+}
+
+TEST(GPMinimizerTest, InsideTrustStepDoesNotForceOracleEvaluation)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+
+    int oracle_calls = 0;
+    auto counting_oracle =
+        [&oracle_calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++oracle_calls;
+        return harmonic_oracle(x);
+    };
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.max_oracle_calls = 10;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 0;
+    config.trust_radius = 100.0;
+    config.conv_tol = -1.0;
+    config.verbose = false;
+
+    auto result =
+        gpr::optim::gp_minimize(counting_oracle, x_init, atoms_config, config);
+
+    EXPECT_EQ(oracle_calls, 1);
+    EXPECT_EQ(result.oracle_calls, 1);
 }
 
 }  // namespace

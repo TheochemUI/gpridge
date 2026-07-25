@@ -74,102 +74,124 @@ Run: pytest python/tests/test_sympy_laplace_tcov_analytical.py
 from __future__ import annotations
 
 import numpy as np
-import pytest
 import sympy as sp
 
 
 # ---------------------------------------------------------------------------
-# Helpers for the energy-only 1D GP used throughout the numerical tests.
+# Helpers for the joint [E; G] 1D GP used throughout the numerical tests.
 # ---------------------------------------------------------------------------
 
 
-def _build_energy_K(X, theta):
+def _joint_smooth_kernel(X, theta):
     lm, ll, lns = theta
     magn = np.exp(lm)
     ls = np.exp(ll)
     sn2 = np.exp(2 * lns)
     D = X[:, None] - X[None, :]
-    K_smooth = magn * np.exp(-0.5 * (D / ls) ** 2)
-    return K_smooth + sn2 * np.eye(X.size), K_smooth, D, ls, sn2
+    y = (D / ls) ** 2
+    K = magn * np.exp(-0.5 * y)
+    a = D / ls**2
+    K_smooth = np.block(
+        [
+            [K, K * a],
+            [-K * a, K * (1.0 - y) / ls**2],
+        ]
+    )
+    return K_smooth, K, D, y, a, ls, sn2
+
+
+def _build_joint_K(X, theta):
+    K_smooth, _, D, _, _, ls, sn2 = _joint_smooth_kernel(X, theta)
+    return K_smooth + sn2 * np.eye(2 * X.size), K_smooth, D, ls, sn2
 
 
 def _dK_analytical(theta, X, d_idx):
-    """d K / d theta_d at theta, energy block (train-train).
+    """d K / d theta_d at theta for joint train-train observations.
 
     theta = (log_magn, log_ls, log_sn).
     """
-    _, K_smooth, D, ls, sn2 = _build_energy_K(X, theta)
+    K_smooth, K, _, y, a, ls, sn2 = _joint_smooth_kernel(X, theta)
     n = X.size
-    if d_idx == 0:     # d / d log_magn
+    if d_idx == 0:  # d / d log_magn
         return K_smooth
-    if d_idx == 1:     # d / d log_ls
-        y = (D / ls) ** 2
-        return K_smooth * y
-    if d_idx == 2:     # d / d log_sn
-        return 2.0 * sn2 * np.eye(n)
+    if d_idx == 1:  # d / d log_ls
+        return np.block(
+            [
+                [K * y, K * a * (y - 2.0)],
+                [-K * a * (y - 2.0), K * (-y**2 + 5.0 * y - 2.0) / ls**2],
+            ]
+        )
+    if d_idx == 2:  # d / d log_sn
+        return 2.0 * sn2 * np.eye(2 * n)
     raise ValueError(d_idx)
 
 
 def _d2K_analytical(theta, X, i, j):
-    """d^2 K / d theta_i d theta_j at theta, energy block (train-train)."""
-    _, K_smooth, D, ls, sn2 = _build_energy_K(X, theta)
+    """d^2 K / d theta_i d theta_j for joint training observations."""
+    K_smooth, K, _, y, a, ls, sn2 = _joint_smooth_kernel(X, theta)
     n = X.size
-    y = (D / ls) ** 2  # same ls for 1D
 
-    # magn-magn: d^2 K / d(log_magn)^2 = K_smooth
     if (i, j) == (0, 0):
         return K_smooth
-    # magn-ls, ls-magn
     if {i, j} == {0, 1}:
-        return K_smooth * y
-    # magn-sn, sn-magn: cross of noiseless and noise -> 0
+        return _dK_analytical(theta, X, 1)
     if {i, j} == {0, 2}:
-        return np.zeros((n, n))
-    # ls-ls: d^2 K / d(log_ls)^2 = K_smooth * y * (y - 2)
+        return np.zeros((2 * n, 2 * n))
     if (i, j) == (1, 1):
-        return K_smooth * y * (y - 2.0)
-    # ls-sn
+        return np.block(
+            [
+                [K * y * (y - 2.0), K * a * (y**2 - 6.0 * y + 4.0)],
+                [
+                    -K * a * (y**2 - 6.0 * y + 4.0),
+                    K * (-y**3 + 11.0 * y**2 - 22.0 * y + 4.0) / ls**2,
+                ],
+            ]
+        )
     if {i, j} == {1, 2}:
-        return np.zeros((n, n))
-    # sn-sn: d^2 K / d(log_sn)^2 = 4 * sn2 * I
+        return np.zeros((2 * n, 2 * n))
     if (i, j) == (2, 2):
-        return 4.0 * sn2 * np.eye(n)
+        return 4.0 * sn2 * np.eye(2 * n)
     raise ValueError((i, j))
 
 
 def _dk_cross_analytical(X, x_q, theta, d_idx):
-    """d k(x_q, X) / d theta_d at theta. No noise on train-query."""
+    """d k(x_q, [E(X); G(X)]) / d theta_d. No query noise."""
     lm, ll, _ = theta
     magn = np.exp(lm)
     ls = np.exp(ll)
     Dq = x_q - X
-    k_smooth = magn * np.exp(-0.5 * (Dq / ls) ** 2)
+    y = (Dq / ls) ** 2
+    k = magn * np.exp(-0.5 * y)
+    a = Dq / ls**2
+    k_smooth = np.concatenate([k, k * a])
     if d_idx == 0:
         return k_smooth
     if d_idx == 1:
-        return k_smooth * (Dq / ls) ** 2
+        return np.concatenate([k * y, k * a * (y - 2.0)])
     if d_idx == 2:
-        return np.zeros_like(X)
+        return np.zeros(2 * X.size)
     raise ValueError(d_idx)
 
 
 def _d2k_cross_analytical(X, x_q, theta, i, j):
-    """d^2 k(x_q, X) / d theta_i d theta_j at theta. No noise."""
+    """d^2 k(x_q, [E(X); G(X)]) / d theta_i d theta_j."""
     lm, ll, _ = theta
     magn = np.exp(lm)
     ls = np.exp(ll)
     Dq = x_q - X
-    k_smooth = magn * np.exp(-0.5 * (Dq / ls) ** 2)
+    k = magn * np.exp(-0.5 * (Dq / ls) ** 2)
+    a = Dq / ls**2
     y = (Dq / ls) ** 2
-    # cross-cov has no noise -> any sn involvement gives 0.
     if 2 in (i, j):
-        return np.zeros_like(X)
+        return np.zeros(2 * X.size)
     if (i, j) == (0, 0):
-        return k_smooth
+        return np.concatenate([k, k * a])
     if {i, j} == {0, 1}:
-        return k_smooth * y
+        return _dk_cross_analytical(X, x_q, theta, 1)
     if (i, j) == (1, 1):
-        return k_smooth * y * (y - 2.0)
+        return np.concatenate(
+            [k * y * (y - 2.0), k * a * (y**2 - 6.0 * y + 4.0)]
+        )
     raise ValueError((i, j))
 
 
@@ -182,11 +204,11 @@ def test_A1_energy_block_first_derivative_symbolic():
     """Symbolic match of the 1st-derivative closed form."""
     lm, ll, lns, d = sp.symbols("lm ll lns d", real=True)
 
-    K = sp.exp(lm) * sp.exp(-d ** 2 / (2 * sp.exp(2 * ll)))
+    K = sp.exp(lm) * sp.exp(-(d**2) / (2 * sp.exp(2 * ll)))
     # d K / d log_magn = K
     assert sp.simplify(sp.diff(K, lm) - K) == 0
     # d K / d log_ls = K * d^2 / ls^2
-    y = d ** 2 / sp.exp(2 * ll)
+    y = d**2 / sp.exp(2 * ll)
     assert sp.simplify(sp.diff(K, ll) - K * y) == 0
 
     # Noise term
@@ -206,9 +228,9 @@ def test_A2_energy_block_second_derivative_symbolic():
     """Symbolic match of all six 2nd-derivative closed forms."""
     lm, ll, lns, d = sp.symbols("lm ll lns d", real=True)
 
-    K = sp.exp(lm) * sp.exp(-d ** 2 / (2 * sp.exp(2 * ll)))
+    K = sp.exp(lm) * sp.exp(-(d**2) / (2 * sp.exp(2 * ll)))
     sn2 = sp.exp(2 * lns)
-    y = d ** 2 / sp.exp(2 * ll)
+    y = d**2 / sp.exp(2 * ll)
 
     # magn-magn = K
     assert sp.simplify(sp.diff(K, lm, lm) - K) == 0
@@ -240,7 +262,7 @@ def test_A3_cross_cov_noise_derivatives_zero():
     lm, ll, lns, d_q = sp.symbols("lm ll lns d_q", real=True)
     # Cross-cov: k(x_q, X) = magn * exp(-(x_q - X_i)^2 / (2 ls^2)), no
     # noise term anywhere.
-    k = sp.exp(lm) * sp.exp(-d_q ** 2 / (2 * sp.exp(2 * ll)))
+    k = sp.exp(lm) * sp.exp(-(d_q**2) / (2 * sp.exp(2 * ll)))
     assert sp.simplify(sp.diff(k, lns)) == 0
     assert sp.simplify(sp.diff(k, lns, lns)) == 0
     assert sp.simplify(sp.diff(k, lns, lm)) == 0
@@ -263,7 +285,7 @@ def test_A4_gradient_block_log_space_chain_rule_symbolic():
     ls, xa, xb = sp.symbols("ls xa xb", positive=True)
     # Reduced problem: K(xa, xb) = exp(-(xa-xb)^2 / (2 ls^2)); gradient
     # block: d K / d xa = -(xa-xb)/ls^2 * K.
-    K = sp.exp(-(xa - xb) ** 2 / (2 * ls ** 2))
+    K = sp.exp(-((xa - xb) ** 2) / (2 * ls**2))
     K_dxa = sp.diff(K, xa)
 
     ll = sp.symbols("ll", real=True)
@@ -278,7 +300,7 @@ def test_A4_gradient_block_log_space_chain_rule_symbolic():
     # Second derivative: d^2 K_dxa / d(log_ls)^2 = ls^2 d^2/dls^2 K_dxa
     #                                            + ls   d/dls   K_dxa
     d2_log = sp.diff(K_dxa_log, ll, ll)
-    d2_chain = (ls ** 2 * sp.diff(K_dxa, ls, ls) + ls * sp.diff(K_dxa, ls)).subs(subs_log)
+    d2_chain = (ls**2 * sp.diff(K_dxa, ls, ls) + ls * sp.diff(K_dxa, ls)).subs(subs_log)
     assert sp.simplify(d2_log - d2_chain) == 0
 
     print("  A4 passed: gradient-block log-space chain rule symbolic identity holds")
@@ -293,10 +315,15 @@ def test_A5_z_d_matches_FD():
     np.random.seed(42)
     n = 12
     X = np.sort(np.random.uniform(-2, 2, n))
-    y = np.sin(X) + 0.02 * np.random.randn(n)
+    y = np.concatenate(
+        [
+            np.sin(X) + 0.02 * np.random.randn(n),
+            np.cos(X) + 0.02 * np.random.randn(n),
+        ]
+    )
 
     theta_star = np.array([0.1, -0.2, -1.5])
-    K_star, *_ = _build_energy_K(X, theta_star)
+    K_star, *_ = _build_joint_K(X, theta_star)
     alpha_star = np.linalg.solve(K_star, y)
 
     for d in range(3):
@@ -305,9 +332,10 @@ def test_A5_z_d_matches_FD():
 
         # FD reference
         eps = 1e-6
-        e_d = np.zeros(3); e_d[d] = eps
-        K_plus, *_ = _build_energy_K(X, theta_star + e_d)
-        K_minus, *_ = _build_energy_K(X, theta_star - e_d)
+        e_d = np.zeros(3)
+        e_d[d] = eps
+        K_plus, *_ = _build_joint_K(X, theta_star + e_d)
+        K_minus, *_ = _build_joint_K(X, theta_star - e_d)
         dKd_fd = (K_plus - K_minus) / (2 * eps)
         z_d_fd = np.linalg.solve(K_star, dKd_fd @ alpha_star)
 
@@ -328,22 +356,24 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
     np.random.seed(7)
     n = 10
     X = np.sort(np.random.uniform(-2, 2, n))
-    y = np.sin(X) * 0.5 + np.cos(2 * X) + 0.02 * np.random.randn(n)
+    y = np.concatenate(
+        [
+            0.5 * np.sin(X) + np.cos(2 * X) + 0.02 * np.random.randn(n),
+            0.5 * np.cos(X) - 2.0 * np.sin(2 * X)
+            + 0.02 * np.random.randn(n),
+        ]
+    )
 
     theta_star = np.array([0.0, -0.3, -1.5])
     p = 3
     x_q = 0.5
 
-    K_star, *_ = _build_energy_K(X, theta_star)
+    K_star, *_ = _build_joint_K(X, theta_star)
     alpha_star = np.linalg.solve(K_star, y)
-    k_star = _dk_cross_analytical(X, x_q, theta_star, -1) if False else None  # dummy
-    # k_star (non-derivative cross-cov)
-    lm, ll, _ = theta_star
-    magn = np.exp(lm); ls = np.exp(ll)
-    k_star = magn * np.exp(-0.5 * ((x_q - X) / ls) ** 2)
+    k_star = _dk_cross_analytical(X, x_q, theta_star, 0)
 
     # Analytical z_d and beta_ij
-    z = np.zeros((p, n))
+    z = np.zeros((p, 2 * n))
     for d in range(p):
         Kd = _dK_analytical(theta_star, X, d)
         z[d] = np.linalg.solve(K_star, Kd @ alpha_star)
@@ -356,28 +386,35 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
         Ki = _dK_analytical(theta_star, X, i)
         Kj = _dK_analytical(theta_star, X, j)
         Kij = _d2K_analytical(theta_star, X, i, j)
-        beta_ij = np.linalg.solve(K_star,
-                                  Ki @ z[j] + Kj @ z[i] - Kij @ alpha_star)
+        beta_ij = np.linalg.solve(K_star, Ki @ z[j] + Kj @ z[i] - Kij @ alpha_star)
         return kij @ alpha_star - ki @ z[j] - kj @ z[i] + k_star @ beta_ij
 
     # FD reference for d^2 mu / d theta_i d theta_j
     def mu_at(theta):
-        K, _, _, _, _ = _build_energy_K(X, theta)
+        K, _, _, _, _ = _build_joint_K(X, theta)
         a = np.linalg.solve(K, y)
-        lm, ll, _ = theta
-        kq = np.exp(lm) * np.exp(-0.5 * ((x_q - X) / np.exp(ll)) ** 2)
+        kq = _dk_cross_analytical(X, x_q, theta, 0)
         return kq @ a
 
     eps = 1e-4
 
     def d2mu_fd(i, j):
-        e_i = np.zeros(p); e_i[i] = eps
-        e_j = np.zeros(p); e_j[j] = eps
+        e_i = np.zeros(p)
+        e_i[i] = eps
+        e_j = np.zeros(p)
+        e_j[j] = eps
         if i == j:
-            return (mu_at(theta_star + e_i) - 2 * mu_at(theta_star)
-                    + mu_at(theta_star - e_i)) / eps ** 2
-        return (mu_at(theta_star + e_i + e_j) - mu_at(theta_star + e_i - e_j)
-                - mu_at(theta_star - e_i + e_j) + mu_at(theta_star - e_i - e_j)) / (4 * eps ** 2)
+            return (
+                mu_at(theta_star + e_i)
+                - 2 * mu_at(theta_star)
+                + mu_at(theta_star - e_i)
+            ) / eps**2
+        return (
+            mu_at(theta_star + e_i + e_j)
+            - mu_at(theta_star + e_i - e_j)
+            - mu_at(theta_star - e_i + e_j)
+            + mu_at(theta_star - e_i - e_j)
+        ) / (4 * eps**2)
 
     max_rel = 0.0
     for i in range(p):
@@ -387,7 +424,9 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
             denom = max(abs(fd_val), 1e-12)
             rel = abs(a_val - fd_val) / denom
             max_rel = max(max_rel, rel)
-            assert rel < 1e-4, f"A6 (i,j)=({i},{j}): analytical={a_val} FD={fd_val} rel={rel}"
+            assert rel < 1e-4, (
+                f"A6 (i,j)=({i},{j}): analytical={a_val} FD={fd_val} rel={rel}"
+            )
 
     # Narrow-CCD limit: scale H up (tight posterior -> f0 * L_H small),
     # then the CCD grid integrates exactly against the Gaussian surrogate,
@@ -404,14 +443,17 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
         grid_z = [np.zeros(p)]
         for i in range(p):
             for sign in (+1, -1):
-                zv = np.zeros(p); zv[i] = sign * f0
+                zv = np.zeros(p)
+                zv[i] = sign * f0
                 grid_z.append(zv)
         for bits in range(1 << p):
-            zv = np.array([(+1 if (bits >> i) & 1 else -1) * f0 / np.sqrt(p) for i in range(p)])
+            zv = np.array(
+                [(+1 if (bits >> i) & 1 else -1) * f0 / np.sqrt(p) for i in range(p)]
+            )
             grid_z.append(zv)
 
         K_nodes = len(grid_z)
-        delta_w = 1 / (2 * f0 ** 2 * (1 + 2 ** (p - 1) / p))
+        delta_w = 1 / (2 * f0**2 * (1 + 2 ** (p - 1) / p))
         w = np.full(K_nodes, delta_w)
         w[0] = 1 - (K_nodes - 1) * delta_w
 
@@ -429,13 +471,15 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
         # Max theta step taken by the grid (used as the 3rd-order bound).
         max_delta = max(np.linalg.norm(L_H @ zv) for zv in grid_z)
         residual = abs(mix_shift - correction)
-        print(f"  A6 s={s:6.1f}  max_delta={max_delta:.3e}  "
-              f"mix_shift={mix_shift:.3e}  corr={correction:.3e}  "
-              f"residual={residual:.3e}  max_d2_rel_err={max_rel:.2e}")
+        print(
+            f"  A6 s={s:6.1f}  max_delta={max_delta:.3e}  "
+            f"mix_shift={mix_shift:.3e}  corr={correction:.3e}  "
+            f"residual={residual:.3e}  max_d2_rel_err={max_rel:.2e}"
+        )
 
         # Residual should scale as O(||Delta||^3). Allow a generous
         # leading constant C <= 100 on the bound.
-        assert residual < 100.0 * max_delta ** 3 + 1e-12, (
+        assert residual < 100.0 * max_delta**3 + 1e-12, (
             f"A6 s={s}: 2nd-order residual {residual} exceeds "
             f"100 * ||Delta||^3 = {100.0 * max_delta**3:.3e}"
         )
@@ -456,7 +500,7 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
 
 
 def test_A7_polarisation_recovers_mixed_partials():
-    """For the SexpAt energy kernel, verify that the mixed partial
+    """For the joint SexpAt kernel, verify that the mixed partial
        d^2 K / d theta_i d theta_j
     can be recovered from three directional 2nd derivatives:
        2 * d_ij = (d^2/d_s^2 K|_{e_i+e_j})
@@ -470,27 +514,27 @@ def test_A7_polarisation_recovers_mixed_partials():
     n = 8
     X = np.sort(np.random.uniform(-1, 1, n))
     theta_star = np.array([0.2, -0.1, -2.0])
-    _, K_smooth, D, ls, sn2 = _build_energy_K(X, theta_star)
+    _, K_smooth, D, ls, sn2 = _build_joint_K(X, theta_star)
     p = 3
 
     def d2_dir(direction):
         """Directional 2nd deriv of the full kernel (incl. noise) at
-           theta_star along `direction` in (log_magn, log_ls, log_sn)."""
+        theta_star along `direction` in (log_magn, log_ls, log_sn)."""
         # symbolic via the analytical formula; direction-lift of the
         # Taylor quadratic form.
-        h = np.zeros((n, n))
+        h = np.zeros((2 * n, 2 * n))
         for i in range(p):
             for j in range(p):
-                h += direction[i] * direction[j] * _d2K_analytical(
-                    theta_star, X, i, j
-                )
+                h += direction[i] * direction[j] * _d2K_analytical(theta_star, X, i, j)
         return h
 
     # Check polarisation: 2 * H_ij = dir(e_i + e_j)^2 - dir(e_i)^2 - dir(e_j)^2.
     for i in range(p):
         for j in range(i + 1, p):
-            e_i = np.zeros(p); e_i[i] = 1.0
-            e_j = np.zeros(p); e_j[j] = 1.0
+            e_i = np.zeros(p)
+            e_i[i] = 1.0
+            e_j = np.zeros(p)
+            e_j[j] = 1.0
             direct = _d2K_analytical(theta_star, X, i, j)
             polarised = 0.5 * (d2_dir(e_i + e_j) - d2_dir(e_i) - d2_dir(e_j))
             assert np.allclose(direct, polarised, atol=1e-12), (

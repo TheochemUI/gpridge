@@ -9,8 +9,9 @@
 //   BMA     @ feat/eessi-overlay (reference worktree)
 // at matched predictive-moment accuracy.
 //
-// Build:   meson setup bbdir_test -Dwith_tests=true && meson compile -C bbdir_test
-// Run via: benchmarks/scripts/bench_laplace_vs_bma.sh  (handles the worktree).
+// Build:   meson setup bbdir_test -Dwith_tests=true && meson compile -C
+// bbdir_test Run via: benchmarks/scripts/bench_laplace_vs_bma.sh  (handles the
+// worktree).
 
 #include <benchmark/benchmark.h>
 
@@ -37,12 +38,14 @@ GPData makeGP(int n, uint32_t seed = 42)
     std::uniform_real_distribution<double> uni(0.0, 1.0);
     GPData g;
     g.x.resize(n);
-    for (int i = 0; i < n; ++i) g.x(i) = uni(rng);
+    for (int i = 0; i < n; ++i)
+        g.x(i) = uni(rng);
     std::sort(g.x.data(), g.x.data() + n);
 
     g.y.resize(n);
     std::normal_distribution<double> nrm(0.0, 0.1);
-    for (int i = 0; i < n; ++i) g.y(i) = std::sin(2 * M_PI * g.x(i)) + nrm(rng);
+    for (int i = 0; i < n; ++i)
+        g.y(i) = std::sin(2 * M_PI * g.x(i)) + nrm(rng);
     return g;
 }
 
@@ -51,38 +54,40 @@ GPData makeGP(int n, uint32_t seed = 42)
 // BMA::predict adds it via K_XX.diagonal().array() += noise_var inside.
 gpr::BayesianModelAveraging::KernelBuilder makeBmaKernel(const GPData& g)
 {
-    return [&g](double ls, double noise)
-        -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
-        (void)noise;
-        const int n = static_cast<int>(g.x.size());
-        gpr::EigenMatrix K(n, n);
-        for (int i = 0; i < n; ++i) {
-            for (int j = 0; j < n; ++j) {
-                const double d = g.x(i) - g.x(j);
-                K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+    return
+        [&g](double ls, double noise)
+            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+            (void)noise;
+            const int n = static_cast<int>(g.x.size());
+            gpr::EigenMatrix K(n, n);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double d = g.x(i) - g.x(j);
+                    K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+                }
             }
-        }
-        return {K, K, Eigen::VectorXd::Ones(n)};
-    };
+            return {K, K, Eigen::VectorXd::Ones(n)};
+        };
 }
 
 // Laplace-flavoured builder: takes raw theta = (log_ls, log_noise) in NATURAL
 // log. Contract (LaplaceINLA.h): last element is always log-noise.
 gpr::LaplaceINLA::KernelBuilder makeLaplaceKernel(const GPData& g)
 {
-    return [&g](const Eigen::VectorXd& theta)
-        -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
-        const double ls = std::exp(theta(0));
-        const int n = static_cast<int>(g.x.size());
-        gpr::EigenMatrix K(n, n);
-        for (int i = 0; i < n; ++i) {
-            for (int j = 0; j < n; ++j) {
-                const double d = g.x(i) - g.x(j);
-                K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+    return
+        [&g](const Eigen::VectorXd& theta)
+            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+            const double ls = std::exp(theta(0));
+            const int n = static_cast<int>(g.x.size());
+            gpr::EigenMatrix K(n, n);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double d = g.x(i) - g.x(j);
+                    K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+                }
             }
-        }
-        return {K, K, Eigen::VectorXd::Ones(n)};
-    };
+            return {K, K, Eigen::VectorXd::Ones(n)};
+        };
 }
 
 }  // namespace
@@ -98,7 +103,7 @@ static void BM_MAP_Predict(benchmark::State& state)
     const double ls = 1.0;
     const double noise = std::exp(-2.0);
 
-    for (auto _ : state) {
+    for (auto _: state) {
         gpr::EigenMatrix K(n, n);
         for (int i = 0; i < n; ++i) {
             for (int j = 0; j < n; ++j) {
@@ -123,7 +128,7 @@ static void BM_BMA_Fit_Predict(benchmark::State& state)
     const int n = static_cast<int>(state.range(0));
     GPData g = makeGP(n);
     auto kb = makeBmaKernel(g);
-    for (auto _ : state) {
+    for (auto _: state) {
         gpr::BayesianModelAveraging bma;
         bma.setGrid(-1.0, 1.0, 10, -3.0, -1.0, 10);
         bma.fit(g.y, kb);
@@ -149,7 +154,7 @@ static void BM_LaplaceINLA_Fit_Predict(benchmark::State& state)
     Eigen::Matrix2d H;
     H << 5.0, 0.0, 0.0, 5.0;
 
-    for (auto _ : state) {
+    for (auto _: state) {
         gpr::LaplaceINLA inla;
         inla.setTheta0(theta_star);
         inla.setHessian(H);
@@ -162,13 +167,22 @@ static void BM_LaplaceINLA_Fit_Predict(benchmark::State& state)
 }
 
 BENCHMARK(BM_MAP_Predict)
-    ->Arg(50)->Arg(100)->Arg(200)->Arg(400)
+    ->Arg(50)
+    ->Arg(100)
+    ->Arg(200)
+    ->Arg(400)
     ->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_BMA_Fit_Predict)
-    ->Arg(50)->Arg(100)->Arg(200)->Arg(400)
+    ->Arg(50)
+    ->Arg(100)
+    ->Arg(200)
+    ->Arg(400)
     ->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_LaplaceINLA_Fit_Predict)
-    ->Arg(50)->Arg(100)->Arg(200)->Arg(400)
+    ->Arg(50)
+    ->Arg(100)
+    ->Arg(200)
+    ->Arg(400)
     ->Unit(benchmark::kMillisecond);
 
 BENCHMARK_MAIN();

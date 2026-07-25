@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""Layered-chain configuration for the GP surrogate.
+
+`Surrogate` is an immutable fluent builder describing which arm of the
+layered chain (MAP / +PSIS-Laplace / +INLA-Delta / +RFF) the underlying
+GP uses. Composable via ``.delta()``, ``.rff(D)``, ``.psis()``,
+``.with_hyperparameter_mode('inla')``.
+
+Example::
+
+    Surrogate.map()
+    Surrogate.map().hssvd()
+    Surrogate.laplace_slice()
+    Surrogate.laplace_slice().delta()
+    Surrogate.laplace_slice().delta().rff(512)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Surrogate:
+    """Immutable, hashable layered-chain config."""
+
+    uncertainty_mode: str = "map"
+    use_psis_laplace: bool = False
+    use_psis_deterministic: bool = True
+    use_delta_method: bool = False
+    # DELTA-method robustness knobs. The alpha-K Hessian Laplace
+    # correction blows up when the NLML Hessian is ill-conditioned;
+    # delta_uh_min_diag gates the correction off when min(diag(U_H))
+    # falls below it, delta_max_ratio caps per-query delta_var at
+    # this multiple of magnSigma2. Defaults match the C++ side
+    # (1e-6 and 100.0). Set <= 0 to disable each guard.
+    delta_uh_min_diag: float = 1e-6
+    delta_max_ratio: float = 100.0
+    rff_features: int = 0
+    hyperparameter_mode: str = "scg"
+    use_hssvd_backend: bool = False
+    disable_output_normalization: bool = False
+
+    # ---- Factory entrypoints -------------------------------------------
+
+    @classmethod
+    def map(cls) -> "Surrogate":
+        return cls(uncertainty_mode="map")
+
+    @classmethod
+    def laplace_slice(cls, *, deterministic: bool = True) -> "Surrogate":
+        return cls(
+            uncertainty_mode="laplace-slice",
+            use_psis_laplace=True,
+            use_psis_deterministic=bool(deterministic),
+        )
+
+    # ---- Chain modifiers ----------------------------------------------
+
+    def delta(
+        self,
+        *,
+        uh_min_diag: float | None = None,
+        max_ratio: float | None = None,
+    ) -> "Surrogate":
+        """Enable the alpha-K Hessian Laplace variance correction.
+
+        ``uh_min_diag`` and ``max_ratio`` set the conditioning gate
+        and per-query magnitude cap on the correction; defaults match
+        the C++ defaults (1e-6, 100.0). Pass <= 0 to disable each
+        guard. The defaults are usually sufficient; tighten them
+        (e.g. uh_min_diag=1e-4) on small-N NEB chains where the
+        Hessian is very poorly conditioned.
+        """
+        if self.uncertainty_mode != "laplace-slice":
+            raise ValueError("delta() requires Surrogate.laplace_slice() base")
+        kwargs = {"use_delta_method": True}
+        if uh_min_diag is not None:
+            kwargs["delta_uh_min_diag"] = float(uh_min_diag)
+        if max_ratio is not None:
+            kwargs["delta_max_ratio"] = float(max_ratio)
+        return replace(self, **kwargs)
+
+    def psis(self, *, deterministic: bool = True) -> "Surrogate":
+        if self.uncertainty_mode != "laplace-slice":
+            raise ValueError("psis() requires Surrogate.laplace_slice() base")
+        return replace(
+            self, use_psis_laplace=True, use_psis_deterministic=bool(deterministic)
+        )
+
+    def rff(self, n_features: int) -> "Surrogate":
+        if n_features < 0:
+            raise ValueError(f"rff features must be >= 0, got {n_features}")
+        if n_features > 0 and self.uncertainty_mode != "laplace-slice":
+            raise ValueError("rff() requires Surrogate.laplace_slice() base")
+        return replace(self, rff_features=int(n_features))
+
+    def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
+        if mode not in ("scg", "inla"):
+            raise ValueError(f"unknown hyperparameter_mode {mode!r}")
+        return replace(self, hyperparameter_mode=mode)
+
+    def hssvd(self, *, no_output_norm: bool = True) -> "Surrogate":
+        """Enable the HS-SVD stable-basis solver path."""
+        return replace(
+            self,
+            use_hssvd_backend=True,
+            disable_output_normalization=bool(no_output_norm),
+        )
+
+    # ---- Introspection -------------------------------------------------
+
+    @property
+    def label(self) -> str:
+        if self.uncertainty_mode == "map":
+            parts = ["map"]
+            if self.use_hssvd_backend:
+                parts.append("hssvd")
+            if self.disable_output_normalization:
+                parts.append("nonorm")
+            return "+".join(parts)
+        if self.uncertainty_mode == "laplace-slice":
+            parts = ["lapslice"]
+            if self.use_psis_laplace:
+                parts.append("psis")
+            if self.use_delta_method:
+                parts.append("delta")
+            if self.rff_features:
+                parts.append(f"rff{self.rff_features}")
+            if self.use_hssvd_backend:
+                parts.append("hssvd")
+            if self.disable_output_normalization:
+                parts.append("nonorm")
+            return "+".join(parts)
+        if self.use_hssvd_backend:
+            suffix = "+hssvd"
+            if self.disable_output_normalization:
+                suffix += "+nonorm"
+            return f"{self.uncertainty_mode}{suffix}"
+        return self.uncertainty_mode
+
+    def __repr__(self) -> str:
+        return f"Surrogate({self.label!r})"
+
+    # ---- Internal: project onto bound C++ enums -----------------------
+
+    def _apply_to_neb_config(self, cfg) -> None:
+        """Populate a `gpr_optim._core.GPNEBConfig` instance."""
+        umode_map, hopt_map = self._enum_tables()
+        cfg.uncertainty_mode = umode_map[self.uncertainty_mode]
+        cfg.use_psis_laplace = self.use_psis_laplace
+        cfg.use_psis_deterministic = self.use_psis_deterministic
+        cfg.use_delta_method = self.use_delta_method
+        cfg.rff_features = self.rff_features
+        # These fields ship with the in-tree _core module; a missing
+        # attribute means a stale compiled extension whose silent
+        # acceptance would drop the requested solver configuration.
+        cfg.use_hssvd_solver = self.use_hssvd_backend
+        cfg.disable_output_normalization = self.disable_output_normalization
+        cfg.hyperparameter_mode = hopt_map[self.hyperparameter_mode]
+
+    def _apply_to_gpr_model(self, gp) -> None:
+        """Apply the layered chain to a fresh GaussianProcessRegression."""
+        umode_map, hopt_map = self._enum_tables()
+        gp.set_uncertainty_mode(umode_map[self.uncertainty_mode])
+        gp.set_use_psis_laplace(self.use_psis_laplace)
+        gp.set_use_psis_deterministic_grid(self.use_psis_deterministic)
+        gp.set_use_delta_method(self.use_delta_method)
+        # DELTA robustness knobs only carry meaning when DELTA itself
+        # is enabled. The setters ship with the in-tree _core module;
+        # a stale compiled extension raises AttributeError here rather
+        # than silently dropping the guard configuration.
+        if self.use_delta_method:
+            gp.set_delta_uh_min_diag(self.delta_uh_min_diag)
+            gp.set_delta_max_ratio(self.delta_max_ratio)
+        gp.set_rff_features_requested(self.rff_features)
+        gp.set_hssvd_backend(self.use_hssvd_backend)
+        gp.set_disable_output_normalization(self.disable_output_normalization)
+        gp.set_hyperparameter_optimization_mode(hopt_map[self.hyperparameter_mode])
+
+    @staticmethod
+    def _enum_tables():
+        from gpr_optim._core import (
+            HyperparameterOptimizationMode,
+            UncertaintyMode,
+        )
+
+        return (
+            {
+                "map": UncertaintyMode.MAP,
+                "bma": UncertaintyMode.BMA,
+                "laplace": UncertaintyMode.LAPLACE,
+                "laplace-slice": UncertaintyMode.LAPLACE_SLICE,
+                "eb": UncertaintyMode.EB,
+                "svgd": UncertaintyMode.SVGD,
+            },
+            {
+                "scg": HyperparameterOptimizationMode.SCG,
+                "inla": HyperparameterOptimizationMode.INLA,
+            },
+        )

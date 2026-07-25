@@ -18,20 +18,20 @@
 namespace gpr {
 namespace hwy_kernels {
 
-// Compute C[i] = magnSigma2 * exp(-0.5 * d[i]^2), truncate to 0 if |C[i]| <= eps.
-// d and C may alias (in-place is fine).
+// Compute C[i] = magnSigma2 * exp(-0.5 * d[i]^2), truncate to 0 if |C[i]| <=
+// eps. d and C may alias (in-place is fine).
 HWY_ATTR void se_kernel_exp_truncate(const double* HWY_RESTRICT d,
-                                      double* HWY_RESTRICT C,
-                                      double magnSigma2, double eps,
-                                      int64_t count);
+                                     double* HWY_RESTRICT C, double magnSigma2,
+                                     double eps, int64_t count);
 
-// Fused: compute C[i] = magnSigma2 * exp(-0.5 * d[i]), truncate to 0 if |C[i]| <= eps.
-// Note: input d[i] is the SQUARED distance (not sqrt'd), so the exponent is -0.5*d[i].
-// This avoids the intermediate sqrt + square that dist_at -> se_kernel uses.
+// Fused: compute C[i] = magnSigma2 * exp(-0.5 * d[i]), truncate to 0 if |C[i]|
+// <= eps. Note: input d[i] is the SQUARED distance (not sqrt'd), so the
+// exponent is -0.5*d[i]. This avoids the intermediate sqrt + square that
+// dist_at -> se_kernel uses.
 HWY_ATTR void se_kernel_exp_truncate_sq(const double* HWY_RESTRICT d_sq,
-                                         double* HWY_RESTRICT C,
-                                         double magnSigma2, double eps,
-                                         int64_t count);
+                                        double* HWY_RESTRICT C,
+                                        double magnSigma2, double eps,
+                                        int64_t count);
 
 }  // namespace hwy_kernels
 }  // namespace gpr

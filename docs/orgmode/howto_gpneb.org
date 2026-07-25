@@ -12,6 +12,49 @@ needed to converge a minimum energy path. Three modes are available:
 | AIE | All images + GP inner relaxation | Moderate potentials |
 | OIE | 1-3 images (acquisition-selected) | Expensive DFT |
 
+** Quick start (Python / ASE)
+
+Use a single ~GaussianProcess~ object as the shared surrogate for NEB and any
+downstream dimer refinement. The oracle can be any ASE calculator.
+
+#+BEGIN_SRC python
+from ase.io import read
+from gpr_optim.gp import GaussianProcess
+from gpr_optim.neb import GPNEB
+from gpr_optim.dimer import GPDimer
+
+reactant = read("reactant.con")
+product = read("product.con")
+images = [reactant] + [reactant.copy() for _ in range(7)] + [product]
+
+gp = GaussianProcess(
+    uncertainty="laplace",
+    psis=True,
+    psis_deterministic=True,
+    use_delta=True,
+    rff_features=512,
+    hyperparameters="inla",
+)
+
+neb = GPNEB(images, oracle=expensive_calculator, gp=gp, climb=True)
+neb.interpolate("idpp")
+neb.run(fmax=0.05, steps=500)
+
+saddle = neb.images[neb.max_energy_image]
+dimer = GPDimer(saddle, oracle=expensive_calculator, gp=gp)
+dimer.run(fmax=0.01)
+#+END_SRC
+
+The GP object is also an ASE calculator after it has been fit:
+
+#+BEGIN_SRC python
+test_atoms = saddle.copy()
+test_atoms.calc = gp
+energy = test_atoms.get_potential_energy()
+forces = test_atoms.get_forces()
+uncertainty = gp.predict_with_uncertainty(test_atoms)
+#+END_SRC
+
 ** Quick start (C++)
 
 #+BEGIN_SRC cpp
@@ -31,7 +74,8 @@ config.mode = gpr::neb::NEBMode::OIE;
 config.max_outer_iter = 50;
 config.conv_tol = 0.01;
 config.evals_per_iter = 1;
-config.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
+config.acquisition = gpr::neb::AcquisitionType::MaxVariance;  // production Baker board
+// CLI default is TPE; production board uses max_variance + gprd_zbl (see README).
 config.climbing_image = true;
 
 Eigen::VectorXd min1(2), min2(2);
@@ -47,18 +91,149 @@ std::cout << "Barrier energy: " << result.barrier_energy << "\n";
 
 ** Acquisition strategies
 
-The OIE mode selects which image to evaluate next. Four strategies:
+The OIE mode selects which image to evaluate next. =--acquisition= accepts:
 
-| Strategy | Behavior | Best for |
-|----------+----------+----------|
-| MaxVariance | Highest GP uncertainty | Exploration |
-| MaxForce | Highest NEB force | Exploitation |
-| UCB | |F| + kappa * sigma | Balanced |
-| ThompsonSampling | Sample from GP posterior | Adaptive |
+| CLI value | Strategy | Behavior |
+|-----------+------------------+---------------------------------------------|
+| =max_variance= | MaxVariance | Highest GP posterior force variance |
+| =ucb= | UCB | abs(F) plus kappa * =sigma_perp= |
+| =thompson= | ThompsonSampling | Sample from the GP posterior, select max abs(F) |
+| =imspe= | IMSPE | Oracle pick that most reduces summed chain posterior variance |
+| =ei= | ExpectedImprovement | Highest (mu - =mu_best=) Phi(z) + sigma phi(z) |
+| =priorityCascade= / =priority_cascade= | PriorityCascade | Legacy hand-ordered OIE selector |
+| =tpe= | TPE | Tree-structured Parzen Estimator over the interior-image index |
+| =psbax= | PSBAX | Posterior-sampling Bayesian algorithm execution |
 
-=ThompsonSampling= is recommended for most cases. It naturally transitions
-from exploration (early, high uncertainty) to exploitation (late, low
-uncertainty).
+=tpe= is the CLI default. Any other spelling now exits with
+=unknown --acquisition value=; earlier builds kept the default without
+reporting the unrecognized value. The classic joint [E,F] production board
+uses =max_variance=: a certificate arm that would otherwise re-fire an
+already-resolved target now falls through to the variance target, and an
+image outside the prediction kernel's support outranks a merely
+high-drift image for that target.
+
+** GP-OIE trust controls
+
+=GP_OIE= and =GP_AIE= relax intermediate images on the GP mean surface
+between oracle calls. Each inner step is accepted only when every
+intermediate image remains inside the atomic trust set measured against
+the oracle-evaluated training geometries. The default metric is
+permutation-aware EMD with a fixed certificate radius (=--trust-radius
+0.5=); this fixed-EMD path is the production default. The adaptive
+schedule is opt-in: on the Baker =01_hcn= probe it broke 98 of 101 inner
+relaxations (112 oracle calls vs 29 with the fixed-EMD certificate).
+
+The =gprn= CLI exposes the trust knobs directly:
+
+#+BEGIN_SRC bash
+# Default: fixed-EMD certificate.
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode gp_oie \
+    --trust-metric emd
+
+# Opt-in: adaptive schedule (not the default).
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode gp_oie \
+    --trust-metric emd \
+    --use-adaptive-trust true \
+    --trust-t-min 0.15 \
+    --trust-delta-explore 0.35 \
+    --trust-half-life 50 \
+    --trust-adaptive-A 1.3 \
+    --trust-adaptive-floor 0.25
+#+END_SRC
+
+With adaptive trust enabled, the threshold is capped by
+=max(trust_adaptive_floor, trust_adaptive_A / sqrt(n_atoms))= and grows
+from =trust_t_min= by =trust_delta_explore= with the configured
+training-data half-life. =--trust-metric max1dlog= uses
+=abs(log(trust_ratio_at_limit))= as the threshold.
+
+Atomic dimer uses the same EMD trust calculation through
+=es_use_adaptive_threshold=, =es_t_min=, =es_delta_explore=,
+=es_half_life=, =es_adaptive_A=, and =es_adaptive_floor=. The fixed
+GPRD path remains the default: =es_dist_metric= is =EMD= and
+=es_threshold= is =1.2=.
+
+** GP model profiles
+
+=--gp-model-profile= selects a coherent GP model family: kernel prior
+density, hyperparameter objective, solver backend, and target frame all
+switch together instead of composing from independent flags.
+
+| CLI value | Profile | Behavior |
+|-------------------+----------+-----------------------------------------------|
+| =extended= (default) | =EXTENDED= | Solver, objective, normalization, and prior stay under their existing independent flags; per-image local-expert GPs run alongside the global GP |
+| =chemgp= | =CHEMGP= | ChemGP-style joint energy-force inverse-distance GP: dense NLML, raw targets |
+| =gprd_zbl= / =zbl= | =GPRD_ZBL= | The published =gprd_zbl= dimer paper's classic prior and dense SCG MAP path |
+
+=chemgp= and =gprd_zbl= share the same classic Sexpat prior (=PriorSqrtt=
+on the signal variance, =PriorGaussian= on the length scales) and force
+=NLML= over =SCG= regardless of =--hyperparameter-mode= /
+=--hyperparameter-objective=. Selecting either one also:
+
+- runs a single global posterior: the per-image local-expert tier and its
+  neighbourhood-refit maintenance turn off, so predictions, variances,
+  band gradients, and trust envelopes all condition on the same model;
+- clears the RFF, hierarchical-prior, and geodesic-heat-kernel overlays,
+  and the local/local-posterior HS-SVD active-set sizes;
+- disables output normalization;
+- keeps the HS-SVD dual-factor solver when =--gp-hssvd= (default =true=)
+  requests it (HS-SVD is a numerically stable solve of the classic
+  prior, not part of what the profile pins).
+
+=--gp-zbl-prior-mean= (residual ZBL prior mean) stays an independent flag
+under either classic profile.
+
+=--gp-opt-tol= (default =1e-3=) sets the SCG optimizer's function and
+solution tolerance for the =gprn= GP fit, independent of the model
+profile.
+
+** Baker-24 classic GP-OIE production board
+
+The production configuration for the Baker-24 reference set is the
+classic Cartesian joint [E,F] GP running pure GP-OIE, with no MMF dimer
+finisher burst:
+
+#+BEGIN_SRC bash
+bld-gprn/gprn \
+    --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
+    --product bench_data/baker/endpoints/01_hcn/product.con \
+    --nimages 8 \
+    --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode gp_oie \
+    --gp-model-profile gprd_zbl \
+    --acquisition max_variance \
+    --use-mmf false \
+    --band-refinements 1 \
+    --first-attempt-wall-seconds 180
+#+END_SRC
+
+=--band-refinements 1= drives the board to 24/24 on reference on both CPU and
+CUDA. The climbing-image criterion certifies the climbing image alone, so at 8
+images a band kinked at the ridge can settle on a first-order saddle off the
+minimum energy path. After convergence the CI-adjacent perpendicular true
+force is checked against the =--band-certificate-force-scale= tier (1.0 eV/A);
+a band that fails it is retried at 16 images, and
+=--first-attempt-wall-seconds 180= lets a non-converging coarse band yield to
+that refinement.
+
+=--nimages 8=, =--climbing-image true=, and =--converged-force 0.05= are
+the =gprn= defaults and match the values recorded in
+=bench_data/baker/manifest.json=; the command lists =--nimages= only
+for clarity. Swap =01_hcn= for any of the 24 labels under
+=bench_data/baker/endpoints/= to run a different cell; each carries its
+own reactant.con and product.con files.
+
+=bench_data/petmad/pet-mad-s-v1.5.0.pt= is the PET-MAD checkpoint
+available in this tree. The exact-provenance reference run in
+=bench_data/baker/manifest.json= pins the archived =pet-mad-v1.1.0.pt=
+artifact and its checksummed endpoints instead; use that checkpoint when
+reproducing a specific recorded acceptance run.
+
+Building =gprn= with metatomic support requires the =scalapack= pixi
+environment (see the external-potentials section below).
 
 ** IDPP path initialization
 
@@ -79,3 +254,113 @@ instead of just image i:
 config.use_triplet = true;
 config.evals_per_iter = 3;
 #+END_SRC
+
+** External potentials via =gprn=
+
+The =gprn= command uses =rgpot= through =PotentialWrapper=. The top-level
+=pixi.toml= exposes the external-potential dependencies in the environments
+that need them:
+
+| Environment | Relevant packages | Use |
+|-------------+-------------------+-----|
+| =python= | =ase=, =nanobind=, =pytest= | Python GP/ASE workflow and tests |
+| =petmad-assets= | =upet=, =pycapnp= | Prepare PET-MAD fixture inputs |
+| =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi=, =slate= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
+
+Build =gprn= with =readcon-core= input support. The =build-gprn-external=
+task also enables the explicit rgpot provider options =use_rgpot_xtb= and
+=use_rgpot_metatomic=. Optional NWChemPot: set =GPR_GPRN_ENABLE_NWCHEM=1=
+(or reconfigure with =-Duse_rgpot_nwchem=true=) and point
+=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at =libnwchemc.so= at runtime:
+
+The environment name is historical: use it for dependencies, then select
+=linalg_backend= explicitly. The paper benchmark build uses =slate=; ScaLAPACK
+is retained as a legacy control backend.
+
+#+BEGIN_SRC bash
+pixi install -e scalapack
+pixi run -e scalapack build-gprn-external
+#+END_SRC
+
+The full external build writes a native file under =.pixi/= with the torch,
+metatensor, metatomic, and vesin include/CMake paths from the active pixi
+environment, including the PyTorch C++ ABI flag needed by rgpot's metatomic
+backend. The LJ smoke path disables those optional provider backends and only
+builds =readcon-core= plus the built-in rgpot potentials. Override
+=GPR_GPRN_BUILD_DIR= or =GPR_GPRN_NATIVE_FILE= to choose different paths.
+
+Run NEB against built-in and external potentials:
+
+#+BEGIN_SRC bash
+# Built-in rgpot potentials
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode oie
+
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential cuh2 --nebmode oie
+
+# xTB-backed potentials from the scalapack pixi environment
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential xtb --nebmode oie
+
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential gfnff --nebmode oie
+
+# Metatomic/PET-MAD requires a model path
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode oie
+
+# NWChem (libnwchemc): needs -Duse_rgpot_nwchem=true and NWCHEMC_LIBRARY
+export NWCHEMC_LIBRARY=/path/to/libnwchemc.so
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential nwchem \
+    --nwchem-basis sto-3g --nwchem-theory dft --nwchem-dft-xc b3lyp \
+    --nwchem-multiplicity 1 --nebmode oie
+#+END_SRC
+
+Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
+=gfnff=, =metatomic=, and =nwchem= (build-dependent). =metatomic=
+requires =--model=; =xtb=, =gfn2=, and =gfnff= require the
+=scalapack= pixi environment or an equivalent build with the rgpot xTB
+backend; =nwchem= requires =-Duse_rgpot_nwchem=true= and
+=NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at runtime.
+
+For setup checks:
+
+#+BEGIN_SRC bash
+pixi run -e scalapack smoke-gprn-lj
+pixi run -e scalapack smoke-gprn-xtb
+#+END_SRC
+
+** CUTLASS RFF normal equations
+
+The optional CUTLASS build compiles a CUDA GEMM wrapper and routes the
+rank-local RFF normal-equation products through it when =use_cutlass=true=.
+The default CPU/Eigen build keeps the same public headers without CUDA
+includes. The core library uses =gpulite= for CUDA runtime discovery and
+loads the CUTLASS GEMM plugin lazily, so =gprd= and =libgpr_optim= do not
+gain a hard =libcudart= dependency.
+
+#+BEGIN_SRC bash
+pixi install -e cutlass
+pixi run -e cutlass test-cutlass-rff
+#+END_SRC
+
+The Meson switches are:
+
+| Option | Meaning |
+|--------+---------|
+| =use_cutlass= | Compile the CUDA/CUTLASS GEMM translation unit |
+| =cutlass_include_dir= | CUTLASS include directory, e.g. =$CONDA_PREFIX/include= |
+| =cutlass_cuda_arch= | nvcc SM suffix, e.g. =80=, =89=, =90a= |
+
+Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
+surrogate path that consumes the CUTLASS GEMM backend. Multi-rank runs
+use CUTLASS only when each shared-memory MPI rank has a visible CUDA
+device; oversubscribed ranks use the existing Eigen/BLAS path instead of
+replicating ranks onto one GPU. For PET-MAD-style production checks, keep
+the RFF feature count in the profiled range (=512= or larger); small
+counts such as =64= are backend smoke settings, not reliable surrogate
+settings.

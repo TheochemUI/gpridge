@@ -11,24 +11,29 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../gpr/neb/GPNEB.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
+#include "../../managers/io/FileManager.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "../../gpr/linalg/ScalapackState.h"
+#include "../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {
 
 class ScalapackMPIConsistencyTest : public ::testing::Test {
 protected:
-    gpr::InputParameters makeParams() {
+    gpr::InputParameters makeParams()
+    {
         gpr::InputParameters p;
         p.dimer_sep.value = 0.01;
         p.method_rot.value = "LBFGS_alg";
@@ -102,7 +107,8 @@ protected:
         return p;
     }
 
-    gpr::AtomsConfiguration makeConfig() {
+    gpr::AtomsConfiguration makeConfig()
+    {
         gpr::AtomsConfiguration cfg;
         gpr::Index_t n_atoms = 2;
         cfg.positions.resize(1, 3 * n_atoms);
@@ -141,41 +147,34 @@ protected:
         int gpr_calls;
     };
 
-    DimerResult runDimer() {
+    DimerResult runDimer()
+    {
 #ifdef GPR_LINALG_SCALAPACK
-        // Force MPI_Init early via ScalapackState's idempotent initialiser.
-        // The dimer's H5 trace path (AtomicDimer.cpp:736 / :1163) is
-        // rank-gated by MPI_Initialized; without this the gate sees
-        // mpi_up=0 at np=4 and every rank races to open the same
-        // gpr_optim_out.h5 file. The race produced TIMEOUT runs at np=4
-        // because HDF5 file locking returns EAGAIN under concurrent open
-        // and the H5Dumper constructor throws, which trips gtest's
-        // exception handler one rank at a time until the mpiexec watchdog
-        // kills the run.
-        //
-        // Routing through ScalapackState (rather than calling MPI_Init
-        // directly) hands the singleton ownership of the MPI lifecycle:
-        // its destructor calls MPI_Finalize on the same process exit
-        // that gtest_main initiates, so prterun does not see an
-        // unbalanced Init/Finalize at np=4.
-        gpr::linalg::ScalapackState::instance().initialize();
+        // Force MPI_Init early via DistributedState's idempotent initialiser.
+        // The dimer HDF5 trace writer uses MPI_Initialized for rank gating,
+        // and DistributedState owns the matching MPI_Finalize at process exit.
+        gpr::linalg::DistributedState::instance().initialize();
 #endif
         auto params = makeParams();
         auto atoms_config = makeConfig();
 
-        pot::PotentialWrapper pot(
-            []([[maybe_unused]] long N, const double* R, const int*, double* F,
-               double* U, double*, const double*) {
-                const double k = 1.0, r0 = 2.9;
-                double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
-                double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-10) r = 1e-10;
-                double dr = r - r0;
-                if (U) *U = 0.5 * k * dr * dr;
-                double f_mag = -k * dr / r;
-                F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-                F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
-            });
+        pot::PotentialWrapper pot([]([[maybe_unused]] long N, const double* R,
+                                     const int*, double* F, double* U, double*,
+                                     const double*) {
+            const double k = 1.0, r0 = 2.9;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            double f_mag = -k * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
 
         gpr::Observation init_mid;
         init_mid.R.resize(1, 6);
@@ -192,6 +191,7 @@ protected:
         orient /= orient.norm();
 
         atmd::AtomicDimer dimer;
+        dimer.setHdf5TracePath("gpr_optim_scalapack_mpi_test_out.h5");
         dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
         dimer.execute(pot);
 
@@ -228,6 +228,122 @@ TEST_F(ScalapackMPIConsistencyTest, DeterministicCallCounts)
 #endif
 }
 
+TEST_F(ScalapackMPIConsistencyTest,
+       GeneralPotentialUsesEachImageRowAndCountsLogicalCalls)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+
+    aux::ProblemSetUp setup;
+    auto atoms_config = makeConfig();
+    gpr::vector3_reg cell[3] = {Eigen::Vector3d(10.0, 0.0, 0.0),
+                                Eigen::Vector3d(0.0, 10.0, 0.0),
+                                Eigen::Vector3d(0.0, 0.0, 10.0)};
+
+    gpr::Observation obs;
+    obs.R.resize(4, 6);
+    obs.R.setZero();
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        obs.R(row, 3) = static_cast<double>(row + 1);
+        obs.R(row, 5) = static_cast<double>(row + 2);
+    }
+
+    int local_force_calls = 0;
+    pot::PotentialWrapper pot(
+        [&local_force_calls](long N, const double* R, const int*, double* F,
+                             double* U, double*, const double*) {
+            ++local_force_calls;
+            const double marker = R[3] + 10.0 * R[5];
+            if (U) *U = marker;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = marker + static_cast<double>(i);
+        });
+
+    gpr::Index_t num_calls = 7;
+    setup.calculateGeneralPotential(atoms_config, cell, obs, pot, num_calls);
+
+    ASSERT_EQ(obs.E.rows(), 4);
+    ASSERT_EQ(obs.G.rows(), 4);
+    ASSERT_EQ(obs.G.cols(), 6);
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        const double marker = obs.R(row, 3) + 10.0 * obs.R(row, 5);
+        EXPECT_DOUBLE_EQ(obs.E(row, 0), marker);
+        for (Eigen::Index col = 0; col < obs.G.cols(); ++col) {
+            EXPECT_DOUBLE_EQ(obs.G(row, col),
+                             -(marker + static_cast<double>(col)));
+        }
+    }
+    EXPECT_EQ(num_calls, 11u);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int total_force_calls = 0;
+    MPI_Allreduce(&local_force_calls, &total_force_calls, 1, MPI_INT, MPI_SUM,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(total_force_calls, 4);
+
+    gpr::Index_t min_calls = 0;
+    gpr::Index_t max_calls = 0;
+    MPI_Allreduce(&num_calls, &min_calls, 1, MPI_UINT32_T, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(&num_calls, &max_calls, 1, MPI_UINT32_T, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(min_calls, 11u);
+    EXPECT_EQ(max_calls, 11u);
+#else
+    EXPECT_EQ(local_force_calls, 4);
+#endif
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+
+    int local_oracle_calls = 0;
+    auto oracle =
+        [&local_oracle_calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++local_oracle_calls;
+        const double energy = 0.5 * x.squaredNorm();
+        return {energy, x};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.max_outer_iter = 1;
+    cfg.max_inner_iter_gp = 1;
+    cfg.inner_conv_tol = -1.0;
+    cfg.conv_tol = -1.0;
+    cfg.inner_step_size = 0.0;
+    cfg.evals_per_iter = 1;
+    cfg.acquisition = gpr::neb::AcquisitionType::MaxForce;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.n_atoms = 2;
+    cfg.gp_setup = [this](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeParams();
+        params.max_iter.value = 1;
+        params.scalapack_block_size.value = 4;
+        atoms_config = makeConfig();
+    };
+
+    Eigen::VectorXd initial(6), final_state(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
+    final_state << 0.0, 0.0, 0.0, 0.2, 0.0, 3.2;
+
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
+
+    int global_oracle_calls = 0;
+    MPI_Allreduce(&local_oracle_calls, &global_oracle_calls, 1, MPI_INT,
+                  MPI_SUM, MPI_COMM_WORLD);
+
+    EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
+    EXPECT_EQ(global_oracle_calls, result.oracle_calls);
+}
+#endif
+
 // The ScaLAPACK backend must produce identical results to the Eigen backend
 // for nprocs=1 (within floating-point tolerance from different BLAS impl).
 // Reference values from Eigen backend on cosmolab.
@@ -253,12 +369,12 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool root_has_dense =
-        gpr::linalg::ScalapackState::instance().is_root();
-    gpr::EigenMatrix L_dense = gpr::linalg::ScalapackState::instance().gather(
-        gpr::linalg::ScalapackState::instance().cached_L(),
-        gpr::linalg::ScalapackState::instance().cached_L_desc(),
-        gpr::linalg::ScalapackState::instance().cached_n(),
-        gpr::linalg::ScalapackState::instance().cached_n(), false);
+        gpr::linalg::DistributedState::instance().is_root();
+    gpr::EigenMatrix L_dense = gpr::linalg::DistributedState::instance().gather(
+        gpr::linalg::DistributedState::instance().cached_L(),
+        gpr::linalg::DistributedState::instance().cached_L_desc(),
+        gpr::linalg::DistributedState::instance().cached_n(),
+        gpr::linalg::DistributedState::instance().cached_n(), false);
     if (L_dense.size() != 0) {
         for (int j = 1; j < L_dense.cols(); ++j)
             for (int i = 0; i < j; ++i)
@@ -322,8 +438,102 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     // Verify all ranks agree on log-det
     double ld_max = 0.0;
     MPI_Allreduce(&ld, &ld_max, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-    EXPECT_NEAR(ld, ld_max, 1e-12)
-        << "All ranks must compute the same log-det";
+    EXPECT_NEAR(ld, ld_max, 1e-12) << "All ranks must compute the same log-det";
+#endif
+}
+
+// Bitwise parity contract of the distributed training-covariance
+// assembly: the one-owner-per-block partials reduced via
+// disjoint_sum_bcast, followed by rank-local constant-block and noise
+// adds, must reproduce the serial_per_rank (every-rank-full) assembly
+// bit-for-bit. Any block-ownership overlap or reduction rounding
+// divergence breaks exact equality.
+TEST(DisjointCovarianceReductionTest, DistributedMatchesSerialBitwise)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+
+    gpr::GaussianProcessRegression model;
+    gpr::AtomsConfiguration conf_info;
+    gpr::io::FileManager io_manager;
+
+    gpr::EigenMatrix x1(14, 6);
+    Eigen::VectorXd x1_ind(14);
+    {
+        gpr::FieldMatrixd tmp_vec(14, 7);
+        io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
+                                     tmp_vec);
+        gpr::EigenMatrix tmp_matrix = tmp_vec;
+        x1 = tmp_matrix.block(0, 0, 14, 6);
+        x1_ind = tmp_matrix.col(6);
+    }
+
+    conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
+    conf_info.atoms_froz_active.type.resize(1, 26);
+    conf_info.atoms_mov.type.resize(1, 2);
+    conf_info.pairtype.resize(2, 2);
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+        conf_info.atoms_froz_active.positions);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = EMPTY;
+    conf_info.n_pt = 2;
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    model.setParameters(gpr_parameters);
+
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setLengthScale(888.953211438594e-006);
+    sexpat.setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(1.);
+    model.getLikGaussian().setSigma2(10.0000000000000e-009);
+
+    gpr::EigenMatrix K_dist, K_serial;
+    model.evaluateTrainingCovarianceMatrix(x1, x1_ind, K_dist,
+                                           /*serial_per_rank=*/false);
+    model.evaluateTrainingCovarianceMatrix(x1, x1_ind, K_serial,
+                                           /*serial_per_rank=*/true);
+
+    ASSERT_EQ(K_dist.rows(), K_serial.rows());
+    ASSERT_EQ(K_dist.cols(), K_serial.cols());
+    EXPECT_EQ(0, std::memcmp(K_dist.data(), K_serial.data(),
+                             sizeof(double) * K_dist.size()))
+        << "Distributed training-cov assembly must equal the serial "
+           "assembly bit-for-bit";
+
+    // Same contract for the geometry-cached assembly path.
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(x1, x1_ind, geom));
+
+    gpr::EigenMatrix Kg_dist, Kg_serial;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, x1, x1_ind, Kg_dist, /*serial_per_rank=*/false));
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, x1, x1_ind, Kg_serial, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(Kg_dist.rows(), Kg_serial.rows());
+    ASSERT_EQ(Kg_dist.cols(), Kg_serial.cols());
+    EXPECT_EQ(0, std::memcmp(Kg_dist.data(), Kg_serial.data(),
+                             sizeof(double) * Kg_dist.size()))
+        << "Geometry-cached distributed assembly must equal the serial "
+           "assembly bit-for-bit";
+
+#ifdef GPR_LINALG_SCALAPACK
+    // Cross-rank agreement: every rank holds the identical reduced K.
+    gpr::EigenMatrix K_max = K_dist;
+    MPI_Allreduce(MPI_IN_PLACE, K_max.data(), static_cast<int>(K_max.size()),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(0, std::memcmp(K_dist.data(), K_max.data(),
+                             sizeof(double) * K_dist.size()))
+        << "All ranks must hold the identical training covariance";
 #endif
 }
 

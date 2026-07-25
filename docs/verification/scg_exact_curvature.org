@@ -255,11 +255,39 @@ For example:
 - solve $C X_E = E$, then
   $\operatorname{tr}(A E) = \operatorname{tr}(X_E)$
 
-This avoids:
+This curvature path avoids:
 
 - explicit inverse materialization in the optimizer hot path
 - probe-point factorizations
 - optimizer-generated non-PD excursions just to estimate curvature
+
+The first-derivative training gradient has a different cost balance:
+it needs $\operatorname{tr}(A\,dC_i)$ for every hyperparameter $i$ at the
+same factorization. The ScaLAPACK implementation therefore has two
+equivalent trace routes:
+
+- the reference route applies the cached Cholesky factor to each
+  materialized distributed derivative matrix;
+- the fast route computes one temporary distributed lower-triangle inverse,
+  contracts it directly with owned lower-triangle derivative entries, and
+  releases the temporary inverse if the gradient call created it.
+
+The fast route is algebraically the same trace because both $A$ and $dC_i$
+are symmetric:
+
+#+BEGIN_EXPORT latex
+\[
+\operatorname{tr}(A dC_i)
+  = \sum_p A_{pp}(dC_i)_{pp}
+    + 2\sum_{p>q} A_{pq}(dC_i)_{pq}.
+\]
+#+END_EXPORT
+
+=python/tests/test_sympy_scalapack_gradient_blocks.py= proves this
+lower-triangle contraction with SymPy, proves the Cholesky-solve trace
+identity, and checks the distributed block/quadratic contractions used by
+the MPI gradient path. The C++ backend regression compares the temporary
+lower-triangle inverse contraction against the solve-based trace.
 
 * Required C++ Design
 
@@ -367,11 +395,14 @@ updated to say:
 That is a stronger and cleaner algorithmic statement than the current
 finite-difference description.
 
-* Immediate Next Steps
+The manuscript performance section also records the first-derivative
+ScaLAPACK gradient trace optimization separately from exact curvature:
+matrix-free lower-triangle trace accumulation improves the release training
+step at =np=4, =np=8=, and =np=16= on the =bench_scalapack_scaling.sh=
+fixture, while prediction and variance timings remain outside that path.
 
-1. Add directional first- and second-derivative APIs to the covariance
-   functions.
-2. Implement the exact-curvature oracle in the GP model.
-3. Replace the SCG probe-point curvature estimate with the exact scalar.
-4. Benchmark again on ScaLAPACK once optimizer iterations no longer spend
-   most of their time in finite-difference retry logic.
+* Verification Commands
+
+- =pixi run -e symbolic pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v=
+- =pixi run -e symbolic pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v=
+- =pixi run -e scalapack bash scripts/bench_scalapack_scaling.sh compare <baseline-ref>=

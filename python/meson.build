@@ -9,7 +9,9 @@ py.extension_module(
     cpp_args: gpr_optim_args,
     install: true,
     subdir: 'gpr_optim',
-    limited_api: '3.12',
+    # No limited_api: nanobind 2.10's vectorcall macros need
+    # PY_VECTORCALL_ARGUMENTS_OFFSET which is only in the full C API,
+    # not the stable limited ABI <3.12. Build per-interpreter ABI.
 )
 
 py.install_sources(
@@ -17,5 +19,29 @@ py.install_sources(
     'gpr_optim/_api.py',
     'gpr_optim/_adapters.py',
     'gpr_optim/_calculator.py',
+    'gpr_optim/_core.pyi',
+    'gpr_optim/baker_board.py',
+    'gpr_optim/ase_bridge.py',
+    'gpr_optim/pyeon_bridge.py',
+    'gpr_optim/session.py',
+    'gpr_optim/py.typed',
+    'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
+)
+
+# New class-based API submodules: gp, neb, dimer.
+py.install_sources(
+    'gpr_optim/gp/__init__.py',
+    'gpr_optim/gp/_model.py',
+    subdir: 'gpr_optim/gp',
+)
+py.install_sources(
+    'gpr_optim/neb/__init__.py',
+    'gpr_optim/neb/_driver.py',
+    subdir: 'gpr_optim/neb',
+)
+py.install_sources(
+    'gpr_optim/dimer/__init__.py',
+    'gpr_optim/dimer/_driver.py',
+    subdir: 'gpr_optim/dimer',
 )

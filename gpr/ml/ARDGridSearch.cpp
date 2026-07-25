@@ -3,10 +3,11 @@
 // See LICENSE for details.
 
 #include "ARDGridSearch.h"
-#include "FactorizedLikelihood.h"
 
 #include <cmath>
 #include <limits>
+
+#include "FactorizedLikelihood.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -14,17 +15,21 @@
 namespace gpr {
 
 ARDGridSearch::ARDGridSearch(int n_ls_per_dim, int n_noise, int n_refine,
-                               double log_ls_min, double log_ls_max,
-                               double log_noise_min, double log_noise_max)
-    : n_ls_per_dim_(n_ls_per_dim), n_noise_(n_noise), n_refine_(n_refine),
-      log_ls_min_(log_ls_min), log_ls_max_(log_ls_max),
-      log_noise_min_(log_noise_min), log_noise_max_(log_noise_max)
+                             double log_ls_min, double log_ls_max,
+                             double log_noise_min, double log_noise_max)
+    : n_ls_per_dim_(n_ls_per_dim),
+      n_noise_(n_noise),
+      n_refine_(n_refine),
+      log_ls_min_(log_ls_min),
+      log_ls_max_(log_ls_max),
+      log_noise_min_(log_noise_min),
+      log_noise_max_(log_noise_max)
 {
 }
 
 ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
-                                         KernelMatrixBuilder kernel_builder,
-                                         int n_pairtypes) const
+                                        KernelMatrixBuilder kernel_builder,
+                                        int n_pairtypes) const
 {
     ARDSearchResult best;
     best.best_likelihood = std::numeric_limits<double>::infinity();
@@ -33,15 +38,16 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
     // Build lengthscale grid for each dimension
     std::vector<double> ls_grid(n_ls_per_dim_);
     for (int i = 0; i < n_ls_per_dim_; ++i) {
-        ls_grid[i] = std::pow(10.0,
-            log_ls_min_ + (log_ls_max_ - log_ls_min_) * i / (n_ls_per_dim_ - 1));
+        ls_grid[i] = std::pow(10.0, log_ls_min_ + (log_ls_max_ - log_ls_min_) *
+                                                      i / (n_ls_per_dim_ - 1));
     }
 
     // Noise grid
     std::vector<double> noise_grid(n_noise_);
     for (int i = 0; i < n_noise_; ++i) {
-        noise_grid[i] = std::pow(10.0,
-            log_noise_min_ + (log_noise_max_ - log_noise_min_) * i / (n_noise_ - 1));
+        noise_grid[i] =
+            std::pow(10.0, log_noise_min_ + (log_noise_max_ - log_noise_min_) *
+                                                i / (n_noise_ - 1));
     }
 
     // For D=1, simple grid over (ls, noise)
@@ -53,7 +59,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #endif
         {
             ARDSearchResult local_best;
-            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            local_best.best_likelihood =
+                std::numeric_limits<double>::infinity();
             int local_evals = 0;
 
 #ifdef USE_OPENMP
@@ -70,7 +77,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 FactorizedLikelihood fl;
                 fl.setEigendecomposition(solver.eigenvalues(),
-                                        solver.eigenvectors(), y);
+                                         solver.eigenvectors(), y);
                 double ll = fl.evaluateGP(noise);
                 local_evals++;
 
@@ -102,7 +109,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #endif
         {
             ARDSearchResult local_best;
-            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            local_best.best_likelihood =
+                std::numeric_limits<double>::infinity();
             int local_evals = 0;
 
 #ifdef USE_OPENMP
@@ -122,7 +130,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 FactorizedLikelihood fl;
                 fl.setEigendecomposition(solver.eigenvalues(),
-                                        solver.eigenvectors(), y);
+                                         solver.eigenvectors(), y);
                 double ll = fl.evaluateGP(noise);
                 local_evals++;
 
@@ -156,7 +164,8 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 #endif
         {
             ARDSearchResult local_best;
-            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            local_best.best_likelihood =
+                std::numeric_limits<double>::infinity();
             int local_evals = 0;
 
 #ifdef USE_OPENMP
@@ -174,7 +183,7 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
 
                 FactorizedLikelihood fl;
                 fl.setEigendecomposition(solver.eigenvalues(),
-                                        solver.eigenvectors(), y);
+                                         solver.eigenvectors(), y);
                 double ll = fl.evaluateGP(noise);
                 local_evals++;
 

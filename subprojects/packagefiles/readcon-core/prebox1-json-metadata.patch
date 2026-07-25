@@ -1,0 +1,30 @@
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -511,6 +511,27 @@
+         .prebox_header([get_str(prebox0), get_str(prebox1)])
+         .postbox_header([get_str(postbox0), get_str(postbox1)]);
+ 
++    // Spec v2: pre-box line 2 is the JSON metadata line. When the caller
++    // hands a JSON object there, route it into the builder metadata so the
++    // writer round-trips it: `ConFrameWriter::write_frame` regenerates
++    // line 2 from `header.metadata` and ignores `prebox_header[1]`, so a
++    // literal-only store would silently drop the caller's metadata.
++    // `con_spec_version` and `sections` are writer-owned (mirrors the
++    // parser, which excludes both from `header.metadata`).
++    let builder = match serde_json::from_str::<serde_json::Value>(&get_str(prebox1)) {
++        Ok(serde_json::Value::Object(obj)) => {
++            let mut meta = std::collections::BTreeMap::new();
++            for (k, v) in obj {
++                if k == "con_spec_version" || k == "sections" {
++                    continue;
++                }
++                meta.insert(k, v);
++            }
++            builder.metadata(meta)
++        }
++        _ => builder,
++    };
++
+     Box::into_raw(Box::new(builder)) as *mut RKRConFrameBuilder
+ }
+ 
