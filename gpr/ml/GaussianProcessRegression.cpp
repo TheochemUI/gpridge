@@ -725,29 +725,31 @@ void GaussianProcessRegression::setHyperparameters(
     // target scale, so output standardization is optional there. Leaving raw
     // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
     // cancellation actually harms the forces on the HS-SVD path.
-    if (disable_output_normalization_) {
-        // The flag disables SCALE standardization only (the HS-SVD stable
-        // basis solves at cond=1 regardless of target scale). Mean
-        // centering is a different object: the constant prior mean. The
-        // constant-offset kernel is zeroed below under the assumption the
-        // targets are centered, so the mean must be centered here too.
-        //
-        // FROZEN after the first data-bearing fit: any constant m is a
-        // valid prior mean (posterior mean = m + k^T alpha); what matters
-        // is that every row in the model is centered by the SAME m. The
-        // HS-SVD basis appends rows incrementally between full rebuilds,
-        // so a per-refit drifting mean labels same-region rows with
-        // different targets -- an O(eV) drift against a 1e-2 eV noise
-        // scale is a thousand-sigma self-contradiction the optimizer can
-        // only explain by inflating the signal variance.
-        if (!y_mean_frozen_ && has_energy) {
-            y_mean_ = mean_y;
-            y_mean_frozen_ = true;
-        }
-        y_scale_ = 1.0;
-    } else {
+    // FROZEN after the first data-bearing fit, on both branches. Any constant
+    // m is a valid prior mean (posterior mean = m + k^T alpha) and any
+    // positive s is a valid target scale; what matters is that every row in
+    // the model carries the SAME (m, s). The HS-SVD basis appends rows
+    // incrementally between full rebuilds, so a per-refit drifting transform
+    // labels same-region rows with different targets -- an O(eV) drift
+    // against a 1e-2 eV noise scale is a thousand-sigma self-contradiction
+    // the optimizer can only explain by inflating the signal variance. That
+    // argument is about the incremental appends and is independent of whether
+    // the scale is standardized, so the latch covers both branches; they
+    // differ only in WHAT the scale is, never in when it stops moving.
+    //
+    // disable_output_normalization_ disables SCALE standardization only (the
+    // HS-SVD stable basis solves at cond=1 regardless of target scale). Mean
+    // centering is a different object: the constant prior mean. The
+    // constant-offset kernel is zeroed below under the assumption the targets
+    // are centered, so the mean must be centered on that branch too.
+    // Without an energy channel the transform stays at the (0, 1) identity and
+    // nothing latches, so the first data-bearing fit still defines it.
+    if (!y_transform_frozen_ && has_energy) {
         y_mean_ = mean_y;
-        y_scale_ = have_scale ? sigma_E : 1.0;
+        y_scale_ = disable_output_normalization_
+                       ? 1.0
+                       : (have_scale ? sigma_E : 1.0);
+        y_transform_frozen_ = true;
     }
 
     if (update_constant) {
@@ -1123,13 +1125,13 @@ void GaussianProcessRegression::synchronizeOutputTransformFrom(
             "GP output transform requires a finite mean and positive scale");
     }
     if (y_mean_ == source.y_mean_ && y_scale_ == source.y_scale_ &&
-        y_mean_frozen_ == source.y_mean_frozen_) {
+        y_transform_frozen_ == source.y_transform_frozen_) {
         return;
     }
 
     y_mean_ = source.y_mean_;
     y_scale_ = source.y_scale_;
-    y_mean_frozen_ = source.y_mean_frozen_;
+    y_transform_frozen_ = source.y_transform_frozen_;
     invalidateLikelihoodNoiseDependentState();
 }
 

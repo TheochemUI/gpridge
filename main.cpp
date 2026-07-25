@@ -370,7 +370,7 @@ struct CliArgs {
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     // --gp-model-profile chemgp|gprd_zbl|extended
-    std::string model_profile = "extended";
+    std::string model_profile = "gprd_zbl";
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -869,11 +869,13 @@ gpr::GPModelProfile parseModelProfile(const std::string& profile)
     if (profile == "chemgp" || profile == "chem_gp" || profile == "CHEMGP") {
         return gpr::GPModelProfile::CHEMGP;
     }
-    if (profile == "gprd_zbl" || profile == "gprd-zbl" ||
-        profile == "GPRD_ZBL" || profile == "zbl") {
-        return gpr::GPModelProfile::GPRD_ZBL;
+    if (profile == "extended" || profile == "EXTENDED") {
+        return gpr::GPModelProfile::EXTENDED;
     }
-    return gpr::GPModelProfile::EXTENDED;
+    // gprd defaults to the classic joint [E, F] profile named for it: raw
+    // targets, NLML/SCG, and stationarity-gated refits. EXTENDED leaves the
+    // independent knobs alone and must be asked for by name.
+    return gpr::GPModelProfile::GPRD_ZBL;
 }
 
 int parseConvergenceForceNorm(const std::string& norm)

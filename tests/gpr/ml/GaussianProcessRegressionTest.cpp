@@ -899,6 +899,55 @@ TEST_F(GaussianProcessRegressionTest, setHyperparametersAcceptsEmptyObservation)
         std::isfinite(this->getConstantCovarianceFunction().getConstSigma2()));
 }
 
+// The HS-SVD basis appends rows incrementally between full rebuilds, so every
+// row in the model must carry the same output transform. A refit on a grown
+// observation set therefore may not move the mean or the scale, and that holds
+// on the standardizing path exactly as it does on the raw-target one: a
+// drifting transform relabels same-region rows with different targets, which
+// the optimizer can only absorb by inflating the signal variance.
+TEST_F(GaussianProcessRegressionTest, OutputTransformFreezesAfterFirstFit)
+{
+    for (const bool disable_output_normalization : {false, true}) {
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters input_parameters;
+        input_parameters.gp_sigma2.value = 1e-8;
+        input_parameters.sigma2.value = 1e-8;
+        input_parameters.jitter_sigma2.value = 0.0;
+        input_parameters.magnSigma2.value = 1.0;
+        input_parameters.constSigma2.value = 0.0;
+        model.initialize(input_parameters, conf_info);
+        model.setDisableOutputNormalization(disable_output_normalization);
+
+        gpr::Observation first;
+        first.R = x1.topRows(2);
+        first.E.resize(2, 1);
+        first.E << -1.0, 1.0;
+        first.G = gpr::FieldMatrixd::Zero(2, x1.cols());
+        model.setHyperparameters(first, conf_info, false, false, false);
+
+        const double frozen_mean = model.outputMean();
+        const double frozen_scale = model.outputScale();
+        EXPECT_TRUE(std::isfinite(frozen_mean));
+        EXPECT_GT(frozen_scale, 0.0);
+
+        // A grown set whose energy block has a different mean and a wider
+        // spread: recomputing the transform here would move both statistics.
+        gpr::Observation grown;
+        grown.R = x1.topRows(4);
+        grown.E.resize(4, 1);
+        grown.E << -1.0, 1.0, 40.0, 60.0;
+        grown.G = gpr::FieldMatrixd::Zero(4, x1.cols());
+        model.setHyperparameters(grown, conf_info, false, false, false);
+
+        EXPECT_DOUBLE_EQ(model.outputMean(), frozen_mean)
+            << "disable_output_normalization="
+            << disable_output_normalization;
+        EXPECT_DOUBLE_EQ(model.outputScale(), frozen_scale)
+            << "disable_output_normalization="
+            << disable_output_normalization;
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest,
        TrainingEntryPointsRejectIncompleteJointObservations)
 {

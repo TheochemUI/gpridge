@@ -121,3 +121,33 @@ TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
     EXPECT_EQ(recipe.scf_type, "rhf");
     EXPECT_TRUE(recipe.dft_input_block.empty());
 }
+
+// gprd defaults to the classic joint [E, F] profile named for it. EXTENDED
+// leaves the independent solver/normalization knobs alone and carries a
+// per-refit output transform, so it has to be asked for by name.
+TEST(GprdCliTest, ModelProfileDefaultsToGprdZbl)
+{
+    EXPECT_EQ(parseModelProfile(""), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(parseModelProfile("not_a_profile"),
+              gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(parseModelProfile("gprd_zbl"), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(parseModelProfile("zbl"), gpr::GPModelProfile::GPRD_ZBL);
+
+    EXPECT_EQ(parseModelProfile("extended"), gpr::GPModelProfile::EXTENDED);
+    EXPECT_EQ(parseModelProfile("EXTENDED"), gpr::GPModelProfile::EXTENDED);
+    EXPECT_EQ(parseModelProfile("chemgp"), gpr::GPModelProfile::CHEMGP);
+}
+
+TEST(GprdCliTest, ModelProfileCliDefaultMatchesParser)
+{
+    std::array<char*, 3> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+
+    CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(parseModelProfile(cli.model_profile),
+              gpr::GPModelProfile::GPRD_ZBL);
+}
