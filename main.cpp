@@ -1016,7 +1016,10 @@ struct NwchemNormalizedRecipe {
     std::string theory;
     std::string scf_type;
     std::string xc;
-    std::string dft_input_block;  // empty when not DFT
+    // Engine block appended to the NWChem input: a dft stanza for DFT
+    // theories, an scf stanza for closed- and open-shell HF. Empty only when
+    // neither applies.
+    std::string dft_input_block;
 };
 
 bool isNwchemDftTheory(const std::string& theory)
@@ -1065,6 +1068,20 @@ NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
         block += "end\n";
         out.dft_input_block = std::move(block);
         if (out.xc.empty()) out.xc = xc_out;
+    } else if (out.theory == "scf") {
+        // The DFT branch above raises the SCF iteration cap to 200 so a
+        // gradient call does not abort mid-search. The HF branch emitted no
+        // block at all, so closed-shell runs took NWChem's default cap of 30
+        // -- a dimer geometry away from equilibrium exhausts it, and
+        // libnwchemc answers a non-convergent SCF with MPI_ABORT, which kills
+        // the whole search. Both theories now carry the same cap.
+        std::string block = "scf\n  maxiter 200\n";
+        if (cli.nwchem_multiplicity > 1) {
+            block += "  uhf\n  nopen " +
+                     std::to_string(cli.nwchem_multiplicity - 1) + "\n";
+        }
+        block += "end\n";
+        out.dft_input_block = std::move(block);
     }
     return out;
 }
