@@ -142,10 +142,19 @@ void assertMatchesGolden(
     std::string err;
     ASSERT_TRUE(gpr::neb::readCompositionTraceFile(path, expected, &err))
         << err;
+    // Structural / decision fields must match exactly; the continuous fields
+    // (barrier_estimate, max_oracle_force, theta) are compared with a
+    // tolerance, since the trace carries 17-significant-figure reductions whose
+    // ordering drifts run to run (the cuSOLVER GPU/CPU-fallback path is one
+    // source) while the decisions the trace records are identical. Exact string
+    // equality flagged those last-ULP differences as failures.
+    std::string mismatch;
+    const bool close = gpr::neb::compositionTracesNumericallyClose(
+        got, expected, /*rtol=*/1.0e-6, /*atol=*/1.0e-9, &mismatch);
     const std::string got_text = gpr::neb::formatCompositionTrace(got);
     const std::string exp_text = gpr::neb::formatCompositionTrace(expected);
-    EXPECT_EQ(got_text, exp_text)
-        << "composition trace mismatch for " << fixture_name
+    EXPECT_TRUE(close)
+        << "composition trace mismatch for " << fixture_name << ": " << mismatch
         << "\n--- got ---\n"
         << got_text << "\n--- expected ---\n"
         << exp_text

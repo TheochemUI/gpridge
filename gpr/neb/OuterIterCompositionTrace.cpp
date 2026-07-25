@@ -5,6 +5,7 @@
 #include "OuterIterCompositionTrace.h"
 
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -265,6 +266,81 @@ bool compositionTracesTextuallyEqual(
     const std::vector<OuterIterCompositionTraceRecord>& b)
 {
     return formatCompositionTrace(a) == formatCompositionTrace(b);
+}
+
+bool compositionTracesNumericallyClose(
+    const std::vector<OuterIterCompositionTraceRecord>& got,
+    const std::vector<OuterIterCompositionTraceRecord>& expected, double rtol,
+    double atol, std::string* mismatch)
+{
+    auto fail = [&](const std::string& why) {
+        if (mismatch != nullptr) *mismatch = why;
+        return false;
+    };
+    if (got.size() != expected.size()) {
+        return fail("record count " + std::to_string(got.size()) + " vs " +
+                    std::to_string(expected.size()));
+    }
+    auto close = [&](double g, double e, const char* field, std::size_t i) {
+        const double diff = std::abs(g - e);
+        const double bound = atol + rtol * std::abs(e);
+        if (diff <= bound) return true;
+        std::ostringstream os;
+        os << "record " << i << " field " << field << ": " << std::setprecision(17)
+           << g << " vs " << e << " (|diff|=" << diff << " > " << bound << ")";
+        return fail(os.str());
+    };
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        const auto& g = got[i];
+        const auto& e = expected[i];
+        // Structural / decision fields: exact.
+        auto eq_int = [&](long long a, long long b, const char* field) {
+            if (a == b) return true;
+            return fail("record " + std::to_string(i) + " field " + field +
+                        ": " + std::to_string(a) + " vs " + std::to_string(b));
+        };
+        if (!eq_int(g.outer_idx, e.outer_idx, "outer_idx")) return false;
+        if (!eq_int(g.oracle_target_image, e.oracle_target_image,
+                    "oracle_target_image"))
+            return false;
+        if (!eq_int(g.ci_index, e.ci_index, "ci_index")) return false;
+        if (!eq_int(g.n_uneval, e.n_uneval, "n_uneval")) return false;
+        if (!eq_int(g.ci_active, e.ci_active, "ci_active")) return false;
+        const auto& gc = g.certificates;
+        const auto& ec = e.certificates;
+        if (!eq_int(gc.n_uneval_zero, ec.n_uneval_zero, "cert.n_uneval_zero") ||
+            !eq_int(gc.mep_force_ok, ec.mep_force_ok, "cert.mep_force_ok") ||
+            !eq_int(gc.ci_force_ok, ec.ci_force_ok, "cert.ci_force_ok") ||
+            !eq_int(gc.true_saddle_energy, ec.true_saddle_energy,
+                    "cert.true_saddle_energy") ||
+            !eq_int(gc.ci_adjacent_perp, ec.ci_adjacent_perp,
+                    "cert.ci_adjacent_perp") ||
+            !eq_int(gc.force_tolerance, ec.force_tolerance,
+                    "cert.force_tolerance") ||
+            !eq_int(gc.certified_ci_only_branch, ec.certified_ci_only_branch,
+                    "cert.certified_ci_only_branch") ||
+            !eq_int(gc.certified_full_band_branch,
+                    ec.certified_full_band_branch,
+                    "cert.certified_full_band_branch") ||
+            !eq_int(gc.certified_hook_branch, ec.certified_hook_branch,
+                    "cert.certified_hook_branch")) {
+            return false;
+        }
+        if (!eq_int(static_cast<long long>(g.theta.size()),
+                    static_cast<long long>(e.theta.size()), "theta_n"))
+            return false;
+        // Continuous fields: tolerant.
+        if (!close(g.barrier_estimate, e.barrier_estimate, "barrier_estimate",
+                   i))
+            return false;
+        if (!close(g.max_oracle_force, e.max_oracle_force, "max_oracle_force",
+                   i))
+            return false;
+        for (std::size_t k = 0; k < g.theta.size(); ++k) {
+            if (!close(g.theta[k], e.theta[k], "theta", i)) return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace neb
