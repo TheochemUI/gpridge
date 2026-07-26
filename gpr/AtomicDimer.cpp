@@ -719,9 +719,20 @@ int AtomicDimer::pruneObservationsAdaptive(
     if (all_obs.R.rows() <= min_rows) return 0;
 
     if (query_point.R.rows() < 1) return 0;
+    // The query set is the recent trajectory, not one geometry: influence
+    // against a single point declares almost every older row disposable, and
+    // measured that way the pruner emptied the training set to its floor
+    // (298 prunes on hermes_singlet_079, posterior collapse, no
+    // convergence). The observation tail IS the recent trajectory, so the
+    // current location plus the last few measured rows form the query.
+    const Eigen::Index tail =
+        std::min<Eigen::Index>(8, all_obs.R.rows());
     gpr::Coord query;
-    query.resize(1, query_point.R.cols());
+    query.resize(1 + tail, query_point.R.cols());
     query.row(0) = query_point.R.row(0);
+    for (Eigen::Index t = 0; t < tail; ++t) {
+        query.row(1 + t) = all_obs.R.row(all_obs.R.rows() - 1 - t);
+    }
 
     Eigen::VectorXd influence;
     if (!gpr_model->observationBandInfluence(all_obs, query, influence)) {
