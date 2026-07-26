@@ -2243,10 +2243,10 @@ private:
     // Once the first SCG fit succeeds we cap subsequent fits at
     // warm_start_max_iter_ NLML evaluations (typical 2-3); this is the
     // INLA-style bounded predictor step that exploits theta_*(t+1) ~
-    // theta_*(t) on slowly-evolving training sets. If SCG returns
-    // failedOptimizer with the cap active we drop the cap once and
-    // retry with the full max_iter budget; persistent failure flows to
-    // the existing FPS-history retry loop.
+    // theta_*(t) on slowly-evolving training sets. Reaching the cap with a
+    // finite, non-worsened objective is the expected outcome and is kept;
+    // only a genuine optimiser failure drops the cap and retries at full
+    // budget, with persistent failure flowing to the FPS-history retry loop.
     int warm_start_max_iter_ = 3;
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;

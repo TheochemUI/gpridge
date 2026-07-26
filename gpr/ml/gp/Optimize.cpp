@@ -262,8 +262,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
     // Bounded INLA-style trust update via SCG cap. Accepted warm-start
     // parameters seed SCG with a small NLML budget, so each outer dimer
-    // iteration does only a few NLML evaluations. If SCG returns
-    // failedOptimizer, the retry uses the full budget and raises
+    // iteration does only a few NLML evaluations. Reaching the cap with a
+    // finite, non-worsened objective is a usable truncated step and SCG
+    // reports it as success; the retry below is reserved for genuine failures
+    // (line-search collapse, non-finite objective), which raise
     // warm_start_recently_failed_ so the capped path stays disabled for one
     // call.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
