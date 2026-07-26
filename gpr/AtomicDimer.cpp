@@ -686,6 +686,14 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
 
 double AtomicDimer::surrogateExcursionRadius() const
 {
+    // tau <= 0 means the excursion bound is off. Without this the region still
+    // anchors and its radius floor (a fraction of the training spread) becomes
+    // the effective leash, so a bound documented as opt-in silently bounds
+    // every walk at the one value nobody chose.
+    if (!(std::isfinite(surrogate_excursion_tau_) &&
+          surrogate_excursion_tau_ > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     // Reuses the band module's scale-free construction: the median pairwise
     // row distance is positively homogeneous of degree 1, so tau * spread
     // rescales with the system and tau stays an O(1) dimensionless constant.
@@ -706,6 +714,10 @@ double AtomicDimer::surrogateExcursionRadius() const
 
 void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
 {
+    if (!(std::isfinite(surrogate_excursion_tau_) &&
+          surrogate_excursion_tau_ > 0.0)) {
+        return;
+    }
     // Anchor once on the training spread, then let the TREGO ratio drive it.
     if (!surrogate_trust_initialized_ && all_obs.R.rows() >= 2) {
         const double spread = gpr::medianPairwiseDistance(all_obs.R);
