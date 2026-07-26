@@ -78,6 +78,14 @@ def _populate_optimizer(cfg, optimizer) -> None:
     optimizer.tolFunc = cfg.get("tolFunc", 0.0)
     optimizer.tolSol = cfg.get("tolSol", 0.0)
 
+    # Farthest-point-sampling subset for each hyperparameter fit. Zero leaves
+    # the library default; the published Hermes comparison pins 10 on EMD, and
+    # neither field existed in the schema before, so a params.bin could not
+    # carry that configuration.
+    optimizer.fpsHistory = cfg.get("fpsHistory", 0)
+    if "fpsMetric" in cfg:
+        optimizer.fpsMetric = cfg["fpsMetric"]
+
     if optimizer.algorithm == "scg" and "scg" in cfg:
         scg = optimizer.init("scg")
         scg.lambdaLimit = cfg["scg"].get("lambdaLimit", 1.0e20)
