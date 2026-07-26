@@ -1294,7 +1294,7 @@ public:
         return use_adaptive_prune_;
     }
     /// One minimum-influence row per call; see the implementation notes.
-    int pruneObservationsAdaptive();
+    int pruneObservationsAdaptive(const gpr::Observation& query_point);
 
     /// Data-distance bound as a fraction of the median training spread.
     inline void setDataDistanceFraction(double fraction) noexcept

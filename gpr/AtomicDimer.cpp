@@ -704,7 +704,8 @@ double AtomicDimer::surrogateExcursionRadius() const
     return surrogate_excursion_tau_ * spread;
 }
 
-int AtomicDimer::pruneObservationsAdaptive()
+int AtomicDimer::pruneObservationsAdaptive(
+    const gpr::Observation& query_point)
 {
     // Exact block-downdate influence of each observation on the posterior at
     // the current dimer location (the published ChemPhysChem construction,
@@ -717,9 +718,10 @@ int AtomicDimer::pruneObservationsAdaptive()
     const Eigen::Index min_rows = 4;
     if (all_obs.R.rows() <= min_rows) return 0;
 
+    if (query_point.R.rows() < 1) return 0;
     gpr::Coord query;
-    query.resize(1, middle_point.R.cols());
-    query.row(0) = middle_point.R.row(0);
+    query.resize(1, query_point.R.cols());
+    query.row(0) = query_point.R.row(0);
 
     Eigen::VectorXd influence;
     if (!gpr_model->observationBandInfluence(all_obs, query, influence)) {
@@ -3529,7 +3531,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // posterior at the current location provably no longer needs, so the
         // refit below already sees the smaller set.
         if (midpoint_appended && use_adaptive_prune_) {
-            pruneObservationsAdaptive();
+            pruneObservationsAdaptive(middle_point);
             broadcastObservation(all_obs);
         }
 
