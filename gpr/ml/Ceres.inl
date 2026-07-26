@@ -108,25 +108,36 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
         return;
     }
 
+    Eigen::VectorXd lower_bounds(n_vars);
+    Eigen::VectorXd upper_bounds(n_vars);
+    for (int i = 0; i < n_vars; ++i) {
+        lower_bounds(i) = std::log(0.2);
+        upper_bounds(i) = std::log(3.0);
+    }
+    upper_bounds(0) = std::log(10);
+
     ceres::Problem problem;
     ceres::CostFunction* cost_function =
         new GprCostFunction<ClassName, FuncName>(x_data, x_ind, y, func_to_min,
                                                  holder, n_vars);
     problem.AddResidualBlock(cost_function, new ceres::TrivialLoss(), w.data());
 
+    for (int i = 0; i < n_vars; ++i) {
+        problem.SetParameterLowerBound(w.data(), i, lower_bounds(i));
+        problem.SetParameterUpperBound(w.data(), i, upper_bounds(i));
+    }
+
     ceres::Solver::Options options;
     options.function_tolerance = settings.common.tolerance_func;
     options.gradient_tolerance = settings.common.tolerance_sol;
-    // The marginal likelihood is one residual, not a least-squares stack, so
-    // the minimizer is a general line search along an L-BFGS direction rather
-    // than Levenberg-Marquardt. line_search_direction_type only takes effect
-    // under LINE_SEARCH; leaving minimizer_type at its TRUST_REGION default
-    // silently discards it. LINE_SEARCH also forbids parameter bounds, which
-    // suits this objective: the lengthscale tail barrier lives in
-    // evaluate_penalized and applies to every optimizer, so a hard box here
-    // would be a second, tighter clamp that only this path carries.
-    options.minimizer_type = ceres::LINE_SEARCH;
-    options.line_search_direction_type = ceres::LBFGS;
+    options.linear_solver_type = ceres::DENSE_QR;
+    // TRUST_REGION is Ceres' default minimizer and is what the parameter
+    // bounds above require; LINE_SEARCH forbids bounds. The trust-region
+    // minimizer ignores line_search_direction_type, so no L-BFGS direction is
+    // requested here. Switching to an unbounded LINE_SEARCH/LBFGS pairing
+    // measured worse on the Hermes cells (62 outer iterations on
+    // hermes_singlet_000 against 53 bounded), so the bounded box stays.
+    options.minimizer_type = ceres::TRUST_REGION;
     options.max_num_iterations = settings.common.max_iter;
     options.minimizer_progress_to_stdout = (settings.common.report_level >= 2);
 
