@@ -268,14 +268,22 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // (line-search collapse, non-finite objective), which raise
     // warm_start_recently_failed_ so the capped path stays disabled for one
     // call.
+    // The cap is an outer-loop budget, not an SCG detail, so every optimizer
+    // that can serve the fit has to honour it. Capping only the SCG settings
+    // leaves Ceres running the full max_iter on every refit.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
+    const int saved_ceres_max_iter = ceres_opt_settings.common.max_iter;
     bool warm_start_capped = false;
     if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
         warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
         scg_opt_settings.common.max_iter = warm_start_max_iter_;
+        if (warm_start_max_iter_ < saved_ceres_max_iter) {
+            ceres_opt_settings.common.max_iter = warm_start_max_iter_;
+        }
         warm_start_capped = true;
         if (report_level >= 1) {
-            log_man << "Warm-start trust update active: SCG capped at "
+            log_man << "Warm-start trust update active: hyperparameter fit "
+                       "capped at "
                     << warm_start_max_iter_ << " iters.\n";
         }
     }
@@ -303,6 +311,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             warm_start_capped = false;
             warm_start_recently_failed_ = true;
             scg_opt_settings.common.max_iter = saved_max_iter;
+            ceres_opt_settings.common.max_iter = saved_ceres_max_iter;
             failedOptimizer = false;
             if (report_level >= 1) {
                 log_man << "Warm-start trust step failed; retrying SCG with "
