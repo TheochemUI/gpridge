@@ -388,6 +388,8 @@ struct CliArgs {
     // Excursion radius floor as a fraction of the median training spread.
     // --dimer-excursion-radius-frac
     double dimer_excursion_radius_frac = 0.0;
+    // Anchor of the self-tuning excursion radius. --dimer-excursion-tau
+    double dimer_excursion_tau = -1.0;
     // --dimer-walk-mode classic|certified. Classic is the published loop:
     // relax on the surrogate until it converges, no posterior gating.
     std::string dimer_walk_mode;
@@ -631,6 +633,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-excursion-tau")
+                   .argName("TAU")
+                   .help("dimer-excursion-tau")
+                   .handler([&](std::string_view value) {
+                       args.dimer_excursion_tau = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-excursion-radius-frac")
                    .argName("FRAC")
@@ -1018,6 +1026,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.dimer_excursion_radius_frac > 0.0) {
         dimer.setSurrogateExcursionRadiusFraction(
             cli.dimer_excursion_radius_frac);
+    }
+    if (cli.dimer_excursion_tau >= 0.0) {
+        dimer.setSurrogateExcursionTau(cli.dimer_excursion_tau);
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
