@@ -275,11 +275,6 @@ cmd = '''bash -c '
 ' '''
 
 [feature.scalapack.dependencies]
-# Ceres is the hyperparameter optimizer the published Hermes/Sella-SI
-# comparison ran (hyperparameter_opt_method = Ceres_opt). Without it in the
-# environment, -Duse_ceres=true falls back to a CMake subproject build, and
-# without the build flag the published configuration cannot be reproduced.
-ceres-solver = ">=2.1,<3"
 openmpi = ">=5.0,<6"
 # zlib dev symlink (libz.so): the HDF5 link line carries -lz and the
 # runtime-only libz.so.1 from transitive deps cannot satisfy it.
