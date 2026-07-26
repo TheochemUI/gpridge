@@ -596,6 +596,11 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
     // fractions of the remaining trust radius. These geometries are ahead of
     // the endpoint, so a lower-residual, higher-variance one is a strictly
     // better place to spend the call than the endpoint itself.
+    // isInterAtomicDistanceTooBig clamps in place AND clears trans_info, which
+    // is the live L-BFGS translation history of the real walk. Probing must
+    // not disturb the optimizer it exists to inform: measured, letting it
+    // clear cost 4-34 extra oracle calls per cell. Saved here, restored below.
+    const gpr::LBFGSInfo saved_trans_info = trans_info;
     static constexpr std::array<double, 2> kFractions{0.5, 1.0};
     for (const double frac: kFractions) {
         const double reach = frac * radius;
@@ -641,6 +646,7 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
         recordSurrogateCandidate(probe, orientation, probe_variance,
                                  probe_residual, reach);
     }
+    trans_info = saved_trans_info;
 }
 
 int AtomicDimer::selectSurrogateCandidate(double radius,
