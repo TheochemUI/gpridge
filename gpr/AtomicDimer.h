@@ -1208,7 +1208,13 @@ private:
     /// Index of the candidate an oracle call should be spent on, or -1 when
     /// none is admissible. Candidates beyond @p radius from the phase anchor
     /// are extrapolation and are excluded before scoring.
-    [[nodiscard]] int selectSurrogateCandidate(double radius) const;
+    /// Index of the candidate an oracle call should be spent on, or -1 when
+    /// none is admissible. Candidates beyond @p radius from the phase anchor
+    /// are extrapolation; candidates whose residual is worse than
+    /// @p endpoint_residual would trade position for information and are
+    /// excluded too.
+    [[nodiscard]] int selectSurrogateCandidate(
+        double radius, double endpoint_residual) const;
 
     double surrogate_excursion_tau_ = 0.5;
 
