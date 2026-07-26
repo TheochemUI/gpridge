@@ -71,6 +71,14 @@ cd "$HERE"
 RESULTS_DIR=${FLUX_RESULTS_DIR:-results_flux_smoke}
 mkdir -p "$RESULTS_DIR"
 
+# /tmp is a small shared tmpfs on some hosts. pixi writes its activation
+# script there and an in-process quantum-chemistry oracle writes GA scratch
+# files there, and both answer a full filesystem by aborting the job rather
+# than by returning an error the driver can act on. Keep both on the same
+# filesystem as the results.
+export TMPDIR=${FLUX_TMPDIR:-${HERE}/${RESULTS_DIR}/tmp}
+mkdir -p "$TMPDIR"
+
 # Prefer orchestrator pixi env (flux + snakemake), fall back to PATH.
 # shell-hook sources bash completions that reference unset zsh vars; drop
 # nounset only around the hook so `set -euo pipefail` stays for the rest.
