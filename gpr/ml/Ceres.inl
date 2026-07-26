@@ -12,10 +12,17 @@ namespace funcmin {
 template <typename ClassName, typename FuncName>
 class GprCostFunction : public ceres::CostFunction {
 public:
+    /// @param n_vars Number of hyperparameters being optimized.
+    ///
+    /// Taken from the caller rather than read off the holder. The holder used
+    /// to be the GP itself, whose sexpat_cov_func could be queried; callers now
+    /// pass an objective wrapper (TrainingGeometryObjective and friends) that
+    /// holds only a GP reference, so reaching for the covariance function there
+    /// stopped compiling and this path bit-rotted out of the build.
     GprCostFunction(const gpr::EigenMatrix& x_data,
                     const Eigen::VectorXd& x_ind_data,
                     const Eigen::VectorXd& y_data, FuncName func,
-                    ClassName& gpr_instance)
+                    ClassName& gpr_instance, int n_vars)
         : x_(x_data),
           x_ind_(x_ind_data),
           y_(y_data),
@@ -23,7 +30,6 @@ public:
           holder_(gpr_instance),
           normalization_factor_(-1.0)
     {
-        const int n_vars = holder_.sexpat_cov_func->combineParameters().size();
         mutable_parameter_block_sizes()->push_back(n_vars);
         set_num_residuals(1);
     }
@@ -113,7 +119,7 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
     ceres::Problem problem;
     ceres::CostFunction* cost_function =
         new GprCostFunction<ClassName, FuncName>(x_data, x_ind, y, func_to_min,
-                                                 holder);
+                                                 holder, n_vars);
     problem.AddResidualBlock(cost_function, new ceres::TrivialLoss(), w.data());
 
     for (int i = 0; i < n_vars; ++i) {
