@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "ml/ScaleFreeTrustRegion.h"
+
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
 #include "../structures/Structures.h"
@@ -1209,6 +1211,23 @@ private:
     [[nodiscard]] int selectSurrogateCandidate(double radius) const;
 
     double surrogate_excursion_tau_ = 0.5;
+
+    /// Self-tuning excursion radius. A bare bound only ever makes the walk
+    /// yield earlier, which costs oracle calls (measured: singlet_001 30 -> 35
+    /// with the bound and no adaptation). The TREGO ratio of realized to
+    /// predicted residual improvement grows the radius while the surrogate is
+    /// demonstrably predictive and shrinks it when it is not, so a better GP
+    /// converts into longer trusted excursions and therefore fewer calls.
+    gpr::ScaleFreeTrustRegion surrogate_trust_;
+    bool surrogate_trust_initialized_ = false;
+    /// True residual at the start of the current relaxation phase, and the
+    /// residual the surrogate predicted for the geometry it handed back.
+    double phase_entry_residual_ = std::numeric_limits<double>::quiet_NaN();
+    double phase_predicted_residual_ = std::numeric_limits<double>::quiet_NaN();
+
+    /// Fold one completed phase into the radius: rho = realized improvement /
+    /// predicted improvement, measured from the phase entry residual.
+    void updateSurrogateTrustFromPhase(double measured_residual);
     /// tau * median pairwise distance over the current training geometries.
     /// Non-finite or non-positive when no spread is available, in which case
     /// the caller leaves the excursion unbounded and the resolution gate is
