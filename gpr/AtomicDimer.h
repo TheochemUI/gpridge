@@ -1272,6 +1272,19 @@ public:
     {
         return hybrid_resolved_walk_;
     }
+    /// Anchor the self-tuning excursion radius at tau * (median training
+    /// spread). Zero leaves only the static radius floor, which never grows
+    /// with demonstrated surrogate quality.
+    inline void setSurrogateExcursionTau(double tau) noexcept
+    {
+        if (std::isfinite(tau) && tau >= 0.0) {
+            surrogate_excursion_tau_ = tau;
+        }
+    }
+    [[nodiscard]] double getSurrogateExcursionTau() const noexcept
+    {
+        return surrogate_excursion_tau_;
+    }
     [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
     {
         return surrogate_acquisition_picks_;
