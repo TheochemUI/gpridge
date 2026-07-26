@@ -1172,9 +1172,24 @@ private:
 
     std::vector<SurrogateCandidate> surrogate_candidates_;
 
-    /// Spend the oracle call on the most informative visited candidate rather
-    /// than the walk's endpoint. Off leaves the historical behaviour, so the
-    /// two are separable in a benchmark.
+    /// Spend the oracle call on an acquisition-selected geometry rather than
+    /// the walk's endpoint.
+    ///
+    /// MEASURED NEGATIVE on the published Hermes fixtures at HF/3-21G, in
+    /// three variants, and kept only as an opt-in experiment:
+    ///   - variance over visited geometries: 171 vs 166 calls over five cells,
+    ///     because scoring on uncertainty picks points the walk already passed
+    ///     and trades position for information;
+    ///   - constrained to non-regressing candidates: admissible picks collapse
+    ///     to 0-8 from 6-17 and calls move by ~1, because on a descending walk
+    ///     the endpoint already IS the best-residual point;
+    ///   - forward probing along the travel direction: worse again once the
+    ///     L-BFGS-history corruption was fixed, and still unproven.
+    /// The headroom is small because the oracle-call count on a 48-DOF system
+    /// is near what the information content allows: the published 16-37 calls
+    /// per system already buy 768-1776 gradient components. Acquisition within
+    /// a single search is not where a multiple comes from; a prior shared
+    /// across chemically related systems is.
     bool use_surrogate_acquisition_ = false;
 
     /// Count of handbacks where acquisition moved the measurement off the
@@ -1229,7 +1244,14 @@ private:
     [[nodiscard]] int selectSurrogateCandidate(
         double radius, double endpoint_residual) const;
 
-    double surrogate_excursion_tau_ = 0.5;
+    /// Fraction of the training spread a surrogate excursion may cover.
+    /// Non-positive disables the bound entirely, which is the default: the
+    /// bound measured net negative on calls (a bare bound only makes the walk
+    /// yield earlier; singlet_001 30 -> 35) and the rho adaptation intended to
+    /// fix that collapsed the radius near convergence until three cells that
+    /// converged without it stopped converging. Both failure modes are now
+    /// repaired, but the combination is still unproven, so it is opt-in.
+    double surrogate_excursion_tau_ = 0.0;
 
     /// Self-tuning excursion radius. A bare bound only ever makes the walk
     /// yield earlier, which costs oracle calls (measured: singlet_001 30 -> 35
