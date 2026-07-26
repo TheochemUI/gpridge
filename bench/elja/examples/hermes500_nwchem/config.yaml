@@ -56,6 +56,9 @@ paths:
   build_dir: "build-terra-nwchem-rel"
   results: "results_hermes500"
   pixi_env: "scalapack"
+  # The in-process NWChem engine. rgpot refuses to construct the oracle
+  # without it, and every cell fails in about two seconds when it is missing.
+  nwchemc_library: "~/Git/Github/OmniPotentRPC/nwchemc/build-nwchem-system/libnwchemc.so"
 
 restrict_systems:
   - hermes_singlet_000

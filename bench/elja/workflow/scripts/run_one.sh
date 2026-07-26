@@ -132,6 +132,19 @@ for pkg in metatensor metatomic; do
     fi
     LIB_PATHS+=("$pkg_torch_lib")
 done
+# In-process quantum-chemistry oracle. rgpot discovers the engine through
+# NWCHEMC_LIBRARY / RGPOT_NWCHEMC_ENGINE, and the engine's own directory has to
+# join LIB_PATHS because this script replaces LD_LIBRARY_PATH wholesale a few
+# lines down; inheriting the variable is not enough.
+if [[ -n "${NWCHEMC_LIBRARY:-}" ]]; then
+    if [[ ! -f "$NWCHEMC_LIBRARY" ]]; then
+        echo "NWCHEMC_LIBRARY set but not a file: $NWCHEMC_LIBRARY" >&2
+        exit 8
+    fi
+    export NWCHEMC_LIBRARY
+    export RGPOT_NWCHEMC_ENGINE="${RGPOT_NWCHEMC_ENGINE:-$NWCHEMC_LIBRARY}"
+    LIB_PATHS+=("$(dirname "$NWCHEMC_LIBRARY")")
+fi
 # Conda env's own libstdc++ must precede /lib64 so torch's _C loads.
 LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
 LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
