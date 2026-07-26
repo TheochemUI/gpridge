@@ -8,12 +8,10 @@ namespace funcmin {
 
 Ceres::Ceres()
 {
-    settings.setDefault();
+    // CeresOptimizationSettings defaults its common block in its own
+    // constructor; the outer setDefault() this used to call no longer exists.
     failedOptim = false;
 }
 
-Ceres::~Ceres()
-{
-    settings.setDefault();
-}
+Ceres::~Ceres() = default;
 }  // namespace funcmin
