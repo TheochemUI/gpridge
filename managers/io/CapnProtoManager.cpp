@@ -225,7 +225,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         parameters.fps_history.value = optimizerReader.getFpsHistory();
     }
     switch (optimizerReader.getFpsMetric()) {
-        case (::DistanceMetric::MAX1_DLOG):
+        case (::DistanceMetric::MAX1_D_LOG):
             parameters.fps_metric.value = DistanceMetricType::MAX_1D_LOG;
             break;
         case (::DistanceMetric::EMD):
