@@ -392,6 +392,10 @@ struct CliArgs {
     double dimer_excursion_tau = -1.0;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
+    // Warm-start SCG iteration cap; 0 = full refits. --gp-warm-start-max-iter
+    int gp_warm_start_max_iter = -1;
+    // Adaptive influence pruning. --dimer-prune [true|false]
+    bool dimer_prune = false;
     // --dimer-walk-mode classic|certified. Classic is the published loop:
     // relax on the surrogate until it converges, no posterior gating.
     std::string dimer_walk_mode;
@@ -635,6 +639,18 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-prune")
+                   .argName("BOOL")
+                   .help("dimer-prune [true|false] (bare=true)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_prune = !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-warm-start-max-iter")
+                   .argName("N")
+                   .help("gp-warm-start-max-iter (0 = full refits)")
+                   .handler([&](std::string_view value) {
+                       args.gp_warm_start_max_iter = parseCliInt(value);
                    }));
     parser.add(Option("--dimer-data-distance-frac")
                    .argName("FRAC")
@@ -1040,6 +1056,13 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_data_distance_frac > 0.0) {
         dimer.setDataDistanceFraction(cli.dimer_data_distance_frac);
+    }
+    if (cli.gp_warm_start_max_iter >= 0 && dimer.getGPRModel()) {
+        dimer.getGPRModel()->setWarmStartMaxIterations(
+            cli.gp_warm_start_max_iter);
+    }
+    if (cli.dimer_prune) {
+        dimer.setAdaptivePrune(true);
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
