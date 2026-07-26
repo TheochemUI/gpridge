@@ -21,7 +21,16 @@ configs:
   map_scg:
     uncertainty_mode: map
     hyperparameter_mode: scg
-    flags: ["--gp-model-profile", "gprd_zbl", "--gp-zbl-prior-mean", "true"]
+    # Hybrid walk: certified gating while the posterior is unresolved, classic
+  # continuation once it resolves. The geometric rail is the distance to the
+  # NEAREST observation (0.4 x median training spread, measured monotone-best
+  # on the six-cell set: aggregate 160 calls vs 182 certified, singlet_079 at
+  # the published 23); the anchor-distance radius is released, its geometry
+  # cuts corridor walks that never leave the data.
+  flags: ["--gp-model-profile", "gprd_zbl", "--gp-zbl-prior-mean", "true",
+          "--dimer-walk-mode", "hybrid",
+          "--dimer-excursion-radius-frac", "1e6",
+          "--dimer-data-distance-frac", "0.40"]
     notes: >
       MAP+SCG on NWChem HF/3-21G. Dual-RRR auto-disabled for --potential
       nwchem (libnwchemc exports colliding LAPACK symbols).
