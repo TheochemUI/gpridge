@@ -725,6 +725,14 @@ void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
         }
     }
     if (!surrogate_trust_initialized_) return;
+    // The anchor spread is degenerate (a handful of rows around the initial
+    // displacement); as observations accumulate the true training spread grows
+    // by orders of magnitude, and the radius floor rises with it.
+    if (all_obs.R.rows() >= 2) {
+        const double spread_now = gpr::medianPairwiseDistance(all_obs.R);
+        surrogate_trust_.refreshTrainingSpread(
+            spread_now, surrogate_excursion_radius_fraction_);
+    }
     if (!std::isfinite(phase_entry_residual_) ||
         !std::isfinite(phase_predicted_residual_) ||
         !std::isfinite(measured_residual)) {
