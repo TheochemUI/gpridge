@@ -15,6 +15,8 @@
 
 #include <Eigen/Dense>
 
+#include <limits>
+
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
@@ -33,6 +35,17 @@ class SCG {
 public:
     SCG();
     bool failedOptim;
+    /// True when the run stopped only because it reached max_iter, with a
+    /// finite objective that improved on the entry point. Such a result is a
+    /// usable truncated step, not a failure: a capped warm-start exists
+    /// precisely to spend a few NLML evaluations per outer iteration, and
+    /// treating the cap as failure makes the caller discard the work and
+    /// refit at full budget every time.
+    bool hitIterationCap = false;
+    /// Objective at entry and at exit, so a caller can see whether a capped
+    /// run made progress.
+    double objectiveAtEntry = std::numeric_limits<double>::quiet_NaN();
+    double objectiveAtExit = std::numeric_limits<double>::quiet_NaN();
     virtual ~SCG();
 
     /**

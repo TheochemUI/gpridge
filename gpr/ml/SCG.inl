@@ -37,6 +37,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     gpr::Index_t iter_counter = 0;
     bool success = true;
     this->failedOptim = false;
+    this->hitIterationCap = false;
+    this->objectiveAtEntry = std::numeric_limits<double>::quiet_NaN();
+    this->objectiveAtExit = std::numeric_limits<double>::quiet_NaN();
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -172,6 +175,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     // Initial function value and gradient
     evaluate_penalized(w, f_old, r_old);
+    // Entry objective, so a capped run can be judged on whether it improved.
+    this->objectiveAtEntry = f_old;
 
     r = r_old;
     p = -r;
@@ -358,17 +363,29 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // Exhausting the iteration budget is an optimizer failure independently
-    // of logging verbosity. The caller uses this state to replace a capped
-    // warm-start attempt with a full-budget fit.
+    // Exhausting the iteration budget is not by itself a failure. A capped
+    // warm-start run exists to spend a few NLML evaluations per outer
+    // iteration; if it returned a finite objective no worse than the entry
+    // point, the truncated step is usable and the caller should keep it.
+    // Reporting the cap as failure made the caller discard the work and refit
+    // at full budget on every call, so the cap cost time and saved none.
+    // Genuine failures (line-search collapse, non-finite objective, gradient
+    // below machine precision) still set failedOptim above.
     if (iter_counter == settings.common.max_iter) {
         exit_code = 0;
-        this->failedOptim = true;
+        this->hitIterationCap = true;
+        const bool usable = std::isfinite(f_new) &&
+                            (!std::isfinite(this->objectiveAtEntry) ||
+                             f_new <= this->objectiveAtEntry);
+        if (!usable) this->failedOptim = true;
         if (settings.common.report_level >= 1) {
-            log_man << " Maximum number of iterations has been exceeded."
+            log_man << " Maximum number of iterations has been exceeded"
+                    << (usable ? " (truncated step retained)."
+                               : " without progress.")
                     << "\n";
         }
     }
+    this->objectiveAtExit = f_new;
 
     if (settings.common.report_level >= 2) {
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
