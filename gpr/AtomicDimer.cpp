@@ -707,6 +707,13 @@ void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
         if (std::isfinite(spread) && spread > 0.0) {
             gpr::ScaleFreeTrustConfig cfg;
             cfg.tau = surrogate_excursion_tau_;
+            // The radius may never shrink below the geometry's own step scale.
+            // The module default floor is 1e-6, which is an absolute length and
+            // so no floor at all for a molecule: repeated shrinks drove the
+            // radius under the per-step displacement and every proposal then
+            // exceeded it, clamping the walk to one inner iteration. Anchoring
+            // the floor on the same median spread keeps it scale-free.
+            cfg.radius_floor = 0.05 * spread;
             surrogate_trust_ = gpr::ScaleFreeTrustRegion(cfg);
             surrogate_trust_.initFromTrainingSpread(spread);
             surrogate_trust_initialized_ = true;
@@ -723,6 +730,27 @@ void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
     const double predicted_change =
         phase_entry_residual_ - phase_predicted_residual_;
     const double actual_change = phase_entry_residual_ - measured_residual;
+
+    // A prediction of no improvement carries no information about how
+    // predictive the surrogate is, and rho is undefined against it. The band
+    // module's convention is to treat that as rho = 0 and shrink, which is
+    // wrong here: near convergence the predicted improvement is small by
+    // construction (the residual already is), so shrinking on it collapses the
+    // radius exactly where the walk needs room. Measured: the radius halved
+    // every phase until every step exceeded it, and three cells that converge
+    // without adaptation stopped converging, with 61-71 single-inner-iteration
+    // outers. Below the convergence tolerance the phase is uninformative and
+    // the radius is left alone.
+    if (!(std::abs(predicted_change) > stop_citeria_dimer.force)) {
+        log_man << "Surrogate trust radius held at "
+                << surrogate_trust_.radius()
+                << ": predicted improvement " << predicted_change
+                << " is under the convergence tolerance "
+                << stop_citeria_dimer.force << ", so rho is undefined.\n";
+        phase_entry_residual_ = std::numeric_limits<double>::quiet_NaN();
+        phase_predicted_residual_ = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
     const double radius =
         surrogate_trust_.updateRadiusFromRho(actual_change, predicted_change);
     log_man << "Surrogate trust radius -> " << radius
