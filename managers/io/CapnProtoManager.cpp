@@ -206,6 +206,34 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             parameters.amsgrad.value = adamReader.getAmsgrad();
             break;
         }
+        case HyperparameterOptimizer::CERES: {
+            // The selector in GaussianProcessRegression::initialize has always
+            // matched this string; only the schema could not carry it, so the
+            // published Ceres_opt configuration was unreachable via params.bin.
+            parameters.optimization_alg.value = "Ceres_opt";
+            break;
+        }
+        case HyperparameterOptimizer::MAP_LBFGS: {
+            parameters.optimization_alg.value = "MapLBFGS_opt";
+            break;
+        }
+    }
+
+    // Farthest-point-sampling subset for each hyperparameter fit. Zero leaves
+    // the library default; the published comparison pins history = 10 on EMD.
+    if (optimizerReader.getFpsHistory() > 0) {
+        parameters.fps_history.value = optimizerReader.getFpsHistory();
+    }
+    switch (optimizerReader.getFpsMetric()) {
+        case (::DistanceMetric::MAX1_DLOG):
+            parameters.fps_metric.value = DistanceMetricType::MAX_1D_LOG;
+            break;
+        case (::DistanceMetric::EMD):
+            parameters.fps_metric.value = DistanceMetricType::EMD;
+            break;
+        case (::DistanceMetric::RMSD):
+            parameters.fps_metric.value = DistanceMetricType::RMSD;
+            break;
     }
 
     // --- Pruning ---

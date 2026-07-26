@@ -66,11 +66,17 @@ nu = 20.0
 s2 = 1.0
 
 [optimizer]
-algorithm = "scg"
+# The published comparison ran Ceres_opt. Neither the schema enum nor the
+# writer could express it before, so every run so far has used SCG against a
+# baseline obtained with Ceres -- an unfair comparison, not a fair loss.
+algorithm = "ceres"
 checkDerivative = false
 maxIter = 400
 tolFunc = 1.0e-3
 tolSol = 1.0e-3
+# fps_history = 10, fps_metric = emd in the published [GPR Dimer] block.
+fpsHistory = 10
+fpsMetric = "emd"
 
 [optimizer.scg]
 lambdaLimit = 1.0e16
