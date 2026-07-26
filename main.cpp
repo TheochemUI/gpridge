@@ -445,6 +445,9 @@ struct CliArgs {
     // bit-identical to main).
     int rff_features = 0;               // --rff-features <D_rff>
     bool profile_dimer_times = false;   // --profile-dimer-times [true|false]
+    // --dimer-acquisition [true|false]: spend the oracle call on the most
+    // informative geometry the surrogate walk visited, not on its endpoint.
+    bool dimer_acquisition = false;
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
         false;                        // --profile-gradient-split [true|false]
@@ -810,6 +813,12 @@ CliArgs parseCli(int argc, char** argv)
                        args.rff_features = parseCliInt(value);
                    }));
 
+    parser.add(Option("--dimer-acquisition")
+                   .argName("BOOL")
+                   .help("dimer-acquisition [true|false] (bare=true)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_acquisition = !cliFalse(value);
+                   }));
     parser.add(Option("--profile-dimer-times")
                    .argName("[BOOL]")
                    .help("profile-dimer-times [true|false] (bare=true)")
@@ -1024,6 +1033,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
+    dimer.setSurrogateAcquisition(cli.dimer_acquisition);
 }
 
 // ---------------------------------------------------------------------------

@@ -547,6 +547,57 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
     log_man << " Other/control: " << other_seconds << "s\n";
 }
 
+void AtomicDimer::recordSurrogateCandidate(const gpr::Coord& positions,
+                                           const gpr::Coord& orientation,
+                                           double force_variance,
+                                           double residual, double excursion)
+{
+    const int cap = variance_gate_.imspe_history_size > 0
+                        ? variance_gate_.imspe_history_size
+                        : 16;
+    if (positions.size() == 0 || !std::isfinite(force_variance)) return;
+    SurrogateCandidate c;
+    c.positions = positions;
+    c.orientation = orientation;
+    c.force_variance = force_variance;
+    c.residual = residual;
+    c.excursion = excursion;
+    c.valid = true;
+    if (static_cast<int>(surrogate_candidates_.size()) < cap) {
+        surrogate_candidates_.push_back(std::move(c));
+        return;
+    }
+    // Overwrite the oldest so a long excursion cannot grow the buffer.
+    std::rotate(surrogate_candidates_.begin(),
+                surrogate_candidates_.begin() + 1,
+                surrogate_candidates_.end());
+    surrogate_candidates_.back() = std::move(c);
+}
+
+int AtomicDimer::selectSurrogateCandidate(double radius) const
+{
+    // Max-variance over the admissible candidates: the same arm the Baker
+    // board runs, and the one that spends the call where the model is least
+    // certain rather than wherever the walk happened to stop. Candidates
+    // beyond the trust radius are extrapolation and are not admissible
+    // however uncertain they look, so the filter precedes the score.
+    const bool bounded = std::isfinite(radius) && radius > 0.0;
+    int best = -1;
+    double best_score = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
+        const auto& c = surrogate_candidates_[i];
+        if (!c.valid || !std::isfinite(c.force_variance)) continue;
+        if (bounded && std::isfinite(c.excursion) && c.excursion > radius) {
+            continue;
+        }
+        if (c.force_variance > best_score) {
+            best_score = c.force_variance;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
 double AtomicDimer::surrogateExcursionRadius() const
 {
     // Reuses the band module's scale-free construction: the median pairwise
@@ -1233,6 +1284,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     // stays inside the region the data covers, whatever the system's size.
     const gpr::Coord R_phase_anchor = middle_point.R;
     const double phase_trust_radius = surrogateExcursionRadius();
+    surrogate_candidates_.clear();
 
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
@@ -1478,6 +1530,25 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 curvature, current_residual, stop_citeria_dimer.force,
                 proposed_force_variance_max_component,
                 posterior_action_force_scale);
+        // Distance from this phase's anchor, used both to retain the visited
+        // geometry as an acquisition candidate and to bound the excursion.
+        double phase_excursion = 0.0;
+        if (R_phase_anchor.size() == R_new.size()) {
+            double excursion_sq = 0.0;
+            for (Eigen::Index i = 0; i < R_new.size(); ++i) {
+                const double d =
+                    *(R_new.data() + i) - *(R_phase_anchor.data() + i);
+                excursion_sq += d * d;
+            }
+            phase_excursion = std::sqrt(excursion_sq);
+        }
+        // The walk already paid for this geometry's posterior; keep it as a
+        // candidate so the eventual oracle call can be spent on the most
+        // informative point visited rather than on wherever the walk stopped.
+        recordSurrogateCandidate(R_new, orient,
+                                 proposed_force_variance_max_component,
+                                 current_residual, phase_excursion);
+
         // Excursion bound. The resolution gate asks whether the posterior can
         // see the force it is chasing; it does not ask how far the walk has
         // wandered from the geometries that justify the posterior. A proposal
@@ -1487,22 +1558,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         if (proposal_action != DimerProposalGlobalizationAction::
                                    OracleTrustedTrial &&
             std::isfinite(phase_trust_radius) && phase_trust_radius > 0.0 &&
-            R_phase_anchor.size() == R_new.size()) {
-            double excursion_sq = 0.0;
-            for (Eigen::Index i = 0; i < R_new.size(); ++i) {
-                const double d =
-                    *(R_new.data() + i) - *(R_phase_anchor.data() + i);
-                excursion_sq += d * d;
-            }
-            const double excursion = std::sqrt(excursion_sq);
-            if (std::isfinite(excursion) && excursion > phase_trust_radius) {
-                proposal_action =
-                    DimerProposalGlobalizationAction::OracleTrustedTrial;
-                log_man << "Surrogate excursion " << excursion
-                        << " exceeds the scale-free trust radius "
-                        << phase_trust_radius
-                        << "; measuring rather than extrapolating.\n";
-            }
+            std::isfinite(phase_excursion) &&
+            phase_excursion > phase_trust_radius) {
+            proposal_action =
+                DimerProposalGlobalizationAction::OracleTrustedTrial;
+            log_man << "Surrogate excursion " << phase_excursion
+                    << " exceeds the scale-free trust radius "
+                    << phase_trust_radius
+                    << "; measuring rather than extrapolating.\n";
         }
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
@@ -1546,9 +1609,43 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
         } else if (residual_action ==
                    DimerResidualGlobalizationAction::OracleTrustedTrial) {
-            middle_point.R = R_new;
-            R_previous = R_new;
-            orient_previous = orient;
+            // Spend the oracle call on the most informative geometry the
+            // walk visited inside the trust radius, not on wherever it
+            // happened to stop. The candidates cost nothing extra: their
+            // posteriors were already computed during the excursion.
+            const int pick = use_surrogate_acquisition_
+                                 ? selectSurrogateCandidate(phase_trust_radius)
+                                 : -1;
+            if (pick >= 0 &&
+                surrogate_candidates_[static_cast<std::size_t>(pick)]
+                        .positions.size() == R_new.size()) {
+                const auto& chosen =
+                    surrogate_candidates_[static_cast<std::size_t>(pick)];
+                if (chosen.positions.size() != R_new.size() ||
+                    !(chosen.force_variance >=
+                      proposed_force_variance_max_component)) {
+                    middle_point.R = R_new;
+                    orient_previous = orient;
+                } else {
+                    middle_point.R = chosen.positions;
+                    if (chosen.orientation.size() == orient.size()) {
+                        orient = chosen.orientation;
+                    }
+                    orient_previous = orient;
+                    ++surrogate_acquisition_picks_;
+                    log_man << "Acquisition picked visited candidate " << pick
+                            << " of " << surrogate_candidates_.size()
+                            << " (force variance " << chosen.force_variance
+                            << " vs endpoint "
+                            << proposed_force_variance_max_component
+                            << ", excursion " << chosen.excursion << ").\n";
+                }
+                R_previous = middle_point.R;
+            } else {
+                middle_point.R = R_new;
+                R_previous = R_new;
+                orient_previous = orient;
+            }
             require_midpoint_oracle = true;
             log_man
                 << "Stopped the relaxation phase after " << inner_iter + 1
