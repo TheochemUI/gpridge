@@ -71,12 +71,10 @@ def main() -> int:
     args = ap.parse_args()
 
     gprd = read_baseline(BASELINES / "sella_gprd_jctc.csv")
-    idimer = read_baseline(BASELINES / "sella_idimer_cgrot_lbfgs.csv")
     cells = load_cells(args.campaign_dir)
 
     ours: list[int] = []
     paired_gprd: list[tuple[int, int]] = []
-    paired_idimer: list[tuple[int, int]] = []
     converged = 0
     by_outcome: dict[str, int] = {}
 
@@ -92,11 +90,8 @@ def main() -> int:
         ours.append(n)
         key = split_system(c["system"])
         ref_g = as_int(gprd.get(key, {}).get("pes_calls"))
-        ref_s = as_int(idimer.get(key, {}).get("pes_calls"))
         if ref_g is not None:
             paired_gprd.append((n, ref_g))
-        if ref_s is not None:
-            paired_idimer.append((n, ref_s))
 
     lines = [
         "# Hermes 500 under NWChem HF/3-21G",
@@ -118,15 +113,6 @@ def main() -> int:
             f"this {statistics.mean(a for a, _ in paired_gprd):.1f} vs "
             f"{statistics.mean(b for _, b in paired_gprd):.1f}; "
             f"fewer calls on {wins}/{len(paired_gprd)}"
-        )
-    if paired_idimer:
-        wins = sum(1 for a, b in paired_idimer if a < b)
-        lines.append(
-            f"- vs iDimer, CG rotation + L-BFGS translation "
-            f"(paired, n={len(paired_idimer)}): "
-            f"this {statistics.mean(a for a, _ in paired_idimer):.1f} vs "
-            f"{statistics.mean(b for _, b in paired_idimer):.1f}; "
-            f"fewer calls on {wins}/{len(paired_idimer)}"
         )
 
     text = "\n".join(lines) + "\n"
