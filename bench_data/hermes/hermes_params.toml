@@ -5,26 +5,13 @@
 # hyperparameter tolerances, and initial rotation budget are unrelated to a
 # molecular dimer search.
 #
-# PROVENANCE, UNRESOLVED. The baseline oracle-call counts in
-# bench/elja/baselines/sella_gprd_jctc.csv were produced by eOn, and no config
-# accompanies them: the published data package carries no .ini, and the repo has
-# no provenance record for the CSVs. So the values below are NOT verified
-# against the run that produced the baseline, and several differ from the
-# canonical eOn [GPR Dimer] block in that project's own test data:
-#
-#   this file                        eOn gtest block
-#   relaxation.convergence.angle 0.01    relaxation_converged_angle    0.1
-#   initialRotations.maxIterations 1     max_initial_rotation_iterations 6
-#   optimizer.tolSol           1.0e-3    opt_tol_sol                  0.01
-#   gpr.prior.nu                 20.0    prior_degrees_of_freedom       26
-#   relaxation.maxInnerIterations 200    max_inner_iterations         1000
-#   relaxation.convergence.force 0.001   force_threshold             0.002
-#   ratioAtLimit             0.666667    ratio_at_limit           0.866667
-#
-# Every divergence is in the direction of more work per search, so oracle-call
-# comparisons against the baseline understate this code until the provenance is
-# settled or a sensitivity sweep shows the parameters do not matter. Track the
-# sweep before quoting a head-to-head call count.
+# PROVENANCE: the ChemPhysChem repro repository (gprd_zbl, runs/manual/*/
+# config.ini) is the authoritative source for the published run, and this file
+# matches it except where a comment below records a measured deviation. The
+# published oracle was NWChem 3-21G over a socket: singlets RHF (nopen 0),
+# doublets explicit UHF (nopen 1), scf thresh 1e-8, maxiter 200. Note the
+# published hyperparameter optimizer was Ceres_opt; SCG is a measured
+# deviation here (see [optimizer]).
 
 cellDimensions = [25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0]
 
