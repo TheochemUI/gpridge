@@ -1228,6 +1228,13 @@ private:
     /// treated as a trusted trial, everything else is unchanged.
     bool hybrid_resolved_walk_ = false;
 
+    /// Stop the walk when the proposal is further than this fraction of the
+    /// median training spread from the NEAREST observation. Zero disables.
+    /// Distance to data, not distance to the phase anchor: the anchor form
+    /// cuts corridor walks that never leave the data and licenses early walks
+    /// that leave it immediately.
+    double data_distance_fraction_ = 0.0;
+
     /// Count of handbacks where acquisition moved the measurement off the
     /// endpoint, for the benchmark summary.
     std::size_t surrogate_acquisition_picks_ = 0;
@@ -1271,6 +1278,17 @@ public:
     [[nodiscard]] bool getHybridResolvedWalk() const noexcept
     {
         return hybrid_resolved_walk_;
+    }
+    /// Data-distance bound as a fraction of the median training spread.
+    inline void setDataDistanceFraction(double fraction) noexcept
+    {
+        if (std::isfinite(fraction) && fraction >= 0.0) {
+            data_distance_fraction_ = fraction;
+        }
+    }
+    [[nodiscard]] double getDataDistanceFraction() const noexcept
+    {
+        return data_distance_fraction_;
     }
     /// Anchor the self-tuning excursion radius at tau * (median training
     /// spread). Zero leaves only the static radius floor, which never grows
