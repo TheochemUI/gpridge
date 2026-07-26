@@ -196,30 +196,14 @@ enum class DimerProposalGlobalizationAction {
 /// does not, so mixing the two makes the test tighten with system size for no
 /// physical reason, and a large molecule is refused surrogate steps a small
 /// one is granted at identical model quality.
-///
-/// @param tolerance_multiple Scales the resolution bar uniformly. At 1.0 the
-/// surrogate is trusted only while its per-component force standard deviation
-/// sits below the force it is chasing; near convergence that residual decays
-/// to the tolerance, so the bar becomes the tolerance itself and a posterior
-/// that cannot resolve 0.01 eV/AA is measured at every inner iteration. The
-/// multiplier is a single uniform scale on that bar, not a per-step exemption.
-[[nodiscard]] inline double dimerPosteriorActionForceScale(
-    double current_residual, double force_tolerance,
-    double tolerance_multiple) noexcept
-{
-    if (!(std::isfinite(current_residual) && current_residual >= 0.0) ||
-        !(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
-        !(std::isfinite(tolerance_multiple) && tolerance_multiple > 0.0)) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    return std::max(current_residual, force_tolerance * tolerance_multiple);
-}
-
 [[nodiscard]] inline double dimerPosteriorActionForceScale(
     double current_residual, double force_tolerance) noexcept
 {
-    return dimerPosteriorActionForceScale(current_residual, force_tolerance,
-                                          1.0);
+    if (!(std::isfinite(current_residual) && current_residual >= 0.0) ||
+        !(std::isfinite(force_tolerance) && force_tolerance > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return std::max(current_residual, force_tolerance);
 }
 
 enum class DimerOracleProgressAction {
@@ -1207,9 +1191,6 @@ private:
     /// a single search is not where a multiple comes from; a prior shared
     /// across chemically related systems is.
     bool use_surrogate_acquisition_ = false;
-    /// Uniform multiple of the force tolerance used as the posterior
-    /// resolution bar. 1.0 reproduces the historical gate.
-    double posterior_action_tolerance_multiple_ = 1.0;
 
     /// Count of handbacks where acquisition moved the measurement off the
     /// endpoint, for the benchmark summary.
@@ -1223,20 +1204,6 @@ public:
     [[nodiscard]] bool getSurrogateAcquisition() const noexcept
     {
         return use_surrogate_acquisition_;
-    }
-    /// Uniform multiple of the force tolerance forming the posterior
-    /// resolution bar. Values above 1.0 let the surrogate keep walking near
-    /// convergence, where the residual has decayed to the tolerance and the
-    /// bar would otherwise demand a posterior force spread below it.
-    inline void setPosteriorActionToleranceMultiple(double multiple) noexcept
-    {
-        if (std::isfinite(multiple) && multiple > 0.0) {
-            posterior_action_tolerance_multiple_ = multiple;
-        }
-    }
-    [[nodiscard]] double getPosteriorActionToleranceMultiple() const noexcept
-    {
-        return posterior_action_tolerance_multiple_;
     }
     [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
     {
