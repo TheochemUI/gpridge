@@ -3370,6 +3370,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         stop_dimer_gp = surrogateForceTolerance(middle_point);
+        log_man << "Phase anchor true force "
+                << forceNormForConvergence(middle_point)
+                << ", inner surrogate threshold " << stop_dimer_gp << ".\n";
 
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
