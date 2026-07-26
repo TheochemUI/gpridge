@@ -1205,9 +1205,22 @@ private:
                                   double force_variance, double residual,
                                   double excursion);
 
-    /// Index of the candidate an oracle call should be spent on, or -1 when
-    /// none is admissible. Candidates beyond @p radius from the phase anchor
-    /// are extrapolation and are excluded before scoring.
+    /// Probe geometries the walk has NOT visited, along the direction it was
+    /// travelling, and retain them as candidates.
+    ///
+    /// Harvesting visited geometries cannot reduce oracle calls: on a
+    /// descending walk the endpoint is already the best-residual point, so a
+    /// progress-preserving selection over the trajectory almost always picks
+    /// the endpoint itself (measured: admissible picks collapse to 0-8 per
+    /// cell from 6-17 once progress is required, and call counts move by ~1).
+    /// Choosing where to measure means proposing geometries ahead of the walk,
+    /// not behind it. Each probe costs one GP variance evaluation -- 5% of
+    /// runtime by the phase profile -- and no oracle call.
+    void probeForwardCandidates(const gpr::Coord& from,
+                                const gpr::Coord& step,
+                                const gpr::Coord& orientation, double radius,
+                                double endpoint_residual);
+
     /// Index of the candidate an oracle call should be spent on, or -1 when
     /// none is admissible. Candidates beyond @p radius from the phase anchor
     /// are extrapolation; candidates whose residual is worse than

@@ -15,6 +15,7 @@
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -572,6 +573,70 @@ void AtomicDimer::recordSurrogateCandidate(const gpr::Coord& positions,
                 surrogate_candidates_.begin() + 1,
                 surrogate_candidates_.end());
     surrogate_candidates_.back() = std::move(c);
+}
+
+void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
+                                         const gpr::Coord& step,
+                                         const gpr::Coord& orientation,
+                                         double radius,
+                                         double endpoint_residual)
+{
+    if (from.size() == 0 || step.size() != from.size()) return;
+    if (!(std::isfinite(radius) && radius > 0.0)) return;
+
+    double step_norm_sq = 0.0;
+    for (Eigen::Index i = 0; i < step.size(); ++i) {
+        const double d = *(step.data() + i);
+        step_norm_sq += d * d;
+    }
+    const double step_norm = std::sqrt(step_norm_sq);
+    if (!(std::isfinite(step_norm) && step_norm > 0.0)) return;
+
+    // Continue along the direction the walk was already travelling, at
+    // fractions of the remaining trust radius. These geometries are ahead of
+    // the endpoint, so a lower-residual, higher-variance one is a strictly
+    // better place to spend the call than the endpoint itself.
+    static constexpr std::array<double, 2> kFractions{0.5, 1.0};
+    for (const double frac: kFractions) {
+        const double reach = frac * radius;
+        if (!(reach > 0.0)) continue;
+        const double scale = reach / step_norm;
+        gpr::Coord probe = from;
+        for (Eigen::Index i = 0; i < probe.size(); ++i) {
+            *(probe.data() + i) =
+                *(from.data() + i) + scale * *(step.data() + i);
+        }
+        if (isInterAtomicDistanceTooBig(probe)) continue;
+
+        gpr::Observation mean_probe;
+        mean_probe.R = probe;
+        calculateApproximatePotential(mean_probe);
+        if (mean_probe.G.rows() == 0 ||
+            mean_probe.G.cols() != probe.cols() ||
+            !mean_probe.G.row(0).allFinite()) {
+            continue;
+        }
+        gpr::Coord probe_force(1, mean_probe.G.cols());
+        probe_force.row(0) = -mean_probe.G.row(0);
+        gpr::Coord probe_translated;
+        dimer::Dimer probe_dimer(dimer_sep, is_subsystem(atoms_config));
+        probe_dimer.translateForce(probe_force, orientation, probe_translated);
+        const double probe_residual = probe_translated.norm();
+        // Only a forward point the surrogate believes is an improvement is
+        // worth a true evaluation; otherwise the endpoint remains the pick.
+        if (!std::isfinite(probe_residual) ||
+            (std::isfinite(endpoint_residual) &&
+             probe_residual > endpoint_residual)) {
+            continue;
+        }
+
+        variance_probe_scratch_.R = probe;
+        calculateApproximateVariance(variance_probe_scratch_);
+        const double probe_variance = maxPredictiveForceVariance(
+            variance_probe_scratch_.G, ConvergenceNormType::LINF_NORM);
+        recordSurrogateCandidate(probe, orientation, probe_variance,
+                                 probe_residual, reach);
+    }
 }
 
 int AtomicDimer::selectSurrogateCandidate(double radius,
@@ -1681,6 +1746,22 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // walk visited inside the trust radius, not on wherever it
             // happened to stop. The candidates cost nothing extra: their
             // posteriors were already computed during the excursion.
+            if (use_surrogate_acquisition_ &&
+                R_new.size() == middle_point.R.cols()) {
+                // Direction the walk was travelling on its last accepted
+                // step; probe ahead of the endpoint along it.
+                gpr::Coord step(1, R_new.cols());
+                for (Eigen::Index i = 0; i < R_new.size(); ++i) {
+                    *(step.data() + i) = *(R_new.data() + i) -
+                                        *(R_phase_anchor.data() + i);
+                }
+                const double remaining =
+                    std::isfinite(phase_trust_radius)
+                        ? std::max(0.0, phase_trust_radius - phase_excursion)
+                        : 0.0;
+                probeForwardCandidates(R_new, step, orient, remaining,
+                                       current_residual);
+            }
             const int pick =
                 use_surrogate_acquisition_
                     ? selectSurrogateCandidate(phase_trust_radius,
