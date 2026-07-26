@@ -41,16 +41,15 @@ methodTrans = "lbfgs"
 finalConvergenceForce = 0.01
 divisorTdimerGP = 10
 midpointMaxDisp = 0.5
-# eOn's canonical ratio_at_limit. Measured with the step-size fix above:
-# hermes_singlet_000 43 -> 39 calls, hermes_singlet_079 33 -> 30.
+# DEVIATION from the published recipe (2/3), kept on measurement with the
+# step sizes above: hermes_singlet_000 43 -> 39, hermes_singlet_079 33 -> 30.
 ratioAtLimit = 0.866666666667
 convergenceForceNorm = "l2Norm"
 
 [problem.paramTrans]
-# These were transposed against eOn's canonical block, which has
-# convex_region_step_size = 0.01 and max_step_size = 0.5, so the cap on a
-# translation step was 10x too small and the convex-region step 10x too big.
-# Measured on the Hermes cells at HF/3-21G: hermes_doublet_000 35 -> 23 calls,
+# DEVIATION from the published recipe, kept on measurement. The ChemPhysChem
+# repro ran convex_region_step_size = 0.1 and max_step_size = 0.05; these
+# swapped values measured better here: hermes_doublet_000 35 -> 23 calls,
 # hermes_singlet_079 35 -> 30, hermes_singlet_000 unchanged at 39.
 stepLength = 0.01
 maxStepLength = 0.5
@@ -75,9 +74,15 @@ force = 0.001
 angle = 0.01
 
 [gpr]
-gpSigma2 = 1.0e-5
+# From the ChemPhysChem repro (runs/manual/*/config.ini in the gprd_zbl
+# repro repository): gpr_variance = 1e-7 maps through eOn's GPRHelpers to
+# gp_sigma2, and gpr_noise_variance = 1e-5 maps to the likelihood sigma2.
+# These two were transposed here (1e-5 / 1e-7), which made the GP treat the
+# oracle as 100x more exact than the published model did: an overconfident
+# posterior and a noise floor 100x too low for every gate keyed on it.
+gpSigma2 = 1.0e-7
 jitterSigma2 = 0.0
-noiseSigma2 = 1.0e-7
+noiseSigma2 = 1.0e-5
 
 [gpr.prior]
 mu = 0.0
