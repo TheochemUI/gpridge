@@ -11,6 +11,7 @@
  */
 
 #include "AtomicDimer.h"
+#include "ml/ScaleFreeTrustRegion.h"
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -544,6 +545,19 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
     log_man << " Active-frozen-set changes: " << active_set_change_count_
             << " (final active frozen atoms: " << active_frozen_count_ << ")\n";
     log_man << " Other/control: " << other_seconds << "s\n";
+}
+
+double AtomicDimer::surrogateExcursionRadius() const
+{
+    // Reuses the band module's scale-free construction: the median pairwise
+    // row distance is positively homogeneous of degree 1, so tau * spread
+    // rescales with the system and tau stays an O(1) dimensionless constant.
+    if (all_obs.R.rows() < 2) return std::numeric_limits<double>::quiet_NaN();
+    const double spread = gpr::medianPairwiseDistance(all_obs.R);
+    if (!(std::isfinite(spread) && spread > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return surrogate_excursion_tau_ * spread;
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -1210,6 +1224,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
 
+    // Scale-free excursion bound for this relaxation phase. The resolution
+    // gate below asks whether the posterior resolves the force it is chasing;
+    // it says nothing about how far the walk has travelled from the data that
+    // justified it. The radius is anchored at a fraction of the training set's
+    // own median pairwise spread, so it is degree-1 homogeneous in the
+    // geometry and carries no absolute length: a walk is trusted while it
+    // stays inside the region the data covers, whatever the system's size.
+    const gpr::Coord R_phase_anchor = middle_point.R;
+    const double phase_trust_radius = surrogateExcursionRadius();
+
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
@@ -1449,11 +1473,37 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         const double posterior_action_force_scale =
             dimerPosteriorActionForceScale(current_residual_max_component,
                                            stop_citeria_dimer.force);
-        const DimerProposalGlobalizationAction proposal_action =
+        DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
                 curvature, current_residual, stop_citeria_dimer.force,
                 proposed_force_variance_max_component,
                 posterior_action_force_scale);
+        // Excursion bound. The resolution gate asks whether the posterior can
+        // see the force it is chasing; it does not ask how far the walk has
+        // wandered from the geometries that justify the posterior. A proposal
+        // beyond tau * (median training spread) from this phase's anchor is
+        // extrapolation regardless of how confident the model reports itself
+        // to be, so it is measured rather than trusted.
+        if (proposal_action != DimerProposalGlobalizationAction::
+                                   OracleTrustedTrial &&
+            std::isfinite(phase_trust_radius) && phase_trust_radius > 0.0 &&
+            R_phase_anchor.size() == R_new.size()) {
+            double excursion_sq = 0.0;
+            for (Eigen::Index i = 0; i < R_new.size(); ++i) {
+                const double d =
+                    *(R_new.data() + i) - *(R_phase_anchor.data() + i);
+                excursion_sq += d * d;
+            }
+            const double excursion = std::sqrt(excursion_sq);
+            if (std::isfinite(excursion) && excursion > phase_trust_radius) {
+                proposal_action =
+                    DimerProposalGlobalizationAction::OracleTrustedTrial;
+                log_man << "Surrogate excursion " << excursion
+                        << " exceeds the scale-free trust radius "
+                        << phase_trust_radius
+                        << "; measuring rather than extrapolating.\n";
+            }
+        }
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
                                    SearchLocalResidualDescent &&
