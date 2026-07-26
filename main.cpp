@@ -385,6 +385,9 @@ struct CliArgs {
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative =
         -1.0;                                 // --variance-accept-tau-relative
+    // Excursion radius floor as a fraction of the median training spread.
+    // --dimer-excursion-radius-frac
+    double dimer_excursion_radius_frac = 0.0;
     double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
     int report_level = 2;                     // --report-level <N>
@@ -624,6 +627,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("variance-accept-tau-relative")
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-excursion-radius-frac")
+                   .argName("FRAC")
+                   .help("dimer-excursion-radius-frac")
+                   .handler([&](std::string_view value) {
+                       args.dimer_excursion_radius_frac =
                            parseCliDouble(value);
                    }));
     parser.add(Option("--theta-shift-skip-tol")
@@ -995,6 +1005,10 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(cli.variance_accept_tau);
+    }
+    if (cli.dimer_excursion_radius_frac > 0.0) {
+        dimer.setSurrogateExcursionRadiusFraction(
+            cli.dimer_excursion_radius_frac);
     }
     if (cli.variance_accept_tau_relative > 0.0) {
         dimer.setVarianceAcceptTauRelative(cli.variance_accept_tau_relative);

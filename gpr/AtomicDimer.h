@@ -1205,6 +1205,17 @@ public:
     {
         return use_surrogate_acquisition_;
     }
+    /// Excursion radius floor as a fraction of the median training spread.
+    inline void setSurrogateExcursionRadiusFraction(double fraction) noexcept
+    {
+        if (std::isfinite(fraction) && fraction > 0.0) {
+            surrogate_excursion_radius_fraction_ = fraction;
+        }
+    }
+    [[nodiscard]] double getSurrogateExcursionRadiusFraction() const noexcept
+    {
+        return surrogate_excursion_radius_fraction_;
+    }
     [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
     {
         return surrogate_acquisition_picks_;
@@ -1252,6 +1263,14 @@ private:
     /// converged without it stopped converging. Both failure modes are now
     /// repaired, but the combination is still unproven, so it is opt-in.
     double surrogate_excursion_tau_ = 0.0;
+
+    /// Radius floor as a fraction of the median pairwise training spread.
+    /// With tau = 0 this floor is the excursion bound the walk actually feels,
+    /// and it decides how far the surrogate may travel before an oracle call.
+    /// Measured on the Hermes cells at HF/3-21G: removing the bound entirely
+    /// costs calls (hermes_singlet_079 30 -> 43, hermes_singlet_000 39 -> 48),
+    /// so the bound earns its place and only its magnitude is open.
+    double surrogate_excursion_radius_fraction_ = 0.05;
 
     /// Self-tuning excursion radius. A bare bound only ever makes the walk
     /// yield earlier, which costs oracle calls (measured: singlet_001 30 -> 35

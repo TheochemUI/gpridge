@@ -718,7 +718,7 @@ void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
             // radius under the per-step displacement and every proposal then
             // exceeded it, clamping the walk to one inner iteration. Anchoring
             // the floor on the same median spread keeps it scale-free.
-            cfg.radius_floor = 0.05 * spread;
+            cfg.radius_floor = surrogate_excursion_radius_fraction_ * spread;
             surrogate_trust_ = gpr::ScaleFreeTrustRegion(cfg);
             surrogate_trust_.initFromTrainingSpread(spread);
             surrogate_trust_initialized_ = true;
