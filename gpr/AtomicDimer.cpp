@@ -574,20 +574,36 @@ void AtomicDimer::recordSurrogateCandidate(const gpr::Coord& positions,
     surrogate_candidates_.back() = std::move(c);
 }
 
-int AtomicDimer::selectSurrogateCandidate(double radius) const
+int AtomicDimer::selectSurrogateCandidate(double radius,
+                                          double endpoint_residual) const
 {
-    // Max-variance over the admissible candidates: the same arm the Baker
-    // board runs, and the one that spends the call where the model is least
-    // certain rather than wherever the walk happened to stop. Candidates
-    // beyond the trust radius are extrapolation and are not admissible
-    // however uncertain they look, so the filter precedes the score.
+    // Max-variance among candidates that do NOT give up progress.
+    //
+    // Variance alone is the wrong score here, and measurably so: scoring on
+    // uncertainty only picked geometries the walk had already moved past,
+    // which buys information at the cost of position, and the search then has
+    // to re-traverse. Measured on the Hermes fixtures that cost 5 oracle calls
+    // across five cells against not acquiring at all. The chain analogue does
+    // not have this failure mode because every band image lies on the path;
+    // a dimer excursion leaves candidates behind it.
+    //
+    // The admissible set is therefore candidates whose residual is no worse
+    // than the endpoint the walk reached: among those, spend the call where
+    // the posterior is least certain. Progress is preserved and the call is
+    // still placed informatively. Candidates beyond the trust radius are
+    // extrapolation and are excluded first.
     const bool bounded = std::isfinite(radius) && radius > 0.0;
+    const bool have_endpoint = std::isfinite(endpoint_residual);
     int best = -1;
     double best_score = -std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
         const auto& c = surrogate_candidates_[i];
         if (!c.valid || !std::isfinite(c.force_variance)) continue;
         if (bounded && std::isfinite(c.excursion) && c.excursion > radius) {
+            continue;
+        }
+        if (have_endpoint &&
+            (!std::isfinite(c.residual) || c.residual > endpoint_residual)) {
             continue;
         }
         if (c.force_variance > best_score) {
@@ -1665,9 +1681,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // walk visited inside the trust radius, not on wherever it
             // happened to stop. The candidates cost nothing extra: their
             // posteriors were already computed during the excursion.
-            const int pick = use_surrogate_acquisition_
-                                 ? selectSurrogateCandidate(phase_trust_radius)
-                                 : -1;
+            const int pick =
+                use_surrogate_acquisition_
+                    ? selectSurrogateCandidate(phase_trust_radius,
+                                               current_residual)
+                    : -1;
             if (pick >= 0 &&
                 surrogate_candidates_[static_cast<std::size_t>(pick)]
                         .positions.size() == R_new.size()) {
