@@ -41,12 +41,19 @@ methodTrans = "lbfgs"
 finalConvergenceForce = 0.01
 divisorTdimerGP = 10
 midpointMaxDisp = 0.5
-ratioAtLimit = 0.666666666667
+# eOn's canonical ratio_at_limit. Measured with the step-size fix above:
+# hermes_singlet_000 43 -> 39 calls, hermes_singlet_079 33 -> 30.
+ratioAtLimit = 0.866666666667
 convergenceForceNorm = "l2Norm"
 
 [problem.paramTrans]
-stepLength = 0.1
-maxStepLength = 0.05
+# These were transposed against eOn's canonical block, which has
+# convex_region_step_size = 0.01 and max_step_size = 0.5, so the cap on a
+# translation step was 10x too small and the convex-region step 10x too big.
+# Measured on the Hermes cells at HF/3-21G: hermes_doublet_000 35 -> 23 calls,
+# hermes_singlet_079 35 -> 30, hermes_singlet_000 unchanged at 39.
+stepLength = 0.01
+maxStepLength = 0.5
 rotremThresh = 50000.0
 
 [problem.initialRotations]
