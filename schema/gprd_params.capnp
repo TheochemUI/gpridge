@@ -9,6 +9,12 @@ enum DimerOptimizer {
 enum HyperparameterOptimizer {
   scg @0;
   adam @1;
+  # The published Hermes/Sella-SI comparison ran Ceres_opt. The selector in
+  # GaussianProcessRegression.cpp has always understood the string, but this
+  # enum could not carry it, so the configuration was unreachable through
+  # params.bin -- the only route gprd accepts.
+  ceres @2;
+  mapLbfgs @3;
 }
 
 enum ScgCurvatureMode {
@@ -100,6 +106,12 @@ struct HyperparameterOptimization {
   maxIter @2 :Int32;
   tolFunc @3 :Float64;
   tolSol @4 :Float64;
+
+  # Farthest-point-sampling subset used for each hyperparameter fit. The
+  # published comparison pins these (fps_history = 10, fps_metric = emd) and
+  # they were absent from this schema, so a params.bin could not reproduce it.
+  fpsHistory @7 :Int32 = 0;
+  fpsMetric @8 :DistanceMetric = emd;
 
   struct ScgOptions {
     lambdaLimit @0 :Float64;
