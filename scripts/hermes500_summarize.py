@@ -70,7 +70,10 @@ def main() -> int:
     ap.add_argument("-o", "--output", type=Path)
     args = ap.parse_args()
 
-    gprd = read_baseline(BASELINES / "sella_gprd_jctc.csv")
+    # The published baseline is the OTGP fleet from the ChemPhysChem repro
+    # (gprd_zbl repository, runs/rundata/data_otgp.csv): the author's own
+    # prior SOTA on these 500 systems, 469/500 converged, mean 31.3 calls.
+    gprd = read_baseline(BASELINES / "otgp_cpc.csv")
     cells = load_cells(args.campaign_dir)
 
     ours: list[int] = []
@@ -109,7 +112,7 @@ def main() -> int:
     if paired_gprd:
         wins = sum(1 for a, b in paired_gprd if a < b)
         lines.append(
-            f"- vs published GPRD (paired, n={len(paired_gprd)}): "
+            f"- vs published OTGP (paired, n={len(paired_gprd)}): "
             f"this {statistics.mean(a for a, _ in paired_gprd):.1f} vs "
             f"{statistics.mean(b for _, b in paired_gprd):.1f}; "
             f"fewer calls on {wins}/{len(paired_gprd)}"
