@@ -1192,6 +1192,14 @@ private:
     /// across chemically related systems is.
     bool use_surrogate_acquisition_ = false;
 
+    /// Run the published relaxation loop: each phase relaxes on the surrogate
+    /// until the surrogate force converges, the inner-iteration cap is hit, or
+    /// the interatomic log-distance guard fires, with no posterior gating.
+    /// The certified walk (default) additionally measures on posterior force
+    /// resolution, negative-curvature residual stalls, and the excursion
+    /// radius, which shortens phases and spends more oracle calls.
+    bool classic_surrogate_walk_ = false;
+
     /// Count of handbacks where acquisition moved the measurement off the
     /// endpoint, for the benchmark summary.
     std::size_t surrogate_acquisition_picks_ = 0;
@@ -1215,6 +1223,16 @@ public:
     [[nodiscard]] double getSurrogateExcursionRadiusFraction() const noexcept
     {
         return surrogate_excursion_radius_fraction_;
+    }
+    /// Select the published relaxation loop (no posterior gating) over the
+    /// certified walk.
+    inline void setClassicSurrogateWalk(bool classic) noexcept
+    {
+        classic_surrogate_walk_ = classic;
+    }
+    [[nodiscard]] bool getClassicSurrogateWalk() const noexcept
+    {
+        return classic_surrogate_walk_;
     }
     [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
     {

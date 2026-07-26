@@ -388,6 +388,9 @@ struct CliArgs {
     // Excursion radius floor as a fraction of the median training spread.
     // --dimer-excursion-radius-frac
     double dimer_excursion_radius_frac = 0.0;
+    // --dimer-walk-mode classic|certified. Classic is the published loop:
+    // relax on the surrogate until it converges, no posterior gating.
+    std::string dimer_walk_mode;
     double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
     int report_level = 2;                     // --report-level <N>
@@ -635,6 +638,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_excursion_radius_frac =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-walk-mode")
+                   .argName("MODE")
+                   .help("dimer-walk-mode classic|certified")
+                   .handler([&](std::string_view value) {
+                       args.dimer_walk_mode = std::string(value);
                    }));
     parser.add(Option("--theta-shift-skip-tol")
                    .argName("TOL")
@@ -1009,6 +1018,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.dimer_excursion_radius_frac > 0.0) {
         dimer.setSurrogateExcursionRadiusFraction(
             cli.dimer_excursion_radius_frac);
+    }
+    if (cli.dimer_walk_mode == "classic") {
+        dimer.setClassicSurrogateWalk(true);
     }
     if (cli.variance_accept_tau_relative > 0.0) {
         dimer.setVarianceAcceptTauRelative(cli.variance_accept_tau_relative);
