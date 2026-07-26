@@ -603,12 +603,52 @@ double AtomicDimer::surrogateExcursionRadius() const
     // Reuses the band module's scale-free construction: the median pairwise
     // row distance is positively homogeneous of degree 1, so tau * spread
     // rescales with the system and tau stays an O(1) dimensionless constant.
+    // Once the region has been anchored its own self-tuned radius is
+    // authoritative: it carries the record of how predictive the surrogate has
+    // actually been, which a fresh tau * spread would discard every phase.
+    if (surrogate_trust_initialized_) {
+        const double r = surrogate_trust_.radius();
+        if (std::isfinite(r) && r > 0.0) return r;
+    }
     if (all_obs.R.rows() < 2) return std::numeric_limits<double>::quiet_NaN();
     const double spread = gpr::medianPairwiseDistance(all_obs.R);
     if (!(std::isfinite(spread) && spread > 0.0)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
     return surrogate_excursion_tau_ * spread;
+}
+
+void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
+{
+    // Anchor once on the training spread, then let the TREGO ratio drive it.
+    if (!surrogate_trust_initialized_ && all_obs.R.rows() >= 2) {
+        const double spread = gpr::medianPairwiseDistance(all_obs.R);
+        if (std::isfinite(spread) && spread > 0.0) {
+            gpr::ScaleFreeTrustConfig cfg;
+            cfg.tau = surrogate_excursion_tau_;
+            surrogate_trust_ = gpr::ScaleFreeTrustRegion(cfg);
+            surrogate_trust_.initFromTrainingSpread(spread);
+            surrogate_trust_initialized_ = true;
+        }
+    }
+    if (!surrogate_trust_initialized_) return;
+    if (!std::isfinite(phase_entry_residual_) ||
+        !std::isfinite(phase_predicted_residual_) ||
+        !std::isfinite(measured_residual)) {
+        return;
+    }
+    // Improvements, not residuals: rho compares how much the true potential
+    // actually dropped against how much the surrogate said it would.
+    const double predicted_change =
+        phase_entry_residual_ - phase_predicted_residual_;
+    const double actual_change = phase_entry_residual_ - measured_residual;
+    const double radius =
+        surrogate_trust_.updateRadiusFromRho(actual_change, predicted_change);
+    log_man << "Surrogate trust radius -> " << radius
+            << " (predicted improvement " << predicted_change
+            << ", realized " << actual_change << ").\n";
+    phase_entry_residual_ = std::numeric_limits<double>::quiet_NaN();
+    phase_predicted_residual_ = std::numeric_limits<double>::quiet_NaN();
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -1285,6 +1325,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     const gpr::Coord R_phase_anchor = middle_point.R;
     const double phase_trust_radius = surrogateExcursionRadius();
     surrogate_candidates_.clear();
+    // Residual the phase starts from, measured on the true potential at the
+    // anchor. The rho ratio at the end of the phase is taken against this.
+    if (middle_point.G.rows() > 0 &&
+        middle_point.G.cols() == middle_point.R.cols() &&
+        middle_point.G.row(0).allFinite()) {
+        gpr::Coord entry_force(1, middle_point.G.cols());
+        entry_force.row(0) = -middle_point.G.row(0);
+        gpr::Coord entry_translated;
+        dimer::Dimer entry_dimer(dimer_sep, is_subsystem(atoms_config));
+        entry_dimer.translateForce(entry_force, orient, entry_translated);
+        phase_entry_residual_ = entry_translated.norm();
+    }
 
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
@@ -1646,6 +1698,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 R_previous = R_new;
                 orient_previous = orient;
             }
+            // What the surrogate claims the residual is at the geometry it
+            // hands back. Compared against the oracle's answer next phase.
+            phase_predicted_residual_ =
+                (pick >= 0 &&
+                 std::isfinite(
+                     surrogate_candidates_[static_cast<std::size_t>(pick)]
+                         .residual))
+                    ? surrogate_candidates_[static_cast<std::size_t>(pick)]
+                          .residual
+                    : current_residual;
             require_midpoint_oracle = true;
             log_man
                 << "Stopped the relaxation phase after " << inner_iter + 1
@@ -3214,6 +3276,22 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // The oracle has now answered for the geometry the last phase handed
+        // back, so the surrogate's predicted improvement can be scored against
+        // the realized one and the excursion radius updated. Only meaningful
+        // when a true evaluation actually happened.
+        if (!midpoint_from_surrogate && middle_point.G.rows() > 0 &&
+            middle_point.G.cols() == middle_point.R.cols() &&
+            middle_point.G.row(0).allFinite()) {
+            gpr::Coord measured_force(1, middle_point.G.cols());
+            measured_force.row(0) = -middle_point.G.row(0);
+            gpr::Coord measured_translated;
+            dimer::Dimer measure_dimer(dimer_sep, is_subsystem(atoms_config));
+            measure_dimer.translateForce(measured_force, orient,
+                                         measured_translated);
+            updateSurrogateTrustFromPhase(measured_translated.norm());
+        }
 
         const bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
