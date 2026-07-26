@@ -36,7 +36,13 @@ trials: 1
 # and 3-21G is a larger basis). Memory is per cell, not per allocation -- the
 # 120 GB default in config/config.yaml would admit a single concurrent job.
 resources:
-  default_runtime: 21600
+  # Seconds under the flux executor (the slurm executor would read minutes).
+  # Sized from the measured distribution after the SCG warm-start fix: a cell
+  # is 46 s standalone and the slowest converging cell on the ten-system subset
+  # was 477 s, so 2400 s is ~5x the worst observed convergence and a cell that
+  # exceeds it is not converging rather than merely slow. The previous 21600
+  # let one stuck cell hold a slot for six hours.
+  default_runtime: 2400
   default_mem_mb: 4000
 
 restrict_configs: [map_scg]
