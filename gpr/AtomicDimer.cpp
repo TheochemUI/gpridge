@@ -704,6 +704,58 @@ double AtomicDimer::surrogateExcursionRadius() const
     return surrogate_excursion_tau_ * spread;
 }
 
+int AtomicDimer::pruneObservationsAdaptive()
+{
+    // Exact block-downdate influence of each observation on the posterior at
+    // the current dimer location (the published ChemPhysChem construction,
+    // with the search point in place of the NEB band). One minimum-influence
+    // row per oracle event: the single-row downdate is exact for one deletion,
+    // and batch deletion against a stale influence vector collapses
+    // correlated groups (a near-duplicate of a deleted row becomes
+    // essential).
+    if (!use_adaptive_prune_ || gpr_model == nullptr) return 0;
+    const Eigen::Index min_rows = 4;
+    if (all_obs.R.rows() <= min_rows) return 0;
+
+    gpr::Coord query;
+    query.resize(1, middle_point.R.cols());
+    query.row(0) = middle_point.R.row(0);
+
+    Eigen::VectorXd influence;
+    if (!gpr_model->observationBandInfluence(all_obs, query, influence)) {
+        return 0;
+    }
+    if (influence.size() != all_obs.R.rows()) return 0;
+    const double noise_sigma =
+        std::sqrt(std::max(gpr_model->getLikGaussian().getSigma2(), 0.0));
+    if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma)) return 0;
+
+    Eigen::Index r_min = -1;
+    double v_min = std::numeric_limits<double>::infinity();
+    for (Eigen::Index r = 0; r < influence.size(); ++r) {
+        if (influence(r) < v_min) {
+            v_min = influence(r);
+            r_min = r;
+        }
+    }
+    if (r_min < 0 || !(v_min < noise_sigma)) return 0;
+
+    const Eigen::Index last = all_obs.R.rows() - 1;
+    for (Eigen::Index r = r_min; r < last; ++r) {
+        all_obs.R.row(r) = all_obs.R.row(r + 1);
+        all_obs.G.row(r) = all_obs.G.row(r + 1);
+        all_obs.E(r, 0) = all_obs.E(r + 1, 0);
+    }
+    all_obs.R.conservativeResize(last, all_obs.R.cols());
+    all_obs.G.conservativeResize(last, all_obs.G.cols());
+    all_obs.E.conservativeResize(last, 1);
+    markObservedDataChanged();
+    log_man << "Pruned observation row " << r_min << " (influence " << v_min
+            << " under noise sigma " << noise_sigma << "); " << last
+            << " rows remain.\n";
+    return 1;
+}
+
 void AtomicDimer::updateSurrogateTrustFromPhase(double measured_residual)
 {
     // Anchor once on the training spread, then let the TREGO ratio drive it.
@@ -3472,6 +3524,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // One oracle event, at most one pruned row: drop the observation the
+        // posterior at the current location provably no longer needs, so the
+        // refit below already sees the smaller set.
+        if (midpoint_appended && use_adaptive_prune_) {
+            pruneObservationsAdaptive();
+            broadcastObservation(all_obs);
+        }
 
         // The oracle has now answered for the geometry the last phase handed
         // back, so the surrogate's predicted improvement can be scored against
