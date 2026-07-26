@@ -390,6 +390,8 @@ struct CliArgs {
     double dimer_excursion_radius_frac = 0.0;
     // Anchor of the self-tuning excursion radius. --dimer-excursion-tau
     double dimer_excursion_tau = -1.0;
+    // Data-distance bound fraction. --dimer-data-distance-frac
+    double dimer_data_distance_frac = 0.0;
     // --dimer-walk-mode classic|certified. Classic is the published loop:
     // relax on the surrogate until it converges, no posterior gating.
     std::string dimer_walk_mode;
@@ -633,6 +635,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-data-distance-frac")
+                   .argName("FRAC")
+                   .help("dimer-data-distance-frac")
+                   .handler([&](std::string_view value) {
+                       args.dimer_data_distance_frac = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-excursion-tau")
                    .argName("TAU")
@@ -1029,6 +1037,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_excursion_tau >= 0.0) {
         dimer.setSurrogateExcursionTau(cli.dimer_excursion_tau);
+    }
+    if (cli.dimer_data_distance_frac > 0.0) {
+        dimer.setDataDistanceFraction(cli.dimer_data_distance_frac);
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);

@@ -1761,6 +1761,39 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     << phase_trust_radius
                     << "; measuring rather than extrapolating.\n";
         }
+        // Data-distance bound. The anchor-distance radius above has the wrong
+        // geometry for a saddle walk: a late phase traversing the sampled
+        // corridor is cut at radius-from-anchor without ever leaving the data,
+        // while an early phase leaving the data right at the anchor is
+        // licensed up to the radius. Trust is a property of proximity to
+        // observations, not of the phase anchor: the walk continues wherever
+        // an observation is near and measures wherever none is.
+        if (data_distance_fraction_ > 0.0 &&
+            proposal_action != DimerProposalGlobalizationAction::
+                                   OracleTrustedTrial &&
+            all_obs.R.rows() >= 2 && R_new.size() == all_obs.R.cols()) {
+            double min_dist_sq = std::numeric_limits<double>::infinity();
+            for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                double d_sq = 0.0;
+                for (Eigen::Index i = 0; i < R_new.size(); ++i) {
+                    const double d =
+                        *(R_new.data() + i) - all_obs.R(r, i);
+                    d_sq += d * d;
+                }
+                min_dist_sq = std::min(min_dist_sq, d_sq);
+            }
+            const double spread_now = gpr::medianPairwiseDistance(all_obs.R);
+            const double d_max = data_distance_fraction_ * spread_now;
+            if (std::isfinite(d_max) && d_max > 0.0 &&
+                std::sqrt(min_dist_sq) > d_max) {
+                proposal_action =
+                    DimerProposalGlobalizationAction::OracleTrustedTrial;
+                log_man << "Proposal is " << std::sqrt(min_dist_sq)
+                        << " from the nearest observation, beyond the data "
+                           "distance bound "
+                        << d_max << "; measuring rather than extrapolating.\n";
+            }
+        }
         DimerRelaxationBacktrackResult backtrack;
         if (proposal_action == DimerProposalGlobalizationAction::
                                    SearchLocalResidualDescent &&
