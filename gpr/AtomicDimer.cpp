@@ -1392,7 +1392,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
-    require_midpoint_oracle = false;
+    // The published loop measures every phase endpoint. Without this the
+    // variance skip can decline the call at a re-visited geometry (low
+    // posterior variance near data), and the outer loop spins on the
+    // surrogate without ever consulting the oracle.
+    require_midpoint_oracle = classic_surrogate_walk_;
     DimerSurrogateActionCertificate* action_sink = first_action;
     if (action_sink == nullptr && outer_iter_idx == 0)
         action_sink = &first_surrogate_action_;
