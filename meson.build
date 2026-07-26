@@ -558,7 +558,9 @@ if get_option('use_capnp')
     )
 endif
 
-if get_option('with_tests')
+build_cli = get_option('with_cli') or get_option('with_tests')
+
+if build_cli
     # IRA (Iterative Rotations and Assignments): Fortran library used by
     # gprn for endpoint pre-assignment (product permuted + rotated +
     # translated onto the reactant frame before interpolation). Mirrors
@@ -666,7 +668,15 @@ if get_option('with_tests')
         ira_align_deps += [ira_dep]
     endif
 
-    subdir('tests')
+    if get_option('with_tests')
+        subdir('tests')
+    endif
+
+    # The CLI drivers depend on the library, not on the testsuite. `test_deps`
+    # is defined in tests/meson.build and aliases gpr_optim_deps, so naming it
+    # here would tie both binaries to a directory a library-only consumer never
+    # descends into.
+    cli_deps = gpr_optim_deps
 
     gprd_extra_deps = []
     gprd_link_with = []
@@ -680,7 +690,7 @@ if get_option('with_tests')
     executable(
         'gprd',
         'main.cpp',
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        dependencies: [cli_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
         override_options: ['cpp_std=c++20'],
@@ -688,21 +698,23 @@ if get_option('with_tests')
         install: true,
     )
 
-    gprd_cli_test = executable(
-        'test_gprd_cli',
-        files('tests/gpr/GprdCliTest.cpp'),
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
-        link_with: gprd_link_with,
-        cpp_args: gpr_optim_args,
-        override_options: ['cpp_std=c++20'],
-        link_language: 'cpp',
-    )
-    test(
-        'test_gprd_cli',
-        gprd_cli_test,
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+    if get_option('with_tests')
+        gprd_cli_test = executable(
+            'test_gprd_cli',
+            files('tests/gpr/GprdCliTest.cpp'),
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+            link_with: gprd_link_with,
+            cpp_args: gpr_optim_args,
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+        )
+        test(
+            'test_gprd_cli',
+            gprd_cli_test,
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+    endif
 
     # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
     # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
@@ -713,7 +725,7 @@ if get_option('with_tests')
     executable(
         'gprn',
         ['main_neb.cpp'] + ira_align_sources,
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        dependencies: [cli_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
@@ -723,28 +735,30 @@ if get_option('with_tests')
         install: true,
     )
 
-    gprn_cli_test = executable(
-        'test_gprn_cli',
-        [files('tests/gpr/GprnCliTest.cpp')] + ira_align_sources,
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
-        link_with: gprd_link_with,
-        cpp_args: gpr_optim_args + ira_align_args,
-        override_options: ['cpp_std=c++20'],
-        link_language: 'cpp',
-        build_rpath: gprn_rpath,
-    )
-    test(
-        'test_gprn_cli',
-        gprn_cli_test,
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+    if get_option('with_tests')
+        gprn_cli_test = executable(
+            'test_gprn_cli',
+            [files('tests/gpr/GprnCliTest.cpp')] + ira_align_sources,
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+            link_with: gprd_link_with,
+            cpp_args: gpr_optim_args + ira_align_args,
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+            build_rpath: gprn_rpath,
+        )
+        test(
+            'test_gprn_cli',
+            gprn_cli_test,
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
 
-    run_command(
-        'bash',
-        '-c',
-        'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input',
-    )
+        run_command(
+            'bash',
+            '-c',
+            'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input',
+        )
+    endif
 
 endif  # if subproject
 
