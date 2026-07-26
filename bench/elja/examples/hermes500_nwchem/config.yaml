@@ -43,7 +43,11 @@ resources:
   # exceeds it is not converging rather than merely slow. The previous 21600
   # let one stuck cell hold a slot for six hours.
   default_runtime: 2400
-  default_mem_mb: 4000
+  # Measured peak RSS of one cell is 1040 MB (VmHWM, hermes_singlet_000 at
+  # HF/3-21G with the in-process NWChem oracle), so 2000 MB is ~2x headroom.
+  # Oversizing this is not free: the reservation, not the usage, decides how
+  # many cells a fixed allocation admits.
+  default_mem_mb: 2000
 
 restrict_configs: [map_scg]
 
