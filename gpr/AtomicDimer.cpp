@@ -606,7 +606,11 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
             *(probe.data() + i) =
                 *(from.data() + i) + scale * *(step.data() + i);
         }
-        if (isInterAtomicDistanceTooBig(probe)) continue;
+        // Clamps the probe to the interatomic-distance limit in place rather
+        // than answering a question, so the clamped geometry is what gets
+        // scored; a probe that had to be pulled back is still a valid point.
+        gpr::Index_t probe_clamp_evals = 0;
+        isInterAtomicDistanceTooBig(probe, from, probe_clamp_evals);
 
         gpr::Observation mean_probe;
         mean_probe.R = probe;
