@@ -282,6 +282,29 @@ selectDimerProposalGlobalizationAction(double curvature,
     return DimerProposalGlobalizationAction::AcceptTrustedTrial;
 }
 
+/// Variant that lets a resolved posterior keep walking in the local basin.
+/// Negative curvature at a resolved posterior is the normal saddle-adjacent
+/// state, not evidence against the surrogate: demanding strict per-step
+/// residual descent there measures on nearly every inner iteration (25 of 36
+/// stops on hermes_singlet_000), because the translated residual often cannot
+/// decrease along a translation-only segment while the dimer still needs to
+/// rotate. The unresolved regime keeps the full gating unchanged.
+[[nodiscard]] inline DimerProposalGlobalizationAction
+selectDimerProposalGlobalizationActionResolvedWalk(
+    double curvature, double current_residual, double force_tolerance,
+    double proposed_force_variance, double posterior_action_force_scale)
+    noexcept
+{
+    const DimerProposalGlobalizationAction gated =
+        selectDimerProposalGlobalizationAction(
+            curvature, current_residual, force_tolerance,
+            proposed_force_variance, posterior_action_force_scale);
+    if (gated == DimerProposalGlobalizationAction::SearchLocalResidualDescent) {
+        return DimerProposalGlobalizationAction::AcceptTrustedTrial;
+    }
+    return gated;
+}
+
 [[nodiscard]] inline DimerProposalGlobalizationAction
 selectDimerProposalGlobalizationAction(double curvature,
                                        double current_residual,
@@ -1200,6 +1223,11 @@ private:
     /// radius, which shortens phases and spends more oracle calls.
     bool classic_surrogate_walk_ = false;
 
+    /// Certified gating in the data-sparse regime, classic continuation once
+    /// the posterior is resolved: the SearchLocalResidualDescent branch is
+    /// treated as a trusted trial, everything else is unchanged.
+    bool hybrid_resolved_walk_ = false;
+
     /// Count of handbacks where acquisition moved the measurement off the
     /// endpoint, for the benchmark summary.
     std::size_t surrogate_acquisition_picks_ = 0;
@@ -1233,6 +1261,16 @@ public:
     [[nodiscard]] bool getClassicSurrogateWalk() const noexcept
     {
         return classic_surrogate_walk_;
+    }
+    /// Certified gating while the posterior is unresolved, classic
+    /// continuation once it resolves.
+    inline void setHybridResolvedWalk(bool hybrid) noexcept
+    {
+        hybrid_resolved_walk_ = hybrid;
+    }
+    [[nodiscard]] bool getHybridResolvedWalk() const noexcept
+    {
+        return hybrid_resolved_walk_;
     }
     [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
     {

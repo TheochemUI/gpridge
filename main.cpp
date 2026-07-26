@@ -641,7 +641,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--dimer-walk-mode")
                    .argName("MODE")
-                   .help("dimer-walk-mode classic|certified")
+                   .help("dimer-walk-mode classic|certified|hybrid")
                    .handler([&](std::string_view value) {
                        args.dimer_walk_mode = std::string(value);
                    }));
@@ -1021,6 +1021,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
+    } else if (cli.dimer_walk_mode == "hybrid") {
+        dimer.setHybridResolvedWalk(true);
     }
     if (cli.variance_accept_tau_relative > 0.0) {
         dimer.setVarianceAcceptTauRelative(cli.variance_accept_tau_relative);
