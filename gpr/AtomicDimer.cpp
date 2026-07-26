@@ -1698,10 +1698,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             dimerPosteriorActionForceScale(current_residual_max_component,
                                            stop_citeria_dimer.force);
         DimerProposalGlobalizationAction proposal_action =
-            selectDimerProposalGlobalizationAction(
-                curvature, current_residual, stop_citeria_dimer.force,
-                proposed_force_variance_max_component,
-                posterior_action_force_scale);
+            hybrid_resolved_walk_
+                ? selectDimerProposalGlobalizationActionResolvedWalk(
+                      curvature, current_residual, stop_citeria_dimer.force,
+                      proposed_force_variance_max_component,
+                      posterior_action_force_scale)
+                : selectDimerProposalGlobalizationAction(
+                      curvature, current_residual, stop_citeria_dimer.force,
+                      proposed_force_variance_max_component,
+                      posterior_action_force_scale);
         if (classic_surrogate_walk_) {
             // The published loop: the walk runs to surrogate convergence, the
             // inner-iteration cap, or the interatomic log-distance guard, with
