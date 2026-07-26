@@ -596,11 +596,6 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
     // fractions of the remaining trust radius. These geometries are ahead of
     // the endpoint, so a lower-residual, higher-variance one is a strictly
     // better place to spend the call than the endpoint itself.
-    // isInterAtomicDistanceTooBig clamps in place AND clears trans_info, which
-    // is the live L-BFGS translation history of the real walk. Probing must
-    // not disturb the optimizer it exists to inform: measured, letting it
-    // clear cost 4-34 extra oracle calls per cell. Saved here, restored below.
-    const gpr::LBFGSInfo saved_trans_info = trans_info;
     static constexpr std::array<double, 2> kFractions{0.5, 1.0};
     for (const double frac: kFractions) {
         const double reach = frac * radius;
@@ -611,11 +606,12 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
             *(probe.data() + i) =
                 *(from.data() + i) + scale * *(step.data() + i);
         }
-        // Clamps the probe to the interatomic-distance limit in place rather
-        // than answering a question, so the clamped geometry is what gets
-        // scored; a probe that had to be pulled back is still a valid point.
-        gpr::Index_t probe_clamp_evals = 0;
-        isInterAtomicDistanceTooBig(probe, from, probe_clamp_evals);
+        // No interatomic clamp here on purpose. isInterAtomicDistanceTooBig
+        // clamps in place and also clears the caller's live L-BFGS translation
+        // history, so probing through it corrupted the optimizer it exists to
+        // inform (measured: 4-34 extra oracle calls per cell). The probe needs
+        // no clamp anyway: its reach is already bounded by the trust radius,
+        // and a geometry bad enough to matter fails the residual test below.
 
         gpr::Observation mean_probe;
         mean_probe.R = probe;
@@ -646,7 +642,6 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
         recordSurrogateCandidate(probe, orientation, probe_variance,
                                  probe_residual, reach);
     }
-    trans_info = saved_trans_info;
 }
 
 int AtomicDimer::selectSurrogateCandidate(double radius,
