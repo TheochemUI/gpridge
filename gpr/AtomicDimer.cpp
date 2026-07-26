@@ -1696,6 +1696,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 curvature, current_residual, stop_citeria_dimer.force,
                 proposed_force_variance_max_component,
                 posterior_action_force_scale);
+        if (classic_surrogate_walk_) {
+            // The published loop: the walk runs to surrogate convergence, the
+            // inner-iteration cap, or the interatomic log-distance guard, with
+            // no posterior gating in between. Each relaxation phase then fully
+            // relaxes on the surrogate before an oracle call is spent.
+            proposal_action =
+                DimerProposalGlobalizationAction::AcceptTrustedTrial;
+        }
         // Distance from this phase's anchor, used both to retain the visited
         // geometry as an acquisition candidate and to bound the excursion.
         double phase_excursion = 0.0;
@@ -1721,7 +1729,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // beyond tau * (median training spread) from this phase's anchor is
         // extrapolation regardless of how confident the model reports itself
         // to be, so it is measured rather than trusted.
-        if (proposal_action != DimerProposalGlobalizationAction::
+        if (!classic_surrogate_walk_ &&
+            proposal_action != DimerProposalGlobalizationAction::
                                    OracleTrustedTrial &&
             std::isfinite(phase_trust_radius) && phase_trust_radius > 0.0 &&
             std::isfinite(phase_excursion) &&
