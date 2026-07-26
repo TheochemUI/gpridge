@@ -1480,7 +1480,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
                        "criterion met after "
-                    << inner_iter + 1 << " inner iterations.\n";
+                    << inner_iter + 1
+                    << " inner iterations (surrogate force " << force_now
+                    << " < " << stop_dimer_gp << ").\n";
             break;
         }
 
