@@ -37,6 +37,7 @@
 #define GPR_ML_SCALEFREETRUSTREGION_H_
 
 #include <Eigen/Dense>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -76,6 +77,27 @@ public:
 
     /// Anchor the radius to tau * spread, clamped to [floor, ceiling].
     void initFromTrainingSpread(double median_pairwise_spread);
+
+    /// Track the growth of the training spread without erasing rho history.
+    /// The region anchors when the training set is a handful of rows, so both
+    /// the anchor and the floor start on a degenerate spread (the initial
+    /// dimer displacement, not the geometry scale). As observations accumulate
+    /// the spread grows by orders of magnitude; the radius and its floor rise
+    /// with it, while shrinks below the new floor still require rho evidence
+    /// against the larger region.
+    void refreshTrainingSpread(double median_pairwise_spread,
+                               double floor_fraction)
+    {
+        if (!(median_pairwise_spread > spread_) ||
+            !std::isfinite(median_pairwise_spread) ||
+            !(floor_fraction > 0.0) || !std::isfinite(floor_fraction)) {
+            return;
+        }
+        spread_ = median_pairwise_spread;
+        cfg_.radius_floor = std::max(cfg_.radius_floor,
+                                     floor_fraction * median_pairwise_spread);
+        radius_ = std::max(radius_, cfg_.radius_floor);
+    }
 
     double radius() const
     {
