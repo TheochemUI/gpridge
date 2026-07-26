@@ -1151,6 +1151,63 @@ private:
     // distance makes the resulting radius scale with the system, so this
     // constant carries no length units and needs no per-system tuning
     // (ScaleFreeTrustRegion.h states the same property for the band metric).
+    /// One geometry the surrogate walk visited, with the posterior spread
+    /// already computed there. The walk evaluates both every inner iteration
+    /// and then discards all but the last; retaining them turns the dimer's
+    /// continuous excursion into the discrete candidate set the acquisition
+    /// strategies in gpr/neb/AcquisitionStrategy.h are written against.
+    struct SurrogateCandidate {
+        gpr::Coord positions;
+        gpr::Coord orientation;
+        /// Per-component predictive force variance at this geometry.
+        double force_variance = 0.0;
+        /// Translated-force residual the walk saw here.
+        double residual = std::numeric_limits<double>::infinity();
+        /// Excursion from the phase anchor, for the trust filter.
+        double excursion = 0.0;
+        bool valid = false;
+    };
+
+    std::vector<SurrogateCandidate> surrogate_candidates_;
+
+    /// Spend the oracle call on the most informative visited candidate rather
+    /// than the walk's endpoint. Off leaves the historical behaviour, so the
+    /// two are separable in a benchmark.
+    bool use_surrogate_acquisition_ = false;
+
+    /// Count of handbacks where acquisition moved the measurement off the
+    /// endpoint, for the benchmark summary.
+    std::size_t surrogate_acquisition_picks_ = 0;
+
+public:
+    inline void setSurrogateAcquisition(bool enabled) noexcept
+    {
+        use_surrogate_acquisition_ = enabled;
+    }
+    [[nodiscard]] bool getSurrogateAcquisition() const noexcept
+    {
+        return use_surrogate_acquisition_;
+    }
+    [[nodiscard]] std::size_t surrogateAcquisitionPicks() const noexcept
+    {
+        return surrogate_acquisition_picks_;
+    }
+
+private:
+
+    /// Retain one visited geometry as an acquisition candidate. Bounded: the
+    /// buffer holds at most imspe_history_size entries and overwrites oldest
+    /// first, so a long excursion cannot grow it without limit.
+    void recordSurrogateCandidate(const gpr::Coord& positions,
+                                  const gpr::Coord& orientation,
+                                  double force_variance, double residual,
+                                  double excursion);
+
+    /// Index of the candidate an oracle call should be spent on, or -1 when
+    /// none is admissible. Candidates beyond @p radius from the phase anchor
+    /// are extrapolation and are excluded before scoring.
+    [[nodiscard]] int selectSurrogateCandidate(double radius) const;
+
     double surrogate_excursion_tau_ = 0.5;
     /// tau * median pairwise distance over the current training geometries.
     /// Non-finite or non-positive when no spread is available, in which case
