@@ -128,6 +128,19 @@ def _sys_args(wc):
     return " ".join(parts)
 
 
+def _nwchemc_library(wc):
+    """`NWCHEMC_LIBRARY=<path>` prefix for the runner, or empty.
+
+    The in-process NWChem oracle is a shared library the campaign has to name,
+    so it lives in the campaign config rather than in the submitting shell's
+    environment. Empty for the MLIP campaigns, which carry no oracle library.
+    """
+    path = config.get("paths", {}).get("nwchemc_library", "")
+    if not path:
+        return ""
+    return "NWCHEMC_LIBRARY=" + os.path.expanduser(str(path))
+
+
 def _bin_name(wc):
     s = config["systems"][wc.system]
     return "gprn" if s.get("kind") == "neb" else "gprd"
@@ -172,6 +185,7 @@ rule run_one_trial:
         repo=_repo_root,
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
+        nwchemc_library=_nwchemc_library,
     resources:
         # Keep all ranks on one node so MPI collectives stay inside
         # shared-memory transport for these small dense GP matrices.
@@ -188,7 +202,7 @@ rule run_one_trial:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
         # OMP_NUM_THREADS pinning, mpirun launch, log parsing.
         r"""
-        bash {input.runner} \
+        {params.nwchemc_library} bash {input.runner} \
             --repo {params.repo} \
             --build-dir {params.build_dir} \
             --pixi-env {params.pixi_env} \
