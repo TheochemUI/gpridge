@@ -1145,6 +1145,19 @@ private:
     // GPR surrogate call count is read from
     // gpr_model->getNumberOfPotentialCalls()
 
+    // Dimensionless fraction of the training set's median pairwise spread
+    // that a surrogate excursion may cover before the walk is handed back to
+    // the true potential. Degree-1 homogeneity of the median pairwise
+    // distance makes the resulting radius scale with the system, so this
+    // constant carries no length units and needs no per-system tuning
+    // (ScaleFreeTrustRegion.h states the same property for the band metric).
+    double surrogate_excursion_tau_ = 0.5;
+    /// tau * median pairwise distance over the current training geometries.
+    /// Non-finite or non-positive when no spread is available, in which case
+    /// the caller leaves the excursion unbounded and the resolution gate is
+    /// the only handback trigger.
+    [[nodiscard]] double surrogateExcursionRadius() const;
+
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
