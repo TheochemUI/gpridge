@@ -4026,6 +4026,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_001:
@@ -4038,6 +4039,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_002:
@@ -4050,6 +4052,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_003:
@@ -4062,6 +4065,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_004:
@@ -4074,6 +4078,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_005:
@@ -4086,6 +4091,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_006:
@@ -4098,6 +4104,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_007:
@@ -4110,6 +4117,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_008:
@@ -4122,6 +4130,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_009:
@@ -4134,6 +4143,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_010:
@@ -4146,6 +4156,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_011:
@@ -4158,6 +4169,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_012:
@@ -4170,6 +4182,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_013:
@@ -4182,6 +4195,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_014:
@@ -4194,6 +4208,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_015:
@@ -4206,6 +4221,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_016:
@@ -4218,6 +4234,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_017:
@@ -4230,6 +4247,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_018:
@@ -4242,6 +4260,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_019:
@@ -4254,6 +4273,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_020:
@@ -4266,6 +4286,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_021:
@@ -4278,6 +4299,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_022:
@@ -4290,6 +4312,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_023:
@@ -4302,6 +4325,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_024:
@@ -4314,6 +4338,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_025:
@@ -4326,6 +4351,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_026:
@@ -4338,6 +4364,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_027:
@@ -4350,6 +4377,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_028:
@@ -4362,6 +4390,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_029:
@@ -4374,6 +4403,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_030:
@@ -4386,6 +4416,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_031:
@@ -4398,6 +4429,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_032:
@@ -4410,6 +4442,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_033:
@@ -4422,6 +4455,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_034:
@@ -4434,6 +4468,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_035:
@@ -4446,6 +4481,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_036:
@@ -4458,6 +4494,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_037:
@@ -4470,6 +4507,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_038:
@@ -4482,6 +4520,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_039:
@@ -4494,6 +4533,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_040:
@@ -4506,6 +4546,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_041:
@@ -4518,6 +4559,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_042:
@@ -4530,6 +4572,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_043:
@@ -4542,6 +4585,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_044:
@@ -4554,6 +4598,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_045:
@@ -4566,6 +4611,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_046:
@@ -4578,6 +4624,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_047:
@@ -4590,6 +4637,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_048:
@@ -4602,6 +4650,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_049:
@@ -4614,6 +4663,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_050:
@@ -4626,6 +4676,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_051:
@@ -4638,6 +4689,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_052:
@@ -4650,6 +4702,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_053:
@@ -4662,6 +4715,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_054:
@@ -4674,6 +4728,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_055:
@@ -4686,6 +4741,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_056:
@@ -4698,6 +4754,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_057:
@@ -4710,6 +4767,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_058:
@@ -4722,6 +4780,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_059:
@@ -4734,6 +4793,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_060:
@@ -4746,6 +4806,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_061:
@@ -4758,6 +4819,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_062:
@@ -4770,6 +4832,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_063:
@@ -4782,6 +4845,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_064:
@@ -4794,6 +4858,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_065:
@@ -4806,6 +4871,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_066:
@@ -4818,6 +4884,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_067:
@@ -4830,6 +4897,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_068:
@@ -4842,6 +4910,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_069:
@@ -4854,6 +4923,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_070:
@@ -4866,6 +4936,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_071:
@@ -4878,6 +4949,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_072:
@@ -4890,6 +4962,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_073:
@@ -4902,6 +4975,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_074:
@@ -4914,6 +4988,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_075:
@@ -4926,6 +5001,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_076:
@@ -4938,6 +5014,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_077:
@@ -4950,6 +5027,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_078:
@@ -4962,6 +5040,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_079:
@@ -4974,6 +5053,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_080:
@@ -4986,6 +5066,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_081:
@@ -4998,6 +5079,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_082:
@@ -5010,6 +5092,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_083:
@@ -5022,6 +5105,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_084:
@@ -5034,6 +5118,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_085:
@@ -5046,6 +5131,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_086:
@@ -5058,6 +5144,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_087:
@@ -5070,6 +5157,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_088:
@@ -5082,6 +5170,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_089:
@@ -5094,6 +5183,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_090:
@@ -5106,6 +5196,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_091:
@@ -5118,6 +5209,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_092:
@@ -5130,6 +5222,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_093:
@@ -5142,6 +5235,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_094:
@@ -5154,6 +5248,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_095:
@@ -5166,6 +5261,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_096:
@@ -5178,6 +5274,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_097:
@@ -5190,6 +5287,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_098:
@@ -5202,6 +5300,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_099:
@@ -5214,6 +5313,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_100:
@@ -5226,6 +5326,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_101:
@@ -5238,6 +5339,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_102:
@@ -5250,6 +5352,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_103:
@@ -5262,6 +5365,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_104:
@@ -5274,6 +5378,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_105:
@@ -5286,6 +5391,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_106:
@@ -5298,6 +5404,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_107:
@@ -5310,6 +5417,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_108:
@@ -5322,6 +5430,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_109:
@@ -5334,6 +5443,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_110:
@@ -5346,6 +5456,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_111:
@@ -5358,6 +5469,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_112:
@@ -5370,6 +5482,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_113:
@@ -5382,6 +5495,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_114:
@@ -5394,6 +5508,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_115:
@@ -5406,6 +5521,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_116:
@@ -5418,6 +5534,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_117:
@@ -5430,6 +5547,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_118:
@@ -5442,6 +5560,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_119:
@@ -5454,6 +5573,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_120:
@@ -5466,6 +5586,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_121:
@@ -5478,6 +5599,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_122:
@@ -5490,6 +5612,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_123:
@@ -5502,6 +5625,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_124:
@@ -5514,6 +5638,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_125:
@@ -5526,6 +5651,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_126:
@@ -5538,6 +5664,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_127:
@@ -5550,6 +5677,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_128:
@@ -5562,6 +5690,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_129:
@@ -5574,6 +5703,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_130:
@@ -5586,6 +5716,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_131:
@@ -5598,6 +5729,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_132:
@@ -5610,6 +5742,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_133:
@@ -5622,6 +5755,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_134:
@@ -5634,6 +5768,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_135:
@@ -5646,6 +5781,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_136:
@@ -5658,6 +5794,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_137:
@@ -5670,6 +5807,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_138:
@@ -5682,6 +5820,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_139:
@@ -5694,6 +5833,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_140:
@@ -5706,6 +5846,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_141:
@@ -5718,6 +5859,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_142:
@@ -5730,6 +5872,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_143:
@@ -5742,6 +5885,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_144:
@@ -5754,6 +5898,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_145:
@@ -5766,6 +5911,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_146:
@@ -5778,6 +5924,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_147:
@@ -5790,6 +5937,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_148:
@@ -5802,6 +5950,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_149:
@@ -5814,6 +5963,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_150:
@@ -5826,6 +5976,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_151:
@@ -5838,6 +5989,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_152:
@@ -5850,6 +6002,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_153:
@@ -5862,6 +6015,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_154:
@@ -5874,6 +6028,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_155:
@@ -5886,6 +6041,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_156:
@@ -5898,6 +6054,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_157:
@@ -5910,6 +6067,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_158:
@@ -5922,6 +6080,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_159:
@@ -5934,6 +6093,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_160:
@@ -5946,6 +6106,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_161:
@@ -5958,6 +6119,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_162:
@@ -5970,6 +6132,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_163:
@@ -5982,6 +6145,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_164:
@@ -5994,6 +6158,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_165:
@@ -6006,6 +6171,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_166:
@@ -6018,6 +6184,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_167:
@@ -6030,6 +6197,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_168:
@@ -6042,6 +6210,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_169:
@@ -6054,6 +6223,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_170:
@@ -6066,6 +6236,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_171:
@@ -6078,6 +6249,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_172:
@@ -6090,6 +6262,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_173:
@@ -6102,6 +6275,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_174:
@@ -6114,6 +6288,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_175:
@@ -6126,6 +6301,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_176:
@@ -6138,6 +6314,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_177:
@@ -6150,6 +6327,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_178:
@@ -6162,6 +6340,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_179:
@@ -6174,6 +6353,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_180:
@@ -6186,6 +6366,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_181:
@@ -6198,6 +6379,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_182:
@@ -6210,6 +6392,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_183:
@@ -6222,6 +6405,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_184:
@@ -6234,6 +6418,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_185:
@@ -6246,6 +6431,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_186:
@@ -6258,6 +6444,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_187:
@@ -6270,6 +6457,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_188:
@@ -6282,6 +6470,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_189:
@@ -6294,6 +6483,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_190:
@@ -6306,6 +6496,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_191:
@@ -6318,6 +6509,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_192:
@@ -6330,6 +6522,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_193:
@@ -6342,6 +6535,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_194:
@@ -6354,6 +6548,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_195:
@@ -6366,6 +6561,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_196:
@@ -6378,6 +6574,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_197:
@@ -6390,6 +6587,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_198:
@@ -6402,6 +6600,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_199:
@@ -6414,6 +6613,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_200:
@@ -6426,6 +6626,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_201:
@@ -6438,6 +6639,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_202:
@@ -6450,6 +6652,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_203:
@@ -6462,6 +6665,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_204:
@@ -6474,6 +6678,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_205:
@@ -6486,6 +6691,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_206:
@@ -6498,6 +6704,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_207:
@@ -6510,6 +6717,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_208:
@@ -6522,6 +6730,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_209:
@@ -6534,6 +6743,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_210:
@@ -6546,6 +6756,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_211:
@@ -6558,6 +6769,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_212:
@@ -6570,6 +6782,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_213:
@@ -6582,6 +6795,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_214:
@@ -6594,6 +6808,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_215:
@@ -6606,6 +6821,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_216:
@@ -6618,6 +6834,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_217:
@@ -6630,6 +6847,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_218:
@@ -6642,6 +6860,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_219:
@@ -6654,6 +6873,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_220:
@@ -6666,6 +6886,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_221:
@@ -6678,6 +6899,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_222:
@@ -6690,6 +6912,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_223:
@@ -6702,6 +6925,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_224:
@@ -6714,6 +6938,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_225:
@@ -6726,6 +6951,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_226:
@@ -6738,6 +6964,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_227:
@@ -6750,6 +6977,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_228:
@@ -6762,6 +6990,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_229:
@@ -6774,6 +7003,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_230:
@@ -6786,6 +7016,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_231:
@@ -6798,6 +7029,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_232:
@@ -6810,6 +7042,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_233:
@@ -6822,6 +7055,7 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
   hermes_doublet_234:
@@ -6834,5 +7068,6 @@ systems:
     nwchem_theory: scf
     nwchem_charge: 0
     nwchem_multiplicity: 2
+    nwchem_scf_type: uhf
     nwchem_scf_thresh: 1e-8
     nwchem_maxiter: 200
