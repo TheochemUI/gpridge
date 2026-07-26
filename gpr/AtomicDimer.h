@@ -1228,6 +1228,11 @@ private:
     /// treated as a trusted trial, everything else is unchanged.
     bool hybrid_resolved_walk_ = false;
 
+    /// Adaptive pruning of the training set by the exact block-downdate
+    /// influence at the current dimer location. Off by default, matching the
+    /// GPNEB gating of the same machinery.
+    bool use_adaptive_prune_ = false;
+
     /// Stop the walk when the proposal is further than this fraction of the
     /// median training spread from the NEAREST observation. Zero disables.
     /// Distance to data, not distance to the phase anchor: the anchor form
@@ -1279,6 +1284,18 @@ public:
     {
         return hybrid_resolved_walk_;
     }
+    /// Adaptive influence pruning of the training set.
+    inline void setAdaptivePrune(bool enabled) noexcept
+    {
+        use_adaptive_prune_ = enabled;
+    }
+    [[nodiscard]] bool getAdaptivePrune() const noexcept
+    {
+        return use_adaptive_prune_;
+    }
+    /// One minimum-influence row per call; see the implementation notes.
+    int pruneObservationsAdaptive();
+
     /// Data-distance bound as a fraction of the median training spread.
     inline void setDataDistanceFraction(double fraction) noexcept
     {
