@@ -6,7 +6,9 @@ import os
 
 
 def _repo_root(wc=None):
-    return os.path.abspath(config["paths"]["repo"])
+    # Configs carry ~-relative paths so they stay host-portable and free of
+    # private home directories.
+    return os.path.abspath(os.path.expanduser(config["paths"]["repo"]))
 
 
 def _cfg_flags(wc):

@@ -15,7 +15,6 @@
 # produced the reference counts is named for it. Running the default EXTENDED
 # profile measures a different model: on identical fixtures it cost 69 calls
 # on singlet_000 where gprd_zbl cost 45, and 61 vs 50 on singlet_003.
-hermes_params_toml: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/hermes/hermes_params.toml"
 
 configs:
   map_scg:
@@ -61,7 +60,7 @@ resources:
 restrict_configs: [map_scg]
 
 paths:
-  repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
+  repo: "~/Git/Github/TheochemUI/gpr_optim"
   build_dir: "build-terra-nwchem-rel"
   results: "results_hermes500"
   pixi_env: "scalapack"
