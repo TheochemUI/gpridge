@@ -1690,7 +1690,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 : proposed_force_variance;
         const double posterior_action_force_scale =
             dimerPosteriorActionForceScale(current_residual_max_component,
-                                           stop_citeria_dimer.force);
+                                           stop_citeria_dimer.force,
+                                           posterior_action_tolerance_multiple_);
         DimerProposalGlobalizationAction proposal_action =
             selectDimerProposalGlobalizationAction(
                 curvature, current_residual, stop_citeria_dimer.force,
