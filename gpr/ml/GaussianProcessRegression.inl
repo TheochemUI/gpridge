@@ -1685,6 +1685,17 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     principled_nugget_ = parameters.principled_nugget;
     kappa_max_ = parameters.kappa_max;
     scg_opt_settings.map_prior_weight_mode = parameters.map_prior_weight_mode;
+    // The classic profiles run the published objective: Bayesian priors at
+    // weight 1. initialize() runs after the profile is applied, so the
+    // profile's choice has to be re-asserted over the config default here.
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        scg_opt_settings.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
+        // ... and those priors are the CONFIGURED ones (the published
+        // data-spread formulas installed by setHyperparameters), not the
+        // hard-coded weakly-informative defaults.
+        scg_opt_settings.map_use_configured_magn_prior = true;
+        scg_opt_settings.map_use_configured_lengthscale_prior = true;
+    }
     scg_opt_settings.map_use_configured_magn_prior =
         parameters.map_use_configured_priors;
     scg_opt_settings.map_use_configured_lengthscale_prior =
