@@ -399,6 +399,8 @@ struct CliArgs {
     int gp_warm_start_max_iter = -1;
     // Adaptive influence pruning. --dimer-prune [true|false]
     bool dimer_prune = false;
+    // Published refit behavior. --gp-full-refits [true|false]
+    bool gp_full_refits = false;
     // Max-progress acquisition. --dimer-acquisition-progress [true|false]
     bool dimer_acquisition_progress = false;
     // Measurement-placement rail. --dimer-measure-distance-frac
@@ -674,6 +676,13 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_data_distance_interatomic =
                            !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-full-refits")
+                   .argName("BOOL")
+                   .help("gp-full-refits [true|false] (bare=true): full SCG "
+                         "refit every phase, no stationarity skip")
+                   .handler([&](std::string_view value) {
+                       args.gp_full_refits = !cliFalse(value);
                    }));
     parser.add(Option("--gp-warm-start-max-iter")
                    .argName("N")
@@ -1068,6 +1077,12 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (cli.gp_full_refits) {
+        // Published refit behavior: every phase re-optimizes from scratch,
+        // no stationarity gate, no warm-start cap. Overrides the profile.
+        gp->setObjectiveStationaritySkipAuto(false);
+        gp->setWarmStartMaxIterations(0);
+    }
 
     applyHyperparameterMode(cli, dimer);
 }
