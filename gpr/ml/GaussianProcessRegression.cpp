@@ -562,6 +562,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     //    data?
 
     sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+    configured_magn_sigma2_ = parameters.magnSigma2.value;
     sexpat_cov_func->setConfInfo(conf_info);
     sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
@@ -778,8 +779,19 @@ void GaussianProcessRegression::setHyperparameters(
 
     if (update_sexpat) {
         if (update_constant) {
-            // Standardized output -> unit signal variance.
-            sexpat_cov_func->setMagnSigma2(1.0);
+            // Standardized output -> unit signal variance. With output
+            // normalization disabled the targets stay in physical units and
+            // the optimization frame rescales this seed by 1/rms^2, turning
+            // 1.0 into an ~1e4 effective start that a flat few-observation
+            // objective never recovers from (measured: magnSigma2 1.6e4 at
+            // N=2 against the published stack's O(1) from its configured
+            // seed). The configured value is the correct anchor there.
+            const bool use_configured_seed =
+                disable_output_normalization_ &&
+                std::isfinite(configured_magn_sigma2_) &&
+                configured_magn_sigma2_ > 0.0;
+            sexpat_cov_func->setMagnSigma2(
+                use_configured_seed ? configured_magn_sigma2_ : 1.0);
         }
         sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
 
