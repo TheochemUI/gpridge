@@ -902,6 +902,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     double current_barrier_strength =
         initial_strength +
         growth_factor * gpr::coord::numPoints(opt_observation.R);
+    // The classic joint [E, F] profiles carry the published sqrt-t magnitude
+    // prior, and a prior annealed DOWN at small N is inverted regularisation:
+    // with two observations the near-pure-ML objective fits a signal variance
+    // of ~1.6e4 where the published full-strength prior holds it at O(1), and
+    // the capped warm start then propagates the explosion to every later
+    // refit. Full strength from the first fit reproduces the published
+    // objective; the annealed schedule remains for the non-classic profiles.
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        current_barrier_strength = std::max(current_barrier_strength, 1.0);
+    }
     auto start = std::chrono::steady_clock::now();
 
     // Per-outer-iter training-kernel geometry handle. Built once here and
