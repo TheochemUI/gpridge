@@ -92,7 +92,7 @@ lambdaLimit = 1.0e16
 lambda = 100.0
 
 [early_stopping]
-dist_metric = "emd"
+dist_metric = "max1DLog"
 threshold = 1.2
 use_adaptive_threshold = false
 adaptive_A = 1.3
