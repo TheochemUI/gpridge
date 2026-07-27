@@ -1026,6 +1026,10 @@ void GaussianProcessRegression::setHyperparameters(
                     range_x =
                         std::max(range_x, (rows[a] - rows[b]).norm());
         }
+        std::fprintf(stderr,
+                     "[SEED] n=%ld range_y=%.6g range_x=%.6g upd=%d\n",
+                     static_cast<long>(all_obs.E.size()), range_y, range_x,
+                     update_sexpat ? 1 : 0);
         if (update_sexpat && std::isfinite(range_y) && range_y > 0.0) {
             const double seed = inv75 * range_y / 3.0;
             sexpat_cov_func->setMagnSigma2(seed * seed);
