@@ -2265,9 +2265,11 @@ private:
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
 
-    // MAP barrier-strength floor for the classic profiles; zero = the
-    // published annealed schedule.
-    double classic_barrier_floor_ = 1.0;
+    // MAP penalty-layer strength for the classic profiles; zero (the
+    // default) removes the layer entirely, which is the published
+    // objective: base NLML plus the classic priors in the covariance
+    // function only.
+    double classic_barrier_floor_ = 0.0;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
