@@ -1811,11 +1811,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // from a fixed reference. Slicing to the first N_obs_init rows
         // pins the bound to the pre-burst data so a dephased burst that
         // walks off the reaction path is caught.
+        // The classic walk uses the published reference: every observation,
+        // so the licensed corridor grows with the data and follows the walk
+        // toward the saddle (the published reference run stops one phase on
+        // this rail and descends monotonically). The certified walks keep
+        // the pre-burst pinning that catches a dephased ratchet.
         const Eigen::Index n_init_ref =
             std::min<Eigen::Index>(N_obs_init, all_obs.R.rows());
         const gpr::Coord es_reference =
-            (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
-                             : all_obs.R;
+            (classic_surrogate_walk_ || n_init_ref <= 0)
+                ? all_obs.R
+                : gpr::Coord(all_obs.R.topRows(n_init_ref));
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
             gpr::Coord R_projected;
             if (projectInterAtomicTrustBoundary(middle_point.R, R_new,
