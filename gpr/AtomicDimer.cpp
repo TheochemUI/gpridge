@@ -684,6 +684,15 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
         const bool have_endpoint_p = std::isfinite(endpoint_residual);
         int best_p = -1;
         double best_excursion = -std::numeric_limits<double>::infinity();
+        double best_residual = std::numeric_limits<double>::infinity();
+        // A pick must promise strictly lower residual than the endpoint,
+        // not merely equal: max-excursion among residual-matching candidates
+        // is a linear extrapolation along the last step, and the surrogate's
+        // far-field residual is optimistic there (measured: picks fired on
+        // 27-28 handbacks and evals ROSE 28->35 / 23->35 with two cells
+        // timing out). Distance is only the tie-break between candidates
+        // that promise the same progress.
+        const double progress_margin = 0.9;
         const double force_scale = dimerPosteriorActionForceScale(
             have_endpoint_p ? endpoint_residual : stop_citeria_dimer.force,
             stop_citeria_dimer.force);
@@ -723,7 +732,7 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
             if (bounded_p && c.excursion > radius) continue;
             if (have_endpoint_p &&
                 (!std::isfinite(c.residual) ||
-                 c.residual > endpoint_residual)) {
+                 c.residual > progress_margin * endpoint_residual)) {
                 continue;
             }
             if (std::isfinite(c.force_variance) &&
@@ -745,16 +754,21 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
                 }
                 if (std::sqrt(min_d_sq) > dd_max) continue;
             }
-            if (c.excursion > best_excursion) {
+            if (c.residual < best_residual ||
+                (c.residual == best_residual &&
+                 c.excursion > best_excursion)) {
+                best_residual = c.residual;
                 best_excursion = c.excursion;
                 best_p = static_cast<int>(i);
             }
         }
         std::fprintf(stderr,
                      "[ACQ_PROG] candidates=%zu pick=%d excursion=%.4g "
-                     "radius=%.4g endpoint_res=%.4g scale=%.4g dd_max=%.4g\n",
+                     "pick_res=%.4g radius=%.4g endpoint_res=%.4g "
+                     "scale=%.4g dd_max=%.4g\n",
                      surrogate_candidates_.size(), best_p, best_excursion,
-                     radius, endpoint_residual, force_scale, dd_max);
+                     best_residual, radius, endpoint_residual, force_scale,
+                     dd_max);
         for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
             const auto& c = surrogate_candidates_[i];
             std::fprintf(stderr,
