@@ -2466,6 +2466,9 @@ private:
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    /// Kernel signal variance the configuration asked to start from; the
+    /// raw-target reseed in setHyperparameters anchors here.
+    double configured_magn_sigma2_ = 0.0;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
