@@ -979,6 +979,70 @@ void GaussianProcessRegression::setHyperparameters(
         sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
     }
 
+    // Classic joint [E, F] profiles: the published data-driven seeds and
+    // prior widths, verbatim. The published stack reinitializes theta from
+    // the current data spread before optimizing -- magnSigma2 from the
+    // energy range, every length scale from the descriptor-distance range,
+    // and both prior widths floored at 1 -- and its SCG stays near those
+    // seeds (first fit 1.235 against seed ~1.26 on the reference cell).
+    // Seeding from the configured value or the per-pairtype descriptor std
+    // starts the optimizer four orders of magnitude away in a basin it
+    // never leaves (measured: magnSigma2 1.2e-4 with length scales 0.03
+    // against the published 1.24 with 0.6, and the walk then bounces).
+    if (usesClassicJointEnergyForcePrior(model_profile_) && !fixed_chart &&
+        has_energy && has_positions && all_obs.E.size() > 1) {
+        const double inv75 = 0.674489750196082;
+        double e_min = std::numeric_limits<double>::infinity();
+        double e_max = -std::numeric_limits<double>::infinity();
+        const bool subtract_prior =
+            zblPriorMeanActive() && all_obs.R.rows() == all_obs.E.size();
+        for (Eigen::Index i = 0; i < all_obs.E.size(); ++i) {
+            double energy = all_obs.E(i);
+            if (subtract_prior)
+                energy -= zbl_prior_mean_->energy(all_obs.R.row(i));
+            e_min = std::min(e_min, energy);
+            e_max = std::max(e_max, energy);
+        }
+        const double range_y = e_max - e_min;
+        double range_x = 0.0;
+        {
+            Eigen::VectorXd phi;
+            std::vector<Eigen::VectorXd> rows;
+            rows.reserve(static_cast<size_t>(all_obs.R.rows()));
+            for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                Coord xr = all_obs.R.row(r);
+                InverseDistanceDescriptor::compute(xr, conf_info, phi);
+                rows.push_back(phi);
+            }
+            for (size_t a = 0; a < rows.size(); ++a)
+                for (size_t b = a + 1; b < rows.size(); ++b)
+                    range_x =
+                        std::max(range_x, (rows[a] - rows[b]).norm());
+        }
+        if (update_sexpat && std::isfinite(range_y) && range_y > 0.0) {
+            const double seed = inv75 * range_y / 3.0;
+            sexpat_cov_func->setMagnSigma2(seed * seed);
+        }
+        if (update_sexpat && std::isfinite(range_x) && range_x > 0.0) {
+            const double ls_seed = inv75 * range_x / 3.0;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k)
+                sexpat_cov_func->getLengthScaleRef()(0, k) = ls_seed;
+            seed_length_scale_ = ls_seed;
+        }
+        if (update_sqrt_prior && std::isfinite(range_y) && range_y > 0.0) {
+            prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+            prior_parameters.setS2(
+                std::max(1.0, (range_y / 3.0) * (range_y / 3.0)));
+            sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+        }
+        if (std::isfinite(range_x) && range_x > 0.0) {
+            prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
+            prior_parameters.setS2(
+                std::max(1.0, (range_x / 3.0) * (range_x / 3.0)));
+            sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+        }
+    }
+
     ++laplace_model_revision_;
     laplace_posterior_.reset();
 }
