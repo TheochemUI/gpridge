@@ -949,6 +949,16 @@ gpr::GPModelProfile parseModelProfile(const std::string& profile)
     if (profile == "chemgp" || profile == "chem_gp" || profile == "CHEMGP") {
         return gpr::GPModelProfile::CHEMGP;
     }
+    if (profile == "gprd_zbl" || profile == "gprd-zbl" ||
+        profile == "GPRD_ZBL") {
+        return gpr::GPModelProfile::GPRD_ZBL;
+    }
+    // An explicit unknown name falling through silently selected EXTENDED for
+    // months: every run requesting gprd_zbl fitted without the classic
+    // magnitude prior and the signal variance exploded to ~1.6e4 at N=2.
+    if (!profile.empty() && profile != "extended" && profile != "EXTENDED") {
+        throw std::invalid_argument("unknown gp model profile: " + profile);
+    }
     return gpr::GPModelProfile::EXTENDED;
 }
 
