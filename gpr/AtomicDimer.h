@@ -1214,6 +1214,9 @@ private:
     /// a single search is not where a multiple comes from; a prior shared
     /// across chemically related systems is.
     bool use_surrogate_acquisition_ = false;
+    /// Acquisition places the call at the farthest certified point of the
+    /// walk (max progress) instead of the least certain admissible one.
+    bool surrogate_acquisition_progress_ = false;
 
     /// Run the published relaxation loop: each phase relaxes on the surrogate
     /// until the surrogate force converges, the inner-iteration cap is hit, or
@@ -1252,6 +1255,10 @@ public:
     [[nodiscard]] bool getSurrogateAcquisition() const noexcept
     {
         return use_surrogate_acquisition_;
+    }
+    inline void setSurrogateAcquisitionProgress(bool enabled) noexcept
+    {
+        surrogate_acquisition_progress_ = enabled;
     }
     /// Excursion radius floor as a fraction of the median training spread.
     inline void setSurrogateExcursionRadiusFraction(double fraction) noexcept

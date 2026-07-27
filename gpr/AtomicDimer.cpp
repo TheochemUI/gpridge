@@ -647,6 +647,44 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
 int AtomicDimer::selectSurrogateCandidate(double radius,
                                           double endpoint_residual) const
 {
+    // Max-progress selection: place the oracle call at the FARTHEST point
+    // along the walk that the posterior still certifies. Each measurement
+    // then maximally extends the data cloud, the data-distance rail advances
+    // with it, and the next phase is licensed to travel further: coverage of
+    // the reaction path per oracle call is maximised. Requires a calibrated
+    // posterior (the classic-profile magnitude prior); with the certification
+    // bar the failure mode of pure max-variance selection (buying information
+    // at the cost of position) cannot occur, because admissibility already
+    // demands both progress and resolution.
+    if (surrogate_acquisition_progress_) {
+        const bool bounded_p = std::isfinite(radius) && radius > 0.0;
+        const bool have_endpoint_p = std::isfinite(endpoint_residual);
+        int best_p = -1;
+        double best_excursion = -std::numeric_limits<double>::infinity();
+        const double force_scale = dimerPosteriorActionForceScale(
+            have_endpoint_p ? endpoint_residual : stop_citeria_dimer.force,
+            stop_citeria_dimer.force);
+        for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
+            const auto& c = surrogate_candidates_[i];
+            if (!c.valid || !std::isfinite(c.excursion)) continue;
+            if (bounded_p && c.excursion > radius) continue;
+            if (have_endpoint_p &&
+                (!std::isfinite(c.residual) ||
+                 c.residual > endpoint_residual)) {
+                continue;
+            }
+            if (std::isfinite(c.force_variance) &&
+                std::isfinite(force_scale) && force_scale > 0.0 &&
+                std::sqrt(std::max(c.force_variance, 0.0)) > force_scale) {
+                continue;
+            }
+            if (c.excursion > best_excursion) {
+                best_excursion = c.excursion;
+                best_p = static_cast<int>(i);
+            }
+        }
+        return best_p;
+    }
     // Max-variance among candidates that do NOT give up progress.
     //
     // Variance alone is the wrong score here, and measurably so: scoring on
