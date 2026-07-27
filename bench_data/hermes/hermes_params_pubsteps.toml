@@ -39,7 +39,11 @@ maxStepLength = 0.05
 rotremThresh = 50000.0
 
 [problem.initialRotations]
-maxIterations = 1
+# The published runs used 6 (snake_runs config.ini max_initial_rotation
+# iterations; the runs/manual copy carrying 1 was not the executed config).
+# Six oracle-refined rotations give phase 1 an 8-observation model and a
+# converged orientation.
+maxIterations = 6
 useGpr = false
 convergenceAngle = 0.0873
 
