@@ -912,6 +912,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
         current_barrier_strength = std::max(current_barrier_strength, 1.0);
     }
+    if (report_level >= 2) {
+        log_man << "Hyperopt profile " << static_cast<int>(model_profile_)
+                << ", barrier strength in " << current_barrier_strength
+                << ".\n";
+    }
     auto start = std::chrono::steady_clock::now();
 
     // Per-outer-iter training-kernel geometry handle. Built once here and
