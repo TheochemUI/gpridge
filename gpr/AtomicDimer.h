@@ -1236,6 +1236,12 @@ private:
     /// GPNEB gating of the same machinery.
     bool use_adaptive_prune_ = false;
 
+    /// Measurement-placement license as a fraction of the median training
+    /// spread; zero inherits the walk rail. Wider than the walk rail is the
+    /// max-progress algorithm: measurements are ground truth and may land
+    /// ahead of where the surrogate is trusted to walk.
+    double measure_distance_fraction_ = 0.0;
+
     /// Stop the walk when the proposal is further than this fraction of the
     /// median training spread from the NEAREST observation. Zero disables.
     /// Distance to data, not distance to the phase anchor: the anchor form
@@ -1313,6 +1319,12 @@ public:
     [[nodiscard]] double getDataDistanceFraction() const noexcept
     {
         return data_distance_fraction_;
+    }
+    inline void setMeasureDistanceFraction(double fraction) noexcept
+    {
+        if (std::isfinite(fraction) && fraction >= 0.0) {
+            measure_distance_fraction_ = fraction;
+        }
     }
     /// Anchor the self-tuning excursion radius at tau * (median training
     /// spread). Zero leaves only the static radius floor, which never grows
