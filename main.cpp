@@ -392,6 +392,9 @@ struct CliArgs {
     double dimer_excursion_tau = -1.0;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
+    // Walk rail anchored on the interatomic scale.
+    // --dimer-data-distance-interatomic [true|false]
+    bool dimer_data_distance_interatomic = false;
     // Warm-start SCG iteration cap; 0 = full refits. --gp-warm-start-max-iter
     int gp_warm_start_max_iter = -1;
     // Adaptive influence pruning. --dimer-prune [true|false]
@@ -662,6 +665,15 @@ CliArgs parseCli(int argc, char** argv)
                    .help("dimer-prune [true|false] (bare=true)")
                    .handler([&](std::string_view value) {
                        args.dimer_prune = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-data-distance-interatomic")
+                   .argName("BOOL")
+                   .help("dimer-data-distance-interatomic [true|false] "
+                         "(bare=true): anchor the walk rail on the median "
+                         "interatomic scale instead of observation spread")
+                   .handler([&](std::string_view value) {
+                       args.dimer_data_distance_interatomic =
+                           !cliFalse(value);
                    }));
     parser.add(Option("--gp-warm-start-max-iter")
                    .argName("N")
@@ -1083,6 +1095,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_data_distance_frac > 0.0) {
         dimer.setDataDistanceFraction(cli.dimer_data_distance_frac);
+    }
+    if (cli.dimer_data_distance_interatomic) {
+        dimer.setDataDistanceInteratomic(true);
     }
     if (cli.gp_warm_start_max_iter >= 0 && dimer.getGPRModel()) {
         dimer.getGPRModel()->setWarmStartMaxIterations(

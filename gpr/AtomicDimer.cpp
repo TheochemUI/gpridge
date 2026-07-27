@@ -1977,7 +1977,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 }
                 min_dist_sq = std::min(min_dist_sq, d_sq);
             }
-            const double spread_now = gpr::medianPairwiseDistance(all_obs.R);
+            const double spread_now =
+                data_distance_interatomic_
+                    ? medianInteratomicScale(
+                          all_obs.R.row(all_obs.R.rows() - 1))
+                    : gpr::medianPairwiseDistance(all_obs.R);
             const double d_max = data_distance_fraction_ * spread_now;
             if (std::isfinite(d_max) && d_max > 0.0 &&
                 std::sqrt(min_dist_sq) > d_max) {
