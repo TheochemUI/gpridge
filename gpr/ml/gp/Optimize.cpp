@@ -910,8 +910,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // refit. Full strength from the first fit reproduces the published
     // objective; the annealed schedule remains for the non-classic profiles.
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
-        current_barrier_strength =
-            std::max(current_barrier_strength, classic_barrier_floor_);
+        // The published objective is the base NLML plus the classic sqrt-t /
+        // Gaussian priors evaluated inside the covariance function -- no MAP
+        // penalty layer at all. The penalty layer's half-Cauchy magnitude
+        // prior and rho0-anchored length-scale prior are what pulled the fit
+        // into the short-length-scale small-signal basin (measured: 0.13 /
+        // 0.38 against the published 1.93 / 1.75 on the same data; the fit
+        // was bit-identical under every flag because the layer is applied
+        // in SCG regardless). Strength 0 removes the layer; the
+        // --gp-barrier-floor flag can re-enable it.
+        current_barrier_strength = classic_barrier_floor_;
     }
     if (report_level >= 2) {
         log_man << "Hyperopt profile " << static_cast<int>(model_profile_)
