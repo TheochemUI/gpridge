@@ -43,7 +43,12 @@ maxStepLength = 0.5
 rotremThresh = 50000.0
 
 [problem.initialRotations]
-maxIterations = 1
+# The executed published config ran 6 initial rotations (verified in the
+# reproduction run directory); phase 1 then starts from an oracle-refined
+# orientation with eight observations. Measured on the reference cell:
+# the phase-1..5 anchors stay published-bounded (max 5.5 vs the raw-
+# orientation 33-at-phase-2).
+maxIterations = 6
 useGpr = false
 convergenceAngle = 0.0873
 
