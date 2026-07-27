@@ -1309,6 +1309,11 @@ public:
     /// One minimum-influence row per call; see the implementation notes.
     int pruneObservationsAdaptive(const gpr::Observation& query_point);
 
+    /// Median pair distance within one flattened geometry row: the physical
+    /// length unit for measurement reach, stable from the first observation.
+    static double medianInteratomicScale(
+        const Eigen::Ref<const Eigen::RowVectorXd>& geometry);
+
     /// Data-distance bound as a fraction of the median training spread.
     inline void setDataDistanceFraction(double fraction) noexcept
     {

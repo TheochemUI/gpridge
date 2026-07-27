@@ -644,6 +644,29 @@ void AtomicDimer::probeForwardCandidates(const gpr::Coord& from,
     }
 }
 
+double AtomicDimer::medianInteratomicScale(
+    const Eigen::Ref<const Eigen::RowVectorXd>& geometry)
+{
+    if (geometry.size() % 3 != 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::Index n_atoms = geometry.size() / 3;
+    if (n_atoms < 2) return std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> pair_d;
+    pair_d.reserve(static_cast<std::size_t>(n_atoms * (n_atoms - 1) / 2));
+    for (Eigen::Index a = 0; a < n_atoms; ++a) {
+        for (Eigen::Index b = a + 1; b < n_atoms; ++b) {
+            const double dx = geometry(3 * a) - geometry(3 * b);
+            const double dy = geometry(3 * a + 1) - geometry(3 * b + 1);
+            const double dz = geometry(3 * a + 2) - geometry(3 * b + 2);
+            pair_d.push_back(std::sqrt(dx * dx + dy * dy + dz * dz));
+        }
+    }
+    std::nth_element(pair_d.begin(), pair_d.begin() + pair_d.size() / 2,
+                     pair_d.end());
+    return pair_d[pair_d.size() / 2];
+}
+
 int AtomicDimer::selectSurrogateCandidate(double radius,
                                           double endpoint_residual) const
 {
@@ -687,30 +710,11 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
         // exactly in the early phases where reach pays (measured: every pick
         // degenerated to the endpoint). Median pair distance within one
         // geometry is O(bond length) from the first observation.
-        if (measure_frac > 0.0 && all_obs.R.rows() >= 1 &&
-            all_obs.R.cols() % 3 == 0) {
-            const Eigen::Index n_atoms = all_obs.R.cols() / 3;
-            if (n_atoms >= 2) {
-                std::vector<double> pair_d;
-                pair_d.reserve(
-                    static_cast<std::size_t>(n_atoms * (n_atoms - 1) / 2));
-                const auto last = all_obs.R.row(all_obs.R.rows() - 1);
-                for (Eigen::Index a = 0; a < n_atoms; ++a) {
-                    for (Eigen::Index b = a + 1; b < n_atoms; ++b) {
-                        const double dx = last(3 * a) - last(3 * b);
-                        const double dy = last(3 * a + 1) - last(3 * b + 1);
-                        const double dz = last(3 * a + 2) - last(3 * b + 2);
-                        pair_d.push_back(
-                            std::sqrt(dx * dx + dy * dy + dz * dz));
-                    }
-                }
-                std::nth_element(pair_d.begin(),
-                                 pair_d.begin() + pair_d.size() / 2,
-                                 pair_d.end());
-                const double scale = pair_d[pair_d.size() / 2];
-                if (std::isfinite(scale) && scale > 0.0) {
-                    dd_max = measure_frac * scale;
-                }
+        if (measure_frac > 0.0 && all_obs.R.rows() >= 1) {
+            const double scale =
+                medianInteratomicScale(all_obs.R.row(all_obs.R.rows() - 1));
+            if (std::isfinite(scale) && scale > 0.0) {
+                dd_max = measure_frac * scale;
             }
         }
         for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
@@ -2026,11 +2030,32 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     *(step.data() + i) = *(R_new.data() + i) -
                                         *(R_phase_anchor.data() + i);
                 }
-                const double remaining =
+                // Probe reach at the MEASURE-rail scale, not the trust
+                // radius: with the excursion rail released the old
+                // trust-radius arithmetic placed probes 5e4 units out, where
+                // the surrogate returns the prior (residual 0, variance 0)
+                // and the proximity filter rightly rejects them, so the
+                // candidate pool degenerated to the endpoint. The interatomic
+                // median of the newest observation is the physical unit of
+                // useful reach.
+                double probe_reach =
                     std::isfinite(phase_trust_radius)
                         ? std::max(0.0, phase_trust_radius - phase_excursion)
                         : 0.0;
-                probeForwardCandidates(R_new, step, orient, remaining,
+                const double measure_frac_probe =
+                    measure_distance_fraction_ > 0.0
+                        ? measure_distance_fraction_
+                        : data_distance_fraction_;
+                if (measure_frac_probe > 0.0 && all_obs.R.rows() >= 1) {
+                    const double ia_scale =
+                        medianInteratomicScale(all_obs.R.row(
+                            all_obs.R.rows() - 1));
+                    if (std::isfinite(ia_scale) && ia_scale > 0.0) {
+                        probe_reach = std::min(
+                            probe_reach, measure_frac_probe * ia_scale);
+                    }
+                }
+                probeForwardCandidates(R_new, step, orient, probe_reach,
                                        current_residual);
             }
             const int pick =
