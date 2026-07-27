@@ -670,12 +670,22 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
         // meant to exclude (measured: a forward probe at 5e4 excursion passed
         // the variance bar and the search "converged" on a torn-apart
         // geometry in 5 calls). The data-distance rail is the license.
+        // Two rails: the walk TRUSTS the surrogate only to the data-distance
+        // bound, but a MEASUREMENT anywhere is ground truth, so its license
+        // may be wider. Placing the call ahead of the walk extends the data
+        // cloud faster than endpoint placement ever can (at the same rail
+        // the endpoint IS the farthest admissible point and placement gains
+        // nothing, measured: 22 picks, calls unchanged). The measure rail
+        // defaults to the walk rail; widening it is the algorithm.
         double dd_max = std::numeric_limits<double>::infinity();
-        if (data_distance_fraction_ > 0.0 && all_obs.R.rows() >= 2) {
+        const double measure_frac = measure_distance_fraction_ > 0.0
+                                        ? measure_distance_fraction_
+                                        : data_distance_fraction_;
+        if (measure_frac > 0.0 && all_obs.R.rows() >= 2) {
             const double spread_now =
                 gpr::medianPairwiseDistance(all_obs.R);
             if (std::isfinite(spread_now) && spread_now > 0.0) {
-                dd_max = data_distance_fraction_ * spread_now;
+                dd_max = measure_frac * spread_now;
             }
         }
         for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
