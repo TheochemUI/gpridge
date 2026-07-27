@@ -478,13 +478,14 @@ START_NS=$(date +%s%N)
 # runtime deps (libtorch ABI, MPI libs) match what was used at build time.
 # setsid keeps child MPI ranks in a killable process group.
 set +e
-export MPI_RUN PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
+export MPI_RUN PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG RUN_ONE_TIMEOUT
 export RUN_WORK_DIR
 setsid bash -c '
     cd "$RUN_WORK_DIR"
     {
         if [[ "$RANKS" == "1" ]]; then
-            "$BIN" $SYS_ARGS $CFG_FLAGS
+            timeout --signal=TERM --kill-after=30 "${RUN_ONE_TIMEOUT:-0}" \
+                "$BIN" $SYS_ARGS $CFG_FLAGS
         elif [[ -n "${SLURM_JOB_ID:-}" && -z "${RUN_ONE_FORCE_MPIRUN:-}" ]]; then
             srun --nodes=1 --ntasks="$RANKS" --cpus-per-task=1 --overlap \
                 --export=ALL "$BIN" $SYS_ARGS $CFG_FLAGS
