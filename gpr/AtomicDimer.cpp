@@ -1969,9 +1969,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         .positions.size() == R_new.size()) {
                 const auto& chosen =
                     surrogate_candidates_[static_cast<std::size_t>(pick)];
-                if (chosen.positions.size() != R_new.size() ||
-                    !(chosen.force_variance >=
-                      proposed_force_variance_max_component)) {
+                // The variance-dominance test belongs to max-variance
+                // acquisition only: progress mode certifies candidates on
+                // resolution and position, and the farthest certified point
+                // usually carries LESS variance than the endpoint.
+                const bool acquisition_admissible =
+                    chosen.positions.size() == R_new.size() &&
+                    (surrogate_acquisition_progress_ ||
+                     chosen.force_variance >=
+                         proposed_force_variance_max_component);
+                if (!acquisition_admissible) {
                     middle_point.R = R_new;
                     orient_previous = orient;
                 } else {
