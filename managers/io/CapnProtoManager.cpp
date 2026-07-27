@@ -121,6 +121,12 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     // --- GPR Model ---
     auto gprReader = paramsReader.getGpr();
     parameters.gp_sigma2.value = gprReader.getGpSigma2();
+    // The kernel's initial signal variance reads parameters.magnSigma2;
+    // without this line the config's gpSigma2 lands only in the dead
+    // gp_sigma2 field and the first fit starts unanchored (measured: the
+    // N=2 hyperparameter fit wanders to magnSigma2 ~ 1.6e4 where the
+    // published stack, initialized at its configured 1e-7, fits O(1)).
+    parameters.magnSigma2.value = gprReader.getGpSigma2();
     parameters.jitter_sigma2.value = gprReader.getJitterSigma2();
     parameters.sigma2.value = gprReader.getNoiseSigma2();
     parameters.use_alpha_k_predict_mean.value =
