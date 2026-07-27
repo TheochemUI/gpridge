@@ -401,6 +401,8 @@ struct CliArgs {
     bool dimer_prune = false;
     // Published refit behavior. --gp-full-refits [true|false]
     bool gp_full_refits = false;
+    // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
+    bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
     // --gp-barrier-floor
     double gp_barrier_floor = -1.0;
@@ -685,6 +687,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("gp-barrier-floor (0 = published annealed schedule)")
                    .handler([&](std::string_view value) {
                        args.gp_barrier_floor = parseCliDouble(value);
+                   }));
+    parser.add(Option("--gp-hdf5-trace")
+                   .argName("BOOL")
+                   .help("gp-hdf5-trace [true|false] (bare=true): dump the "
+                         "per-iteration walk trace to gpr_optim_out.h5")
+                   .handler([&](std::string_view value) {
+                       args.gp_hdf5_trace = !cliFalse(value);
                    }));
     parser.add(Option("--gp-full-refits")
                    .argName("BOOL")
@@ -1125,6 +1134,10 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_data_distance_interatomic) {
         dimer.setDataDistanceInteratomic(true);
+    }
+    if (cli.gp_hdf5_trace) {
+        dimer.setHdf5TracePath("gpr_optim_out.h5");
+        dimer.setHdf5TraceEnabled(true);
     }
     if (cli.gp_warm_start_max_iter >= 0 && dimer.getGPRModel()) {
         dimer.getGPRModel()->setWarmStartMaxIterations(
