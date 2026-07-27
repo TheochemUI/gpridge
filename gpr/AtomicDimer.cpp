@@ -664,6 +664,20 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
         const double force_scale = dimerPosteriorActionForceScale(
             have_endpoint_p ? endpoint_residual : stop_citeria_dimer.force,
             stop_citeria_dimer.force);
+        // Certification is data proximity AND resolution. Far from data the
+        // posterior variance collapses to the (small) prior variance, so a
+        // variance test alone licenses exactly the extrapolated garbage it is
+        // meant to exclude (measured: a forward probe at 5e4 excursion passed
+        // the variance bar and the search "converged" on a torn-apart
+        // geometry in 5 calls). The data-distance rail is the license.
+        double dd_max = std::numeric_limits<double>::infinity();
+        if (data_distance_fraction_ > 0.0 && all_obs.R.rows() >= 2) {
+            const double spread_now =
+                gpr::medianPairwiseDistance(all_obs.R);
+            if (std::isfinite(spread_now) && spread_now > 0.0) {
+                dd_max = data_distance_fraction_ * spread_now;
+            }
+        }
         for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
             const auto& c = surrogate_candidates_[i];
             if (!c.valid || !std::isfinite(c.excursion)) continue;
@@ -677,6 +691,20 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
                 std::isfinite(force_scale) && force_scale > 0.0 &&
                 std::sqrt(std::max(c.force_variance, 0.0)) > force_scale) {
                 continue;
+            }
+            if (std::isfinite(dd_max) &&
+                c.positions.size() == all_obs.R.cols()) {
+                double min_d_sq = std::numeric_limits<double>::infinity();
+                for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                    double d_sq = 0.0;
+                    for (Eigen::Index k = 0; k < c.positions.size(); ++k) {
+                        const double d =
+                            *(c.positions.data() + k) - all_obs.R(r, k);
+                        d_sq += d * d;
+                    }
+                    min_d_sq = std::min(min_d_sq, d_sq);
+                }
+                if (std::sqrt(min_d_sq) > dd_max) continue;
             }
             if (c.excursion > best_excursion) {
                 best_excursion = c.excursion;
