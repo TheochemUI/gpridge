@@ -2367,8 +2367,15 @@ double AtomicDimer::performRotationAndTranslationPure(
         orient_init, orient, hssvd_mode_selection_policy_,
         preserve_initial_alignment_reference_);
 
+    // The classic walk rotates the published way: LBFGS iterations on the
+    // surrogate rotational force, up to the configured budget. The HS-SVD
+    // mode install (one LBFGS try, then replace the orientation with the
+    // GP-posterior lowest mode on non-convergence) is noise-driven at small
+    // N and walks the dimer along garbage orientations (measured: anchor
+    // forces to 111 on the reference cell where the published rotation
+    // descends monotonically from the same seeds and rails).
     const std::pair<gpr::Coord, double> hssvd_mode_estimate =
-        finite_stencil_rotated
+        (finite_stencil_rotated || classic_surrogate_walk_)
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
             : estimateLowestModeAndCurvatureFromGP(middle_point.R,
