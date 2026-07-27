@@ -41,10 +41,15 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
     max_iter_init_rot.inner = parameters.num_iter.value;
-    // The current implementation only supports GP-driven initial rotations.
-    // When the input explicitly disables GP here, skip the phase instead of
-    // silently running the GP path anyway.
-    if (parameters.initrot_nogp.value != 0) max_iter_init_rot.outer = 0;
+    // The published stage is GP-inner/oracle-outer regardless of the nogp
+    // flag: each outer iteration refits on the data, rotates on the GP,
+    // then evaluates the ORACLE at the rotated image and adds that
+    // observation, until the true rotational force converges. Zeroing the
+    // stage on the nogp flag silently dropped the oracle-refined
+    // orientation and the extra pre-phase observation the published runs
+    // start from, and the first relaxation phase then walks the raw input
+    // orientation (measured: phase-1 handback at force 12.6 against the
+    // published 3.7 from identical inputs).
 
     max_iter_new_pairs.outer = parameters.num_bigiter.value;
     max_iter_new_pairs.inner = parameters.num_iter.value;
