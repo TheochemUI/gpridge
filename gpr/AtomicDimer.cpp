@@ -683,6 +683,11 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
                 best_p = static_cast<int>(i);
             }
         }
+        std::fprintf(stderr,
+                     "[ACQ_PROG] candidates=%zu pick=%d excursion=%.4g "
+                     "radius=%.4g endpoint_res=%.4g scale=%.4g\n",
+                     surrogate_candidates_.size(), best_p, best_excursion,
+                     radius, endpoint_residual, force_scale);
         return best_p;
     }
     // Max-variance among candidates that do NOT give up progress.
