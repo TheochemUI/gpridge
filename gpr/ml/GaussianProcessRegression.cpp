@@ -413,8 +413,13 @@ void GaussianProcessRegression::configureZBLPriorMean(
     auto prior = std::make_unique<priors::ZBLPriorMean>(conf_info);
     if (prior->active()) {
         zbl_prior_mean_ = std::move(prior);
+        log_man << "ZBL prior mean active over "
+                << conf_info.atomicNrs.size() << " atomic numbers.\n";
     } else {
         zbl_prior_mean_.reset();
+        log_man << "ZBL prior mean requested but INACTIVE: "
+                << conf_info.atomicNrs.size()
+                << " atomic numbers in the configuration.\n";
     }
 }
 
