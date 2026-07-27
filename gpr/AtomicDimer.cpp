@@ -1148,7 +1148,11 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     orient_old = orient;
 
     bool used_hssvd_trial_evaluator = false;
+    // The classic walk evaluates the GP at the actual rotated image, the
+    // published way; the HVP secant shortcut approximates that evaluation
+    // with a quadratic model whose error at small N steers the rotation.
     const bool can_use_hssvd_trial_evaluator =
+        !classic_surrogate_walk_ &&
         gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior() &&
         middle_point.R.rows() == 1 && middle_point.R.cols() > 0 &&
         approx_obs.G.rows() >= 1 &&
