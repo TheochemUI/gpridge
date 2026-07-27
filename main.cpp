@@ -1085,6 +1085,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.dimer_acquisition_progress) {
         dimer.setSurrogateAcquisition(true);
         dimer.setSurrogateAcquisitionProgress(true);
+        std::fprintf(stderr, "[ACQ_PROG] enabled via CLI\n");
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
