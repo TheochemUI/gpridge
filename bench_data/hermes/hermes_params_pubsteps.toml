@@ -1,0 +1,120 @@
+# GP-dimer parameters for the Hermes / Sella-SI set.
+#
+# Replaces the previous default of bench_data/petmad/d016_params.toml, a
+# silicon-slab fixture whose early stopping, prior degrees of freedom,
+# hyperparameter tolerances, and initial rotation budget are unrelated to a
+# molecular dimer search.
+#
+# PROVENANCE: the ChemPhysChem repro repository (gprd_zbl, runs/manual/*/
+# config.ini) is the authoritative source for the published run, and this file
+# matches it except where a comment below records a measured deviation. The
+# published oracle was NWChem 3-21G over a socket: singlets RHF (nopen 0),
+# doublets explicit UHF (nopen 1), scf thresh 1e-8, maxiter 200. Note the
+# published hyperparameter optimizer was Ceres_opt; SCG is a measured
+# deviation here (see [optimizer]).
+
+cellDimensions = [25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0]
+
+[runSelector]
+iDist = 0
+iRun = 0
+sepDists = [0.02, 0.3, 1.0, 3.0]
+
+[problem]
+actdistFro = 30.3
+dimerSep = 0.01
+methodRot = "lbfgs"
+methodTrans = "lbfgs"
+finalConvergenceForce = 0.01
+divisorTdimerGP = 10
+midpointMaxDisp = 0.5
+ratioAtLimit = 0.666666666667
+convergenceForceNorm = "linfNorm"
+
+[problem.paramTrans]
+# Published-faithful walk parameters: convex_region_step_size = 0.1,
+# max_step_size = 0.05, ratio_at_limit = 2/3, max-component force norm.
+stepLength = 0.1
+maxStepLength = 0.05
+rotremThresh = 50000.0
+
+[problem.initialRotations]
+maxIterations = 1
+useGpr = false
+convergenceAngle = 0.0873
+
+[problem.relaxation]
+maxOuterIterations = 300
+maxInnerIterations = 200
+maxRotationIterations = 10
+num_bigiter_initloc = 0
+num_bigiter_initparam = 1
+assumeManyIterations = true
+useGprForInitialTranslation = true
+
+[problem.relaxation.convergence]
+force = 0.001
+angle = 0.01
+
+[gpr]
+# From the ChemPhysChem repro (runs/manual/*/config.ini in the gprd_zbl
+# repro repository): gpr_variance = 1e-7 maps through eOn's GPRHelpers to
+# gp_sigma2, and gpr_noise_variance = 1e-5 maps to the likelihood sigma2.
+# These two were transposed here (1e-5 / 1e-7), which made the GP treat the
+# oracle as 100x more exact than the published model did: an overconfident
+# posterior and a noise floor 100x too low for every gate keyed on it.
+gpSigma2 = 1.0e-7
+jitterSigma2 = 0.0
+noiseSigma2 = 1.0e-5
+
+[gpr.prior]
+mu = 0.0
+nu = 20.0
+s2 = 1.0
+
+[optimizer]
+# SCG is the default because it measures better than Ceres on this set:
+# hermes_singlet_000 costs 37 calls and 46 s under SCG against 56 calls and
+# 130 s under Ceres, at HF/3-21G with the ZBL prior mean. Ceres remains
+# selectable (algorithm = "ceres", requires -Duse_ceres=true) so the path
+# stays compiled and testable.
+algorithm = "scg"
+checkDerivative = false
+maxIter = 400
+tolFunc = 1.0e-3
+tolSol = 1.0e-3
+# fps_history = 10, fps_metric = emd in the published [GPR Dimer] block.
+fpsHistory = 10
+fpsMetric = "emd"
+
+[optimizer.scg]
+lambdaLimit = 1.0e16
+lambda = 100.0
+
+[early_stopping]
+dist_metric = "emd"
+threshold = 1.2
+use_adaptive_threshold = false
+adaptive_A = 1.3
+adaptive_floor = 0.25
+t_min = 0.15
+delta_explore = 0.35
+half_life = 50
+
+[pruning]
+usePrune = false
+pruneBegin = 10
+pruneNVals = 4
+pruneThreshold = 0.5
+
+[debug]
+reportLevel = 2
+debugLevel = 0
+debugOutDir = "output"
+debugPosFile = "position"
+debugEnergyFile = "energy"
+debugGradFile = "gradient"
+debugOutExt = "dat"
+debugOffsetMidPoint = 3.0
+debugDy = 0.1
+debugDz = 0.1
