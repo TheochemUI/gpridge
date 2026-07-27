@@ -682,13 +682,24 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         // exploding to ~4e4 on raw PET-MAD energies). Centered targets
         // give an eV-scale rms and a benign scale-free objective frame.
         standardizeTargets(targets, energy_count);
-        const Eigen::Index m = targets.size();
-        if (m > 0) {
-            const double rms =
-                std::sqrt(targets.squaredNorm() / static_cast<double>(m));
-            if (std::isfinite(rms) && rms > 0.0) {
-                frame.target_scale = rms;
-                targets /= frame.target_scale;
+        // The rms division is an exact reparametrization of the NLML data
+        // term but NOT of the classic priors: the sqrt-t density is
+        // evaluated at the frame magnitude (physical / rms^2, a ~400x
+        // shift on gradient-dominated targets) against S2 seeded in
+        // physical units, so the prior acts at the wrong point of its
+        // density and the optimum relocates (measured: magnSigma2 0.13
+        // against the published 1.93 on the same data, invariant under
+        // every prior flag). The published objective runs unscaled; the
+        // classic profiles do too.
+        if (!usesClassicJointEnergyForcePrior(model_profile_)) {
+            const Eigen::Index m = targets.size();
+            if (m > 0) {
+                const double rms =
+                    std::sqrt(targets.squaredNorm() / static_cast<double>(m));
+                if (std::isfinite(rms) && rms > 0.0) {
+                    frame.target_scale = rms;
+                    targets /= frame.target_scale;
+                }
             }
         }
     } else {
