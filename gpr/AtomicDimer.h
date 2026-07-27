@@ -1249,6 +1249,13 @@ private:
     /// that leave it immediately.
     double data_distance_fraction_ = 0.0;
 
+    /// Anchor the walk's data-distance rail on the median interatomic scale
+    /// of the newest observation instead of the between-observation spread.
+    /// The spread starts at the initial dimer displacement and throttles the
+    /// walk to a single step per phase exactly when reach pays; the
+    /// interatomic median is O(bond length) from the first observation.
+    bool data_distance_interatomic_ = false;
+
     /// Count of handbacks where acquisition moved the measurement off the
     /// endpoint, for the benchmark summary.
     std::size_t surrogate_acquisition_picks_ = 0;
@@ -1324,6 +1331,14 @@ public:
     [[nodiscard]] double getDataDistanceFraction() const noexcept
     {
         return data_distance_fraction_;
+    }
+    inline void setDataDistanceInteratomic(bool enabled) noexcept
+    {
+        data_distance_interatomic_ = enabled;
+    }
+    [[nodiscard]] bool getDataDistanceInteratomic() const noexcept
+    {
+        return data_distance_interatomic_;
     }
     inline void setMeasureDistanceFraction(double fraction) noexcept
     {
