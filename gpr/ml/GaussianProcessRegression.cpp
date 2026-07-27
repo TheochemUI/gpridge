@@ -992,14 +992,14 @@ void GaussianProcessRegression::setHyperparameters(
     if (usesClassicJointEnergyForcePrior(model_profile_) && !fixed_chart &&
         has_energy && has_positions && all_obs.E.size() > 1) {
         const double inv75 = 0.674489750196082;
+        // RAW energy range, ZBL prior mean or not: the published stack
+        // seeds from all_obs.E directly in its ZBL variant too, and the
+        // residual range under-seeds the signal variance (measured 0.72
+        // first fit against the published 1.235 from identical inputs).
         double e_min = std::numeric_limits<double>::infinity();
         double e_max = -std::numeric_limits<double>::infinity();
-        const bool subtract_prior =
-            zblPriorMeanActive() && all_obs.R.rows() == all_obs.E.size();
         for (Eigen::Index i = 0; i < all_obs.E.size(); ++i) {
-            double energy = all_obs.E(i);
-            if (subtract_prior)
-                energy -= zbl_prior_mean_->energy(all_obs.R.row(i));
+            const double energy = all_obs.E(i);
             e_min = std::min(e_min, energy);
             e_max = std::max(e_max, energy);
         }
