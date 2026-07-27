@@ -910,7 +910,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // refit. Full strength from the first fit reproduces the published
     // objective; the annealed schedule remains for the non-classic profiles.
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
-        current_barrier_strength = std::max(current_barrier_strength, 1.0);
+        current_barrier_strength =
+            std::max(current_barrier_strength, classic_barrier_floor_);
     }
     if (report_level >= 2) {
         log_man << "Hyperopt profile " << static_cast<int>(model_profile_)
