@@ -615,6 +615,13 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     // nugget defaults on in main_neb and is needed on larger Baker cells.
     setHyperparameterOptimizationMode(HyperparameterOptimizationMode::SCG);
     setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
+    // The published objective applies the sqrt-t magnitude and Gaussian
+    // length-scale priors at weight 1 always; the annealed weight leaves
+    // the classic fit near-pure-ML at small N (capped at 0.5 even under
+    // the barrier floor) and the optimizer then dumps the signal variance
+    // (measured: second fit 0.13 against the published 1.93 from the same
+    // reseeded start).
+    scg_opt_settings.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
     setHssvdLocalActiveSetSize(0);
     setHssvdLocalPosteriorActiveSetSize(0);
     setDisableOutputNormalization(true);
