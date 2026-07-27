@@ -396,6 +396,8 @@ struct CliArgs {
     int gp_warm_start_max_iter = -1;
     // Adaptive influence pruning. --dimer-prune [true|false]
     bool dimer_prune = false;
+    // Max-progress acquisition. --dimer-acquisition-progress [true|false]
+    bool dimer_acquisition_progress = false;
     // --dimer-walk-mode classic|certified. Classic is the published loop:
     // relax on the surrogate until it converges, no posterior gating.
     std::string dimer_walk_mode;
@@ -639,6 +641,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-acquisition-progress")
+                   .argName("BOOL")
+                   .help("dimer-acquisition-progress [true|false] (bare=true)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_acquisition_progress = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-prune")
                    .argName("BOOL")
@@ -1073,6 +1081,10 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_prune) {
         dimer.setAdaptivePrune(true);
+    }
+    if (cli.dimer_acquisition_progress) {
+        dimer.setSurrogateAcquisition(true);
+        dimer.setSurrogateAcquisitionProgress(true);
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
