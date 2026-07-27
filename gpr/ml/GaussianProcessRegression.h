@@ -2265,11 +2265,13 @@ private:
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
 
-    // MAP penalty-layer strength for the classic profiles; zero (the
-    // default) removes the layer entirely, which is the published
-    // objective: base NLML plus the classic priors in the covariance
-    // function only.
-    double classic_barrier_floor_ = 0.0;
+    // MAP penalty-layer strength for the classic profiles. Zero removes the
+    // layer, which is the published objective (base NLML plus the classic
+    // priors in the covariance function) -- measured to DIVERGE on our fit
+    // stack (anchors to 1364 on the reference cell), so the measured-stable
+    // full-strength layer stays the default and --gp-barrier-floor 0
+    // selects the published objective for parity work.
+    double classic_barrier_floor_ = 1.0;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
