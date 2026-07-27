@@ -398,6 +398,8 @@ struct CliArgs {
     bool dimer_prune = false;
     // Max-progress acquisition. --dimer-acquisition-progress [true|false]
     bool dimer_acquisition_progress = false;
+    // Measurement-placement rail. --dimer-measure-distance-frac
+    double dimer_measure_distance_frac = 0.0;
     // --dimer-walk-mode classic|certified. Classic is the published loop:
     // relax on the surrogate until it converges, no posterior gating.
     std::string dimer_walk_mode;
@@ -640,6 +642,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("variance-accept-tau-relative")
                    .handler([&](std::string_view value) {
                        args.variance_accept_tau_relative =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-measure-distance-frac")
+                   .argName("FRAC")
+                   .help("dimer-measure-distance-frac")
+                   .handler([&](std::string_view value) {
+                       args.dimer_measure_distance_frac =
                            parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-acquisition-progress")
@@ -1086,6 +1095,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setSurrogateAcquisition(true);
         dimer.setSurrogateAcquisitionProgress(true);
         std::fprintf(stderr, "[ACQ_PROG] enabled via CLI\n");
+    }
+    if (cli.dimer_measure_distance_frac > 0.0) {
+        dimer.setMeasureDistanceFraction(cli.dimer_measure_distance_frac);
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
