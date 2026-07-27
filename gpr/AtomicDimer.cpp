@@ -681,11 +681,36 @@ int AtomicDimer::selectSurrogateCandidate(double radius,
         const double measure_frac = measure_distance_fraction_ > 0.0
                                         ? measure_distance_fraction_
                                         : data_distance_fraction_;
-        if (measure_frac > 0.0 && all_obs.R.rows() >= 2) {
-            const double spread_now =
-                gpr::medianPairwiseDistance(all_obs.R);
-            if (std::isfinite(spread_now) && spread_now > 0.0) {
-                dd_max = measure_frac * spread_now;
+        // The measure rail is anchored on the INTERATOMIC scale of the last
+        // measured geometry, not the between-observation spread: the latter
+        // starts at the initial displacement (~0.05) and throttles placement
+        // exactly in the early phases where reach pays (measured: every pick
+        // degenerated to the endpoint). Median pair distance within one
+        // geometry is O(bond length) from the first observation.
+        if (measure_frac > 0.0 && all_obs.R.rows() >= 1 &&
+            all_obs.R.cols() % 3 == 0) {
+            const Eigen::Index n_atoms = all_obs.R.cols() / 3;
+            if (n_atoms >= 2) {
+                std::vector<double> pair_d;
+                pair_d.reserve(
+                    static_cast<std::size_t>(n_atoms * (n_atoms - 1) / 2));
+                const auto last = all_obs.R.row(all_obs.R.rows() - 1);
+                for (Eigen::Index a = 0; a < n_atoms; ++a) {
+                    for (Eigen::Index b = a + 1; b < n_atoms; ++b) {
+                        const double dx = last(3 * a) - last(3 * b);
+                        const double dy = last(3 * a + 1) - last(3 * b + 1);
+                        const double dz = last(3 * a + 2) - last(3 * b + 2);
+                        pair_d.push_back(
+                            std::sqrt(dx * dx + dy * dy + dz * dz));
+                    }
+                }
+                std::nth_element(pair_d.begin(),
+                                 pair_d.begin() + pair_d.size() / 2,
+                                 pair_d.end());
+                const double scale = pair_d[pair_d.size() / 2];
+                if (std::isfinite(scale) && scale > 0.0) {
+                    dd_max = measure_frac * scale;
+                }
             }
         }
         for (std::size_t i = 0; i < surrogate_candidates_.size(); ++i) {
