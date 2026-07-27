@@ -401,6 +401,9 @@ struct CliArgs {
     bool dimer_prune = false;
     // Published refit behavior. --gp-full-refits [true|false]
     bool gp_full_refits = false;
+    // Classic MAP barrier-strength floor; 0 = published annealed schedule.
+    // --gp-barrier-floor
+    double gp_barrier_floor = -1.0;
     // Max-progress acquisition. --dimer-acquisition-progress [true|false]
     bool dimer_acquisition_progress = false;
     // Measurement-placement rail. --dimer-measure-distance-frac
@@ -676,6 +679,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_data_distance_interatomic =
                            !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-barrier-floor")
+                   .argName("V")
+                   .help("gp-barrier-floor (0 = published annealed schedule)")
+                   .handler([&](std::string_view value) {
+                       args.gp_barrier_floor = parseCliDouble(value);
                    }));
     parser.add(Option("--gp-full-refits")
                    .argName("BOOL")
@@ -1077,6 +1086,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (cli.gp_barrier_floor >= 0.0) {
+        gp->setClassicBarrierFloor(cli.gp_barrier_floor);
+    }
     if (cli.gp_full_refits) {
         // Published refit behavior: every phase re-optimizes from scratch,
         // no stationarity gate, no warm-start cap. Overrides the profile.

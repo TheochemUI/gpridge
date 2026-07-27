@@ -1195,6 +1195,20 @@ public:
         return warm_start_max_iter_;
     }
 
+    /// Lower bound on the MAP barrier strength for the classic joint [E, F]
+    /// profiles. Zero restores the published annealed schedule
+    /// (1e-4 + 1e-3 * numPoints).
+    void setClassicBarrierFloor(double floor) noexcept
+    {
+        if (std::isfinite(floor) && floor >= 0.0) {
+            classic_barrier_floor_ = floor;
+        }
+    }
+    [[nodiscard]] double getClassicBarrierFloor() const noexcept
+    {
+        return classic_barrier_floor_;
+    }
+
     void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
     {
         scg_opt_settings.common.max_iter = max_iter;
@@ -2250,6 +2264,10 @@ private:
     int warm_start_max_iter_ = 3;
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
+
+    // MAP barrier-strength floor for the classic profiles; zero = the
+    // published annealed schedule.
+    double classic_barrier_floor_ = 1.0;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
