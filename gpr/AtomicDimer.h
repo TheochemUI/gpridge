@@ -1054,7 +1054,10 @@ private:
 
     gpr::IterationsLimits max_iter_relax_rot;
 
-    bool assume_many_iterations;
+    // Default-initialized: initialize() overwrites from the input
+    // parameters; before that, defineStartPath reads it and an
+    // indeterminate value silently selects the restart policy.
+    bool assume_many_iterations = false;
     bool evaluate_image1_each_phase_;
 
     /**
