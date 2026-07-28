@@ -1559,7 +1559,14 @@ void AtomicDimer::defineStartPath(
     }
 
     const bool has_latest_converged_dimer = R_latest_conv.size() != 0;
-    const bool has_stored_stop_point = R_previous.size() != 0;
+    // Published priority: under assume_many_iterations every phase restarts
+    // from the latest CONVERGED dimer (or the initial location), never from
+    // the stored stop point. Preferring the stop point restarts a failed
+    // phase at the failure geometry with an unchanged model, and when the
+    // handback was EMD-rejected the loop is a deterministic fixed point
+    // (measured: anchor 30.4134 repeating for 8 phases to the wall cap).
+    const bool has_stored_stop_point =
+        !assume_many_iterations && R_previous.size() != 0;
 
     if (has_stored_stop_point) {
         middle_point.R = R_previous;
