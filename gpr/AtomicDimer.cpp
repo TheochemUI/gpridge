@@ -1069,6 +1069,20 @@ double AtomicDimer::surrogateForceTolerance(
           divisor_stop_criteria_gpr > 0.0)) {
         return floor;
     }
+    // The classic walk uses the published documented threshold: 1/divisor of
+    // the SMALLEST accurate force obtained so far, which is monotone. The
+    // current-anchor form loosens after a bad handback (anchor 20 licenses
+    // a threshold of 2), so shallow spike measurements feed themselves --
+    // measured as the alternating spike/recover anchors worth ~6 calls per
+    // cell. Under the monotone threshold a spike cannot loosen anything:
+    // the next walk must relax the surrogate at least as deep as the best
+    // point ever seen before it may measure.
+    if (classic_surrogate_walk_) {
+        const double best = bestObservedForceNorm();
+        if (std::isfinite(best) && best > 0.0) {
+            return std::max(best / divisor_stop_criteria_gpr, floor);
+        }
+    }
     const double force = forceNormForConvergence(oracle_middle_point);
     if (!std::isfinite(force)) return floor;
     return std::max(force / divisor_stop_criteria_gpr, floor);
