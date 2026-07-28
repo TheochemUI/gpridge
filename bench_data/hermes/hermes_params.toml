@@ -28,26 +28,21 @@ methodTrans = "lbfgs"
 finalConvergenceForce = 0.01
 divisorTdimerGP = 10
 midpointMaxDisp = 0.5
-# DEVIATION from the published recipe (2/3), kept on measurement with the
-# step sizes above: hermes_singlet_000 43 -> 39, hermes_singlet_079 33 -> 30.
-ratioAtLimit = 0.866666666667
-convergenceForceNorm = "l2Norm"
+ratioAtLimit = 0.666666666667
+convergenceForceNorm = "linfNorm"
 
 [problem.paramTrans]
-# DEVIATION from the published recipe, kept on measurement. The ChemPhysChem
-# repro ran convex_region_step_size = 0.1 and max_step_size = 0.05; these
-# swapped values measured better here: hermes_doublet_000 35 -> 23 calls,
-# hermes_singlet_079 35 -> 30, hermes_singlet_000 unchanged at 39.
-stepLength = 0.01
-maxStepLength = 0.5
+# Published-faithful walk parameters: convex_region_step_size = 0.1,
+# max_step_size = 0.05, ratio_at_limit = 2/3, max-component force norm.
+stepLength = 0.1
+maxStepLength = 0.05
 rotremThresh = 50000.0
 
 [problem.initialRotations]
-# The executed published config ran 6 initial rotations (verified in the
-# reproduction run directory); phase 1 then starts from an oracle-refined
-# orientation with eight observations. Measured on the reference cell:
-# the phase-1..5 anchors stay published-bounded (max 5.5 vs the raw-
-# orientation 33-at-phase-2).
+# The published runs used 6 (snake_runs config.ini max_initial_rotation
+# iterations; the runs/manual copy carrying 1 was not the executed config).
+# Six oracle-refined rotations give phase 1 an 8-observation model and a
+# converged orientation.
 maxIterations = 6
 useGpr = false
 convergenceAngle = 0.0873
@@ -101,7 +96,7 @@ lambdaLimit = 1.0e16
 lambda = 100.0
 
 [early_stopping]
-dist_metric = "emd"
+dist_metric = "max1DLog"
 threshold = 1.2
 use_adaptive_threshold = false
 adaptive_A = 1.3
