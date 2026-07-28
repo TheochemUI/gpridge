@@ -3281,7 +3281,8 @@ TEST_F(AtomicDimerTest,
     middle_point_init.R.resize(1, 3);
     middle_point_init.R << 7.0, 8.0, 9.0;
     initializeDimerForStartPathTest(dimer, 0, middle_point_init,
-                                    orient_init_gpr, true);
+                                    orient_init_gpr,
+                                    /*assume_many_iterations=*/false);
 
     defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
                     R_previous, orient_previous, middle_point, orient);
@@ -3314,7 +3315,8 @@ TEST_F(AtomicDimerTest,
     middle_point_init.R.resize(1, 3);
     middle_point_init.R << 7.0, 8.0, 9.0;
     initializeDimerForStartPathTest(dimer, 0, middle_point_init,
-                                    orient_init_gpr, true);
+                                    orient_init_gpr,
+                                    /*assume_many_iterations=*/false);
 
     defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
                     R_previous, orient_previous, middle_point, orient);
