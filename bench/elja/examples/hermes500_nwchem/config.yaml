@@ -28,7 +28,8 @@ configs:
     # the published step caps, rail metric, and six initial rotations.
     flags: ["--gp-model-profile", "gprd_zbl", "--gp-zbl-prior-mean", "true",
             "--dimer-walk-mode", "classic",
-            "--gp-barrier-floor", "0"]
+            "--gp-barrier-floor", "0",
+            "--gp-full-refits", "true"]
     notes: >
       MAP+SCG on NWChem HF/3-21G. Dual-RRR auto-disabled for --potential
       nwchem (libnwchemc exports colliding LAPACK symbols).
