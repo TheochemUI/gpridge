@@ -1831,10 +1831,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
                 }
-                if (!assume_many_iterations) {
-                    R_previous = middle_point.R;
-                    orient_previous = orient;
-                }
+                R_previous = middle_point.R;
+                orient_previous = orient;
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: condition-driven dimer map "
@@ -1889,10 +1887,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << projected_trust.distance << " compared to "
                         << projected_trust.threshold << ".\n";
             }
-            if (!assume_many_iterations) {
-                R_previous = middle_point.R;
-                orient_previous = orient;
-            }
+            R_previous = middle_point.R;
+            orient_previous = orient;
             record_first_action(
                 DimerSurrogateActionTermination::InteratomicTrustBoundary,
                 curvature,
