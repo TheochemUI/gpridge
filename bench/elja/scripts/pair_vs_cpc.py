@@ -16,9 +16,11 @@ import statistics
 import sys
 from pathlib import Path
 
+# A timed-out cell reports an empty evals field; it is a failure, not a
+# missing row, so the pattern accepts it and the conv flag rejects it.
 LINE = re.compile(
     r"^(?P<spin>\w+)/(?P<mol>\d+)\s+rc=(?P<rc>-?\d+)\s+"
-    r"evals=(?P<evals>\d+)\s+conv=(?P<conv>[01])"
+    r"evals=(?P<evals>\d*)\s+conv=(?P<conv>[01])"
 )
 
 
@@ -30,8 +32,8 @@ def read_results(path):
             continue
         spin = m["spin"].rstrip("s") + "s"  # singlet -> singlets
         out[(spin, m["mol"])] = {
-            "evals": int(m["evals"]),
-            "conv": m["conv"] == "1" and int(m["rc"]) == 0,
+            "evals": int(m["evals"]) if m["evals"] else None,
+            "conv": m["conv"] == "1" and int(m["rc"]) == 0 and bool(m["evals"]),
         }
     return out
 
