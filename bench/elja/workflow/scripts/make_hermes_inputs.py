@@ -5,7 +5,6 @@
 #   "ase",
 #   "numpy",
 #   "pycapnp",
-#   "tomli-w",
 # ]
 # ///
 """Prepare gprd inputs for one Hermes ZBL dimer system.
@@ -162,25 +161,28 @@ def write_params_bin(
         repo = _repo_root()
         if str(repo) not in sys.path:
             sys.path.insert(0, str(repo))
-        from scripts.prepare_petmad_assets import write_capnp_params
+        from scripts.prepare_petmad_assets import (
+            populate_message_from_toml,
+            write_capnp_params,
+        )
 
         if prior_dof is None:
             write_capnp_params(params_toml, schema, out_path)
             return
+
         import tomllib
 
-        import tomli_w
+        import capnp
 
         with params_toml.open("rb") as fh:
             config = tomllib.load(fh)
         config.setdefault("gpr", {}).setdefault("prior", {})["nu"] = float(
             prior_dof
         )
-        resolved = out_path.parent / "params.resolved.toml"
-        resolved.parent.mkdir(parents=True, exist_ok=True)
-        with resolved.open("wb") as fh:
-            tomli_w.dump(config, fh)
-        write_capnp_params(resolved, schema, out_path)
+        message = populate_message_from_toml(config, capnp.load(str(schema)))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open("wb") as fh:
+            message.write(fh)
         return
 
     if template is None:
