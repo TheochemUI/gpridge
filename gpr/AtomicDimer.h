@@ -1837,6 +1837,12 @@ private:
     static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
     gpr::Index_t consecutive_degenerate_probes_ = 0;
 
+    // Consecutive probes rejected as exact duplicates of a row the
+    // dictionary already holds. Reset whenever a probe contributes or
+    // updates a row. See reachedDegenerateFixedPoint().
+    static constexpr gpr::Index_t kExactDuplicateFixedPointProbes = 2;
+    gpr::Index_t consecutive_exact_duplicate_probes_ = 0;
+
     // Consecutive burst phases whose GP-surrogate rotation ended without
     // a finite negative-curvature mode. The dimer rotation force is a finite
     // difference of the
@@ -1868,16 +1874,25 @@ private:
     // residual without adding a rank-poor row.
     void appendConvergenceCertificateObservation(const gpr::Observation& obs);
 
-    // A degenerate probe now means the handback reproduced a geometry the
-    // dictionary already holds exactly, so the model is unchanged and the
-    // next phase reproduces it again: a fixed point, not a rough patch.
-    // That holds whether or not a NEB controller is driving the dimer, so
-    // the standalone search terminates on it too rather than spending its
-    // whole outer budget re-measuring one geometry.
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
     {
-        return consecutive_degenerate_probes_ >=
-               kMaxConsecutiveDegenerateProbes;
+        return alignment_abort_tol_ > 0.0 &&
+               consecutive_degenerate_probes_ >=
+                   kMaxConsecutiveDegenerateProbes;
+    }
+    // A repeated exact duplicate is a stronger statement than a degenerate
+    // burst. The handback reproduced a geometry the dictionary already
+    // holds, so the model is unchanged and the next phase is a rerun of
+    // this one with identical state: a fixed point the search cannot leave
+    // by trying again. It holds with or without a NEB controller driving
+    // the dimer, so the standalone search stops on it too rather than
+    // spending its whole outer budget re-measuring one geometry. Two in a
+    // row prove it -- the first may follow a refit that moved the
+    // surrogate, the second cannot, since nothing changed between them.
+    [[nodiscard]] bool reachedDegenerateFixedPoint() const noexcept
+    {
+        return consecutive_exact_duplicate_probes_ >=
+               kExactDuplicateFixedPointProbes;
     }
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {
