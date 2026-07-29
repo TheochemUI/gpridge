@@ -1077,7 +1077,7 @@ double AtomicDimer::surrogateForceTolerance(
     // cell. Under the monotone threshold a spike cannot loosen anything:
     // the next walk must relax the surrogate at least as deep as the best
     // point ever seen before it may measure.
-    if (classic_surrogate_walk_) {
+    if (classic_surrogate_walk_ && monotone_surrogate_threshold_) {
         const double best = bestObservedForceNorm();
         if (std::isfinite(best) && best > 0.0) {
             // The surrogate cannot certify a force below its own noise

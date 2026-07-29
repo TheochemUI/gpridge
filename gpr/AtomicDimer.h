@@ -1058,6 +1058,13 @@ private:
     // parameters; before that, defineStartPath reads it and an
     // indeterminate value silently selects the restart policy.
     bool assume_many_iterations = false;
+    /// Monotone (best-observed/divisor) surrogate stop threshold for the
+    /// classic walk instead of the published current-anchor form. The
+    /// monotone form implicitly assumes a descending force profile toward
+    /// the saddle; measured -6 calls on the reference cells and an endgame
+    /// crawl on hard cells (noise-floored since). Off by default: the
+    /// published local form carries no PES-shape assumption.
+    bool monotone_surrogate_threshold_ = false;
     bool evaluate_image1_each_phase_;
 
     /**
@@ -1338,6 +1345,10 @@ public:
     inline void setDataDistanceInteratomic(bool enabled) noexcept
     {
         data_distance_interatomic_ = enabled;
+    }
+    inline void setMonotoneSurrogateThreshold(bool enabled) noexcept
+    {
+        monotone_surrogate_threshold_ = enabled;
     }
     [[nodiscard]] bool getDataDistanceInteratomic() const noexcept
     {
