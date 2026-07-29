@@ -1589,18 +1589,29 @@ void AtomicDimer::defineStartPath(
     }
 
     const bool has_latest_converged_dimer = R_latest_conv.size() != 0;
-    // The stored stop point is the continuation anchor, and under
-    // assume_many_iterations only a RELAXED phase records one: the
-    // iteration-budget, non-finite-curvature, geometry-cycle and
-    // interatomic-rail stops leave it untouched, so a failed phase never
-    // restarts at its own failure geometry with an unchanged model (that
-    // chaining is a deterministic fixed point -- measured as an anchor
-    // repeating verbatim for eight phases to the wall cap). Without an
-    // anchor the phase falls back to the oracle-confirmed converged dimer
-    // and then to the initial location.
+    // Only a RELAXED phase records a stop point: the iteration-budget,
+    // non-finite-curvature, geometry-cycle and interatomic-rail stops leave
+    // it untouched, so a failed phase never restarts at its own failure
+    // geometry with an unchanged model (that chaining is a deterministic
+    // fixed point -- measured as an anchor repeating verbatim for eight
+    // phases to the wall cap).
     const bool has_stored_stop_point = R_previous.size() != 0;
 
-    if (has_stored_stop_point) {
+    // Under assume_many_iterations the reference implementation never
+    // continues from a stored stop point: every phase re-enters at the
+    // latest converged dimer. Chaining from wherever the previous phase
+    // happened to stop lets a bad excursion seed the next phase, and the
+    // measured anchor force then climbs across early phases instead of
+    // descending. The stored stop point governs only when the caller has
+    // not declared many iterations.
+    if (assume_many_iterations && has_latest_converged_dimer) {
+        middle_point.R = R_latest_conv;
+        orient = orient_latest_conv;
+        R_previous.resize(0, 0);
+        orient_previous.resize(0, 0);
+        log_man << "Started relaxation phase from the latest converged "
+                   "dimer.\n";
+    } else if (has_stored_stop_point && !assume_many_iterations) {
         middle_point.R = R_previous;
         orient = orient_previous;
         log_man << "Started relaxation phase from the stored stop point.\n";
