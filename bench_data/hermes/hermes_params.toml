@@ -5,13 +5,19 @@
 # hyperparameter tolerances, and initial rotation budget are unrelated to a
 # molecular dimer search.
 #
-# PROVENANCE: the ChemPhysChem repro repository (gprd_zbl, runs/manual/*/
-# config.ini) is the authoritative source for the published run, and this file
-# matches it except where a comment below records a measured deviation. The
-# published oracle was NWChem 3-21G over a socket: singlets RHF (nopen 0),
-# doublets explicit UHF (nopen 1), scf thresh 1e-8, maxiter 200. Note the
-# published hyperparameter optimizer was Ceres_opt; SCG is a measured
-# deviation here (see [optimizer]).
+# PROVENANCE: the ChemPhysChem repro repository (gprd_zbl,
+# runs/automated/run_eon.py) is the authoritative source, and this file matches
+# it except where a comment below records a measured deviation. That driver is
+# what generated the 500-system fleet in bench/elja/baselines/otgp_cpc.csv --
+# its Snakefile enumerates 265 singlets and 235 doublets -- so it, not the
+# handful of runs/manual/*/config.ini directories, defines the baseline this
+# benchmark is paired against. The two disagree on keys that move the search:
+# relaxation_converged_angle 0.1 against 0.01, prior_degrees_of_freedom
+# computed per system against a flat 2, es_threshold 0.4 against 1.2, and
+# hyperparameter_opt_method SCG_opt against Ceres_opt. The fleet values govern
+# here, which also means SCG is the published choice rather than a deviation.
+# The published oracle was NWChem 3-21G over a socket: singlets RHF (nopen 0),
+# doublets explicit UHF (nopen 1), scf thresh 1e-8, maxiter 200.
 
 cellDimensions = [25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0]
 
@@ -27,7 +33,14 @@ methodRot = "lbfgs"
 methodTrans = "lbfgs"
 finalConvergenceForce = 0.01
 divisorTdimerGP = 10
-midpointMaxDisp = 0.5
+# max_midpoint_displacement = 0.5 in the published block, but the reference
+# parses the value and never reads it, so the rail it documents has never run
+# there. Measured as its own arm over five cells against the published
+# threshold: 31/26/19/31/40 against 33/26/19/33/37, so two cells gain two
+# calls, two are unchanged, and doublet/001 loses three moving away from the
+# published 29 rather than toward it. The absolute rail throttles as much as
+# it saves; zero keeps it off, matching the reference.
+midpointMaxDisp = 0.0
 ratioAtLimit = 0.666666666667
 convergenceForceNorm = "linfNorm"
 
