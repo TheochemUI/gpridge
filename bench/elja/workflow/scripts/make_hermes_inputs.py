@@ -5,6 +5,7 @@
 #   "ase",
 #   "numpy",
 #   "pycapnp",
+#   "tomli-w",
 # ]
 # ///
 """Prepare gprd inputs for one Hermes ZBL dimer system.
@@ -119,8 +120,37 @@ def write_direction(
             fh.write(f"{row[0]:.10e} {row[1]:.10e} {row[2]:.10e}\n")
 
 
+def published_prior_dof(pos_con: Path) -> int:
+    """Student-t degrees of freedom the published driver derives per system.
+
+    ``max(28, 2 * (pairs + 1))`` over the unordered element pairs of the
+    moving atoms, so a system with more element types carries a broader
+    lengthscale prior. A fixed value understates it for every system.
+    """
+    ase = _ase_or_die()
+    from ase.constraints import FixAtoms
+
+    atoms = ase.io.read(str(pos_con), format="eon")
+    fixed: set[int] = set()
+    for constraint in atoms.constraints:
+        if isinstance(constraint, FixAtoms):
+            fixed.update(int(i) for i in constraint.get_indices())
+    moving = {
+        n for i, n in enumerate(atoms.get_atomic_numbers()) if i not in fixed
+    }
+    if not moving:
+        return 28
+    types = len(moving)
+    pairs = types * (types + 1) // 2
+    return max(28, 2 * (pairs + 1))
+
+
 def write_params_bin(
-    params_toml: Path | None, schema: Path | None, template: Path | None, out_path: Path
+    params_toml: Path | None,
+    schema: Path | None,
+    template: Path | None,
+    out_path: Path,
+    prior_dof: int | None = None,
 ) -> None:
     if params_toml is not None:
         if schema is None:
@@ -134,7 +164,23 @@ def write_params_bin(
             sys.path.insert(0, str(repo))
         from scripts.prepare_petmad_assets import write_capnp_params
 
-        write_capnp_params(params_toml, schema, out_path)
+        if prior_dof is None:
+            write_capnp_params(params_toml, schema, out_path)
+            return
+        import tomllib
+
+        import tomli_w
+
+        with params_toml.open("rb") as fh:
+            config = tomllib.load(fh)
+        config.setdefault("gpr", {}).setdefault("prior", {})["nu"] = float(
+            prior_dof
+        )
+        resolved = out_path.parent / "params.resolved.toml"
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        with resolved.open("wb") as fh:
+            tomli_w.dump(config, fh)
+        write_capnp_params(resolved, schema, out_path)
         return
 
     if template is None:
@@ -194,14 +240,16 @@ def main() -> int:
             seed,
             args.magnitude,
         )
+    prior_dof = published_prior_dof(args.out_dir / "pos.con")
     write_params_bin(
         args.params_toml,
         args.schema,
         args.params_template,
         args.out_dir / "params.bin",
+        prior_dof,
     )
     print(
-        f"prepared {args.spin}/{args.id}: {n_atoms} atoms, "
+        f"prepared {args.spin}/{args.id}: {n_atoms} atoms, prior_dof={prior_dof}, "
         f"displacement={'eon' if used_displacement else f'seed={seed}'}, "
         f"out={args.out_dir}"
     )
