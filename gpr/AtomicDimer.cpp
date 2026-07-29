@@ -1589,14 +1589,16 @@ void AtomicDimer::defineStartPath(
     }
 
     const bool has_latest_converged_dimer = R_latest_conv.size() != 0;
-    // Published priority: under assume_many_iterations every phase restarts
-    // from the latest CONVERGED dimer (or the initial location), never from
-    // the stored stop point. Preferring the stop point restarts a failed
-    // phase at the failure geometry with an unchanged model, and when the
-    // handback was EMD-rejected the loop is a deterministic fixed point
-    // (measured: anchor 30.4134 repeating for 8 phases to the wall cap).
-    const bool has_stored_stop_point =
-        !assume_many_iterations && R_previous.size() != 0;
+    // The stored stop point is the continuation anchor, and under
+    // assume_many_iterations only a RELAXED phase records one: the
+    // iteration-budget, non-finite-curvature, geometry-cycle and
+    // interatomic-rail stops leave it untouched, so a failed phase never
+    // restarts at its own failure geometry with an unchanged model (that
+    // chaining is a deterministic fixed point -- measured as an anchor
+    // repeating verbatim for eight phases to the wall cap). Without an
+    // anchor the phase falls back to the oracle-confirmed converged dimer
+    // and then to the initial location.
+    const bool has_stored_stop_point = R_previous.size() != 0;
 
     if (has_stored_stop_point) {
         middle_point.R = R_previous;
@@ -1726,17 +1728,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 DimerResidualGlobalizationAction::AcceptTrial);
             // A relaxed phase is the continuation anchor: the next phase
             // resumes from here, so the walk advances down the path instead
-            // of re-walking it. Phases that end on the iteration budget or
-            // the interatomic rail deliberately do NOT update this, so a
-            // failed phase never chains -- that asymmetry is what keeps the
-            // continuation from wedging. Recording only the true-force
-            // convergence at the end of the search left this empty for the
-            // whole search and every phase restarted from the initial
-            // geometry (measured: the entry force repeating verbatim across
-            // phases, 38 phases against the published 14 on the same
-            // system).
-            R_latest_conv = middle_point.R;
-            orient_latest_conv = orient;
+            // of re-walking it. Phases that end on the iteration budget, a
+            // non-finite curvature, a geometry cycle or the interatomic
+            // rail deliberately do NOT update it under
+            // assume_many_iterations, so a failed phase never chains --
+            // that asymmetry is what keeps the continuation from wedging.
+            // The oracle-confirmed R_latest_conv stays reserved for true
+            // force convergence.
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
@@ -1833,8 +1831,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
                 }
-                R_previous = middle_point.R;
-                orient_previous = orient;
+                if (!assume_many_iterations) {
+                    R_previous = middle_point.R;
+                    orient_previous = orient;
+                }
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: condition-driven dimer map "
@@ -1889,8 +1889,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << projected_trust.distance << " compared to "
                         << projected_trust.threshold << ".\n";
             }
-            R_previous = middle_point.R;
-            orient_previous = orient;
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
             record_first_action(
                 DimerSurrogateActionTermination::InteratomicTrustBoundary,
                 curvature,
