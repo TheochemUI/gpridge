@@ -609,6 +609,14 @@ bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     return dimer.shouldAbortDegenerateProbeBurst();
 }
 
+bool AtomicDimerTest::reachedDegenerateFixedPoint(
+    gpr::Index_t consecutive_duplicates, double alignment_abort_tol)
+{
+    dimer.consecutive_exact_duplicate_probes_ = consecutive_duplicates;
+    dimer.alignment_abort_tol_ = alignment_abort_tol;
+    return dimer.reachedDegenerateFixedPoint();
+}
+
 bool AtomicDimerTest::appendObservationIfInformativeForTest(
     const gpr::Observation& observed_data)
 {
@@ -843,6 +851,16 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
     EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
+}
+
+TEST_F(AtomicDimerTest, DegenerateFixedPointNeedsNoBurstContext)
+{
+    // The burst abort is a NEB-context judgement call; a repeated exact
+    // duplicate is a proof that the next phase reruns this one, so it
+    // stands on its own with no alignment tolerance configured.
+    EXPECT_FALSE(reachedDegenerateFixedPoint(1, 0.0));
+    EXPECT_TRUE(reachedDegenerateFixedPoint(2, 0.0));
+    EXPECT_TRUE(reachedDegenerateFixedPoint(3, 0.8));
 }
 
 TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)

@@ -413,6 +413,7 @@ void AtomicDimer::clear()
     gp_predict_variance_calls_ = 0;
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_exact_duplicate_probes_ = 0;
     consecutive_uninformative_rotations_ = 0;
     fixed_theta_refresh_calls_ = 0;
     imspe_admitted_near_duplicate_observations_ = 0;
@@ -3303,6 +3304,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
         return true;
     }
 
@@ -3325,6 +3327,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
         return true;
     }
 
@@ -3352,6 +3355,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
             log_man << "EMD admission: accepted force-residual observation "
                        "(min EMD "
                     << min_emd << " < " << effectiveEmdDedupThreshold()
@@ -3423,6 +3427,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
+            consecutive_exact_duplicate_probes_ = 0;
             log_man << "IMSPE admission: kept uninformative but paid "
                        "observation (min EMD "
                     << min_emd << ", score " << exact_score << ", noise "
@@ -3432,6 +3437,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         }
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
+        ++consecutive_exact_duplicate_probes_;
         recordImspeQueryHistory(obs.R);
         log_man << "IMSPE admission: rejected exact duplicate observation "
                    "(min EMD "
@@ -3446,6 +3452,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
     consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
     log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
             << min_emd << " < " << effectiveEmdDedupThreshold() << ", score "
             << exact_score << " > noise " << sigma_n2 << ", relative gain "
@@ -3484,6 +3491,7 @@ bool AtomicDimer::coalesceObservationIntoNearestEmdRepresentative(
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
     log_man << "EMD admission: coalesced near-duplicate observation into "
                "nearest representative (min EMD "
             << min_emd << " < " << effectiveEmdDedupThreshold() << ").\n";
@@ -3524,6 +3532,7 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
     log_man << "Final convergence certificate: appended true midpoint "
                "witness.\n";
 }
@@ -3559,6 +3568,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_exact_duplicate_probes_ = 0;
         return true;
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
@@ -4034,6 +4044,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // is a Skipped-equivalent termination, alongside the alignment
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
+        if (reachedDegenerateFixedPoint()) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::DegenerateProbe;
+            log_man << "Degenerate fixed point: "
+                    << consecutive_exact_duplicate_probes_
+                    << " consecutive handbacks reproduced a geometry the "
+                       "model already holds after "
+                    << outer_iter + 1
+                    << " phases; the next phase would repeat this one.\n";
+            break;
+        }
         if (shouldAbortDegenerateProbeBurst()) {
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::DegenerateProbe;
@@ -4126,6 +4147,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_exact_duplicate_probes_ = 0;
     consecutive_uninformative_rotations_ = 0;
 
     gpr::coord::normalizeRow(orient_init, 0);
