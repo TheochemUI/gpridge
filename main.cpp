@@ -1169,21 +1169,6 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     if (cli.dimer_walk_mode == "classic") {
         dimer.setClassicSurrogateWalk(true);
-        // The classic walk relaxes to surrogate convergence with no bound on
-        // how far the proposal drifts from the geometries that justify the
-        // posterior, and the measured true force then alternates between a
-        // relaxed anchor and an overshoot an order of magnitude above it --
-        // 0.66, 8.5, 0.67, 2.9, 0.38, 2.36 eV/A across consecutive phases on
-        // singlet/032 -- so every second oracle call buys a correction rather
-        // than progress. The scale-free nearest-observation rail measures
-        // instead of extrapolating once the proposal leaves the data. Over
-        // nine Hermes systems at HF/3-21G it takes the paired excess against
-        // the reference from 101 calls to 59 and wins on seven of the nine;
-        // 0.4 recovers less (87) and 1.6 no more (66). An explicit
-        // --dimer-data-distance-frac still governs.
-        if (cli.dimer_data_distance_frac <= 0.0) {
-            dimer.setDataDistanceFraction(0.8);
-        }
     } else if (cli.dimer_walk_mode == "hybrid") {
         dimer.setHybridResolvedWalk(true);
     }
