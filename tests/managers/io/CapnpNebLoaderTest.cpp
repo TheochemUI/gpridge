@@ -16,6 +16,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
@@ -24,15 +25,22 @@
 
 namespace {
 
-// Serialize a builder to a fresh temp file, return its path.
+// Serialize a builder to a fresh temp file, return its path. The directory
+// comes from TMPDIR so a host whose /tmp is full or quota-bound can still
+// run the suite; /tmp remains the fallback.
 std::string writeTempMessage(capnp::MessageBuilder& message)
 {
-    char tmpl[] = "/tmp/gprn_neb_capnp_XXXXXX";
-    int fd = mkstemp(tmpl);
+    const char* tmpdir = std::getenv("TMPDIR");
+    if (tmpdir == nullptr || *tmpdir == '\0') tmpdir = "/tmp";
+    std::string pattern =
+        std::string(tmpdir) + "/gprn_neb_capnp_XXXXXX";
+    std::vector<char> tmpl(pattern.begin(), pattern.end());
+    tmpl.push_back('\0');
+    int fd = mkstemp(tmpl.data());
     EXPECT_GE(fd, 0);
     capnp::writeMessageToFd(fd, message);
     close(fd);
-    return std::string(tmpl);
+    return std::string(tmpl.data());
 }
 
 TEST(CapnpNebLoader, RoundTripNebParams)
