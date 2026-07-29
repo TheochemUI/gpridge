@@ -1831,8 +1831,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
                 }
-                R_previous = middle_point.R;
-                orient_previous = orient;
+                if (!classic_surrogate_walk_) {
+                    R_previous = middle_point.R;
+                    orient_previous = orient;
+                }
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: condition-driven dimer map "
@@ -1887,8 +1889,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                         << projected_trust.distance << " compared to "
                         << projected_trust.threshold << ".\n";
             }
-            R_previous = middle_point.R;
-            orient_previous = orient;
+            // The reference walk stores no resume point here: a phase cut
+            // by the rail resumes from the last RELAXED anchor, not from
+            // its own cut geometry. Chaining the cut point instead costs
+            // 19 calls across the five reference systems, all of them on
+            // the straggler. The certified walks keep the projected
+            // resume point, which is their own design and is asserted as
+            // such.
+            if (!classic_surrogate_walk_) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
             record_first_action(
                 DimerSurrogateActionTermination::InteratomicTrustBoundary,
                 curvature,
