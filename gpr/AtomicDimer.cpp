@@ -2422,6 +2422,9 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaF.resize(0, 0);
 
     bool hssvd_mode_ready = false;
+    // Did installing the analytic mode actually turn the dimer? An install
+    // that leaves the orientation where it was has nothing to validate.
+    bool hssvd_mode_turned_dimer = false;
     gpr::Coord hssvd_orient;
     gpr::Observation hssvd_approx_obs;
     gpr::LBFGSInfo hssvd_rot_info;
@@ -2485,7 +2488,11 @@ double AtomicDimer::performRotationAndTranslationPure(
             midpoint_energy = approx_obs.E(0, 0);
         }
 
+        const gpr::Coord orient_before_install = orient;
         orient = aligned_hssvd_mode;
+        hssvd_mode_turned_dimer =
+            !(orient.size() == orient_before_install.size() &&
+              orient.isApprox(orient_before_install));
         gpr::Coord temp;
         updateLocation(orient, middle_point.R, temp);
         const bool have_image1_prediction =
@@ -2556,7 +2563,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     // Rotate the dimer and re-calculate approximated energy and gradient
     // at image 1 when the finite trial requests a stencil update.
     if (!finite_stencil_rotated && hssvd_mode_ready &&
-        max_iter_relax_rot.inner > 0) {
+        (max_iter_relax_rot.inner > 0 || hssvd_mode_turned_dimer)) {
         log_man << "  Inner rotational iteration: 0\n";
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
