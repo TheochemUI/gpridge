@@ -1080,7 +1080,23 @@ double AtomicDimer::surrogateForceTolerance(
     if (classic_surrogate_walk_) {
         const double best = bestObservedForceNorm();
         if (std::isfinite(best) && best > 0.0) {
-            return std::max(best / divisor_stop_criteria_gpr, floor);
+            // The surrogate cannot certify a force below its own noise
+            // scale, so the monotone threshold is floored there as well:
+            // best/10 alone drops below sqrt(sigma_n^2) once the search
+            // nears convergence, the inner walk then exhausts its full
+            // iteration budget unable to meet it, and every handback is a
+            // noise-level point (measured: 47 of 69 phases ended on
+            // max-iterations with the anchor oscillating in the
+            // 0.01-0.09 band for 30+ phases on the reference straggler).
+            double noise_floor = 0.0;
+            if (gpr_model != nullptr) {
+                const double sigma2 = gpr_model->getLikGaussian().getSigma2();
+                if (std::isfinite(sigma2) && sigma2 > 0.0) {
+                    noise_floor = std::sqrt(sigma2);
+                }
+            }
+            return std::max({best / divisor_stop_criteria_gpr, noise_floor,
+                             floor});
         }
     }
     const double force = forceNormForConvergence(oracle_middle_point);
