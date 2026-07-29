@@ -2554,12 +2554,9 @@ double AtomicDimer::performRotationAndTranslationPure(
     }
 
     // Rotate the dimer and re-calculate approximated energy and gradient
-    // at image 1 when the finite trial requests a stencil update. The trial
-    // validates the ANALYTICALLY installed mode, so it does not draw on the
-    // relaxation rotation budget: a configuration that asks for zero
-    // relaxation rotations still gets its installed mode checked once, and
-    // skipping that left the mode unvalidated and the rotation log empty.
-    if (!finite_stencil_rotated && hssvd_mode_ready) {
+    // at image 1 when the finite trial requests a stencil update.
+    if (!finite_stencil_rotated && hssvd_mode_ready &&
+        max_iter_relax_rot.inner > 0) {
         log_man << "  Inner rotational iteration: 0\n";
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
