@@ -946,6 +946,11 @@ public:
     {
         use_ls_prior_ = use;
     }
+    // Robust signal-variance seed: scaled MAD in place of the energy range.
+    void setRobustMagnSeed(bool use) noexcept
+    {
+        robust_magn_seed_ = use;
+    }
     [[nodiscard]] bool getUseLsPrior() const noexcept
     {
         return use_ls_prior_;
@@ -2250,6 +2255,9 @@ private:
     // Length-scale prior / principled-nugget conditioning knobs. Config-routed
     // (GPRSetup or applyConfigToGP), never env vars.
     bool use_ls_prior_ = false;
+    /// Seed the signal variance from a scaled MAD rather than the raw energy
+    /// range, so one overshoot cannot permanently inflate the amplitude.
+    bool robust_magn_seed_ = false;
     bool principled_nugget_ = false;
     double kappa_max_ = 0.0;
 

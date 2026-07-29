@@ -390,6 +390,8 @@ struct CliArgs {
     double dimer_excursion_radius_frac = 0.0;
     // Anchor of the self-tuning excursion radius. --dimer-excursion-tau
     double dimer_excursion_tau = -1.0;
+    // Robust signal-variance seed. --gp-robust-magn-seed
+    bool gp_robust_magn_seed = false;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
     // Walk rail anchored on the interatomic scale.
@@ -705,6 +707,15 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_monotone_threshold = !cliFalse(value);
                    }));
+    parser.add(Option("--gp-robust-magn-seed")
+                   .argName("BOOL")
+                   .help("gp-robust-magn-seed [true|false] (bare=true): seed "
+                         "the signal variance from a scaled MAD of the "
+                         "observed energies instead of their range, so one "
+                         "overshoot cannot inflate it permanently")
+                   .handler([&](std::string_view value) {
+                       args.gp_robust_magn_seed = !cliFalse(value);
+                   }));
     parser.add(Option("--gp-full-refits")
                    .argName("BOOL")
                    .help("gp-full-refits [true|false] (bare=true): full SCG "
@@ -985,6 +996,9 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;
 
+    if (cli.gp_robust_magn_seed) {
+        dimer.getGPRModel()->setRobustMagnSeed(true);
+    }
     if (cli.hyperparameter_mode == "map_lbfgs" ||
         cli.hyperparameter_mode == "lbfgs" || cli.hyperparameter_mode == "bb") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(

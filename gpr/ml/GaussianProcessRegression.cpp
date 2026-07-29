@@ -1010,7 +1010,37 @@ void GaussianProcessRegression::setHyperparameters(
             e_min = std::min(e_min, energy);
             e_max = std::max(e_max, energy);
         }
-        const double range_y = e_max - e_min;
+        double range_y = e_max - e_min;
+        // range/3 is an estimate of the energy spread, and max-minus-min is
+        // the least robust one available: a single clash geometry sampled by
+        // one overshooting phase raises it permanently, because a range never
+        // shrinks as observations accumulate. The signal variance seeded from
+        // it then ratchets with it and the walk grows more confident about a
+        // larger amplitude, which produces further overshoots (measured on
+        // singlet/032: range_y 0.003 -> 10.6 -> 23.4 -> 23.8 eV over the
+        // search, magnSigma2 settling near 27 against the 1.93 the reference
+        // reaches on the same system). The scaled median absolute deviation
+        // estimates the same spread and agrees with range/3 on an outlier-free
+        // sample, so the robust seed reproduces the reference trajectory where
+        // the reference walks and refuses to follow a single excursion.
+        if (robust_magn_seed_ && all_obs.E.size() > 3) {
+            std::vector<double> e(static_cast<std::size_t>(all_obs.E.size()));
+            for (Eigen::Index i = 0; i < all_obs.E.size(); ++i)
+                e[static_cast<std::size_t>(i)] = all_obs.E(i);
+            std::sort(e.begin(), e.end());
+            const auto med = [](std::vector<double>& v) {
+                const std::size_t m = v.size();
+                return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+            };
+            const double e_med = med(e);
+            std::vector<double> ad(e.size());
+            for (std::size_t i = 0; i < e.size(); ++i)
+                ad[i] = std::abs(e[i] - e_med);
+            std::sort(ad.begin(), ad.end());
+            const double sigma = 1.4826 * med(ad);
+            if (std::isfinite(sigma) && sigma > 0.0)
+                range_y = std::min(range_y, 3.0 * sigma);
+        }
         double range_x = 0.0;
         {
             Eigen::VectorXd phi;
