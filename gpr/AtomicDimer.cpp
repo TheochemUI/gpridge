@@ -1724,6 +1724,19 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 std::numeric_limits<double>::quiet_NaN(),
                 DimerProposalGlobalizationAction::AcceptTrustedTrial,
                 DimerResidualGlobalizationAction::AcceptTrial);
+            // A relaxed phase is the continuation anchor: the next phase
+            // resumes from here, so the walk advances down the path instead
+            // of re-walking it. Phases that end on the iteration budget or
+            // the interatomic rail deliberately do NOT update this, so a
+            // failed phase never chains -- that asymmetry is what keeps the
+            // continuation from wedging. Recording only the true-force
+            // convergence at the end of the search left this empty for the
+            // whole search and every phase restarted from the initial
+            // geometry (measured: the entry force repeating verbatim across
+            // phases, 38 phases against the published 14 on the same
+            // system).
+            R_latest_conv = middle_point.R;
+            orient_latest_conv = orient;
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
