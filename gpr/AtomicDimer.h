@@ -1065,9 +1065,11 @@ private:
     /// crawl on hard cells (noise-floored since). Off by default: the
     /// published local form carries no PES-shape assumption.
     bool monotone_surrogate_threshold_ = false;
-    /// Published documented rail: stop the relaxation phase when the middle
-    /// point is farther than this (absolute, Angstrom) from the NEAREST
-    /// observation. Parsed from disp_max/midpointMaxDisp; zero disables.
+    /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
+    /// which is the default. The reference parameter set declares and
+    /// documents disp_max for this purpose but its dimer never reads the
+    /// value, so the rail has never run there and is not fed from the
+    /// configuration here either.
     double max_displacement_from_data_ = 0.0;
     bool evaluate_image1_each_phase_;
 

@@ -38,7 +38,10 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
     stop_citeria_gpr.force = parameters.T_dimer.value;
     divisor_stop_criteria_gpr = parameters.divisor_T_dimer_gp.value;
-    max_displacement_from_data_ = parameters.disp_max.value;
+    // disp_max is declared and documented in the reference parameter set but
+    // never read by its dimer, so the rail it describes has never run. The
+    // bound stays available as max_displacement_from_data_ and defaults off;
+    // it is not fed from the configuration.
 
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
     max_iter_init_rot.inner = parameters.num_iter.value;
