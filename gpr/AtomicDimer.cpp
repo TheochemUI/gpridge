@@ -2010,7 +2010,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // licensed up to the radius. Trust is a property of proximity to
         // observations, not of the phase anchor: the walk continues wherever
         // an observation is near and measures wherever none is.
-        if (data_distance_fraction_ > 0.0 &&
+        if ((data_distance_fraction_ > 0.0 ||
+             max_displacement_from_data_ > 0.0) &&
             proposal_action != DimerProposalGlobalizationAction::
                                    OracleTrustedTrial &&
             all_obs.R.rows() >= 2 && R_new.size() == all_obs.R.cols()) {
@@ -2029,7 +2030,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     ? medianInteratomicScale(
                           all_obs.R.row(all_obs.R.rows() - 1))
                     : gpr::medianPairwiseDistance(all_obs.R);
-            const double d_max = data_distance_fraction_ * spread_now;
+            // The published documented rail is ABSOLUTE: disp_max from the
+            // nearest observation. The fractional spread-anchored rail
+            // remains an independent knob; whichever is configured and
+            // tighter governs.
+            double d_max = std::numeric_limits<double>::infinity();
+            if (data_distance_fraction_ > 0.0)
+                d_max = data_distance_fraction_ * spread_now;
+            if (max_displacement_from_data_ > 0.0)
+                d_max = std::min(d_max, max_displacement_from_data_);
             if (std::isfinite(d_max) && d_max > 0.0 &&
                 std::sqrt(min_dist_sq) > d_max) {
                 proposal_action =
