@@ -1831,7 +1831,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     middle_point.R = R_cycle_preceding;
                     orient = orient_cycle_preceding;
                 }
-                if (!classic_surrogate_walk_) {
+                if (!classic_surrogate_walk_ && !hybrid_resolved_walk_) {
                     R_previous = middle_point.R;
                     orient_previous = orient;
                 }
@@ -1896,7 +1896,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // the straggler. The certified walks keep the projected
             // resume point, which is their own design and is asserted as
             // such.
-            if (!classic_surrogate_walk_) {
+            if (!classic_surrogate_walk_ && !hybrid_resolved_walk_) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
             }
