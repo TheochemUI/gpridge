@@ -1868,11 +1868,16 @@ private:
     // residual without adding a rank-poor row.
     void appendConvergenceCertificateObservation(const gpr::Observation& obs);
 
+    // A degenerate probe now means the handback reproduced a geometry the
+    // dictionary already holds exactly, so the model is unchanged and the
+    // next phase reproduces it again: a fixed point, not a rough patch.
+    // That holds whether or not a NEB controller is driving the dimer, so
+    // the standalone search terminates on it too rather than spending its
+    // whole outer budget re-measuring one geometry.
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
     {
-        return alignment_abort_tol_ > 0.0 &&
-               consecutive_degenerate_probes_ >=
-                   kMaxConsecutiveDegenerateProbes;
+        return consecutive_degenerate_probes_ >=
+               kMaxConsecutiveDegenerateProbes;
     }
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {

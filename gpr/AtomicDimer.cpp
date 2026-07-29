@@ -3399,13 +3399,32 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         if (coalesceObservationIntoNearestEmdRepresentative(obs)) {
             return true;
         }
+        // Coalescing declines only for a row the dictionary already holds
+        // exactly. Anything else is a measurement the oracle has been paid
+        // for, and a measurement is data: the IMSPE score chooses where to
+        // acquire, it does not license discarding a value already in hand.
+        // Dropping it leaves the model at its old size, so the next phase
+        // relaxes to the same geometry and the search reaches its outer cap
+        // having spent one accurate call per phase and kept none.
+        if (!(std::isfinite(min_emd) &&
+              min_emd <= exactEmdDuplicateThreshold(obs.R))) {
+            all_obs.append(obs);
+            markObservedDataChanged();
+            recordImspeQueryHistory(obs.R);
+            consecutive_degenerate_probes_ = 0;
+            log_man << "IMSPE admission: kept uninformative but paid "
+                       "observation (min EMD "
+                    << min_emd << ", score " << exact_score << ", noise "
+                    << sigma_n2 << ", relative gain " << exact_relative_gain
+                    << ").\n";
+            return true;
+        }
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
-        log_man << "IMSPE admission: rejected EMD-near observation (min EMD "
-                << min_emd << " < " << effectiveEmdDedupThreshold()
-                << ", score " << exact_score << ", noise " << sigma_n2
-                << ", relative gain " << exact_relative_gain
+        log_man << "IMSPE admission: rejected exact duplicate observation "
+                   "(min EMD "
+                << min_emd << " <= " << exactEmdDuplicateThreshold(obs.R)
                 << "); consecutive degenerate probes "
                 << consecutive_degenerate_probes_ << ".\n";
         return false;
