@@ -1880,8 +1880,20 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 : gpr::Coord(all_obs.R.topRows(n_init_ref));
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
             gpr::Coord R_projected;
-            if (projectInterAtomicTrustBoundary(middle_point.R, R_new,
-                                                es_reference, R_projected)) {
+            // The published walk rejects the step outright: it breaks with
+            // middle_point where it already was, so the phase hands back the
+            // last geometry inside the licensed corridor. Advancing to the
+            // boundary instead accepts the furthest point the rail still
+            // tolerates, and the oracle is then spent there. Repeated over a
+            // search that keeps proposing outward, those boundary points walk
+            // the training set into geometries the reference never samples --
+            // singlet/015 reaches an energy spread of 237 eV, and the fitted
+            // signal variance follows it.
+            const bool project_to_boundary =
+                !classic_surrogate_walk_ &&
+                projectInterAtomicTrustBoundary(middle_point.R, R_new,
+                                                es_reference, R_projected);
+            if (project_to_boundary) {
                 middle_point.R = R_projected;
                 const InterAtomicTrustDistance projected_trust =
                     evaluateInterAtomicTrustDistance(middle_point.R,
