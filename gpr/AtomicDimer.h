@@ -1836,12 +1836,19 @@ private:
     /// rather than by a dense projected eigensolve, and install the result
     /// in the classic walk.
     ///
-    /// On by default. Over 22 systems drawn in two independent random
+    /// Off by default despite the measurement below, because the solver
+    /// bypasses the seeded cheap path (15 Hessian products against the 3 that
+    /// LowestModeFromGPUsesCurrentOrientationSeed asserts) and ignores the
+    /// configured rotation tolerance, which
+    /// LowestModeFromGPUsesDimerAngularTolerance asserts must change the
+    /// cost. Both are gaps in this integration rather than stale assertions.
+    ///
+    /// Over 22 systems drawn in two independent random
     /// samples at HF/3-21G under an NWChem oracle, neither selected using
     /// this flag, the excess against the published reference falls from 38%
     /// to 27%, better on 15, tied on 2 and worse on 5, with two systems at
     /// or under the reference count.
-    bool riemannian_min_mode_ = true;
+    bool riemannian_min_mode_ = false;
     static constexpr gpr::Index_t kRiemannianMaxOuter = 40;
 
 public:
