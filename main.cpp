@@ -404,7 +404,9 @@ struct CliArgs {
     // Published refit behavior. --gp-full-refits [true|false]
     bool gp_full_refits = false;
     // Monotone surrogate stop threshold. --dimer-monotone-threshold
-    bool dimer_monotone_threshold = false;
+    // Default matches AtomicDimer's, so --dimer-monotone-threshold false
+    // selects the published current-anchor form.
+    bool dimer_monotone_threshold = true;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -701,9 +703,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--dimer-monotone-threshold")
                    .argName("BOOL")
-                   .help("dimer-monotone-threshold [true|false] (bare=true): "
-                         "best-observed/divisor stop threshold instead of "
-                         "the published current-anchor form")
+                   .help("dimer-monotone-threshold [true|false] (bare=true, "
+                         "default true): best-midpoint/divisor stop threshold; "
+                         "false selects the published current-anchor form")
                    .handler([&](std::string_view value) {
                        args.dimer_monotone_threshold = !cliFalse(value);
                    }));
@@ -1159,9 +1161,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.dimer_data_distance_interatomic) {
         dimer.setDataDistanceInteratomic(true);
     }
-    if (cli.dimer_monotone_threshold) {
-        dimer.setMonotoneSurrogateThreshold(true);
-    }
+    dimer.setMonotoneSurrogateThreshold(cli.dimer_monotone_threshold);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
         dimer.setHdf5TraceEnabled(true);
