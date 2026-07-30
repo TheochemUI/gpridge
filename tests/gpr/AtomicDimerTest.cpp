@@ -610,7 +610,8 @@ AtomicDimerTest::riemannianLowestModeRTRForTest(const Eigen::MatrixXd& A,
         out = A * v;
         return out.allFinite();
     };
-    return dimer.riemannianLowestModeRTR(apply, seed, 60, applications);
+    return dimer.riemannianLowestModeRTR(apply, seed, 60, 1e-10,
+                                         applications);
 }
 
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
