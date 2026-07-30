@@ -863,9 +863,12 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
 
 TEST_F(AtomicDimerTest, ReplayedPhasesNeedAFrozenFitNotJustDuplicates)
 {
-    gpr::Observation observed_data;
-    observed_data.clear();
-    setObservedDataAndFitGPR(observed_data);
+    gpr::Coord orient_init(1, 3);
+    orient_init << 1.0, 0.0, 0.0;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 0.0, 0.0, 0.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init, orient_init);
 
     // Duplicate handbacks with the fit standing still are replays: the next
     // phase reruns this one from identical state.
