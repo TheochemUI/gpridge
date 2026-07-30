@@ -414,6 +414,7 @@ void AtomicDimer::clear()
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
     consecutive_replayed_phases_ = 0;
+    best_midpoint_force_ = std::numeric_limits<double>::infinity();
     last_frozen_stamp_ = DimerModelStamp{};
     consecutive_uninformative_rotations_ = 0;
     fixed_theta_refresh_calls_ = 0;
@@ -1106,16 +1107,24 @@ double AtomicDimer::surrogateForceTolerance(
     return std::max(force / divisor_stop_criteria_gpr, floor);
 }
 
+void AtomicDimer::noteMidpointOracleForce(const gpr::Observation& midpoint)
+{
+    const double force = forceNormForConvergence(midpoint);
+    if (std::isfinite(force) && force > 0.0)
+        best_midpoint_force_ = std::min(best_midpoint_force_, force);
+}
+
 double AtomicDimer::bestObservedForceNorm() const
 {
-    double best = std::numeric_limits<double>::infinity();
-    for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
-        if (row < all_obs.R.rows()) {
-            best = std::min(best, forceNormForConvergence(
-                                      all_obs.R.row(row), all_obs.G.row(row)));
-        }
-    }
-    return best;
+    // Midpoints only. Scanning every row of all_obs also reaches the
+    // structural image-1 companions, which sit one dimer separation off a
+    // midpoint and are appended for curvature rather than as convergence
+    // candidates. One of those landing at a low force ratchets the monotone
+    // threshold to a tenth of it for the rest of the search; no later phase
+    // can meet that, so each one exhausts its inner budget and hands back an
+    // unrelaxed point. Measured on doublet/093: 34 accurate calls under the
+    // published threshold form against 98 under the monotone form.
+    return best_midpoint_force_;
 }
 
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
@@ -3869,6 +3878,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
+            noteMidpointOracleForce(middle_point);
         }
         midpoint_appended = broadcastBool(midpoint_appended);
         broadcastObservation(middle_point);
@@ -3912,6 +3922,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                        "midpoint with accurate force.\n";
             const bool certificate_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
+            noteMidpointOracleForce(middle_point);
             midpoint_oracle_certified = true;
             final_force_converged = isFinalConvergenceReached(
                 middle_point, stop_citeria_dimer.force);
