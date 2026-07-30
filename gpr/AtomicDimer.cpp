@@ -2498,9 +2498,16 @@ double AtomicDimer::performRotationAndTranslationPure(
     // GP-posterior lowest mode on non-convergence) is noise-driven at small
     // N and walks the dimer along garbage orientations (measured: anchor
     // forces to 111 on the reference cell where the published rotation
-    // descends monotonically from the same seeds and rails).
+    // descends monotonically from the same seeds and rails). That measurement
+    // was taken with the mode from a dense projected eigensolve seeded by the
+    // continuation orientation, which returns whichever eigenpair that seed
+    // resolves rather than a converged minimiser. Solving the same problem on
+    // the sphere gives a mode with a vanishing Riemannian gradient, so the
+    // classic walk installs it when that solver is selected and the earlier
+    // objection no longer applies by construction.
     const std::pair<gpr::Coord, double> hssvd_mode_estimate =
-        (finite_stencil_rotated || classic_surrogate_walk_)
+        (finite_stencil_rotated ||
+         (classic_surrogate_walk_ && !riemannian_min_mode_))
             ? std::make_pair(gpr::Coord{},
                              std::numeric_limits<double>::quiet_NaN())
             : estimateLowestModeAndCurvatureFromGP(middle_point.R,
