@@ -3419,6 +3419,43 @@ TEST_F(AtomicDimerTest,
     EXPECT_EQ(orient_previous.size(), 0);
 }
 
+TEST_F(AtomicDimerTest,
+       DefineStartPathPrefersLatestConvergedDimerUnderManyIterations)
+{
+    gpr::Coord R_latest_conv(1, 3);
+    gpr::Coord orient_latest_conv(1, 3);
+    gpr::Coord orient_init_gpr(1, 3);
+    gpr::Coord R_previous(1, 3);
+    gpr::Coord orient_previous(1, 3);
+    gpr::Observation middle_point;
+    gpr::Coord orient;
+
+    R_latest_conv << 1.0, 2.0, 3.0;
+    orient_latest_conv << 0.0, 1.0, 0.0;
+    orient_init_gpr << 1.0, 0.0, 0.0;
+    R_previous << 4.0, 5.0, 6.0;
+    orient_previous << 0.0, 0.0, 1.0;
+    const gpr::Coord expected_R = R_latest_conv;
+    const gpr::Coord expected_orient = orient_latest_conv;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 7.0, 8.0, 9.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init,
+                                    orient_init_gpr,
+                                    /*assume_many_iterations=*/true);
+
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
+                    R_previous, orient_previous, middle_point, orient);
+
+    // A stored stop point is present and must lose: the reference
+    // implementation re-enters every phase at the latest converged dimer
+    // once many iterations are assumed.
+    EXPECT_TRUE(middle_point.R.isApprox(expected_R));
+    EXPECT_TRUE(orient.isApprox(expected_orient));
+    EXPECT_EQ(R_previous.size(), 0);
+    EXPECT_EQ(orient_previous.size(), 0);
+}
+
 TEST(DimerRelaxationCycleCertificateTest, PeriodOneAtCoordinateResolution)
 {
     gpr::Coord current(1, 3);
