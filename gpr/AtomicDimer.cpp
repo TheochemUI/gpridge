@@ -3579,8 +3579,11 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
-    if (!apply_emd_dedup) {
-        // Structural companion probe (image 1): always appended.
+    if (!apply_emd_dedup || !oracle_admission_gate_) {
+        // The accurate call is paid for, so the row it produced joins the
+        // training set. This is what the published implementation does for
+        // every accurate evaluation, and what the structural companion
+        // probe (image 1) has always done here.
         all_obs.append(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);

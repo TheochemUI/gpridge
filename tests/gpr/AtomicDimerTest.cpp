@@ -861,6 +861,22 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
     EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
 }
 
+TEST_F(AtomicDimerTest, OracleAdmissionGateIsOffForAStandaloneDimer)
+{
+    gpr::Coord orient_init(1, 3);
+    orient_init << 1.0, 0.0, 0.0;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 0.0, 0.0, 0.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init, orient_init);
+
+    // The published implementation appends every accurate evaluation. The
+    // admission gate belongs to the NEB burst, which configures it itself.
+    EXPECT_FALSE(dimer.oracle_admission_gate_);
+    dimer.setOracleAdmissionGate(true);
+    EXPECT_TRUE(dimer.oracle_admission_gate_);
+}
+
 TEST_F(AtomicDimerTest, ReplayedPhasesNeedAFrozenFitNotJustDuplicates)
 {
     gpr::Coord orient_init(1, 3);
