@@ -1819,6 +1819,13 @@ private:
     [[nodiscard]] double surrogateForceTolerance(
         const gpr::Observation& oracle_middle_point) const;
     [[nodiscard]] double bestObservedForceNorm() const;
+    /// Lowest true force seen at a MIDPOINT. The monotone surrogate
+    /// threshold is a fraction of this, and the convergence criterion
+    /// applies to midpoints alone, so a structural image-1 companion --
+    /// displaced by the dimer separation and never a convergence candidate
+    /// -- must not set it.
+    double best_midpoint_force_ = std::numeric_limits<double>::infinity();
+    void noteMidpointOracleForce(const gpr::Observation& midpoint);
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on
