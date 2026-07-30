@@ -1872,6 +1872,47 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopStoresProjectedResumePoint)
                                              projected_es1));
 }
 
+TEST_F(AtomicDimerTest, ClassicTrustBoundaryStopLeavesTheMidpointWhereItWas)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
+    // The published walk rejects a railed step: it breaks with the midpoint
+    // still at the last geometry inside the licensed corridor, so the oracle
+    // is spent there rather than at the boundary.
+    dimer.setClassicSurrogateWalk(true);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, middle_point.R.cols());
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    EXPECT_TRUE(middle_point.R.isApprox(initial_R, 1e-12));
+}
+
 TEST_F(AtomicDimerTest, TrustBoundaryStopKeepsProjectedOraclePoint)
 {
     initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
