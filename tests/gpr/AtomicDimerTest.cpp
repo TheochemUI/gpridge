@@ -618,7 +618,7 @@ gpr::Index_t AtomicDimerTest::replayedPhasesAfterDuplicateHandbacksForTest(
         if (move_fit_between && i > 0) {
             auto* gp = dimer.getGPRModel();
             auto& cov = gp->getSexpAtCovarianceFunction();
-            cov.setMagnSigma2(cov.getMagnSigma2() * 2.0);
+            cov.setMagnSigma2(1.0 + static_cast<double>(i));
         }
         dimer.noteExactDuplicateHandback();
     }
