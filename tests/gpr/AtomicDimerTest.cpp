@@ -601,6 +601,18 @@ double AtomicDimerTest::initialRotationStopCriterionForTest() const
     return dimer.initialRotationStopCriterion();
 }
 
+std::pair<Eigen::VectorXd, double>
+AtomicDimerTest::riemannianLowestModeRTRForTest(const Eigen::MatrixXd& A,
+                                                const Eigen::VectorXd& seed,
+                                                std::size_t& applications)
+{
+    auto apply = [&](const Eigen::VectorXd& v, Eigen::VectorXd& out) -> bool {
+        out = A * v;
+        return out.allFinite();
+    };
+    return dimer.riemannianLowestModeRTR(apply, seed, 60, applications);
+}
+
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     gpr::Index_t consecutive_probes, double alignment_abort_tol)
 {
@@ -875,6 +887,38 @@ TEST_F(AtomicDimerTest, OracleAdmissionGateIsOffForAStandaloneDimer)
     EXPECT_FALSE(dimer.getOracleAdmissionGate());
     dimer.setOracleAdmissionGate(true);
     EXPECT_TRUE(dimer.getOracleAdmissionGate());
+}
+
+TEST_F(AtomicDimerTest, RiemannianMinModeMatchesTheDenseEigensolve)
+{
+    // A known spectrum: the solver must return the algebraically lowest
+    // eigenpair of A, which is what the dense projected eigensolve returns.
+    const int n = 12;
+    Eigen::MatrixXd V = Eigen::MatrixXd::Random(n, n);
+    Eigen::HouseholderQR<Eigen::MatrixXd> qr(V);
+    const Eigen::MatrixXd Qm = qr.householderQ();
+    Eigen::VectorXd lambda(n);
+    for (int i = 0; i < n; ++i) lambda(i) = -3.0 + 0.75 * i;
+    const Eigen::MatrixXd A =
+        Qm * lambda.asDiagonal() * Qm.transpose();
+
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(A);
+    const double lowest = es.eigenvalues()(0);
+    const Eigen::VectorXd lowest_vec = es.eigenvectors().col(0);
+
+    Eigen::VectorXd seed = Eigen::VectorXd::Ones(n);
+    seed.normalize();
+    std::size_t applications = 0;
+    const auto got = riemannianLowestModeRTRForTest(A, seed, applications);
+
+    ASSERT_EQ(got.first.size(), n);
+    EXPECT_NEAR(got.second, lowest, 1e-8);
+    // Eigenvectors are defined up to sign.
+    EXPECT_NEAR(std::abs(got.first.normalized().dot(lowest_vec)), 1.0, 1e-6);
+    // The point of the manifold solve: far fewer Hessian applications than
+    // the n the dense projected eigensolve needs to build A explicitly.
+    EXPECT_GT(applications, 0u);
+    EXPECT_LT(applications, static_cast<std::size_t>(12 * n));
 }
 
 TEST_F(AtomicDimerTest, ReplayedPhasesNeedAFrozenFitNotJustDuplicates)

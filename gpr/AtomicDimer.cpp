@@ -2687,6 +2687,127 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
     return rowModeFromVector(Q * es.eigenvectors().col(0));
 }
 
+std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
+    const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
+        apply_reduced_hessian,
+    const Eigen::VectorXd& seed, gpr::Index_t max_outer,
+    std::size_t& hessian_applications) const
+{
+    // Riemannian trust-region Newton for the Rayleigh quotient on the unit
+    // sphere, after ROPTLIB's SphereTxRQ problem under its RTRNewton solver.
+    // The minimum mode is the minimiser of f(q) = q^T A q over ||q|| = 1, so
+    // it is a manifold problem rather than a constrained Euclidean one, and
+    // the dense projected eigensolve it replaces costs one Hessian-vector
+    // product per degree of freedom. The trust-region subproblem is solved by
+    // truncated conjugate gradient (Steihaug-Toint), which stops on negative
+    // curvature or at the boundary, so each outer step costs a handful of
+    // products regardless of dimension.
+    const Eigen::Index k = seed.size();
+    const double failed = std::numeric_limits<double>::quiet_NaN();
+    if (k == 0) return {Eigen::VectorXd{}, failed};
+
+    Eigen::VectorXd q = seed;
+    if (!(q.norm() > 0.0)) return {Eigen::VectorXd{}, failed};
+    q.normalize();
+
+    Eigen::VectorXd Aq(k);
+    if (!apply_reduced_hessian(q, Aq)) return {Eigen::VectorXd{}, failed};
+    ++hessian_applications;
+    double rayleigh = q.dot(Aq);
+
+    // Tangent projection at q: the sphere's tangent space is q-orthogonal.
+    const auto project = [](const Eigen::VectorXd& at,
+                            const Eigen::VectorXd& v) {
+        return (v - at.dot(v) * at).eval();
+    };
+
+    double radius = 1.0;           // in units of the unit sphere's radius
+    const double max_radius = 2.0;  // a full quarter turn and then some
+    for (gpr::Index_t outer = 0; outer < max_outer; ++outer) {
+        const Eigen::VectorXd grad = project(q, Aq) * 2.0;
+        const double grad_norm = grad.norm();
+        // The gradient vanishes exactly at an eigenvector, so its norm is the
+        // residual of the eigenproblem and needs no separate tolerance.
+        if (!(grad_norm > 1e-10 * std::max(1.0, std::abs(rayleigh)))) break;
+
+        // Truncated CG on the tangent space at q.
+        Eigen::VectorXd eta = Eigen::VectorXd::Zero(k);
+        Eigen::VectorXd r = grad;
+        Eigen::VectorXd delta = -r;
+        double r_dot = r.squaredNorm();
+        const double stop = std::min(0.1, std::sqrt(grad_norm)) * grad_norm;
+        bool boundary = false;
+        for (int inner = 0; inner < 2 * static_cast<int>(k) + 4; ++inner) {
+            Eigen::VectorXd Adelta(k);
+            if (!apply_reduced_hessian(delta, Adelta))
+                return {Eigen::VectorXd{}, failed};
+            ++hessian_applications;
+            // Riemannian Hessian of the Rayleigh quotient on the sphere.
+            const Eigen::VectorXd Hdelta =
+                2.0 * (project(q, Adelta) - rayleigh * delta);
+            const double curv = delta.dot(Hdelta);
+            if (!(curv > 0.0)) { boundary = true; }
+            else {
+                const double alpha = r_dot / curv;
+                if ((eta + alpha * delta).norm() >= radius) boundary = true;
+                else {
+                    eta += alpha * delta;
+                    r += alpha * Hdelta;
+                    const double r_dot_new = r.squaredNorm();
+                    if (std::sqrt(r_dot_new) <= stop) break;
+                    delta = -r + (r_dot_new / r_dot) * delta;
+                    r_dot = r_dot_new;
+                    continue;
+                }
+            }
+            // Negative curvature or boundary crossing: step to the boundary
+            // along delta, which is the Steihaug-Toint exit.
+            const double dd = delta.squaredNorm();
+            if (!(dd > 0.0)) break;
+            const double ed = eta.dot(delta);
+            const double ee = eta.squaredNorm();
+            const double disc = ed * ed + dd * (radius * radius - ee);
+            if (!(disc >= 0.0)) break;
+            eta += ((-ed + std::sqrt(disc)) / dd) * delta;
+            break;
+        }
+        if (!eta.allFinite() || !(eta.norm() > 0.0)) break;
+
+        // Retraction: normalise q + eta back onto the sphere.
+        Eigen::VectorXd q_trial = q + eta;
+        if (!(q_trial.norm() > 0.0)) break;
+        q_trial.normalize();
+        Eigen::VectorXd Aq_trial(k);
+        if (!apply_reduced_hessian(q_trial, Aq_trial))
+            return {Eigen::VectorXd{}, failed};
+        ++hessian_applications;
+        const double rayleigh_trial = q_trial.dot(Aq_trial);
+
+        // Model decrease predicted by the quadratic, against what was had.
+        Eigen::VectorXd Aeta(k);
+        if (!apply_reduced_hessian(eta, Aeta))
+            return {Eigen::VectorXd{}, failed};
+        ++hessian_applications;
+        const double predicted =
+            -(grad.dot(eta) +
+              0.5 * eta.dot(2.0 * (project(q, Aeta) - rayleigh * eta)));
+        const double actual = rayleigh - rayleigh_trial;
+        const double rho = (std::abs(predicted) > 0.0)
+                               ? actual / predicted
+                               : -1.0;
+        if (rho < 0.25) radius *= 0.25;
+        else if (rho > 0.75 && boundary)
+            radius = std::min(2.0 * radius, max_radius);
+        if (rho > 0.0) {
+            q = q_trial;
+            Aq = Aq_trial;
+            rayleigh = rayleigh_trial;
+        }
+        if (radius < 1e-10) break;
+    }
+    return {q, rayleigh};
+}
+
 std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const gpr::Coord& R, const gpr::Coord* seed_orient)
 {
@@ -2796,6 +2917,34 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         out_sub = Q.transpose() * hv_cart;
         return out_sub.allFinite();
     };
+
+    // Riemannian trust-region Newton on the sphere. The minimum mode is the
+    // minimiser of the Rayleigh quotient under a unit-norm constraint, which
+    // is a manifold problem; solving it as one costs a handful of
+    // Hessian-vector products, where the dense projected eigensolve below
+    // costs one per degree of freedom. Off by default until measured.
+    if (riemannian_min_mode_) {
+        std::size_t applications = 0;
+        const auto rtr = riemannianLowestModeRTR(apply_projected_hessian, q0,
+                                                 kRiemannianMaxOuter,
+                                                 applications);
+        if (rtr.first.size() == Q.cols() && rtr.first.allFinite() &&
+            std::isfinite(rtr.second)) {
+            const Eigen::VectorXd mode_cart = Q * rtr.first;
+            if (mode_cart.size() == dof && mode_cart.allFinite() &&
+                mode_cart.norm() > 0.0) {
+                gpr::Coord mode(1, dof);
+                mode.row(0) = mode_cart.normalized().transpose();
+                log_man << "Riemannian min-mode: curvature " << rtr.second
+                        << " in " << applications
+                        << " Hessian applications (dense solve would take "
+                        << Q.cols() << ").\n";
+                return {mode, rtr.second};
+            }
+        }
+        log_man << "Riemannian min-mode did not converge; falling back to the "
+                   "projected eigensolve.\n";
+    }
 
     const double spectral_residual_floor =
         std::sqrt(std::numeric_limits<double>::epsilon());
