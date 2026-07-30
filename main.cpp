@@ -394,7 +394,7 @@ struct CliArgs {
     bool gp_robust_magn_seed = false;
     // Riemannian minimum mode. --dimer-riemannian-min-mode
     // Default matches AtomicDimer's, so the flag works both ways.
-    bool dimer_riemannian_min_mode = true;
+    bool dimer_riemannian_min_mode = false;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
     // Walk rail anchored on the interatomic scale.

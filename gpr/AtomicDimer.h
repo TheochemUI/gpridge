@@ -1836,12 +1836,17 @@ private:
     /// rather than by a dense projected eigensolve, and install the result
     /// in the classic walk.
     ///
-    /// On by default. Over 22 systems drawn in two independent random
+    /// Off by default. Over 22 systems drawn in two independent random
     /// samples at HF/3-21G under an NWChem oracle, neither selected using
     /// this flag, the excess against the published reference falls from 38%
     /// to 27%, better on 15, tied on 2 and worse on 5, with two systems at
-    /// or under the reference count.
-    bool riemannian_min_mode_ = true;
+    /// or under the reference count. That gain does not survive the fleet:
+    /// on the 79 systems finished under both production runs the excess is
+    /// 28% with this solver against 26% without, better on 37, which is a
+    /// coin flip. The 22-cell samples were too small to resolve a difference
+    /// this size, so the flag stays available and the default stays with the
+    /// dense projected eigensolve.
+    bool riemannian_min_mode_ = false;
     static constexpr gpr::Index_t kRiemannianMaxOuter = 40;
 
 public:
