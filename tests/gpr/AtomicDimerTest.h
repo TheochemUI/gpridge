@@ -78,6 +78,8 @@ public:
     double initialRotationStopCriterionForTest() const;
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
+    gpr::Index_t replayedPhasesAfterDuplicateHandbacksForTest(
+        gpr::Index_t handbacks, bool move_fit_between);
     bool appendObservationIfInformativeForTest(
         const gpr::Observation& observed_data);
     void appendConvergenceCertificateObservationForTest(

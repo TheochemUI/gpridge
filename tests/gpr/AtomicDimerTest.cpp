@@ -609,6 +609,22 @@ bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     return dimer.shouldAbortDegenerateProbeBurst();
 }
 
+gpr::Index_t AtomicDimerTest::replayedPhasesAfterDuplicateHandbacksForTest(
+    gpr::Index_t handbacks, bool move_fit_between)
+{
+    dimer.consecutive_replayed_phases_ = 0;
+    dimer.last_frozen_stamp_ = atmd::AtomicDimer::DimerModelStamp{};
+    for (gpr::Index_t i = 0; i < handbacks; ++i) {
+        if (move_fit_between && i > 0) {
+            auto* gp = dimer.getGPRModel();
+            auto& cov = gp->getSexpAtCovarianceFunction();
+            cov.setMagnSigma2(cov.getMagnSigma2() * 2.0);
+        }
+        dimer.noteExactDuplicateHandback();
+    }
+    return dimer.consecutive_replayed_phases_;
+}
+
 bool AtomicDimerTest::appendObservationIfInformativeForTest(
     const gpr::Observation& observed_data)
 {
@@ -843,6 +859,22 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
     EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
+}
+
+TEST_F(AtomicDimerTest, ReplayedPhasesNeedAFrozenFitNotJustDuplicates)
+{
+    gpr::Observation observed_data;
+    observed_data.clear();
+    setObservedDataAndFitGPR(observed_data);
+
+    // Duplicate handbacks with the fit standing still are replays: the next
+    // phase reruns this one from identical state.
+    EXPECT_EQ(replayedPhasesAfterDuplicateHandbacksForTest(4, false), 4);
+
+    // A fit that moves between handbacks sends the next walk somewhere else,
+    // so the run of replays restarts. Counting duplicates alone would abort
+    // a search that is still moving.
+    EXPECT_EQ(replayedPhasesAfterDuplicateHandbacksForTest(4, true), 1);
 }
 
 TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)

@@ -1839,6 +1839,28 @@ private:
     static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
     gpr::Index_t consecutive_degenerate_probes_ = 0;
 
+    /// Identity of the conditioned model: observation count and the fitted
+    /// hyperparameters. Two phases sharing a stamp cannot produce different
+    /// surrogate walks.
+    struct DimerModelStamp {
+        Eigen::Index rows = -1;
+        double magn_sigma2 = std::numeric_limits<double>::quiet_NaN();
+        double length_scale_norm = std::numeric_limits<double>::quiet_NaN();
+        [[nodiscard]] bool matches(const DimerModelStamp& o) const noexcept
+        {
+            return rows >= 0 && rows == o.rows &&
+                   magn_sigma2 == o.magn_sigma2 &&
+                   length_scale_norm == o.length_scale_norm;
+        }
+    };
+    DimerModelStamp last_frozen_stamp_;
+    /// Phases that ended with the handback rejected as an exact duplicate
+    /// while the model stamp stayed identical. See isDimerReplayingPhase().
+    gpr::Index_t consecutive_replayed_phases_ = 0;
+    static constexpr gpr::Index_t kMaxReplayedPhases = 4;
+    [[nodiscard]] DimerModelStamp currentDimerModelStamp() const;
+    void noteExactDuplicateHandback();
+
     // Consecutive burst phases whose GP-surrogate rotation ended without
     // a finite negative-curvature mode. The dimer rotation force is a finite
     // difference of the

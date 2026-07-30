@@ -413,6 +413,8 @@ void AtomicDimer::clear()
     gp_predict_variance_calls_ = 0;
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_replayed_phases_ = 0;
+    last_frozen_stamp_ = DimerModelStamp{};
     consecutive_uninformative_rotations_ = 0;
     fixed_theta_refresh_calls_ = 0;
     imspe_admitted_near_duplicate_observations_ = 0;
@@ -3283,6 +3285,36 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     return true;
 }
 
+AtomicDimer::DimerModelStamp AtomicDimer::currentDimerModelStamp() const
+{
+    DimerModelStamp stamp;
+    stamp.rows = all_obs.R.rows();
+    if (gpr_model != nullptr) {
+        const auto& cov = gpr_model->getSexpAtCovarianceFunction();
+        stamp.magn_sigma2 = cov.getMagnSigma2();
+        stamp.length_scale_norm = cov.getLengthScaleRef().norm();
+    }
+    return stamp;
+}
+
+void AtomicDimer::noteExactDuplicateHandback()
+{
+    // The handback reproduced a geometry the dictionary already holds, so
+    // the oracle call added nothing. That alone proves little: a refit can
+    // still move theta and send the next walk elsewhere. It is the pair of
+    // facts -- no new row AND an unchanged fit -- that makes the next phase
+    // a replay of this one, because the surrogate walk is deterministic in
+    // the conditioned model. Counting duplicates without the model check
+    // aborts searches that were still moving.
+    const DimerModelStamp stamp = currentDimerModelStamp();
+    if (stamp.matches(last_frozen_stamp_)) {
+        ++consecutive_replayed_phases_;
+    } else {
+        consecutive_replayed_phases_ = 1;
+    }
+    last_frozen_stamp_ = stamp;
+}
+
 bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
 {
     // First row is always kept: there is nothing to dedup against, and
@@ -3292,6 +3324,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_replayed_phases_ = 0;
         return true;
     }
 
@@ -3314,6 +3347,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_replayed_phases_ = 0;
         return true;
     }
 
@@ -3341,6 +3375,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
+        consecutive_replayed_phases_ = 0;
             log_man << "EMD admission: accepted force-residual observation "
                        "(min EMD "
                     << min_emd << " < " << effectiveEmdDedupThreshold()
@@ -3412,6 +3447,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
+            consecutive_replayed_phases_ = 0;
             log_man << "IMSPE admission: kept uninformative but paid "
                        "observation (min EMD "
                     << min_emd << ", score " << exact_score << ", noise "
@@ -3421,6 +3457,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         }
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
+        noteExactDuplicateHandback();
         recordImspeQueryHistory(obs.R);
         log_man << "IMSPE admission: rejected exact duplicate observation "
                    "(min EMD "
@@ -3548,6 +3585,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
+        consecutive_replayed_phases_ = 0;
         return true;
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
@@ -4023,6 +4061,23 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // is a Skipped-equivalent termination, alongside the alignment
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
+        // Replay termination. The phase handed back a geometry the model
+        // already holds AND the fit did not move, so the next phase runs the
+        // same deterministic walk from the same state and hands back the same
+        // point. Continuing spends one accurate call per phase to the outer
+        // cap without changing anything: measured on singlet/015, where the
+        // anchor force froze at 1115 eV/A and the model at 21 observations
+        // for all 300 phases while 571 handbacks were rejected as duplicates.
+        if (consecutive_replayed_phases_ >= kMaxReplayedPhases) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::DegenerateProbe;
+            log_man << "Replayed-phase stop: " << consecutive_replayed_phases_
+                    << " consecutive phases reproduced a held geometry with an"
+                       " unchanged fit after "
+                    << outer_iter + 1
+                    << " phases; the search cannot leave this state.\n";
+            break;
+        }
         if (shouldAbortDegenerateProbeBurst()) {
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::DegenerateProbe;
@@ -4115,6 +4170,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_replayed_phases_ = 0;
+    last_frozen_stamp_ = DimerModelStamp{};
     consecutive_uninformative_rotations_ = 0;
 
     gpr::coord::normalizeRow(orient_init, 0);
