@@ -392,6 +392,8 @@ struct CliArgs {
     double dimer_excursion_tau = -1.0;
     // Robust signal-variance seed. --gp-robust-magn-seed
     bool gp_robust_magn_seed = false;
+    // Riemannian minimum mode. --dimer-riemannian-min-mode
+    bool dimer_riemannian_min_mode = false;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
     // Walk rail anchored on the interatomic scale.
@@ -708,6 +710,15 @@ CliArgs parseCli(int argc, char** argv)
                          "false selects the published current-anchor form")
                    .handler([&](std::string_view value) {
                        args.dimer_monotone_threshold = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-riemannian-min-mode")
+                   .argName("BOOL")
+                   .help("dimer-riemannian-min-mode [true|false] (bare=true): "
+                         "solve the minimum mode by Riemannian trust-region "
+                         "Newton on the sphere instead of a dense projected "
+                         "eigensolve")
+                   .handler([&](std::string_view value) {
+                       args.dimer_riemannian_min_mode = !cliFalse(value);
                    }));
     parser.add(Option("--gp-robust-magn-seed")
                    .argName("BOOL")
@@ -1162,6 +1173,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setDataDistanceInteratomic(true);
     }
     dimer.setMonotoneSurrogateThreshold(cli.dimer_monotone_threshold);
+    dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
         dimer.setHdf5TraceEnabled(true);
