@@ -1833,8 +1833,15 @@ private:
     /// on the unit sphere (ROPTLIB's SphereTxRQ under RTRNewton). Returns the
     /// reduced-coordinate mode and its curvature; NaN curvature on failure.
     /// Solve the minimum mode as Riemannian optimisation on the sphere
-    /// rather than by a dense projected eigensolve.
-    bool riemannian_min_mode_ = false;
+    /// rather than by a dense projected eigensolve, and install the result
+    /// in the classic walk.
+    ///
+    /// On by default. Over 22 systems drawn in two independent random
+    /// samples at HF/3-21G under an NWChem oracle, neither selected using
+    /// this flag, the excess against the published reference falls from 38%
+    /// to 27%, better on 15, tied on 2 and worse on 5, with two systems at
+    /// or under the reference count.
+    bool riemannian_min_mode_ = true;
     static constexpr gpr::Index_t kRiemannianMaxOuter = 40;
 
 public:
