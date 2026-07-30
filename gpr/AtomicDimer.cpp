@@ -4009,6 +4009,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // residual at the accepted geometry. One oracle call, paid once per
             // converged burst; it is what makes isMinModeAngleCertified() a
             // real saddle test rather than a stale-stencil artefact.
+            // The min-mode angle certificate is for the OCI/MMF caller, and
+            // it costs one accurate call at the converged midpoint. The
+            // published search stops on the force criterion alone, so the
+            // classic walk does not buy a certificate no one reads.
+            if (!classic_surrogate_walk_) {
             updateLocation(orient, middle_point.R, image1.R);
             evaluateAccurateEnergyAndForce(image1, potential,
                                            /*apply_emd_dedup=*/false);
@@ -4027,6 +4032,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     std::isfinite(omega)
                         ? omega
                         : std::numeric_limits<double>::infinity();
+            }
             }
             latest_mode_curvature_ = curvature;
             relaxation_termination_reason_ =
@@ -4052,8 +4058,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // stuck region, grows the training set with rank-poor rows, and
         // resets the degenerate-probe counter that the burst handback
         // needs to fire.
-        if (evaluate_image1_each_phase_ || rotation_uninformative ||
-            degenerate_midpoint_probe) {
+        // The published relaxation loop spends exactly one accurate call per
+        // phase, on the midpoint. The image-1 interleave and the degenerate
+        // -midpoint probe are additions for the NEB burst, whose rotation
+        // shares the band's GP; each fires an extra accurate call, and the
+        // classic walk measures 1.32 calls per phase against the published 1.
+        if (!classic_surrogate_walk_ &&
+            (evaluate_image1_each_phase_ || rotation_uninformative ||
+             degenerate_midpoint_probe)) {
             if (degenerate_midpoint_probe) {
                 log_man << "Degenerate-midpoint recovery: acquiring "
                            "structural image-1 probe.\n";
