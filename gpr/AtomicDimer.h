@@ -1819,6 +1819,7 @@ private:
     [[nodiscard]] double surrogateForceTolerance(
         const gpr::Observation& oracle_middle_point) const;
     [[nodiscard]] double bestObservedForceNorm() const;
+    [[nodiscard]] double bestMidpointForceNorm() const;
     /// Lowest true force seen at a MIDPOINT. The monotone surrogate
     /// threshold is a fraction of this, and the convergence criterion
     /// applies to midpoints alone, so a structural image-1 companion --
