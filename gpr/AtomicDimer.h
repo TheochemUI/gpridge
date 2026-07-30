@@ -784,6 +784,22 @@ private:
         gpr::Observation& obs, pot::PotentialWrapper& general_potential,
         bool apply_emd_dedup = true);
 
+    /// Route accurate observations through the EMD/IMSPE admission gate
+    /// before they reach the training set. The published implementation
+    /// appends every accurate evaluation unconditionally; the gate exists
+    /// for the NEB burst, whose per-burst SCG sees near-duplicate rows the
+    /// dimer's own trajectory does not produce. Off by default, so a
+    /// standalone dimer keeps every measurement it pays for.
+    bool oracle_admission_gate_ = false;
+
+public:
+    void setOracleAdmissionGate(bool enabled) noexcept
+    {
+        oracle_admission_gate_ = enabled;
+    }
+
+private:
+
     enum class DimerOracleProbeRole { Midpoint, StructuralImage1 };
 
     /// Variance-gated acquisition helper: checks whether the GPR

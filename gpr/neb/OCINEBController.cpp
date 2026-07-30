@@ -1764,6 +1764,10 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
         neb_config, oci_config, parameter_atoms, use_analytic_hssvd);
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
+    // The NEB burst shares the band's GP, whose per-burst SCG sees the
+    // near-duplicate rows this gate was built for. The standalone dimer
+    // does not, and keeps every accurate row it pays for.
+    dimer.setOracleAdmissionGate(true);
     dimer.attachExternalGP(&model.gp());
     dimer.initialize(parameters, model.observations(), middle_point,
                      orientation, session.atoms_config);
@@ -2724,6 +2728,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     dimer.setProjectRigidModesForConvergence(true);
+    dimer.setOracleAdmissionGate(true);
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
     // The burst leases the SESSION GP by default: it is warm on the band's
     // accumulated rows around the CI, so the dimer runs on the surrogate and
