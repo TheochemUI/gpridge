@@ -1865,7 +1865,7 @@ private:
     [[nodiscard]] std::pair<Eigen::VectorXd, double> riemannianLowestModeRTR(
         const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
             apply_reduced_hessian,
-        const Eigen::VectorXd& seed, gpr::Index_t max_outer,
+        const Eigen::VectorXd& seed, gpr::Index_t max_outer, double angle_tol,
         std::size_t& hessian_applications) const;
     /// Lowest true force seen at a MIDPOINT. The monotone surrogate
     /// threshold is a fraction of this, and the convergence criterion
