@@ -2697,7 +2697,7 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
 std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
     const std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>&
         apply_reduced_hessian,
-    const Eigen::VectorXd& seed, gpr::Index_t max_outer,
+    const Eigen::VectorXd& seed, gpr::Index_t max_outer, double angle_tol,
     std::size_t& hessian_applications) const
 {
     // Riemannian trust-region Newton for the Rayleigh quotient on the unit
@@ -2733,9 +2733,15 @@ std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
     for (gpr::Index_t outer = 0; outer < max_outer; ++outer) {
         const Eigen::VectorXd grad = project(q, Aq) * 2.0;
         const double grad_norm = grad.norm();
-        // The gradient vanishes exactly at an eigenvector, so its norm is the
-        // residual of the eigenproblem and needs no separate tolerance.
-        if (!(grad_norm > 1e-10 * std::max(1.0, std::abs(rayleigh)))) break;
+        // The Riemannian gradient is 2 P_q(Aq), so its norm carries units of
+        // curvature and dividing by the curvature gives the angle still to
+        // turn. Stopping at the dimer's configured rotation tolerance makes
+        // the solve as cheap as the tolerance allows and, seeded with a mode
+        // that already meets it, costs a single Hessian product.
+        const double scale = std::max(std::abs(rayleigh),
+                                      std::sqrt(std::numeric_limits<
+                                                double>::epsilon()));
+        if (!(grad_norm > angle_tol * scale)) break;
 
         // Truncated CG on the tangent space at q.
         Eigen::VectorXd eta = Eigen::VectorXd::Zero(k);
@@ -2926,33 +2932,6 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         return out_sub.allFinite();
     };
 
-    // Riemannian trust-region Newton on the sphere. The minimum mode is the
-    // minimiser of the Rayleigh quotient under a unit-norm constraint, which
-    // is a manifold problem; solving it as one costs a handful of
-    // Hessian-vector products, where the dense projected eigensolve below
-    // costs one per degree of freedom. Off by default until measured.
-    if (riemannian_min_mode_) {
-        std::size_t applications = 0;
-        const auto rtr = riemannianLowestModeRTR(apply_projected_hessian, q0,
-                                                 kRiemannianMaxOuter,
-                                                 applications);
-        if (rtr.first.size() == Q.cols() && rtr.first.allFinite() &&
-            std::isfinite(rtr.second)) {
-            const Eigen::VectorXd mode_cart = Q * rtr.first;
-            if (mode_cart.size() == dof && mode_cart.allFinite() &&
-                mode_cart.norm() > 0.0) {
-                gpr::Coord mode(1, dof);
-                mode.row(0) = mode_cart.normalized().transpose();
-                log_man << "Riemannian min-mode: curvature " << rtr.second
-                        << " in " << applications
-                        << " Hessian applications (dense solve would take "
-                        << Q.cols() << ").\n";
-                return {mode, rtr.second};
-            }
-        }
-        log_man << "Riemannian min-mode did not converge; falling back to the "
-                   "projected eigensolve.\n";
-    }
 
     const double spectral_residual_floor =
         std::sqrt(std::numeric_limits<double>::epsilon());
@@ -3000,6 +2979,34 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
             gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
     if (use_full_budget_block && have_prepared_hssvd)
         return full_subspace_solve();
+
+    // Riemannian trust-region Newton on the sphere. The minimum mode is the
+    // minimiser of the Rayleigh quotient under a unit-norm constraint, which
+    // is a manifold problem; solving it as one costs a handful of
+    // Hessian-vector products, where the dense projected eigensolve below
+    // costs one per degree of freedom. Off by default until measured.
+    if (riemannian_min_mode_) {
+        std::size_t applications = 0;
+        const auto rtr = riemannianLowestModeRTR(
+            apply_projected_hessian, q0, kRiemannianMaxOuter,
+            eigenvector_angle_tol, applications);
+        if (rtr.first.size() == Q.cols() && rtr.first.allFinite() &&
+            std::isfinite(rtr.second)) {
+            const Eigen::VectorXd mode_cart = Q * rtr.first;
+            if (mode_cart.size() == dof && mode_cart.allFinite() &&
+                mode_cart.norm() > 0.0) {
+                gpr::Coord mode(1, dof);
+                mode.row(0) = mode_cart.normalized().transpose();
+                log_man << "Riemannian min-mode: curvature " << rtr.second
+                        << " in " << applications
+                        << " Hessian applications (dense solve would take "
+                        << Q.cols() << ").\n";
+                return {mode, rtr.second};
+            }
+        }
+        log_man << "Riemannian min-mode did not converge; falling back to the "
+                   "projected eigensolve.\n";
+    }
 
     gpr::linalg::RayleighRitzOptions rr_options;
     rr_options.max_subspace = std::min(sub_dim, configured_subspace);
