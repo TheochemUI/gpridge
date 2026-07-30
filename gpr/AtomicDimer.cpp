@@ -1081,7 +1081,7 @@ double AtomicDimer::surrogateForceTolerance(
     // the next walk must relax the surrogate at least as deep as the best
     // point ever seen before it may measure.
     if (classic_surrogate_walk_ && monotone_surrogate_threshold_) {
-        const double best = bestObservedForceNorm();
+        const double best = bestMidpointForceNorm();
         if (std::isfinite(best) && best > 0.0) {
             // The surrogate cannot certify a force below its own noise
             // scale, so the monotone threshold is floored there as well:
@@ -1116,13 +1116,29 @@ void AtomicDimer::noteMidpointOracleForce(const gpr::Observation& midpoint)
 
 double AtomicDimer::bestObservedForceNorm() const
 {
-    // Midpoints only. Scanning every row of all_obs also reaches the
-    // structural image-1 companions, which sit one dimer separation off a
-    // midpoint and are appended for curvature rather than as convergence
-    // candidates. One of those landing at a low force ratchets the monotone
-    // threshold to a tenth of it for the rest of the search; no later phase
-    // can meet that, so each one exhausts its inner budget and hands back an
-    // unrelaxed point. Measured on doublet/093: 34 accurate calls under the
+    // Every row, including the structural image-1 companions: the EMD-near
+    // oracle skip asks whether any observation already sits at a lower force
+    // than the probe, and a companion row answers that question as well as a
+    // midpoint does.
+    double best = std::numeric_limits<double>::infinity();
+    for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
+        if (row < all_obs.R.rows()) {
+            best = std::min(best, forceNormForConvergence(
+                                      all_obs.R.row(row), all_obs.G.row(row)));
+        }
+    }
+    return best;
+}
+
+double AtomicDimer::bestMidpointForceNorm() const
+{
+    // Midpoints alone. The monotone surrogate threshold is a fraction of the
+    // best force the search has actually achieved at a candidate, and the
+    // convergence criterion applies to midpoints only. A companion row sits
+    // one dimer separation off a midpoint; one landing at a low force pins
+    // the threshold at a tenth of a value no midpoint will reach, and every
+    // later phase then exhausts its inner budget and hands back an unrelaxed
+    // geometry. Measured on doublet/093: 34 accurate calls under the
     // published threshold form against 98 under the monotone form.
     return best_midpoint_force_;
 }
