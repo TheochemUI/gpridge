@@ -2732,6 +2732,9 @@ std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
 
         // Truncated CG on the tangent space at q.
         Eigen::VectorXd eta = Eigen::VectorXd::Zero(k);
+        // Accumulated Hessian action on eta, so the model decrease below
+        // needs no extra product.
+        Eigen::VectorXd Heta = Eigen::VectorXd::Zero(k);
         Eigen::VectorXd r = grad;
         Eigen::VectorXd delta = -r;
         double r_dot = r.squaredNorm();
@@ -2752,6 +2755,7 @@ std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
                 if ((eta + alpha * delta).norm() >= radius) boundary = true;
                 else {
                     eta += alpha * delta;
+                    Heta += alpha * Hdelta;
                     r += alpha * Hdelta;
                     const double r_dot_new = r.squaredNorm();
                     if (std::sqrt(r_dot_new) <= stop) break;
@@ -2768,7 +2772,9 @@ std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
             const double ee = eta.squaredNorm();
             const double disc = ed * ed + dd * (radius * radius - ee);
             if (!(disc >= 0.0)) break;
-            eta += ((-ed + std::sqrt(disc)) / dd) * delta;
+            const double tau = (-ed + std::sqrt(disc)) / dd;
+            eta += tau * delta;
+            Heta += tau * Hdelta;
             break;
         }
         if (!eta.allFinite() || !(eta.norm() > 0.0)) break;
@@ -2783,14 +2789,9 @@ std::pair<Eigen::VectorXd, double> AtomicDimer::riemannianLowestModeRTR(
         ++hessian_applications;
         const double rayleigh_trial = q_trial.dot(Aq_trial);
 
-        // Model decrease predicted by the quadratic, against what was had.
-        Eigen::VectorXd Aeta(k);
-        if (!apply_reduced_hessian(eta, Aeta))
-            return {Eigen::VectorXd{}, failed};
-        ++hessian_applications;
-        const double predicted =
-            -(grad.dot(eta) +
-              0.5 * eta.dot(2.0 * (project(q, Aeta) - rayleigh * eta)));
+        // Model decrease predicted by the quadratic. Heta came out of the
+        // conjugate-gradient recurrence, so this costs no further product.
+        const double predicted = -(grad.dot(eta) + 0.5 * eta.dot(Heta));
         const double actual = rayleigh - rayleigh_trial;
         const double rho = (std::abs(predicted) > 0.0)
                                ? actual / predicted
