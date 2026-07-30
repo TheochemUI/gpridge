@@ -797,6 +797,10 @@ public:
     {
         oracle_admission_gate_ = enabled;
     }
+    [[nodiscard]] bool getOracleAdmissionGate() const noexcept
+    {
+        return oracle_admission_gate_;
+    }
 
 private:
 

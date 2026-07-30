@@ -872,9 +872,9 @@ TEST_F(AtomicDimerTest, OracleAdmissionGateIsOffForAStandaloneDimer)
 
     // The published implementation appends every accurate evaluation. The
     // admission gate belongs to the NEB burst, which configures it itself.
-    EXPECT_FALSE(dimer.oracle_admission_gate_);
+    EXPECT_FALSE(dimer.getOracleAdmissionGate());
     dimer.setOracleAdmissionGate(true);
-    EXPECT_TRUE(dimer.oracle_admission_gate_);
+    EXPECT_TRUE(dimer.getOracleAdmissionGate());
 }
 
 TEST_F(AtomicDimerTest, ReplayedPhasesNeedAFrozenFitNotJustDuplicates)
