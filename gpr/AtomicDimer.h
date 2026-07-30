@@ -1078,13 +1078,22 @@ private:
     // parameters; before that, defineStartPath reads it and an
     // indeterminate value silently selects the restart policy.
     bool assume_many_iterations = false;
-    /// Monotone (best-observed/divisor) surrogate stop threshold for the
-    /// classic walk instead of the published current-anchor form. The
-    /// monotone form implicitly assumes a descending force profile toward
-    /// the saddle; measured -6 calls on the reference cells and an endgame
-    /// crawl on hard cells (noise-floored since). Off by default: the
-    /// published local form carries no PES-shape assumption.
-    bool monotone_surrogate_threshold_ = false;
+    /// Monotone (best-midpoint/divisor) surrogate stop threshold for the
+    /// classic walk, in place of the published current-anchor form. The
+    /// current-anchor form loosens after a handback at a worse geometry --
+    /// an anchor at 31 eV/A licenses a threshold of 3.1 -- so the next phase
+    /// stops early at a poorly relaxed point and produces the next
+    /// overshoot. The measured anchor sequence alternates: 4.8, 9.5, 17.3,
+    /// 1.5, 6.2, 31.3, and roughly every second phase buys a correction
+    /// rather than progress.
+    ///
+    /// On by default. Over 21 systems drawn in two independent random
+    /// samples at HF/3-21G under an NWChem oracle, the excess against the
+    /// published reference falls from 59% to 47%, better on 16 and worse on
+    /// 5. Earlier readings of this flag were confounded: the threshold took
+    /// its minimum over every observation including image-1 companions,
+    /// which pinned it at a bound no midpoint reaches.
+    bool monotone_surrogate_threshold_ = true;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
