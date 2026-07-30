@@ -393,7 +393,8 @@ struct CliArgs {
     // Robust signal-variance seed. --gp-robust-magn-seed
     bool gp_robust_magn_seed = false;
     // Riemannian minimum mode. --dimer-riemannian-min-mode
-    bool dimer_riemannian_min_mode = false;
+    // Default matches AtomicDimer's, so the flag works both ways.
+    bool dimer_riemannian_min_mode = true;
     // Data-distance bound fraction. --dimer-data-distance-frac
     double dimer_data_distance_frac = 0.0;
     // Walk rail anchored on the interatomic scale.
@@ -713,7 +714,8 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
-                   .help("dimer-riemannian-min-mode [true|false] (bare=true): "
+                   .help("dimer-riemannian-min-mode [true|false] (bare=true, default "
+                         "true): "
                          "solve the minimum mode by Riemannian trust-region "
                          "Newton on the sphere instead of a dense projected "
                          "eigensolve")
