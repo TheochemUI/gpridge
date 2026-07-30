@@ -76,6 +76,9 @@ public:
     void setGPRRotationIterationsForTest(gpr::Index_t iterations);
     void setDimerForceToleranceForTest(double force);
     double initialRotationStopCriterionForTest() const;
+    std::pair<Eigen::VectorXd, double> riemannianLowestModeRTRForTest(
+        const Eigen::MatrixXd& A, const Eigen::VectorXd& seed,
+        std::size_t& applications);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
     gpr::Index_t replayedPhasesAfterDuplicateHandbacksForTest(
