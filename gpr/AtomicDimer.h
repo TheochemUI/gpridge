@@ -1115,7 +1115,7 @@ private:
     /// Measure the inner relaxation phase on the largest force component, as
     /// the published loop does, independently of the norm configured for the
     /// final criterion. Off leaves both on the configured norm.
-    bool published_surrogate_force_metric_ = false;
+    bool published_surrogate_force_metric_ = true;
     /// Refresh the scale of the sqrt-t prior on magnSigma2 from the current
     /// energy range on every relaxation phase, as the published loop does by
     /// letting that argument default. Off freezes it at the phase-zero range.
@@ -1879,7 +1879,9 @@ private:
     /// largest force component against a tolerance set from the largest
     /// component at the anchor, and keeps the vector norm for the final
     /// criterion on the true surface; a single knob driving both cannot
-    /// express that.
+    /// express that. On by default: with both on the largest component the
+    /// final criterion is looser than the reference it is compared against,
+    /// which is worth between one and four calls a cell on the Hermes set.
     [[nodiscard]] double surrogateForceMetric(
         const Eigen::Ref<const Eigen::RowVectorXd>& positions,
         const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;

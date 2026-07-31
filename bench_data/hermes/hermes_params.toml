@@ -42,11 +42,15 @@ divisorTdimerGP = 10
 # it saves; zero keeps it off, matching the reference.
 midpointMaxDisp = 0.0
 ratioAtLimit = 0.666666666667
-convergenceForceNorm = "linfNorm"
+# The published dimer takes its final criterion from middle_point.G.norm(),
+# the vector norm, and measures only the relaxation phase on the largest
+# component. Both on the largest component is a looser bar than the reference
+# this benchmark is paired against, worth one to four calls a cell.
+convergenceForceNorm = "l2Norm"
 
 [problem.paramTrans]
 # Published-faithful walk parameters: convex_region_step_size = 0.1,
-# max_step_size = 0.05, ratio_at_limit = 2/3, max-component force norm.
+# max_step_size = 0.05, ratio_at_limit = 2/3.
 stepLength = 0.1
 maxStepLength = 0.05
 rotremThresh = 50000.0
