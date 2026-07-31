@@ -409,7 +409,7 @@ struct CliArgs {
     // Monotone surrogate stop threshold. --dimer-monotone-threshold
     // Default matches AtomicDimer's, so --dimer-monotone-threshold false
     // selects the published current-anchor form.
-    bool dimer_monotone_threshold = true;
+    bool dimer_monotone_threshold = false;
     bool dimer_surrogate_claim_gate = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -708,8 +708,9 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-monotone-threshold")
                    .argName("BOOL")
                    .help("dimer-monotone-threshold [true|false] (bare=true, "
-                         "default true): best-midpoint/divisor stop threshold; "
-                         "false selects the published current-anchor form")
+                         "default false): the published current-anchor stop "
+                         "threshold; true pins it at the best midpoint force "
+                         "seen so far")
                    .handler([&](std::string_view value) {
                        args.dimer_monotone_threshold = !cliFalse(value);
                    }));
