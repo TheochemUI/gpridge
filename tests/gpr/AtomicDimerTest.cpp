@@ -349,6 +349,11 @@ bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
+void AtomicDimerTest::calculateApproximatePotential(gpr::Observation& obs)
+{
+    dimer.calculateApproximatePotential(obs);
+}
+
 bool AtomicDimerTest::surrogateClaimIsSupported(
     const gpr::Observation& middle_point, const gpr::Coord& orient,
     double claimed_force)
@@ -1321,6 +1326,90 @@ TEST_F(AtomicDimerTest, VarianceGateRequiresForceVarianceBelowConvergenceScale)
     dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
     EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
+}
+
+namespace {
+/// A close-approach row: steep repulsion, orders of magnitude above the
+/// harmonic rows around it. This is the geometry a runaway relaxation phase
+/// hands back, and the row the next phase then opens on.
+void appendRepulsiveBondObservation(gpr::Observation& observed_data,
+                                    const double z)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, 6);
+    obs.R.setZero();
+    obs.R(0, 5) = z;
+
+    obs.E.resize(1, 1);
+    obs.G.resize(1, 6);
+    const double a = 1.0e3;
+    const double energy = a / std::pow(z, 12);
+    const double dedz = -12.0 * a / std::pow(z, 13);
+    obs.E(0, 0) = energy;
+    obs.G.setZero();
+    obs.G(0, 2) = -dedz;
+    obs.G(0, 5) = dedz;
+
+    observed_data.append(obs);
+}
+}  // namespace
+
+TEST_F(AtomicDimerTest,
+       SurrogateReproducesSteepObservedGradientAcrossAWideEnergyRange)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    // The runaway row. Measured on doublet/019 the oracle answered 1387 eV/A
+    // at a geometry the posterior then reported as 117, and the phase that
+    // opened there stopped at once because a tenth of 1387 is 139.
+    appendRepulsiveBondObservation(observed_data, 1.3);
+    setObservedDataAndFitGPR(observed_data);
+
+    const Eigen::Index steep = observed_data.R.rows() - 1;
+    gpr::Observation probe;
+    probe.R = observed_data.R.row(steep);
+    calculateApproximatePotential(probe);
+    ASSERT_EQ(probe.G.rows(), 1);
+    const double observed = observed_data.G.row(steep).cwiseAbs().maxCoeff();
+    const double predicted = probe.G.row(0).cwiseAbs().maxCoeff();
+    EXPECT_GT(predicted, observed / 10.0)
+        << "observed " << observed << ", predicted " << predicted;
+}
+
+TEST_F(AtomicDimerTest, SurrogateReproducesObservedGradientAtObservedGeometry)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // The relaxation phase opens by predicting at its own anchor and stops at
+    // once when that prediction falls under a tenth of the force the oracle
+    // measured there. The anchor is a training row, and the likelihood noise
+    // is 1e-5, so the posterior has to return what was observed or the phase
+    // ends having moved nothing.
+    for (Eigen::Index i = 0; i < observed_data.R.rows(); ++i) {
+        gpr::Observation probe;
+        probe.R = observed_data.R.row(i);
+        calculateApproximatePotential(probe);
+        ASSERT_EQ(probe.G.rows(), 1);
+        ASSERT_EQ(probe.G.cols(), observed_data.G.cols());
+        const double observed = observed_data.G.row(i).cwiseAbs().maxCoeff();
+        const double predicted = probe.G.row(0).cwiseAbs().maxCoeff();
+        if (observed <= 0.0) continue;
+        EXPECT_GT(predicted, observed / 10.0)
+            << "row " << i << ": observed " << observed << ", predicted "
+            << predicted;
+    }
 }
 
 TEST_F(AtomicDimerTest, SurrogateClaimGateDisabledAcceptsClaimUnderPosteriorSpread)
