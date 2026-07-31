@@ -4088,9 +4088,18 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                     .getLengthScaleRef()
                                     .cols();
         if (!hasOptimizedCurrentObservedData()) {
+            // The published loop passes only the sexpat flag and lets the
+            // constant-kernel and sqrt-t prior arguments take their default,
+            // so the scale of the prior on magnSigma2 is refreshed from the
+            // current energy range on every relaxation phase. Freezing it at
+            // the phase-zero range leaves the signal variance fitted against
+            // a stale prior as the observed range grows.
             gpr_model->setHyperparameters(
                 all_obs, atoms_config, reinitialize_hyperparameters,
-                reinitialize_hyperparameters, reinitialize_hyperparameters);
+                reinitialize_hyperparameters,
+                refresh_signal_prior_each_phase_
+                    ? true
+                    : reinitialize_hyperparameters);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
                 optimizeGPRModel();
             applyLikelihoodNoiseFloorAfterRefit();

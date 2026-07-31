@@ -412,6 +412,7 @@ struct CliArgs {
     bool dimer_monotone_threshold = false;
     bool dimer_surrogate_claim_gate = false;
     bool dimer_published_force_metric = false;
+    bool gp_refresh_signal_prior = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -734,6 +735,15 @@ CliArgs parseCli(int argc, char** argv)
                          "for the final criterion")
                    .handler([&](std::string_view value) {
                        args.dimer_published_force_metric = !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-refresh-signal-prior")
+                   .argName("BOOL")
+                   .help("gp-refresh-signal-prior [true|false] (bare=true, "
+                         "default false): refresh the scale of the prior on "
+                         "the signal variance from the current energy range "
+                         "every relaxation phase, as the published loop does")
+                   .handler([&](std::string_view value) {
+                       args.gp_refresh_signal_prior = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1200,6 +1210,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setMonotoneSurrogateThreshold(cli.dimer_monotone_threshold);
     dimer.setSurrogateClaimGate(cli.dimer_surrogate_claim_gate);
     dimer.setPublishedSurrogateForceMetric(cli.dimer_published_force_metric);
+    dimer.setRefreshSignalPriorEachPhase(cli.gp_refresh_signal_prior);
     dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
