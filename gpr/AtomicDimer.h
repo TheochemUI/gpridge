@@ -832,7 +832,12 @@ private:
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
-
+    /// Whether the posterior can see the force a surrogate convergence claim
+    /// reports. A claim below the posterior spread at that geometry carries
+    /// no information and must not become the continuation anchor.
+    [[nodiscard]] bool surrogateClaimIsSupported(
+        const gpr::Observation& middle_point, const gpr::Coord& orient,
+        double claimed_force);
     void logPhaseTimingSummary(double elapsed_seconds);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
