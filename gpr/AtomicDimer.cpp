@@ -2062,16 +2062,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // beyond tau * (median training spread) from this phase's anchor is
         // extrapolation regardless of how confident the model reports itself
         // to be, so it is measured rather than trusted.
-        // The bound is not a fixed rail: the radius is updated every phase
-        // from rho, the measured true-potential change over the change the
-        // surrogate predicted, so a surrogate that keeps being right earns a
-        // wider excursion and one that overshoots is cut back. Without it the
-        // walk takes whatever step L-BFGS proposes on a surrogate that is
-        // wrong away from its data, and the measured anchor force alternates
-        // between a relaxed value and one an order of magnitude above it --
-        // 4.8, 9.5, 17.3, 1.5, 6.2, 31.3 eV/A across consecutive phases -- so
-        // every second oracle call buys a correction rather than progress.
-        if (proposal_action != DimerProposalGlobalizationAction::
+        if (!classic_surrogate_walk_ &&
+            proposal_action != DimerProposalGlobalizationAction::
                                    OracleTrustedTrial &&
             std::isfinite(phase_trust_radius) && phase_trust_radius > 0.0 &&
             std::isfinite(phase_excursion) &&
