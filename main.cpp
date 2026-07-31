@@ -413,6 +413,7 @@ struct CliArgs {
     bool dimer_surrogate_claim_gate = false;
     bool dimer_published_force_metric = true;
     bool gp_refresh_signal_prior = false;
+    bool dimer_adaptive_es_threshold = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -744,6 +745,15 @@ CliArgs parseCli(int argc, char** argv)
                          "every relaxation phase, as the published loop does")
                    .handler([&](std::string_view value) {
                        args.gp_refresh_signal_prior = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-adaptive-es-threshold")
+                   .argName("BOOL")
+                   .help("dimer-adaptive-es-threshold [true|false] "
+                         "(bare=true, default false): grow the early-stop rail "
+                         "with the observation count, capped by a size "
+                         "dependent limit, as the published constructor does")
+                   .handler([&](std::string_view value) {
+                       args.dimer_adaptive_es_threshold = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1211,6 +1221,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setSurrogateClaimGate(cli.dimer_surrogate_claim_gate);
     dimer.setPublishedSurrogateForceMetric(cli.dimer_published_force_metric);
     dimer.setRefreshSignalPriorEachPhase(cli.gp_refresh_signal_prior);
+    dimer.setAdaptiveEarlyStopThreshold(cli.dimer_adaptive_es_threshold);
     dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
