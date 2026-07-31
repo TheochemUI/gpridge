@@ -411,7 +411,7 @@ struct CliArgs {
     // selects the published current-anchor form.
     bool dimer_monotone_threshold = false;
     bool dimer_surrogate_claim_gate = false;
-    bool dimer_published_force_metric = false;
+    bool dimer_published_force_metric = true;
     bool gp_refresh_signal_prior = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -729,7 +729,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-published-force-metric")
                    .argName("BOOL")
                    .help("dimer-published-force-metric [true|false] "
-                         "(bare=true, default false): measure the inner "
+                         "(bare=true, default true): measure the inner "
                          "relaxation phase on the largest force component, as "
                          "the published loop does, leaving the configured norm "
                          "for the final criterion")
