@@ -411,6 +411,7 @@ struct CliArgs {
     // selects the published current-anchor form.
     bool dimer_monotone_threshold = false;
     bool dimer_surrogate_claim_gate = false;
+    bool dimer_published_force_metric = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -723,6 +724,16 @@ CliArgs parseCli(int argc, char** argv)
                          "unconditional chaining")
                    .handler([&](std::string_view value) {
                        args.dimer_surrogate_claim_gate = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-published-force-metric")
+                   .argName("BOOL")
+                   .help("dimer-published-force-metric [true|false] "
+                         "(bare=true, default false): measure the inner "
+                         "relaxation phase on the largest force component, as "
+                         "the published loop does, leaving the configured norm "
+                         "for the final criterion")
+                   .handler([&](std::string_view value) {
+                       args.dimer_published_force_metric = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1188,6 +1199,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
     dimer.setMonotoneSurrogateThreshold(cli.dimer_monotone_threshold);
     dimer.setSurrogateClaimGate(cli.dimer_surrogate_claim_gate);
+    dimer.setPublishedSurrogateForceMetric(cli.dimer_published_force_metric);
     dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");

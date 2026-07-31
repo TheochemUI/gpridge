@@ -1112,6 +1112,10 @@ private:
     /// fired on every phase of every cell, no phase recorded a stop point,
     /// and each phase re-entered at the initial geometry.
     bool surrogate_claim_gate_ = false;
+    /// Measure the inner relaxation phase on the largest force component, as
+    /// the published loop does, independently of the norm configured for the
+    /// final criterion. Off leaves both on the configured norm.
+    bool published_surrogate_force_metric_ = false;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
@@ -1406,6 +1410,14 @@ public:
     inline void setSurrogateClaimGate(bool enabled) noexcept
     {
         surrogate_claim_gate_ = enabled;
+    }
+    inline void setPublishedSurrogateForceMetric(bool enabled) noexcept
+    {
+        published_surrogate_force_metric_ = enabled;
+    }
+    [[nodiscard]] bool getPublishedSurrogateForceMetric() const noexcept
+    {
+        return published_surrogate_force_metric_;
     }
     [[nodiscard]] bool getSurrogateClaimGate() const noexcept
     {
@@ -1850,6 +1862,16 @@ private:
         const Eigen::Ref<const Eigen::RowVectorXd>& positions,
         const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
     [[nodiscard]] double forceNormForConvergence(
+        const gpr::Observation& obs) const;
+    /// Metric for the inner relaxation phase. The published loop compares the
+    /// largest force component against a tolerance set from the largest
+    /// component at the anchor, and keeps the vector norm for the final
+    /// criterion on the true surface; a single knob driving both cannot
+    /// express that.
+    [[nodiscard]] double surrogateForceMetric(
+        const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
+    [[nodiscard]] double surrogateForceMetric(
         const gpr::Observation& obs) const;
     [[nodiscard]] double surrogateForceTolerance(
         const gpr::Observation& oracle_middle_point) const;

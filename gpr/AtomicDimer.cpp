@@ -1128,9 +1128,33 @@ double AtomicDimer::surrogateForceTolerance(
                              floor});
         }
     }
-    const double force = forceNormForConvergence(oracle_middle_point);
+    const double force = surrogateForceMetric(oracle_middle_point);
     if (!std::isfinite(force)) return floor;
     return std::max(force / divisor_stop_criteria_gpr, floor);
+}
+
+double AtomicDimer::surrogateForceMetric(
+    const Eigen::Ref<const Eigen::RowVectorXd>& positions,
+    const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
+{
+    // The published loop measures the relaxation phase on the largest force
+    // component and reserves the vector norm for the final criterion on the
+    // true surface. Both sides of the inner comparison have to use the same
+    // metric, so the anchor that sets the tolerance is measured here too.
+    if (!published_surrogate_force_metric_)
+        return forceNormForConvergence(positions, gradient);
+    if (gradient.size() == 0 || !gradient.allFinite())
+        return std::numeric_limits<double>::infinity();
+    return gradient.cwiseAbs().maxCoeff();
+}
+
+double AtomicDimer::surrogateForceMetric(const gpr::Observation& obs) const
+{
+    if (obs.R.rows() < 1 || obs.G.rows() < 1 ||
+        obs.R.cols() != obs.G.cols()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return surrogateForceMetric(obs.R.row(0), obs.G.row(0));
 }
 
 void AtomicDimer::noteMidpointOracleForce(const gpr::Observation& midpoint)
@@ -1793,7 +1817,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 
-        const double force_now = forceNormForConvergence(
+        const double force_now = surrogateForceMetric(
             middle_point.R.row(0), approx_obs.G.row(0));
 
         // Stop the relaxation phase if converged
