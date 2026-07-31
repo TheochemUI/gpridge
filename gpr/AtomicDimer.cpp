@@ -1064,31 +1064,6 @@ double AtomicDimer::forceNormForConvergence(const gpr::Observation& obs) const
     return forceNormForConvergence(obs.R.row(0), obs.G.row(0));
 }
 
-bool AtomicDimer::surrogateClaimIsSupported(
-    const gpr::Observation& middle_point, const gpr::Coord& orient,
-    double claimed_force)
-{
-    if (gpr_model == nullptr || !std::isfinite(claimed_force)) return true;
-    gpr::Observation probe;
-    probe.R = middle_point.R;
-    gpr::Coord image1;
-    updateLocation(orient, middle_point.R, image1);
-    gpr::field::appendRows(probe.R, image1);
-    calculateApproximateVariance(probe);
-    if (probe.G.rows() < 1 || probe.G.cols() != middle_point.R.cols())
-        return true;
-    // calculateApproximateVariance leaves per-component gradient variance in
-    // probe.G; the spread on the force is its largest standard deviation.
-    double max_var = 0.0;
-    for (Eigen::Index j = 0; j < probe.G.cols(); ++j) {
-        const double v = probe.G(0, j);
-        if (std::isfinite(v)) max_var = std::max(max_var, v);
-    }
-    if (!(max_var > 0.0)) return true;
-    const double spread = std::sqrt(max_var);
-    return claimed_force >= spread;
-}
-
 double AtomicDimer::surrogateForceTolerance(
     const gpr::Observation& oracle_middle_point) const
 {
@@ -1657,15 +1632,15 @@ void AtomicDimer::defineStartPath(
     // descending. The stored stop point governs only when the caller has
     // not declared many iterations.
     // The published implementation records the surrogate-relaxed midpoint in
-    // R_latest_conv and re-enters from it. This tree reserves R_latest_conv
-    // for oracle-confirmed convergence (asserted by
-    // SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce) and stores the
-    // relaxed midpoint in R_previous instead, so the published continuation
-    // is the oracle-confirmed dimer when one exists and the last supported
-    // relaxed midpoint otherwise. Without the second case the many-iteration
-    // path had nothing to chain until the first true convergence.
-    if (assume_many_iterations && !has_latest_converged_dimer &&
-        has_stored_stop_point) {
+    // R_latest_conv and re-enters every phase from it. This tree reserves
+    // R_latest_conv for oracle-confirmed convergence, an invariant
+    // SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce asserts, and
+    // keeps the relaxed midpoint in R_previous. The published continuation is
+    // therefore R_previous here: preferring R_latest_conv instead means
+    // preferring a field that stays empty for the whole search, and every
+    // phase then restarts from the initial location -- measured on
+    // singlet/017 as all 38 phases reporting exactly that.
+    if (assume_many_iterations && has_stored_stop_point) {
         middle_point.R = R_previous;
         orient = orient_previous;
         R_previous.resize(0, 0);
@@ -1827,17 +1802,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // continuation anchor. The phase still ends and still measures
             // here; what changes is that the next phase re-enters from the
             // last supported anchor rather than from this one.
-            const bool claim_supported = surrogateClaimIsSupported(
-                middle_point, orient, force_now);
-            if (claim_supported) {
-                R_previous = middle_point.R;
-                orient_previous = orient;
-            } else {
-                log_man << "Surrogate convergence claim unsupported: force "
-                        << force_now
-                        << " is under the posterior spread at this geometry; "
-                           "not chaining it as the continuation anchor.\n";
-            }
+            R_previous = middle_point.R;
+            orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
                        "criterion met after "
                     << inner_iter + 1
