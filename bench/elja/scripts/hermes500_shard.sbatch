@@ -22,8 +22,9 @@ export OMP_DYNAMIC=false
 : "${SIF_SRC:=$HOME/gprd8.sif}"
 : "${BINOVER:=$HOME/binoverZ}"
 : "${DIMER_FLAGS:=--dimer-walk-mode classic}"
+: "${MODEL_FLAGS:=--gp-model-profile gprd_zbl --gp-zbl-prior-mean true}"
 : "${CELL_WALL_S:=3600}"
-export OUT SIF_SRC BINOVER DIMER_FLAGS CELL_WALL_S CELLS_PER_SHARD
+export OUT SIF_SRC BINOVER DIMER_FLAGS MODEL_FLAGS CELL_WALL_S CELLS_PER_SHARD
 mkdir -p "$OUT"
 RES=$OUT/results_shard${SLURM_ARRAY_TASK_ID}.txt; : > "$RES"
 export TMPDIR="${SLURM_TMPDIR:-/tmp/rog32_${SLURM_JOB_ID}}"; mkdir -p "$TMPDIR"
@@ -42,7 +43,7 @@ run_cell() {
       --nwchem-charge 0 --nwchem-multiplicity $mult --nwchem-scf-type $scf \
       --nwchem-scf-thresh 1e-8 --nwchem-maxiter 200 \
       --uncertainty-mode map --hyperparameter-mode scg \
-      --gp-model-profile gprd_zbl --gp-zbl-prior-mean true \
+      $MODEL_FLAGS \
       --gp-barrier-floor 0 --gp-full-refits true \
       $DIMER_FLAGS \
       > o.log 2>&1 )
