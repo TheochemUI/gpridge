@@ -1103,10 +1103,13 @@ private:
     /// Require a surrogate convergence claim to exceed the posterior spread
     /// at the same geometry before it becomes the continuation anchor. The
     /// published loop chains every relaxed midpoint unconditionally, so this
-    /// is an addition on top of it: when the gate fires on consecutive
-    /// phases nothing records a stop point and every phase re-enters at the
-    /// initial geometry.
-    bool surrogate_claim_gate_ = true;
+    /// is an addition on top of it, and it is off by default: the walk
+    /// consults it exactly when it has relaxed, where the claim is small by
+    /// construction and the spread at an extrapolated geometry is not, so
+    /// the requirement is never met. Measured on the reference fixtures it
+    /// fired on every phase of every cell, no phase recorded a stop point,
+    /// and each phase re-entered at the initial geometry.
+    bool surrogate_claim_gate_ = false;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
