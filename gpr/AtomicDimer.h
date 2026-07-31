@@ -1116,6 +1116,10 @@ private:
     /// the published loop does, independently of the norm configured for the
     /// final criterion. Off leaves both on the configured norm.
     bool published_surrogate_force_metric_ = false;
+    /// Refresh the scale of the sqrt-t prior on magnSigma2 from the current
+    /// energy range on every relaxation phase, as the published loop does by
+    /// letting that argument default. Off freezes it at the phase-zero range.
+    bool refresh_signal_prior_each_phase_ = false;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
@@ -1414,6 +1418,14 @@ public:
     inline void setPublishedSurrogateForceMetric(bool enabled) noexcept
     {
         published_surrogate_force_metric_ = enabled;
+    }
+    inline void setRefreshSignalPriorEachPhase(bool enabled) noexcept
+    {
+        refresh_signal_prior_each_phase_ = enabled;
+    }
+    [[nodiscard]] bool getRefreshSignalPriorEachPhase() const noexcept
+    {
+        return refresh_signal_prior_each_phase_;
     }
     [[nodiscard]] bool getPublishedSurrogateForceMetric() const noexcept
     {
