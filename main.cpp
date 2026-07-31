@@ -410,7 +410,7 @@ struct CliArgs {
     // Default matches AtomicDimer's, so --dimer-monotone-threshold false
     // selects the published current-anchor form.
     bool dimer_monotone_threshold = true;
-    bool dimer_surrogate_claim_gate = true;
+    bool dimer_surrogate_claim_gate = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
