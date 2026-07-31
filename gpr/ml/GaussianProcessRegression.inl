@@ -1688,18 +1688,23 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     // The classic profiles run the published objective: Bayesian priors at
     // weight 1. initialize() runs after the profile is applied, so the
     // profile's choice has to be re-asserted over the config default here.
-    if (usesClassicJointEnergyForcePrior(model_profile_)) {
-        scg_opt_settings.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
-        // ... and those priors are the CONFIGURED ones (the published
-        // data-spread formulas installed by setHyperparameters), not the
-        // hard-coded weakly-informative defaults.
-        scg_opt_settings.map_use_configured_magn_prior = true;
-        scg_opt_settings.map_use_configured_lengthscale_prior = true;
-    }
     scg_opt_settings.map_use_configured_magn_prior =
         parameters.map_use_configured_priors;
     scg_opt_settings.map_use_configured_lengthscale_prior =
         parameters.map_use_configured_priors;
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        scg_opt_settings.map_prior_weight_mode = gpr::MapPriorWeightMode::Full;
+        // ... and those priors are the CONFIGURED ones (the published
+        // data-spread formulas installed by setHyperparameters), not the
+        // hard-coded weakly-informative defaults. This has to come after the
+        // config default is applied: written before it, the assignment below
+        // overwrote the profile's choice with map_use_configured_priors,
+        // which is false unless a caller sets it, so the classic profiles ran
+        // against a weakly-informative magnitude prior instead of the
+        // published one.
+        scg_opt_settings.map_use_configured_magn_prior = true;
+        scg_opt_settings.map_use_configured_lengthscale_prior = true;
+    }
     hyperparameter_optimization_mode_ =
         (parameters.optimization_alg == INLA_opt)
             ? HyperparameterOptimizationMode::INLA
