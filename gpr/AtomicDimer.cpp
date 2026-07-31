@@ -1064,6 +1064,31 @@ double AtomicDimer::forceNormForConvergence(const gpr::Observation& obs) const
     return forceNormForConvergence(obs.R.row(0), obs.G.row(0));
 }
 
+bool AtomicDimer::surrogateClaimIsSupported(
+    const gpr::Observation& middle_point, const gpr::Coord& orient,
+    double claimed_force)
+{
+    if (gpr_model == nullptr || !std::isfinite(claimed_force)) return true;
+    gpr::Observation probe;
+    probe.R = middle_point.R;
+    gpr::Coord image1;
+    updateLocation(orient, middle_point.R, image1);
+    gpr::field::appendRows(probe.R, image1);
+    calculateApproximateVariance(probe);
+    if (probe.G.rows() < 1 || probe.G.cols() != middle_point.R.cols())
+        return true;
+    // calculateApproximateVariance leaves per-component gradient variance in
+    // probe.G; the spread on the force is its largest standard deviation.
+    double max_var = 0.0;
+    for (Eigen::Index j = 0; j < probe.G.cols(); ++j) {
+        const double v = probe.G(0, j);
+        if (std::isfinite(v)) max_var = std::max(max_var, v);
+    }
+    if (!(max_var > 0.0)) return true;
+    const double spread = std::sqrt(max_var);
+    return claimed_force >= spread;
+}
+
 double AtomicDimer::surrogateForceTolerance(
     const gpr::Observation& oracle_middle_point) const
 {
@@ -1773,8 +1798,31 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             // that asymmetry is what keeps the continuation from wedging.
             // The oracle-confirmed R_latest_conv stays reserved for true
             // force convergence.
-            R_previous = middle_point.R;
-            orient_previous = orient;
+            // A convergence claim is only worth chaining if the posterior
+            // can see the force it claims to have reached. Measured on
+            // singlet/017: at phase five the walk reported a surrogate force
+            // of 0.335 against a threshold of 0.377 and the true force there
+            // was 60.1, a factor of 180, with magnSigma2 still at the 1.9 the
+            // reference reaches -- so the model was not yet inflated, it was
+            // simply extrapolating. Every geometric guard passed: the
+            // interatomic distance to the nearest observation was inside 0.4
+            // and the step limiter never fired. Posterior spread is the only
+            // quantity that separates a relaxed geometry from an invented
+            // one, so a claim it cannot support does not become the
+            // continuation anchor. The phase still ends and still measures
+            // here; what changes is that the next phase re-enters from the
+            // last supported anchor rather than from this one.
+            const bool claim_supported = surrogateClaimIsSupported(
+                middle_point, orient, force_now);
+            if (claim_supported) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            } else {
+                log_man << "Surrogate convergence claim unsupported: force "
+                        << force_now
+                        << " is under the posterior spread at this geometry; "
+                           "not chaining it as the continuation anchor.\n";
+            }
             log_man << "Stopped relaxation phase: GP surrogate force "
                        "criterion met after "
                     << inner_iter + 1
