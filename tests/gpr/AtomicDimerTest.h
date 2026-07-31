@@ -39,6 +39,7 @@ public:
                                                 gpr::Coord& R_projected);
     void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+    void calculateApproximatePotential(gpr::Observation& obs);
     bool surrogateClaimIsSupported(const gpr::Observation& middle_point,
                                    const gpr::Coord& orient,
                                    double claimed_force);
