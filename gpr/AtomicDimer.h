@@ -1433,6 +1433,18 @@ public:
         adaptive_es_threshold_ = enabled;
         early_params._use_adaptive_threshold = enabled;
     }
+    /// Select the metric the early-stop rail measures distance to the
+    /// observations in. The max1DLog branch replaces the configured bound
+    /// with |log(ratioAtLimit)|, so selecting it discards both the metric and
+    /// the threshold the configuration asked for.
+    inline void setEarlyStopDistanceMetric(DistanceMetricType metric) noexcept
+    {
+        early_params._dist_metric = metric;
+    }
+    [[nodiscard]] DistanceMetricType getEarlyStopDistanceMetric() const noexcept
+    {
+        return early_params._dist_metric;
+    }
     [[nodiscard]] bool getAdaptiveEarlyStopThreshold() const noexcept
     {
         return adaptive_es_threshold_;
