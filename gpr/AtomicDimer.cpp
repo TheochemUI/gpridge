@@ -4113,15 +4113,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
         bool midpoint_appended = false;
-        // The published relaxation loop calls the accurate potential at the
-        // midpoint every phase, unconditionally: it has no pre-oracle skip of
-        // any kind. Filling the midpoint from the surrogate instead means a
-        // phase can end without the model learning anything, and when the
-        // continuation chains that phase the search cycles -- measured on
-        // singlet/017 as 6 accurate calls across 301 relaxation phases. The
-        // skip is a NEB device, where the band supplies rows from elsewhere.
         bool midpoint_from_surrogate =
-            !classic_surrogate_walk_ && !require_midpoint_oracle &&
+            !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
