@@ -1100,6 +1100,13 @@ private:
     /// its minimum over every observation including image-1 companions,
     /// which pinned it at a bound no midpoint reaches.
     bool monotone_surrogate_threshold_ = true;
+    /// Require a surrogate convergence claim to exceed the posterior spread
+    /// at the same geometry before it becomes the continuation anchor. The
+    /// published loop chains every relaxed midpoint unconditionally, so this
+    /// is an addition on top of it: when the gate fires on consecutive
+    /// phases nothing records a stop point and every phase re-enters at the
+    /// initial geometry.
+    bool surrogate_claim_gate_ = true;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
@@ -1390,6 +1397,14 @@ public:
     inline void setMonotoneSurrogateThreshold(bool enabled) noexcept
     {
         monotone_surrogate_threshold_ = enabled;
+    }
+    inline void setSurrogateClaimGate(bool enabled) noexcept
+    {
+        surrogate_claim_gate_ = enabled;
+    }
+    [[nodiscard]] bool getSurrogateClaimGate() const noexcept
+    {
+        return surrogate_claim_gate_;
     }
     [[nodiscard]] bool getDataDistanceInteratomic() const noexcept
     {

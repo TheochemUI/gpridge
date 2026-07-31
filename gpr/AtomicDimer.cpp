@@ -1068,6 +1068,7 @@ bool AtomicDimer::surrogateClaimIsSupported(
     const gpr::Observation& middle_point, const gpr::Coord& orient,
     double claimed_force)
 {
+    if (!surrogate_claim_gate_) return true;
     if (gpr_model == nullptr || !std::isfinite(claimed_force)) return true;
     gpr::Observation probe;
     probe.R = middle_point.R;
