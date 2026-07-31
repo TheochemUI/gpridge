@@ -413,8 +413,8 @@ struct CliArgs {
     bool dimer_surrogate_claim_gate = false;
     bool dimer_published_force_metric = true;
     bool gp_refresh_signal_prior = false;
-    bool dimer_adaptive_es_threshold = false;
-    std::string dimer_es_dist_metric;
+    bool dimer_adaptive_es_threshold = true;
+    std::string dimer_es_dist_metric = "emd";
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -750,7 +750,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-adaptive-es-threshold")
                    .argName("BOOL")
                    .help("dimer-adaptive-es-threshold [true|false] "
-                         "(bare=true, default false): grow the early-stop rail "
+                         "(bare=true, default true): grow the early-stop rail "
                          "with the observation count, capped by a size "
                          "dependent limit, as the published constructor does")
                    .handler([&](std::string_view value) {
