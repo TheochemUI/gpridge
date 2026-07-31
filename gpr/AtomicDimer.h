@@ -1124,7 +1124,10 @@ private:
     /// bound. The published constructor turns this on and its initialiser
     /// overwrites only the metric and the flat threshold, so the flat value
     /// its configuration carries is never the bound that governed the runs.
-    bool adaptive_es_threshold_ = false;
+    /// On by default: paired against the flat bound over two disjoint samples
+    /// of the Hermes set the calls fall from 180 to 160 and from 132 to 105,
+    /// with singlet/117 going 52 to 33 and singlet/066 46 to 33.
+    bool adaptive_es_threshold_ = true;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
