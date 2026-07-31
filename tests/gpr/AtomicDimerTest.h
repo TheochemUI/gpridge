@@ -39,6 +39,9 @@ public:
                                                 gpr::Coord& R_projected);
     void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+    bool surrogateClaimIsSupported(const gpr::Observation& middle_point,
+                                   const gpr::Coord& orient,
+                                   double claimed_force);
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
     gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
