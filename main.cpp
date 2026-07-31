@@ -410,6 +410,7 @@ struct CliArgs {
     // Default matches AtomicDimer's, so --dimer-monotone-threshold false
     // selects the published current-anchor form.
     bool dimer_monotone_threshold = true;
+    bool dimer_surrogate_claim_gate = true;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -711,6 +712,16 @@ CliArgs parseCli(int argc, char** argv)
                          "false selects the published current-anchor form")
                    .handler([&](std::string_view value) {
                        args.dimer_monotone_threshold = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-surrogate-claim-gate")
+                   .argName("BOOL")
+                   .help("dimer-surrogate-claim-gate [true|false] (bare=true, "
+                         "default true): a surrogate convergence claim must "
+                         "exceed the posterior spread to become the "
+                         "continuation anchor; false restores the published "
+                         "unconditional chaining")
+                   .handler([&](std::string_view value) {
+                       args.dimer_surrogate_claim_gate = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1175,6 +1186,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setDataDistanceInteratomic(true);
     }
     dimer.setMonotoneSurrogateThreshold(cli.dimer_monotone_threshold);
+    dimer.setSurrogateClaimGate(cli.dimer_surrogate_claim_gate);
     dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
