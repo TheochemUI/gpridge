@@ -3468,7 +3468,7 @@ TEST_F(AtomicDimerTest,
 }
 
 TEST_F(AtomicDimerTest,
-       DefineStartPathPrefersLatestConvergedDimerUnderManyIterations)
+       DefineStartPathChainsTheRelaxedMidpointUnderManyIterations)
 {
     gpr::Coord R_latest_conv(1, 3);
     gpr::Coord orient_latest_conv(1, 3);
@@ -3483,8 +3483,13 @@ TEST_F(AtomicDimerTest,
     orient_init_gpr << 1.0, 0.0, 0.0;
     R_previous << 4.0, 5.0, 6.0;
     orient_previous << 0.0, 0.0, 1.0;
-    const gpr::Coord expected_R = R_latest_conv;
-    const gpr::Coord expected_orient = orient_latest_conv;
+    // The relaxed midpoint is the continuation. R_latest_conv is reserved
+    // here for oracle-confirmed convergence and stays empty for the whole
+    // search, so preferring it means restarting every phase from the initial
+    // location -- measured on singlet/017 as all 38 phases doing exactly
+    // that, against a reference that needs about 21.
+    const gpr::Coord expected_R = R_previous;
+    const gpr::Coord expected_orient = orient_previous;
     gpr::Observation middle_point_init;
     middle_point_init.R.resize(1, 3);
     middle_point_init.R << 7.0, 8.0, 9.0;
@@ -3495,9 +3500,6 @@ TEST_F(AtomicDimerTest,
     defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
                     R_previous, orient_previous, middle_point, orient);
 
-    // A stored stop point is present and must lose: the reference
-    // implementation re-enters every phase at the latest converged dimer
-    // once many iterations are assumed.
     EXPECT_TRUE(middle_point.R.isApprox(expected_R));
     EXPECT_TRUE(orient.isApprox(expected_orient));
     EXPECT_EQ(R_previous.size(), 0);
