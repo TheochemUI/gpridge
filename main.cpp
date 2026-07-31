@@ -414,6 +414,7 @@ struct CliArgs {
     bool dimer_published_force_metric = true;
     bool gp_refresh_signal_prior = false;
     bool dimer_adaptive_es_threshold = false;
+    std::string dimer_es_dist_metric;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -754,6 +755,14 @@ CliArgs parseCli(int argc, char** argv)
                          "dependent limit, as the published constructor does")
                    .handler([&](std::string_view value) {
                        args.dimer_adaptive_es_threshold = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-es-dist-metric")
+                   .argName("NAME")
+                   .help("dimer-es-dist-metric emd|max1dlog|rmsd: metric the "
+                         "early-stop rail measures distance to the "
+                         "observations in")
+                   .handler([&](std::string_view value) {
+                       args.dimer_es_dist_metric = std::string(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1222,6 +1231,15 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setPublishedSurrogateForceMetric(cli.dimer_published_force_metric);
     dimer.setRefreshSignalPriorEachPhase(cli.gp_refresh_signal_prior);
     dimer.setAdaptiveEarlyStopThreshold(cli.dimer_adaptive_es_threshold);
+    if (!cli.dimer_es_dist_metric.empty()) {
+        if (cli.dimer_es_dist_metric == "emd")
+            dimer.setEarlyStopDistanceMetric(DistanceMetricType::EMD);
+        else if (cli.dimer_es_dist_metric == "rmsd")
+            dimer.setEarlyStopDistanceMetric(DistanceMetricType::RMSD);
+        else if (cli.dimer_es_dist_metric == "max1dlog" ||
+                 cli.dimer_es_dist_metric == "max_1d_log")
+            dimer.setEarlyStopDistanceMetric(DistanceMetricType::MAX_1D_LOG);
+    }
     dimer.setRiemannianMinMode(cli.dimer_riemannian_min_mode);
     if (cli.gp_hdf5_trace) {
         dimer.setHdf5TracePath("gpr_optim_out.h5");
