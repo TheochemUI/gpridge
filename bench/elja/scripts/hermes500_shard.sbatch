@@ -11,12 +11,19 @@
 #SBATCH --time=10:00:00
 #SBATCH --array=0-3
 set -uo pipefail
+# One core per cell. Without this each concurrent cell opens a BLAS thread
+# pool sized to the whole node, so the cells fight for the same cores and the
+# per-phase cost rises by roughly six times -- enough to push cells that
+# converge in two minutes past a one-hour wall.
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export OMP_DYNAMIC=false
+: "${CELLS_PER_SHARD:=32}"
 : "${OUT:=$HOME/h500run}"
 : "${SIF_SRC:=$HOME/gprd8.sif}"
 : "${BINOVER:=$HOME/binoverZ}"
 : "${DIMER_FLAGS:=--dimer-walk-mode classic}"
 : "${CELL_WALL_S:=3600}"
-export OUT SIF_SRC BINOVER DIMER_FLAGS CELL_WALL_S
+export OUT SIF_SRC BINOVER DIMER_FLAGS CELL_WALL_S CELLS_PER_SHARD
 mkdir -p "$OUT"
 RES=$OUT/results_shard${SLURM_ARRAY_TASK_ID}.txt; : > "$RES"
 export TMPDIR="${SLURM_TMPDIR:-/tmp/rog32_${SLURM_JOB_ID}}"; mkdir -p "$TMPDIR"
@@ -51,6 +58,6 @@ export SCRATCH=$TMPDIR/cells; mkdir -p "$SCRATCH"
 { for i in $(seq -w 0 264); do echo "singlet:$i:1:rhf"; done
   for i in $(seq -w 0 234); do echo "doublet:$i:2:uhf"; done; } \
   | awk -v s=$SLURM_ARRAY_TASK_ID -v n=4 'NR % n == s' \
-  | xargs -P 16 -n 1 bash -c 'run_cell "$@"' _
+  | xargs -P "$CELLS_PER_SHARD" -n 1 bash -c 'run_cell "$@"' _
 echo "RSHARD_${SLURM_ARRAY_TASK_ID}_DONE $(wc -l < "$RES")"
 touch "$OUT/RSHARD_${SLURM_ARRAY_TASK_ID}_DONE"
