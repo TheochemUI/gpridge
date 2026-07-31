@@ -1656,7 +1656,22 @@ void AtomicDimer::defineStartPath(
     // measured anchor force then climbs across early phases instead of
     // descending. The stored stop point governs only when the caller has
     // not declared many iterations.
-    if (assume_many_iterations && has_latest_converged_dimer) {
+    // The published implementation records the surrogate-relaxed midpoint in
+    // R_latest_conv and re-enters from it. This tree reserves R_latest_conv
+    // for oracle-confirmed convergence (asserted by
+    // SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce) and stores the
+    // relaxed midpoint in R_previous instead, so the published continuation
+    // is the oracle-confirmed dimer when one exists and the last supported
+    // relaxed midpoint otherwise. Without the second case the many-iteration
+    // path had nothing to chain until the first true convergence.
+    if (assume_many_iterations && !has_latest_converged_dimer &&
+        has_stored_stop_point) {
+        middle_point.R = R_previous;
+        orient = orient_previous;
+        R_previous.resize(0, 0);
+        orient_previous.resize(0, 0);
+        log_man << "Started relaxation phase from the last relaxed midpoint.\n";
+    } else if (assume_many_iterations && has_latest_converged_dimer) {
         middle_point.R = R_latest_conv;
         orient = orient_latest_conv;
         R_previous.resize(0, 0);
@@ -1815,14 +1830,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             const bool claim_supported = surrogateClaimIsSupported(
                 middle_point, orient, force_now);
             if (claim_supported) {
-                // The published implementation records the surrogate-relaxed
-                // midpoint as R_latest_conv here, and defineStartPath under
-                // assume_many_iterations re-enters the next phase from it.
-                // Reserving R_latest_conv for true force convergence left the
-                // continuation with nothing to chain, so every phase fell back
-                // to whatever the previous one happened to leave behind.
-                R_latest_conv = middle_point.R;
-                orient_latest_conv = orient;
                 R_previous = middle_point.R;
                 orient_previous = orient;
             } else {
