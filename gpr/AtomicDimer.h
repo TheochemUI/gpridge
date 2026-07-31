@@ -1089,17 +1089,19 @@ private:
     /// current-anchor form loosens after a handback at a worse geometry --
     /// an anchor at 31 eV/A licenses a threshold of 3.1 -- so the next phase
     /// stops early at a poorly relaxed point and produces the next
-    /// overshoot. The measured anchor sequence alternates: 4.8, 9.5, 17.3,
-    /// 1.5, 6.2, 31.3, and roughly every second phase buys a correction
-    /// rather than progress.
+    /// overshoot.
     ///
-    /// On by default. Over 21 systems drawn in two independent random
-    /// samples at HF/3-21G under an NWChem oracle, the excess against the
-    /// published reference falls from 59% to 47%, better on 16 and worse on
-    /// 5. Earlier readings of this flag were confounded: the threshold took
-    /// its minimum over every observation including image-1 companions,
-    /// which pinned it at a bound no midpoint reaches.
-    bool monotone_surrogate_threshold_ = true;
+    /// Off by default, because that loosening is the negative feedback the
+    /// published loop relies on: a bad measurement widens the tolerance, the
+    /// next walk therefore stops near the anchor and re-measures there, and
+    /// the search is pulled back. Pinning the tolerance at the best force
+    /// ever seen removes it. Measured on singlet/017, the threshold froze at
+    /// 0.2029 from the third phase while the anchor's true force ran to
+    /// 7.9e9 eV/A over 300 phases, the interatomic rail firing three times
+    /// in all of them. Earlier readings that favoured the monotone form were
+    /// taken while the continuation anchor was separately disabled, so no
+    /// walk could chase the frozen tolerance far enough to diverge.
+    bool monotone_surrogate_threshold_ = false;
     /// Require a surrogate convergence claim to exceed the posterior spread
     /// at the same geometry before it becomes the continuation anchor. The
     /// published loop chains every relaxed midpoint unconditionally, so this
