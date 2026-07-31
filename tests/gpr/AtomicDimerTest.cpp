@@ -349,6 +349,14 @@ bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
+bool AtomicDimerTest::surrogateClaimIsSupported(
+    const gpr::Observation& middle_point, const gpr::Coord& orient,
+    double claimed_force)
+{
+    return dimer.surrogateClaimIsSupported(middle_point, orient,
+                                           claimed_force);
+}
+
 gpr::Coord AtomicDimerTest::lowestModeFromGradientJacobian(
     const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
 {
@@ -1313,6 +1321,37 @@ TEST_F(AtomicDimerTest, VarianceGateRequiresForceVarianceBelowConvergenceScale)
     dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
     EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, SurrogateClaimGateDisabledAcceptsClaimUnderPosteriorSpread)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // A geometry away from the observations, where the posterior spread on
+    // the force is large, paired with a convergence claim far below it. This
+    // is the configuration the inner walk reaches whenever it relaxes.
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.R(0, 5) = 5.0;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 5) = 1.0;
+
+    dimer.setSurrogateClaimGate(true);
+    EXPECT_FALSE(surrogateClaimIsSupported(middle_point, orient, 1e-12));
+
+    // With the gate off the published loop chains every relaxed midpoint, so
+    // the same claim has to be accepted.
+    dimer.setSurrogateClaimGate(false);
+    EXPECT_TRUE(surrogateClaimIsSupported(middle_point, orient, 1e-12));
 }
 
 TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
