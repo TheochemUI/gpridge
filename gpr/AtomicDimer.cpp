@@ -1815,6 +1815,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             const bool claim_supported = surrogateClaimIsSupported(
                 middle_point, orient, force_now);
             if (claim_supported) {
+                // The published implementation records the surrogate-relaxed
+                // midpoint as R_latest_conv here, and defineStartPath under
+                // assume_many_iterations re-enters the next phase from it.
+                // Reserving R_latest_conv for true force convergence left the
+                // continuation with nothing to chain, so every phase fell back
+                // to whatever the previous one happened to leave behind.
+                R_latest_conv = middle_point.R;
+                orient_latest_conv = orient;
                 R_previous = middle_point.R;
                 orient_previous = orient;
             } else {
