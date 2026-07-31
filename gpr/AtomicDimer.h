@@ -1120,6 +1120,11 @@ private:
     /// energy range on every relaxation phase, as the published loop does by
     /// letting that argument default. Off freezes it at the phase-zero range.
     bool refresh_signal_prior_each_phase_ = false;
+    /// Grow the early-stop rail with the data instead of holding it at a flat
+    /// bound. The published constructor turns this on and its initialiser
+    /// overwrites only the metric and the flat threshold, so the flat value
+    /// its configuration carries is never the bound that governed the runs.
+    bool adaptive_es_threshold_ = false;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
@@ -1422,6 +1427,15 @@ public:
     inline void setRefreshSignalPriorEachPhase(bool enabled) noexcept
     {
         refresh_signal_prior_each_phase_ = enabled;
+    }
+    inline void setAdaptiveEarlyStopThreshold(bool enabled) noexcept
+    {
+        adaptive_es_threshold_ = enabled;
+        early_params._use_adaptive_threshold = enabled;
+    }
+    [[nodiscard]] bool getAdaptiveEarlyStopThreshold() const noexcept
+    {
+        return adaptive_es_threshold_;
     }
     [[nodiscard]] bool getRefreshSignalPriorEachPhase() const noexcept
     {

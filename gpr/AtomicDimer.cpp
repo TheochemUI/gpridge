@@ -322,7 +322,7 @@ AtomicDimer::AtomicDimer()
     num_of_gen_potential_calls = 0;
     profile_phase_timing_ = false;
     early_params._threshold = 0.4;
-    early_params._use_adaptive_threshold = false;
+    early_params._use_adaptive_threshold = adaptive_es_threshold_;
     early_params._adaptive_A = 1.3;
     early_params._adaptive_floor = 0.25;
     early_params._adaptive_t_min = 0.15;
@@ -1819,6 +1819,22 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
         const double force_now = surrogateForceMetric(
             middle_point.R.row(0), approx_obs.G.row(0));
+        if (profile_phase_timing_) {
+            double travelled = 0.0;
+            if (R_phase_anchor.size() == middle_point.R.size()) {
+                travelled =
+                    (middle_point.R.array() - R_phase_anchor.array())
+                        .matrix()
+                        .norm();
+            }
+            const InterAtomicTrustDistance rail =
+                evaluateInterAtomicTrustDistance(middle_point.R, all_obs.R);
+            log_man << "  surrogate force at inner iteration " << inner_iter
+                    << ": " << force_now << " against threshold "
+                    << stop_dimer_gp << ", travelled " << travelled
+                    << ", rail " << rail.distance << " of " << rail.threshold
+                    << ".\n";
+        }
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
