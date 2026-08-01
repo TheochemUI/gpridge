@@ -2110,12 +2110,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         if (rejected_rows_.rows() > 0) {
             const InterAtomicTrustDistance repel =
                 evaluateInterAtomicTrustDistance(R_new, rejected_rows_);
-            // A quarter of the corridor bound: the repulsion covers the
-            // rejected geometry's immediate vicinity, not the corridor, so
-            // the productive path past it stays open (the full bound
-            // re-pinned a cell the adaptive depth had already converged).
             if (std::isfinite(repel.distance) &&
-                repel.distance < 0.25 * repel.threshold) {
+                repel.distance < repel.threshold) {
                 log_man << "Stopped the relaxation phase after "
                         << inner_iter + 1
                         << " inner iterations: proposal is within "
