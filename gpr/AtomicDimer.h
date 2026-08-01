@@ -1154,6 +1154,10 @@ private:
     /// physical saddle forces pass at 1e-3 to 1e-2 and exact zeros only
     /// come from a vanished kernel tail.
     static constexpr double kPurePriorForceTol = 1e-8;
+    /// The published max_energy bound: an oracle answer this far above the
+    /// first measured energy is outside the model's domain.
+    double max_energy_above_start_ = 10.0;
+    double first_oracle_energy_ = std::numeric_limits<double>::quiet_NaN();
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
@@ -1478,6 +1482,10 @@ public:
     inline void setInnerStagnationTolerance(double tol) noexcept
     {
         if (std::isfinite(tol) && tol >= 0.0) inner_stagnation_tol_ = tol;
+    }
+    inline void setMaxEnergyAboveStart(double bound) noexcept
+    {
+        if (std::isfinite(bound)) max_energy_above_start_ = bound;
     }
     [[nodiscard]] double getInnerStagnationTolerance() const noexcept
     {

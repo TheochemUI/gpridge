@@ -3966,6 +3966,27 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    // The published configuration bounds the search at max_energy above the
+    // starting point (eOn [Saddle Search] max_energy, 10 eV in every config
+    // the reference driver wrote); this path never had the bound, and a walk
+    // that marched up a repulsive wall entered sixteen consecutive oracle
+    // rows spanning ten decades of energy into the training set, after which
+    // no fit behaves. A row above the bound is out of the model's domain: it
+    // is not appended, and the rejection feeds the replay machinery, whose
+    // escape restores the best measured midpoint.
+    if (obs.E.size() > 0 && std::isfinite(obs.E(0, 0))) {
+        if (!std::isfinite(first_oracle_energy_))
+            first_oracle_energy_ = obs.E(0, 0);
+        if (max_energy_above_start_ > 0.0 &&
+            obs.E(0, 0) > first_oracle_energy_ + max_energy_above_start_) {
+            log_man << "Oracle energy " << obs.E(0, 0) << " is more than "
+                    << max_energy_above_start_
+                    << " above the start; rejecting the row as outside the "
+                       "model's domain.\n";
+            noteExactDuplicateHandback();
+            return false;
+        }
+    }
     if (!apply_emd_dedup || !oracle_admission_gate_) {
         // The accurate call is paid for, so the row it produced joins the
         // training set. This is what the published implementation does for
