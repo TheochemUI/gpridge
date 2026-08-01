@@ -27,6 +27,14 @@ namespace funcmin {
 /// (SCG uses robust MAD; MapLBFGS uses plain variance) so each optimizer keeps
 /// the annealed default path identical to its local signal-scale convention.
 struct MapObjectiveConfig {
+    /// The published classic objective: base NLML plus the covariance
+    /// function's own sqrt-t / Gaussian priors, with ONLY a log-barrier
+    /// keeping log(magnSigma2) under log(2). No half-Cauchy magnitude
+    /// prior, no lengthscale penalty, no data-driven ceiling: the
+    /// published SCG hard-codes the ceiling and rejects any state at or
+    /// past it, and the reference results sit on that ceiling.
+    bool published_classic_ceiling = false;
+
     double signal_variance = 1.0;
     /// Already capped with min(current_barrier_strength, 0.5) by the caller.
     double barrier_strength = 0.0;
@@ -256,6 +264,7 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
                                   MapObjectiveConfig& cfg)
 {
     cfg.weight_mode = settings.map_prior_weight_mode;
+    cfg.published_classic_ceiling = settings.published_classic_ceiling;
     cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
     cfg.tail_lower_barrier = settings.tail_lower_barrier;
     cfg.use_configured_magn_prior = settings.map_use_configured_magn_prior;
@@ -285,6 +294,19 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         return;
     }
     if (w.size() == 0) return;
+
+    if (cfg.published_classic_ceiling) {
+        constexpr double kMaxLogMagnSigma2 = 0.6931471805599453;  // log(2)
+        const double boundary_gap = kMaxLogMagnSigma2 - w(0);
+        if (boundary_gap <= 1e-9) {
+            energy = std::numeric_limits<double>::infinity();
+            return;
+        }
+        energy -= cfg.barrier_strength * std::log(boundary_gap);
+        if (gradient != nullptr)
+            (*gradient)(0) += cfg.barrier_strength / boundary_gap;
+        return;
+    }
 
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
@@ -414,6 +436,14 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
                                     Eigen::VectorXd& gradient)
 {
     if (gradient.size() != w.size() || w.size() == 0) return false;
+
+    if (cfg.published_classic_ceiling) {
+        constexpr double kMaxLogMagnSigma2 = 0.6931471805599453;  // log(2)
+        const double boundary_gap = kMaxLogMagnSigma2 - w(0);
+        if (boundary_gap <= 1e-9) return false;
+        gradient(0) += cfg.barrier_strength / boundary_gap;
+        return true;
+    }
 
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);

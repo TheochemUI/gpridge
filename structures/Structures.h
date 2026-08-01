@@ -233,6 +233,9 @@ struct ScgOptimizationSettings {
     OptimizerCommonSettings common;
     double lambda_limit;
     double lambda;
+    /// The published classic objective: only a log-barrier at
+    /// log(magnSigma2) = log(2), no MAP penalty layer.
+    bool published_classic_ceiling = false;
     bool use_tail_lower_barrier;
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
