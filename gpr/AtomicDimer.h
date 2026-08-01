@@ -1148,6 +1148,8 @@ private:
     bool replay_kick_ = true;
     gpr::Coord phase_replay_anchor_;
     gpr::Index_t replay_anchor_repeats_ = 0;
+    gpr::Index_t replay_escapes_used_ = 0;
+    static constexpr gpr::Index_t kMaxReplayEscapes = 8;
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
