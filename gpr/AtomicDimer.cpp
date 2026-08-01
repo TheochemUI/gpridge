@@ -3983,6 +3983,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
                     << max_energy_above_start_
                     << " above the start; rejecting the row as outside the "
                        "model's domain.\n";
+            last_row_rejected_energy_ = true;
             noteExactDuplicateHandback();
             return false;
         }
@@ -4307,6 +4308,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
         bool midpoint_appended = false;
+        last_row_rejected_energy_ = false;
         bool midpoint_from_surrogate =
             !require_midpoint_oracle &&
             maybeSkipAccurateViaVariance(middle_point);
@@ -4329,6 +4331,31 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // Consecutive out-of-domain handbacks: the walk keeps proposing
+        // geometries above the energy bound, the rows never enter the model,
+        // and nothing changes between phases. Escape directly: restore the
+        // best measured midpoint and re-seed the orientation.
+        if (last_row_rejected_energy_) {
+            ++energy_rejected_handbacks_;
+        } else {
+            energy_rejected_handbacks_ = 0;
+        }
+        if (energy_rejected_handbacks_ >= 3 &&
+            best_oracle_midpoint.R.size() == middle_point.R.size()) {
+            middle_point = best_oracle_midpoint;
+            std::mt19937 rng(static_cast<unsigned>(4099 + outer_iter));
+            std::normal_distribution<double> normal(0.0, 1.0);
+            for (Eigen::Index i = 0; i < orient.size(); ++i)
+                *(orient.data() + i) = normal(rng);
+            const double onorm = orient.norm();
+            if (onorm > 1e-15) orient /= onorm;
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            energy_rejected_handbacks_ = 0;
+            log_man << "Out-of-domain handback escape: restored the best "
+                       "oracle midpoint and re-seeded the orientation.\n";
+        }
 
         // One oracle event, at most one pruned row: drop the observation the
         // posterior at the current location provably no longer needs, so the
