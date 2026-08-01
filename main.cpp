@@ -426,6 +426,7 @@ struct CliArgs {
     bool gp_published_magn_ceiling = true;
     double gp_lengthscale_floor = -1.0;
     bool dimer_oracle_admission_gate = true;
+    double dimer_max_energy = 10.0;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -827,6 +828,14 @@ CliArgs parseCli(int argc, char** argv)
                          "posterior it poisons contradicts its own data")
                    .handler([&](std::string_view value) {
                        args.dimer_oracle_admission_gate = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-max-energy")
+                   .argName("E")
+                   .help("dimer-max-energy E (default 10, the published "
+                         "max_energy): reject oracle rows more than E above "
+                         "the first measured energy; non-positive disables")
+                   .handler([&](std::string_view value) {
+                       args.dimer_max_energy = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1310,6 +1319,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setClassicExcursionBound(cli.dimer_classic_excursion_bound);
     dimer.setInnerStagnationTolerance(cli.dimer_inner_stagnation_tol);
     dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
+    dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
     if (cli.dimer_tolerance_divisor > 0.0)
         dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
