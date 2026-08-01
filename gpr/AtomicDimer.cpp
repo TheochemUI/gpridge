@@ -3994,15 +3994,36 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (obs.E.size() > 0 && std::isfinite(obs.E(0, 0))) {
         if (!std::isfinite(first_oracle_energy_))
             first_oracle_energy_ = obs.E(0, 0);
-        if (max_energy_above_start_ > 0.0 &&
-            obs.E(0, 0) > first_oracle_energy_ + max_energy_above_start_) {
-            log_man << "Oracle energy " << obs.E(0, 0) << " is more than "
-                    << max_energy_above_start_
-                    << " above the start; rejecting the row as outside the "
-                       "model's domain.\n";
+        const double ceiling_e =
+            first_oracle_energy_ + max_energy_above_start_;
+        if (max_energy_above_start_ > 0.0 && obs.E(0, 0) > ceiling_e) {
+            // The row is far above the search's energy window, but discarding
+            // it leaves the surrogate's fiction about the region uncorrected
+            // and the walk returns there. Admit it TAMED instead: compress
+            // the energy excess logarithmically above the bound and cap the
+            // gradient magnitude with its direction preserved, so the model
+            // learns the region climbs without one spike washing out the
+            // regression -- a row at 3e6 eV otherwise stretches the target
+            // range across ten decades and no fit behaves.
+            const double excess = obs.E(0, 0) - ceiling_e;
+            const double compressed =
+                ceiling_e + max_energy_above_start_ *
+                                std::log1p(excess / max_energy_above_start_);
+            log_man << "Oracle energy " << obs.E(0, 0)
+                    << " is above the search window; admitting the row "
+                       "with the energy compressed to "
+                    << compressed << ".\n";
+            obs.E(0, 0) = compressed;
+            if (obs.G.rows() > 0 && obs.G.row(0).allFinite()) {
+                // Cap on the same scale the compression sets: the gradient
+                // of the compressed energy shrinks by the compression slope,
+                // and the direction is the physical content.
+                const double gmax = obs.G.row(0).cwiseAbs().maxCoeff();
+                const double gcap =
+                    10.0 * std::max(1.0, max_energy_above_start_);
+                if (gmax > gcap) obs.G.row(0) *= gcap / gmax;
+            }
             last_row_rejected_energy_ = true;
-            noteExactDuplicateHandback();
-            return false;
         }
     }
     if (!apply_emd_dedup || !oracle_admission_gate_) {
