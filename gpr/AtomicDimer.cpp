@@ -2100,28 +2100,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             (classic_surrogate_walk_ || n_init_ref <= 0)
                 ? all_obs.R
                 : gpr::Coord(all_obs.R.topRows(n_init_ref));
-        // Rejected-region repeller. A geometry whose oracle answer was
-        // outside the model's domain never enters the training set, so the
-        // surrogate's fiction about that region is never corrected and the
-        // walk returns to it -- measured as a period-three limit cycle with
-        // ninety-four escapes. Proximity to a rejected geometry is treated
-        // exactly like leaving the data corridor: the step is rejected and
-        // the phase ends where it stands.
-        if (rejected_rows_.rows() > 0) {
-            const InterAtomicTrustDistance repel =
-                evaluateInterAtomicTrustDistance(R_new, rejected_rows_);
-            if (std::isfinite(repel.distance) &&
-                repel.distance < repel.threshold) {
-                log_man << "Stopped the relaxation phase after "
-                        << inner_iter + 1
-                        << " inner iterations: proposal is within "
-                        << repel.distance
-                        << " of a rejected out-of-domain geometry (bound "
-                        << repel.threshold << ").\n";
-                ++num_es1;
-                break;
-            }
-        }
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
             gpr::Coord R_projected;
             // The published walk rejects the step outright: it breaks with
@@ -4023,15 +4001,6 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
                     << " above the start; rejecting the row as outside the "
                        "model's domain.\n";
             last_row_rejected_energy_ = true;
-            // The row cannot enter the model, so nothing would otherwise
-            // stop the surrogate proposing this region again; keep the
-            // geometry as a repeller for the walk's rail instead.
-            if (rejected_rows_.rows() == 0) {
-                rejected_rows_ = obs.R.row(0);
-            } else if (rejected_rows_.rows() < 64) {
-                gpr::field::appendRows(rejected_rows_,
-                                       gpr::Coord(obs.R.row(0)));
-            }
             noteExactDuplicateHandback();
             return false;
         }

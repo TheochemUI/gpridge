@@ -1160,9 +1160,6 @@ private:
     double first_oracle_energy_ = std::numeric_limits<double>::quiet_NaN();
     bool last_row_rejected_energy_ = false;
     gpr::Index_t energy_rejected_handbacks_ = 0;
-    /// Geometries whose oracle answers were outside the model's domain;
-    /// the walk's rail treats proximity to them as a violation.
-    gpr::Coord rejected_rows_;
     /// Scale the next phase's relaxation depth by the last handback's
     /// measured-to-claimed force ratio.
     bool adaptive_depth_ = false;
