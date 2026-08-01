@@ -1498,6 +1498,10 @@ public:
     {
         adaptive_depth_ = enabled;
     }
+    inline void setMaxInitialRotations(gpr::Index_t n) noexcept
+    {
+        max_iter_init_rot.outer = n;
+    }
     [[nodiscard]] double getInnerStagnationTolerance() const noexcept
     {
         return inner_stagnation_tol_;
