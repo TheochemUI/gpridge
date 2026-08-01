@@ -1150,6 +1150,10 @@ private:
     gpr::Index_t replay_anchor_repeats_ = 0;
     gpr::Index_t replay_escapes_used_ = 0;
     static constexpr gpr::Index_t kMaxReplayEscapes = 8;
+    /// Below this the surrogate force is the pure prior, not a relaxation:
+    /// physical saddle forces pass at 1e-3 to 1e-2 and exact zeros only
+    /// come from a vanished kernel tail.
+    static constexpr double kPurePriorForceTol = 1e-8;
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
