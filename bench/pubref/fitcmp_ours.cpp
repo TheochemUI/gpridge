@@ -96,6 +96,11 @@ int main(int argc, char** argv)
     model.initialize(params, atoms_config);
     model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
     model.setUseZBLPriorMean(false);
+    // The fleet runs --hyperparameter-mode scg --uncertainty-mode map; the
+    // library default is INLA, a different fit path entirely.
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::SCG);
+    if (!envFlag("FIT_PUBCEIL", true)) model.setPublishedMagnCeiling(false);
     if (!envFlag("FIT_NOFLOOR", false)) model.setLengthscaleFloor(0.4);
     if (envFlag("FIT_FULLREFITS", true)) {
         model.setObjectiveStationaritySkipAuto(false);
