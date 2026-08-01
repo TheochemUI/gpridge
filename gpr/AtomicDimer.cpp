@@ -11,6 +11,7 @@
  */
 
 #include <fstream>
+#include <random>
 
 #include "AtomicDimer.h"
 #include "ml/ScaleFreeTrustRegion.h"
@@ -4204,6 +4205,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // phase should re-enter at.
         const gpr::Coord phase_entry_R = middle_point.R;
         const gpr::Coord phase_entry_orient = orient;
+
+        // Replay breaker of last resort. A phase whose anchor repeats the
+        // previous phase's anchor at coordinate resolution is a
+        // deterministic fixed point: the oracle re-measures the same
+        // geometry, the appended row duplicates an existing one, the model
+        // is unchanged, and the same walk repeats to the phase cap
+        // (measured: an anchor pinned bit-identical for 266 of 300 phases).
+        // Nothing in the deterministic loop can break the cycle, so the
+        // start orientation is re-seeded, which changes the rotation's
+        // basin without touching the model or the data.
+        if (replay_kick_ && phase_replay_anchor_.size() == middle_point.R.size() &&
+            phase_replay_anchor_.isApprox(middle_point.R, 1e-12)) {
+            ++replay_anchor_repeats_;
+        } else {
+            replay_anchor_repeats_ = 0;
+        }
+        phase_replay_anchor_ = middle_point.R;
+        if (replay_kick_ && replay_anchor_repeats_ >= 2) {
+            std::mt19937 rng(static_cast<unsigned>(1995 + outer_iter));
+            std::normal_distribution<double> normal(0.0, 1.0);
+            for (Eigen::Index i = 0; i < orient.size(); ++i)
+                *(orient.data() + i) = normal(rng);
+            const double onorm = orient.norm();
+            if (onorm > 1e-15) orient /= onorm;
+            log_man << "Replayed anchor detected ("
+                    << replay_anchor_repeats_
+                    << " repeats); re-seeded the start orientation.\n";
+            replay_anchor_repeats_ = 0;
+        }
 
         bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
