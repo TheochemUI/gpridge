@@ -4548,6 +4548,32 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // anchor force froze at 1115 eV/A and the model at 21 observations
         // for all 300 phases while 571 handbacks were rejected as duplicates.
         if (consecutive_replayed_phases_ >= kMaxReplayedPhases) {
+            // Escape before terminating: the cycle is a property of the
+            // walk's entry state, not of the data. Re-enter from the best
+            // oracle-measured midpoint with a re-seeded orientation, which
+            // changes both the translation start and the rotation basin.
+            // Only a bounded number of escapes is spent; a search that
+            // replays through them genuinely cannot leave.
+            if (replay_kick_ && replay_escapes_used_ < kMaxReplayEscapes) {
+                ++replay_escapes_used_;
+                consecutive_replayed_phases_ = 0;
+                if (best_oracle_midpoint.R.size() == middle_point.R.size())
+                    middle_point = best_oracle_midpoint;
+                std::mt19937 rng(
+                    static_cast<unsigned>(2026 + outer_iter +
+                                          997 * replay_escapes_used_));
+                std::normal_distribution<double> normal(0.0, 1.0);
+                for (Eigen::Index i = 0; i < orient.size(); ++i)
+                    *(orient.data() + i) = normal(rng);
+                const double onorm = orient.norm();
+                if (onorm > 1e-15) orient /= onorm;
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                log_man << "Replayed-phase escape " << replay_escapes_used_
+                        << ": restored the best oracle midpoint and "
+                           "re-seeded the orientation.\n";
+                continue;
+            }
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::DegenerateProbe;
             log_man << "Replayed-phase stop: " << consecutive_replayed_phases_
