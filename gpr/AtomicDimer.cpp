@@ -10,6 +10,8 @@
  *     Company: SURFSara
  */
 
+#include <fstream>
+
 #include "AtomicDimer.h"
 #include "ml/ScaleFreeTrustRegion.h"
 
@@ -4143,6 +4145,23 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
          ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
+        // Controlled-refit audit hook: write the exact observation set this
+        // phase's refit sees, so an external tool can fit the same rows with
+        // a different implementation and diff the posteriors.
+        if (const char* dump_dir = std::getenv("GPRD_DUMP_DIR")) {
+            std::ofstream dump(std::string(dump_dir) + "/obs_p" +
+                               std::to_string(outer_iter) + ".txt");
+            dump.precision(17);
+            dump << all_obs.R.rows() << " " << all_obs.R.cols() << "\n";
+            for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                for (Eigen::Index c = 0; c < all_obs.R.cols(); ++c)
+                    dump << all_obs.R(r, c) << " ";
+                dump << all_obs.E(r, 0) << " ";
+                for (Eigen::Index c = 0; c < all_obs.G.cols(); ++c)
+                    dump << all_obs.G(r, c) << " ";
+                dump << "\n";
+            }
+        }
         const bool reinitialize_hyperparameters =
             outer_iter < num_bigiter_initparam ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
@@ -4219,6 +4238,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
+        if (const char* dump_dir = std::getenv("GPRD_DUMP_DIR")) {
+            std::ofstream dump(std::string(dump_dir) + "/query_p" +
+                               std::to_string(outer_iter) + ".txt");
+            dump.precision(17);
+            for (Eigen::Index c = 0; c < middle_point.R.cols(); ++c)
+                dump << middle_point.R(0, c) << " ";
+            dump << "\n";
+        }
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
