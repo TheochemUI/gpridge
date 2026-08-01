@@ -425,6 +425,7 @@ struct CliArgs {
     bool dimer_classic_excursion_bound = false;
     bool gp_published_magn_ceiling = true;
     double gp_lengthscale_floor = -1.0;
+    bool dimer_oracle_admission_gate = true;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -816,6 +817,16 @@ CliArgs parseCli(int argc, char** argv)
                          "dimer's stencil-diameter default)")
                    .handler([&](std::string_view value) {
                        args.gp_lengthscale_floor = parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-oracle-admission-gate")
+                   .argName("BOOL")
+                   .help("dimer-oracle-admission-gate [true|false] (bare=true, "
+                         "default true): reject an oracle row that is an EMD "
+                         "near-duplicate of an existing observation; a "
+                         "duplicate row makes the covariance singular and the "
+                         "posterior it poisons contradicts its own data")
+                   .handler([&](std::string_view value) {
+                       args.dimer_oracle_admission_gate = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1298,6 +1309,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setOuterTrustRejection(cli.dimer_outer_trust_rejection);
     dimer.setClassicExcursionBound(cli.dimer_classic_excursion_bound);
     dimer.setInnerStagnationTolerance(cli.dimer_inner_stagnation_tol);
+    dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
     if (cli.dimer_tolerance_divisor > 0.0)
         dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
