@@ -428,6 +428,7 @@ struct CliArgs {
     bool dimer_oracle_admission_gate = true;
     double dimer_max_energy = 10.0;
     bool dimer_adaptive_depth = false;
+    int dimer_init_rotations = -1;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -846,6 +847,16 @@ CliArgs parseCli(int argc, char** argv)
                          "force ratio")
                    .handler([&](std::string_view value) {
                        args.dimer_adaptive_depth = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-init-rotations")
+                   .argName("N")
+                   .help("dimer-init-rotations N: cap the oracle-driven "
+                         "initial rotations (negative keeps the configured "
+                         "budget); the relaxation phases' GP rotations "
+                         "finish the alignment")
+                   .handler([&](std::string_view value) {
+                       args.dimer_init_rotations =
+                           static_cast<int>(parseCliDouble(value));
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1331,6 +1342,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
     dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
     dimer.setAdaptiveDepth(cli.dimer_adaptive_depth);
+    if (cli.dimer_init_rotations >= 0)
+        dimer.setMaxInitialRotations(cli.dimer_init_rotations);
     if (cli.dimer_tolerance_divisor > 0.0)
         dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
