@@ -1868,6 +1868,29 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
+        // A prediction with an exactly vanishing force is the pure prior:
+        // the geometry is so far outside the data in kernel terms that the
+        // cross-covariance underflows, and the posterior carries no
+        // information at all. Zero force passes any tolerance, so the walk
+        // would declare convergence at a garbage geometry and hand it to
+        // the oracle -- measured as anchors with true forces of 1e11 and a
+        // surrogate claiming 1e-14 at the same point. A pure-prior point is
+        // never a convergence claim; the phase ends where it stands and the
+        // oracle measures a geometry the data actually supports.
+        const bool pure_prior_claim =
+            classic_surrogate_walk_ && force_now < kPurePriorForceTol;
+        if (pure_prior_claim) {
+            log_man << "Stopped relaxation phase: surrogate force "
+                    << force_now
+                    << " is the pure prior (no kernel support); rejecting "
+                       "the geometry and ending the phase.\n";
+            if (inner_iter > 0) {
+                // Fall back to the last accepted interior geometry rather
+                // than measuring the unsupported one.
+                middle_point.R = R_phase_anchor;
+            }
+            break;
+        }
         if (force_now < stop_dimer_gp || inner_walk_stagnated) {
             if (inner_walk_stagnated && profile_phase_timing_) {
                 log_man << "  inner walk stopped earning its iterations at "
