@@ -1915,6 +1915,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Use LBFGS to rotate and translate the dimer
         curvature = performRotationAndTranslationPure(
             middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+        if (profile_phase_timing_) {
+            // The translation rule switches on the sign: a negative curvature
+            // walks the reversed-parallel force, a positive one walks the mode
+            // itself at a different step. A sign that flips between phases
+            // switches rule under the walk.
+            log_man << "  curvature " << curvature << " ("
+                    << (curvature < 0.0 ? "negative" : "positive")
+                    << ") at inner iteration " << inner_iter << ".\n";
+        }
 
         // Bail out cleanly on degenerate GP states. A non-finite curvature
         // (e.g. harmonic-no-saddle test fixtures, or a near-singular GP
@@ -2168,7 +2177,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // beyond tau * (median training spread) from this phase's anchor is
         // extrapolation regardless of how confident the model reports itself
         // to be, so it is measured rather than trusted.
-        if (!classic_surrogate_walk_ &&
+        // Measured on singlet/046 the interatomic rail does not see this:
+        // phases that travel 0.53 and 0.75 A from their anchor register 0.13
+        // and 0.17 against a bound of 0.22, so they are licensed, and both
+        // hand back a geometry whose true force is four times the one they
+        // started from. The phases that behave travel 0.12 to 0.24 A. What
+        // separates them is the distance walked, which is what this bounds.
+        if ((!classic_surrogate_walk_ || classic_excursion_bound_) &&
             proposal_action != DimerProposalGlobalizationAction::
                                    OracleTrustedTrial &&
             std::isfinite(phase_trust_radius) && phase_trust_radius > 0.0 &&
