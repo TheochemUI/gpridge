@@ -1750,7 +1750,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     // variance skip can decline the call at a re-visited geometry (low
     // posterior variance near data), and the outer loop spins on the
     // surrogate without ever consulting the oracle.
-    require_midpoint_oracle = classic_surrogate_walk_;
+    // The classic walk measures every phase end unconditionally. With the
+    // pre-oracle EMD-near skip selected, a handback the training set already
+    // holds at EMD resolution is filled from the posterior instead: the
+    // admission gate would reject the measured row anyway, so the call buys
+    // nothing, and final convergence still demands an oracle certificate.
+    require_midpoint_oracle =
+        classic_surrogate_walk_ && !variance_gate_.pre_oracle_emd_near_skip;
     DimerSurrogateActionCertificate* action_sink = first_action;
     if (action_sink == nullptr && outer_iter_idx == 0)
         action_sink = &first_surrogate_action_;
