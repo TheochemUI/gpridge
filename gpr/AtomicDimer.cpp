@@ -1556,6 +1556,8 @@ AtomicDimer::evaluateInterAtomicTrustDistance(const gpr::Coord& R_new,
     } else {
         trust.threshold = early_params._threshold;
     }
+    // Narrowed while the outer acceptance test is rejecting phases.
+    trust.threshold *= outer_trust_scale_;
     // Now get the actual distance
     switch (early_params._dist_metric) {
         case DistanceMetricType::MAX_1D_LOG: {
@@ -4124,8 +4126,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         stop_dimer_gp = surrogateForceTolerance(middle_point);
-        log_man << "Phase anchor true force "
-                << forceNormForConvergence(middle_point)
+        const double phase_entry_force = forceNormForConvergence(middle_point);
+        log_man << "Phase anchor true force " << phase_entry_force
                 << ", inner surrogate threshold " << stop_dimer_gp << ".\n";
 
         middle_point.R = middle_point_init.R;
@@ -4134,6 +4136,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
                         outer_iter, R_previous, orient_previous, middle_point,
                         orient);
+        // Where this phase walks from. If the measurement at the geometry it
+        // hands back turns out worse than the force it started with, the walk
+        // was a step in the wrong direction and this is the point the next
+        // phase should re-enter at.
+        const gpr::Coord phase_entry_R = middle_point.R;
+        const gpr::Coord phase_entry_orient = orient;
 
         bool require_midpoint_oracle = false;
         curvature = performRotationAndTranslationWithGPR(
@@ -4227,6 +4235,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // Outer trust-region acceptance. A phase that hands back a geometry
+        // whose measured force is worse than the force it started from was a
+        // step in the wrong direction: the surrogate promised a relaxation the
+        // true surface does not have there. The observation it bought still
+        // joins the training set, but it must not become the point the next
+        // phase walks from, and the corridor that licensed the excursion is
+        // narrowed so the next walk cannot repeat it. Measured on the anchor
+        // traces, roughly every third phase is such a step and each costs two
+        // more to undo.
+        const double phase_exit_force = forceNormForConvergence(middle_point);
+        if (outer_trust_rejection_ && !final_force_converged &&
+            std::isfinite(phase_exit_force) &&
+            std::isfinite(phase_entry_force) &&
+            phase_exit_force > phase_entry_force &&
+            phase_entry_R.size() == middle_point.R.size()) {
+            R_previous = phase_entry_R;
+            orient_previous = phase_entry_orient;
+            outer_trust_scale_ =
+                std::max(outer_trust_min_scale_, outer_trust_scale_ * 0.5);
+            log_man << "Rejected relaxation phase: measured force "
+                    << phase_exit_force << " is worse than the "
+                    << phase_entry_force
+                    << " it started from; re-entering from the anchor and "
+                       "narrowing the corridor to "
+                    << outer_trust_scale_ << ".\n";
+        } else if (outer_trust_rejection_) {
+            outer_trust_scale_ = std::min(1.0, outer_trust_scale_ * 2.0);
+        }
 
         const double trial_oracle_force =
             forceNormForConvergence(middle_point);

@@ -415,6 +415,7 @@ struct CliArgs {
     bool gp_refresh_signal_prior = false;
     bool dimer_adaptive_es_threshold = true;
     std::string dimer_es_dist_metric = "emd";
+    bool dimer_outer_trust_rejection = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -763,6 +764,15 @@ CliArgs parseCli(int argc, char** argv)
                          "observations in")
                    .handler([&](std::string_view value) {
                        args.dimer_es_dist_metric = std::string(value);
+                   }));
+    parser.add(Option("--dimer-outer-trust-rejection")
+                   .argName("BOOL")
+                   .help("dimer-outer-trust-rejection [true|false] "
+                         "(bare=true, default false): re-enter the next phase "
+                         "from the anchor and narrow the corridor when a phase "
+                         "hands back a worse measured force")
+                   .handler([&](std::string_view value) {
+                       args.dimer_outer_trust_rejection = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1231,6 +1241,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setPublishedSurrogateForceMetric(cli.dimer_published_force_metric);
     dimer.setRefreshSignalPriorEachPhase(cli.gp_refresh_signal_prior);
     dimer.setAdaptiveEarlyStopThreshold(cli.dimer_adaptive_es_threshold);
+    dimer.setOuterTrustRejection(cli.dimer_outer_trust_rejection);
     if (!cli.dimer_es_dist_metric.empty()) {
         if (cli.dimer_es_dist_metric == "emd")
             dimer.setEarlyStopDistanceMetric(DistanceMetricType::EMD);
