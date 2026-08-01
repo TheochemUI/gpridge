@@ -1128,6 +1128,15 @@ private:
     /// of the Hermes set the calls fall from 180 to 160 and from 132 to 105,
     /// with singlet/117 going 52 to 33 and singlet/066 46 to 33.
     bool adaptive_es_threshold_ = true;
+    /// Reject a relaxation phase whose measured force is worse than the force
+    /// it started from: re-enter the next phase from the anchor rather than
+    /// the geometry the walk reached, and narrow the corridor that licensed
+    /// the excursion. The observation is kept either way.
+    bool outer_trust_rejection_ = false;
+    /// Multiplier on the early-stop corridor, halved on a rejected phase and
+    /// doubled back toward one on an accepted one.
+    double outer_trust_scale_ = 1.0;
+    double outer_trust_min_scale_ = 0.125;
     /// Absolute rail (Angstrom) from the NEAREST observation; zero disables,
     /// which is the default. The reference parameter set declares and
     /// documents disp_max for this purpose but its dimer never reads the
@@ -1435,6 +1444,14 @@ public:
     {
         adaptive_es_threshold_ = enabled;
         early_params._use_adaptive_threshold = enabled;
+    }
+    inline void setOuterTrustRejection(bool enabled) noexcept
+    {
+        outer_trust_rejection_ = enabled;
+    }
+    [[nodiscard]] bool getOuterTrustRejection() const noexcept
+    {
+        return outer_trust_rejection_;
     }
     /// Select the metric the early-stop rail measures distance to the
     /// observations in. The max1DLog branch replaces the configured bound
