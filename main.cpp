@@ -424,6 +424,7 @@ struct CliArgs {
     double dimer_tolerance_divisor = 100.0;
     bool dimer_classic_excursion_bound = false;
     bool gp_published_magn_ceiling = true;
+    double gp_lengthscale_floor = -1.0;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -807,6 +808,14 @@ CliArgs parseCli(int argc, char** argv)
                          "layer")
                    .handler([&](std::string_view value) {
                        args.gp_published_magn_ceiling = !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-lengthscale-floor")
+                   .argName("F")
+                   .help("gp-lengthscale-floor F: floor on the fitted kernel "
+                         "length scales (0 disables; negative keeps the "
+                         "dimer's stencil-diameter default)")
+                   .handler([&](std::string_view value) {
+                       args.gp_lengthscale_floor = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1239,6 +1248,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
     gp->setPublishedMagnCeiling(cli.gp_published_magn_ceiling);
+    if (cli.gp_lengthscale_floor >= 0.0)
+        gp->setLengthscaleFloor(cli.gp_lengthscale_floor);
     if (cli.gp_barrier_floor >= 0.0) {
         gp->setClassicBarrierFloor(cli.gp_barrier_floor);
     }
