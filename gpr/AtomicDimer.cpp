@@ -1097,8 +1097,17 @@ double AtomicDimer::surrogateForceTolerance(
     const gpr::Observation& oracle_middle_point) const
 {
     const double floor = stop_citeria_dimer.force * 0.1;
-    if (!(std::isfinite(divisor_stop_criteria_gpr) &&
-          divisor_stop_criteria_gpr > 0.0)) {
+    double divisor = divisor_stop_criteria_gpr;
+    // Trust deep relaxation only while the surrogate has been honest: the
+    // depth for the next phase scales with the measured-to-claimed force
+    // ratio at the last oracle handback. An honest claim keeps the full
+    // depth; a tenfold lie drops the phase back to the published tenth.
+    if (adaptive_depth_ && std::isfinite(divisor_honesty_) &&
+        divisor_honesty_ > 1.0) {
+        divisor = std::max(10.0, std::min(divisor,
+                                          200.0 / divisor_honesty_));
+    }
+    if (!(std::isfinite(divisor) && divisor > 0.0)) {
         return floor;
     }
     // The classic walk uses the published documented threshold: 1/divisor of
@@ -1127,13 +1136,12 @@ double AtomicDimer::surrogateForceTolerance(
                     noise_floor = std::sqrt(sigma2);
                 }
             }
-            return std::max({best / divisor_stop_criteria_gpr, noise_floor,
-                             floor});
+            return std::max({best / divisor, noise_floor, floor});
         }
     }
     const double force = surrogateForceMetric(oracle_middle_point);
     if (!std::isfinite(force)) return floor;
-    return std::max(force / divisor_stop_criteria_gpr, floor);
+    return std::max(force / divisor, floor);
 }
 
 double AtomicDimer::surrogateForceMetric(
@@ -1885,6 +1893,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // surrogate claiming 1e-14 at the same point. A pure-prior point is
         // never a convergence claim; the phase ends where it stands and the
         // oracle measures a geometry the data actually supports.
+        last_claimed_force_ = force_now;
         const bool pure_prior_claim =
             classic_surrogate_walk_ && force_now < kPurePriorForceTol;
         if (pure_prior_claim) {
@@ -4339,6 +4348,19 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(middle_point);
         broadcastObservation(all_obs);
         markObservedDataChanged();
+
+        // Honesty of the last claim: the ratio of the measured force at the
+        // handback to what the surrogate claimed there. Feeds the adaptive
+        // relaxation depth for the next phase.
+        if (!midpoint_from_surrogate && !last_row_rejected_energy_ &&
+            std::isfinite(last_claimed_force_) &&
+            last_claimed_force_ > 0.0) {
+            const double measured = surrogateForceMetric(middle_point);
+            if (std::isfinite(measured) && measured > 0.0)
+                divisor_honesty_ = measured / last_claimed_force_;
+        } else if (last_row_rejected_energy_) {
+            divisor_honesty_ = 20.0;
+        }
 
         // Consecutive out-of-domain handbacks: the walk keeps proposing
         // geometries above the energy bound, the rows never enter the model,
