@@ -427,8 +427,11 @@ struct CliArgs {
     double gp_lengthscale_floor = -1.0;
     bool dimer_oracle_admission_gate = true;
     double dimer_max_energy = 10.0;
-    bool dimer_adaptive_depth = false;
-    int dimer_init_rotations = -1;
+    bool dimer_adaptive_depth = true;
+    // Two oracle-driven rotations; the calibrated posterior finishes the
+    // alignment inside the relaxation phases. Measured 143 to 125 calls
+    // over five paired cells against the published six.
+    int dimer_init_rotations = 2;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -842,7 +845,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--dimer-adaptive-depth")
                    .argName("BOOL")
                    .help("dimer-adaptive-depth [true|false] (bare=true, "
-                         "default false): scale the next phase's relaxation "
+                         "default true): scale the next phase's relaxation "
                          "depth by the last handback's measured-to-claimed "
                          "force ratio")
                    .handler([&](std::string_view value) {
