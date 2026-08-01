@@ -1756,7 +1756,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     // admission gate would reject the measured row anyway, so the call buys
     // nothing, and final convergence still demands an oracle certificate.
     require_midpoint_oracle =
-        classic_surrogate_walk_ && !variance_gate_.pre_oracle_emd_near_skip;
+        classic_surrogate_walk_ && !variance_gate_.pre_oracle_emd_near_skip &&
+        !(variance_gate_.accept_tau > 0.0 ||
+          variance_gate_.accept_tau_relative > 0.0);
     DimerSurrogateActionCertificate* action_sink = first_action;
     if (action_sink == nullptr && outer_iter_idx == 0)
         action_sink = &first_surrogate_action_;
