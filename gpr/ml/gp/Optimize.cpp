@@ -920,7 +920,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // the capped warm start then propagates the explosion to every later
     // refit. Full strength from the first fit reproduces the published
     // objective; the annealed schedule remains for the non-classic profiles.
-    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+    if (usesClassicJointEnergyForcePrior(model_profile_) &&
+        published_magn_ceiling_) {
+        // The published objective keeps the data-count barrier strength and
+        // applies only the hard log(2) ceiling on log(magnSigma2); the MAP
+        // penalty layer is bypassed inside applyMapPenalty.
+        scg_opt_settings.published_classic_ceiling = true;
+    } else if (usesClassicJointEnergyForcePrior(model_profile_)) {
         // The published objective is the base NLML plus the classic sqrt-t /
         // Gaussian priors evaluated inside the covariance function -- no MAP
         // penalty layer at all. The penalty layer's half-Cauchy magnitude

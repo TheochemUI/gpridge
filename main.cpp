@@ -423,6 +423,7 @@ struct CliArgs {
     // and 207 to 200. Overrides the fixture, which carries the published 10.
     double dimer_tolerance_divisor = 100.0;
     bool dimer_classic_excursion_bound = false;
+    bool gp_published_magn_ceiling = true;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -796,6 +797,16 @@ CliArgs parseCli(int argc, char** argv)
                          "relaxation phase may travel from its anchor")
                    .handler([&](std::string_view value) {
                        args.dimer_classic_excursion_bound = !cliFalse(value);
+                   }));
+    parser.add(Option("--gp-published-magn-ceiling")
+                   .argName("BOOL")
+                   .help("gp-published-magn-ceiling [true|false] (bare=true, "
+                         "default true): the published classic objective, a "
+                         "hard log-barrier at log(magnSigma2)=log(2) with the "
+                         "data-count strength, in place of the MAP penalty "
+                         "layer")
+                   .handler([&](std::string_view value) {
+                       args.gp_published_magn_ceiling = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1227,6 +1238,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
     // knobs above as one indivisible GP configuration.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    gp->setPublishedMagnCeiling(cli.gp_published_magn_ceiling);
     if (cli.gp_barrier_floor >= 0.0) {
         gp->setClassicBarrierFloor(cli.gp_barrier_floor);
     }

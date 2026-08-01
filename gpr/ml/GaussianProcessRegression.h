@@ -1203,6 +1203,14 @@ public:
     /// Lower bound on the MAP barrier strength for the classic joint [E, F]
     /// profiles. Zero restores the published annealed schedule
     /// (1e-4 + 1e-3 * numPoints).
+    inline void setPublishedMagnCeiling(bool enabled) noexcept
+    {
+        published_magn_ceiling_ = enabled;
+    }
+    [[nodiscard]] bool getPublishedMagnCeiling() const noexcept
+    {
+        return published_magn_ceiling_;
+    }
     void setClassicBarrierFloor(double floor) noexcept
     {
         if (std::isfinite(floor) && floor >= 0.0) {
@@ -2280,6 +2288,14 @@ private:
     // full-strength layer stays the default and --gp-barrier-floor 0
     // selects the published objective for parity work.
     double classic_barrier_floor_ = 1.0;
+    /// Use the published classic hyperparameter objective for the classic
+    /// joint [E,F] profiles: base NLML plus the covariance function's own
+    /// priors, with the published hard log-barrier at log(magnSigma2) =
+    /// log(2) and the published data-count barrier strength. The reference
+    /// results sit on that ceiling (fits pinned at 1.86 to 2.0); without it
+    /// the fit on the same rows climbs past 40 and the over-smooth surrogate
+    /// under-reports forces by an order of magnitude at the handbacks.
+    bool published_magn_ceiling_ = true;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
