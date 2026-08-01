@@ -1137,6 +1137,12 @@ private:
     /// interatomic rail measures proximity to the observations, not how far
     /// the walk has travelled, and a long excursion can stay well inside it.
     bool classic_excursion_bound_ = false;
+    /// Stop the inner walk once successive iterations stop reducing the
+    /// surrogate force by this relative amount. Zero leaves the walk running
+    /// to the configured tolerance. A fixed depth costs a few iterations on a
+    /// small model and grinds where every prediction is expensive.
+    double inner_stagnation_tol_ = 0.0;
+    static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
     double outer_trust_scale_ = 1.0;
@@ -1456,6 +1462,14 @@ public:
     inline void setClassicExcursionBound(bool enabled) noexcept
     {
         classic_excursion_bound_ = enabled;
+    }
+    inline void setInnerStagnationTolerance(double tol) noexcept
+    {
+        if (std::isfinite(tol) && tol >= 0.0) inner_stagnation_tol_ = tol;
+    }
+    [[nodiscard]] double getInnerStagnationTolerance() const noexcept
+    {
+        return inner_stagnation_tol_;
     }
     [[nodiscard]] bool getClassicExcursionBound() const noexcept
     {

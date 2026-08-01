@@ -1807,6 +1807,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         phase_entry_residual_ = entry_translated.norm();
     }
 
+    double previous_inner_force = std::numeric_limits<double>::quiet_NaN();
+    gpr::Index_t stagnant_inner_steps = 0;
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
@@ -1821,6 +1823,28 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
         const double force_now = surrogateForceMetric(
             middle_point.R.row(0), approx_obs.G.row(0));
+        // Diminishing-returns stop. A fixed fraction of the anchor force is
+        // the wrong depth to ask for: the same target costs a handful of
+        // iterations while the model is small and grinds on the hard cells
+        // where every prediction is expensive, which is where the wall is
+        // lost. Stop instead when the walk stops earning its iterations. The
+        // phase is treated as relaxed, because the surrogate has taken it as
+        // far as it usefully goes.
+        if (inner_stagnation_tol_ > 0.0 && inner_iter > 0 &&
+            std::isfinite(force_now) && std::isfinite(previous_inner_force) &&
+            previous_inner_force > 0.0) {
+            const double relative_gain =
+                (previous_inner_force - force_now) / previous_inner_force;
+            if (relative_gain < inner_stagnation_tol_) {
+                ++stagnant_inner_steps;
+            } else {
+                stagnant_inner_steps = 0;
+            }
+        }
+        previous_inner_force = force_now;
+        const bool inner_walk_stagnated =
+            inner_stagnation_tol_ > 0.0 &&
+            stagnant_inner_steps >= kInnerStagnationPatience;
         if (profile_phase_timing_) {
             double travelled = 0.0;
             if (R_phase_anchor.size() == middle_point.R.size()) {
@@ -1841,7 +1865,11 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
-        if (force_now < stop_dimer_gp) {
+        if (force_now < stop_dimer_gp || inner_walk_stagnated) {
+            if (inner_walk_stagnated && profile_phase_timing_) {
+                log_man << "  inner walk stopped earning its iterations at "
+                        << inner_iter << " (force " << force_now << ").\n";
+            }
             record_first_action(
                 DimerSurrogateActionTermination::ForceConverged,
                 std::numeric_limits<double>::quiet_NaN(),
