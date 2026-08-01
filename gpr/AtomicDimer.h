@@ -1133,6 +1133,10 @@ private:
     /// the geometry the walk reached, and narrow the corridor that licensed
     /// the excursion. The observation is kept either way.
     bool outer_trust_rejection_ = false;
+    /// Apply the anchor-distance excursion bound in the classic walk too. The
+    /// interatomic rail measures proximity to the observations, not how far
+    /// the walk has travelled, and a long excursion can stay well inside it.
+    bool classic_excursion_bound_ = false;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
     double outer_trust_scale_ = 1.0;
@@ -1448,6 +1452,22 @@ public:
     inline void setOuterTrustRejection(bool enabled) noexcept
     {
         outer_trust_rejection_ = enabled;
+    }
+    inline void setClassicExcursionBound(bool enabled) noexcept
+    {
+        classic_excursion_bound_ = enabled;
+    }
+    [[nodiscard]] bool getClassicExcursionBound() const noexcept
+    {
+        return classic_excursion_bound_;
+    }
+    /// Divisor setting the inner relaxation tolerance as a fraction of the
+    /// force measured at the anchor. Larger relaxes further per phase, which
+    /// is only useful while a corridor bounds how far the walk may travel.
+    inline void setSurrogateToleranceDivisor(double divisor) noexcept
+    {
+        if (std::isfinite(divisor) && divisor > 0.0)
+            divisor_stop_criteria_gpr = divisor;
     }
     [[nodiscard]] bool getOuterTrustRejection() const noexcept
     {

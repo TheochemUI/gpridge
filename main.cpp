@@ -416,6 +416,8 @@ struct CliArgs {
     bool dimer_adaptive_es_threshold = true;
     std::string dimer_es_dist_metric = "emd";
     bool dimer_outer_trust_rejection = false;
+    double dimer_tolerance_divisor = 0.0;
+    bool dimer_classic_excursion_bound = false;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -773,6 +775,21 @@ CliArgs parseCli(int argc, char** argv)
                          "hands back a worse measured force")
                    .handler([&](std::string_view value) {
                        args.dimer_outer_trust_rejection = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-tolerance-divisor")
+                   .argName("D")
+                   .help("dimer-tolerance-divisor D: inner relaxation "
+                         "tolerance is the anchor force over D")
+                   .handler([&](std::string_view value) {
+                       args.dimer_tolerance_divisor = parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-classic-excursion-bound")
+                   .argName("BOOL")
+                   .help("dimer-classic-excursion-bound [true|false] "
+                         "(bare=true, default false): bound how far a classic "
+                         "relaxation phase may travel from its anchor")
+                   .handler([&](std::string_view value) {
+                       args.dimer_classic_excursion_bound = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1242,6 +1259,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setRefreshSignalPriorEachPhase(cli.gp_refresh_signal_prior);
     dimer.setAdaptiveEarlyStopThreshold(cli.dimer_adaptive_es_threshold);
     dimer.setOuterTrustRejection(cli.dimer_outer_trust_rejection);
+    dimer.setClassicExcursionBound(cli.dimer_classic_excursion_bound);
+    if (cli.dimer_tolerance_divisor > 0.0)
+        dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
         if (cli.dimer_es_dist_metric == "emd")
             dimer.setEarlyStopDistanceMetric(DistanceMetricType::EMD);
