@@ -1161,8 +1161,12 @@ private:
     bool last_row_rejected_energy_ = false;
     gpr::Index_t energy_rejected_handbacks_ = 0;
     /// Scale the next phase's relaxation depth by the last handback's
-    /// measured-to-claimed force ratio.
-    bool adaptive_depth_ = false;
+    /// measured-to-claimed force ratio. On by default: the excess against
+    /// the reference is concentrated in the high-force approach (31 phases
+    /// against 6 above 1 eV/A on the paired cell), which is exactly where
+    /// the honesty ratio pulls the depth back to the published tenth, and
+    /// it is the configuration that converged the phase-cap tail.
+    bool adaptive_depth_ = true;
     double last_claimed_force_ = std::numeric_limits<double>::quiet_NaN();
     double divisor_honesty_ = std::numeric_limits<double>::quiet_NaN();
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
