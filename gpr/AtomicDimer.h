@@ -1158,6 +1158,8 @@ private:
     /// first measured energy is outside the model's domain.
     double max_energy_above_start_ = 10.0;
     double first_oracle_energy_ = std::numeric_limits<double>::quiet_NaN();
+    bool last_row_rejected_energy_ = false;
+    gpr::Index_t energy_rejected_handbacks_ = 0;
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
