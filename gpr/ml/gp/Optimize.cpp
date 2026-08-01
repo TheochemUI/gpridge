@@ -926,6 +926,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // applies only the hard log(2) ceiling on log(magnSigma2); the MAP
         // penalty layer is bypassed inside applyMapPenalty.
         scg_opt_settings.published_classic_ceiling = true;
+        // The published SCG starts at an infinite penalized energy whenever
+        // the range-based seed lands past the ceiling and descends into the
+        // interior from there; this tree's SCG treats a non-finite start as
+        // a failed fit and returns the seed unchanged, which freezes the
+        // hyperparameters at the seed for the whole search. Start interior.
+        const double magn_now =
+            sexpat_cov_func->getMagnSigma2();
+        constexpr double kCeilingInterior = 1.9;
+        if (!(magn_now < kCeilingInterior) || !std::isfinite(magn_now)) {
+            sexpat_cov_func->setMagnSigma2(kCeilingInterior);
+            // The optimizer's start vector was captured above; re-capture it
+            // so the fit starts from the interior point, not the seed.
+            parameters_cf = sexpat_cov_func->combineParameters();
+            old_parameters_cf = parameters_cf;
+        }
     } else if (usesClassicJointEnergyForcePrior(model_profile_)) {
         // The published objective is the base NLML plus the classic sqrt-t /
         // Gaussian priors evaluated inside the covariance function -- no MAP
