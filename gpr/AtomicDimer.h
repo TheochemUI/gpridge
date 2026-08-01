@@ -1142,6 +1142,12 @@ private:
     /// to the configured tolerance. A fixed depth costs a few iterations on a
     /// small model and grinds where every prediction is expensive.
     double inner_stagnation_tol_ = 0.0;
+    /// Break exact anchor replays by re-seeding the start orientation. Fires
+    /// only when the phase anchor repeats bit-near-identically, which the
+    /// deterministic loop can never escape on its own.
+    bool replay_kick_ = true;
+    gpr::Coord phase_replay_anchor_;
+    gpr::Index_t replay_anchor_repeats_ = 0;
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
