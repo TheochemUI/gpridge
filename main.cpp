@@ -423,6 +423,7 @@ struct CliArgs {
     // and 207 to 200. Overrides the fixture, which carries the published 10.
     double dimer_tolerance_divisor = 100.0;
     bool dimer_classic_excursion_bound = false;
+    double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
     // Classic MAP barrier-strength floor; 0 = published annealed schedule.
@@ -795,6 +796,14 @@ CliArgs parseCli(int argc, char** argv)
                          "relaxation phase may travel from its anchor")
                    .handler([&](std::string_view value) {
                        args.dimer_classic_excursion_bound = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-inner-stagnation-tol")
+                   .argName("TOL")
+                   .help("dimer-inner-stagnation-tol TOL: stop the inner walk "
+                         "when successive iterations stop reducing the "
+                         "surrogate force by this relative amount")
+                   .handler([&](std::string_view value) {
+                       args.dimer_inner_stagnation_tol = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-riemannian-min-mode")
                    .argName("BOOL")
@@ -1265,6 +1274,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setAdaptiveEarlyStopThreshold(cli.dimer_adaptive_es_threshold);
     dimer.setOuterTrustRejection(cli.dimer_outer_trust_rejection);
     dimer.setClassicExcursionBound(cli.dimer_classic_excursion_bound);
+    dimer.setInnerStagnationTolerance(cli.dimer_inner_stagnation_tol);
     if (cli.dimer_tolerance_divisor > 0.0)
         dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
