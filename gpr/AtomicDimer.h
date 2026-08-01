@@ -1160,6 +1160,11 @@ private:
     double first_oracle_energy_ = std::numeric_limits<double>::quiet_NaN();
     bool last_row_rejected_energy_ = false;
     gpr::Index_t energy_rejected_handbacks_ = 0;
+    /// Scale the next phase's relaxation depth by the last handback's
+    /// measured-to-claimed force ratio.
+    bool adaptive_depth_ = false;
+    double last_claimed_force_ = std::numeric_limits<double>::quiet_NaN();
+    double divisor_honesty_ = std::numeric_limits<double>::quiet_NaN();
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
@@ -1488,6 +1493,10 @@ public:
     inline void setMaxEnergyAboveStart(double bound) noexcept
     {
         if (std::isfinite(bound)) max_energy_above_start_ = bound;
+    }
+    inline void setAdaptiveDepth(bool enabled) noexcept
+    {
+        adaptive_depth_ = enabled;
     }
     [[nodiscard]] double getInnerStagnationTolerance() const noexcept
     {

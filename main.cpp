@@ -427,6 +427,7 @@ struct CliArgs {
     double gp_lengthscale_floor = -1.0;
     bool dimer_oracle_admission_gate = true;
     double dimer_max_energy = 10.0;
+    bool dimer_adaptive_depth = false;
     double dimer_inner_stagnation_tol = 0.0;
     // Per-iteration HDF5 walk trace. --gp-hdf5-trace [true|false]
     bool gp_hdf5_trace = false;
@@ -836,6 +837,15 @@ CliArgs parseCli(int argc, char** argv)
                          "the first measured energy; non-positive disables")
                    .handler([&](std::string_view value) {
                        args.dimer_max_energy = parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-adaptive-depth")
+                   .argName("BOOL")
+                   .help("dimer-adaptive-depth [true|false] (bare=true, "
+                         "default false): scale the next phase's relaxation "
+                         "depth by the last handback's measured-to-claimed "
+                         "force ratio")
+                   .handler([&](std::string_view value) {
+                       args.dimer_adaptive_depth = !cliFalse(value);
                    }));
     parser.add(Option("--dimer-inner-stagnation-tol")
                    .argName("TOL")
@@ -1320,6 +1330,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setInnerStagnationTolerance(cli.dimer_inner_stagnation_tol);
     dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
     dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
+    dimer.setAdaptiveDepth(cli.dimer_adaptive_depth);
     if (cli.dimer_tolerance_divisor > 0.0)
         dimer.setSurrogateToleranceDivisor(cli.dimer_tolerance_divisor);
     if (!cli.dimer_es_dist_metric.empty()) {
