@@ -15,7 +15,7 @@ wall time breaks ties, in that order.
 |---|---|---|
 | initial rotations | `--dimer-init-rotations` | 1..6 |
 | adaptive depth | `--dimer-adaptive-depth` | on/off |
-| honesty numerator | `--dimer-honesty-scale` | 50..800 (log), only when adaptive |
+| miscalibration tolerance | `--dimer-miscalibration-tolerance` (journal key `honesty_scale`, old flag name kept as alias) | 50..800 (log), only when adaptive |
 | tolerance divisor | `--dimer-tolerance-divisor` | 10..200 (log) |
 | spike window | `--dimer-max-energy` | 3..40 eV (log) |
 | admission gate | `--dimer-oracle-admission-gate` | on/off |

@@ -1102,10 +1102,11 @@ double AtomicDimer::surrogateForceTolerance(
     // depth for the next phase scales with the measured-to-claimed force
     // ratio at the last oracle handback. An honest claim keeps the full
     // depth; a tenfold lie drops the phase back to the published tenth.
-    if (adaptive_depth_ && std::isfinite(divisor_honesty_) &&
-        divisor_honesty_ > 1.0) {
-        divisor = std::max(10.0, std::min(divisor,
-                                          honesty_scale_ / divisor_honesty_));
+    if (adaptive_depth_ && std::isfinite(force_miscalibration_) &&
+        force_miscalibration_ > 1.0) {
+        divisor = std::max(
+            10.0, std::min(divisor, miscalibration_tolerance_ /
+                                        force_miscalibration_));
     }
     if (!(std::isfinite(divisor) && divisor > 0.0)) {
         return floor;
@@ -4370,17 +4371,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastObservation(all_obs);
         markObservedDataChanged();
 
-        // Honesty of the last claim: the ratio of the measured force at the
-        // handback to what the surrogate claimed there. Feeds the adaptive
-        // relaxation depth for the next phase.
+        // Calibration of the last claim: the ratio of the measured force at
+        // the handback to what the surrogate claimed there. Feeds the
+        // adaptive relaxation depth for the next phase.
         if (!midpoint_from_surrogate && !last_row_rejected_energy_ &&
             std::isfinite(last_claimed_force_) &&
             last_claimed_force_ > 0.0) {
             const double measured = surrogateForceMetric(middle_point);
             if (std::isfinite(measured) && measured > 0.0)
-                divisor_honesty_ = measured / last_claimed_force_;
+                force_miscalibration_ = measured / last_claimed_force_;
         } else if (last_row_rejected_energy_) {
-            divisor_honesty_ = 20.0;
+            force_miscalibration_ = 20.0;
         }
 
         // Consecutive out-of-domain handbacks: the walk keeps proposing
