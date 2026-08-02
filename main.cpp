@@ -428,6 +428,7 @@ struct CliArgs {
     bool dimer_oracle_admission_gate = true;
     double dimer_max_energy = 10.0;
     bool dimer_adaptive_depth = true;
+    double dimer_honesty_scale = 200.0;
     // Two oracle-driven rotations; the calibrated posterior finishes the
     // alignment inside the relaxation phases. Measured 143 to 125 calls
     // over five paired cells against the published six.
@@ -850,6 +851,15 @@ CliArgs parseCli(int argc, char** argv)
                          "force ratio")
                    .handler([&](std::string_view value) {
                        args.dimer_adaptive_depth = !cliFalse(value);
+                   }));
+    parser.add(Option("--dimer-honesty-scale")
+                   .argName("S")
+                   .help("dimer-honesty-scale S (default 200): adaptive "
+                         "depth divisor is S over the measured-to-claimed "
+                         "force ratio, clamped to [10, divisor]; larger S "
+                         "tolerates less honest handbacks at full depth")
+                   .handler([&](std::string_view value) {
+                       args.dimer_honesty_scale = parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-init-rotations")
                    .argName("N")
@@ -1345,6 +1355,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
     dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
     dimer.setAdaptiveDepth(cli.dimer_adaptive_depth);
+    dimer.setHonestyScale(cli.dimer_honesty_scale);
     if (cli.dimer_init_rotations >= 0)
         dimer.setMaxInitialRotations(cli.dimer_init_rotations);
     if (cli.dimer_tolerance_divisor > 0.0)

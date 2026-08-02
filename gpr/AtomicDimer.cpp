@@ -1105,7 +1105,7 @@ double AtomicDimer::surrogateForceTolerance(
     if (adaptive_depth_ && std::isfinite(divisor_honesty_) &&
         divisor_honesty_ > 1.0) {
         divisor = std::max(10.0, std::min(divisor,
-                                          200.0 / divisor_honesty_));
+                                          honesty_scale_ / divisor_honesty_));
     }
     if (!(std::isfinite(divisor) && divisor > 0.0)) {
         return floor;
