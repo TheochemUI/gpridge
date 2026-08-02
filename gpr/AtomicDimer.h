@@ -1160,16 +1160,18 @@ private:
     double first_oracle_energy_ = std::numeric_limits<double>::quiet_NaN();
     bool last_row_rejected_energy_ = false;
     gpr::Index_t energy_rejected_handbacks_ = 0;
-    /// Scale the next phase's relaxation depth by the last handback's
-    /// measured-to-claimed force ratio. On by default: the excess against
+    /// Scale the next phase's relaxation depth by the surrogate's measured
+    /// calibration at the last handback. On by default: the excess against
     /// the reference is concentrated in the high-force approach (31 phases
     /// against 6 above 1 eV/A on the paired cell), which is exactly where
-    /// the honesty ratio pulls the depth back to the published tenth, and
+    /// the miscalibration pulls the depth back to the published tenth, and
     /// it is the configuration that converged the phase-cap tail.
     bool adaptive_depth_ = true;
-    double honesty_scale_ = 200.0;
+    double miscalibration_tolerance_ = 200.0;
     double last_claimed_force_ = std::numeric_limits<double>::quiet_NaN();
-    double divisor_honesty_ = std::numeric_limits<double>::quiet_NaN();
+    /// Measured-to-claimed force ratio at the last oracle handback; 1 is a
+    /// calibrated surrogate, large is over-confident.
+    double force_miscalibration_ = std::numeric_limits<double>::quiet_NaN();
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
     /// Multiplier on the early-stop corridor, halved on a rejected phase and
     /// doubled back toward one on an accepted one.
@@ -1503,13 +1505,14 @@ public:
     {
         adaptive_depth_ = enabled;
     }
-    /// Numerator of the honesty throttle: the adaptive depth divisor is
-    /// honesty_scale / (measured-to-claimed force ratio), clamped to
-    /// [10, divisor]. Larger tolerates less honest handbacks before
+    /// Numerator of the calibration throttle: the adaptive depth divisor
+    /// is tolerance / miscalibration, clamped to [10, divisor], where the
+    /// miscalibration is the measured-to-claimed force ratio at the last
+    /// handback. Larger tolerates a more over-confident surrogate before
     /// shortening the phase.
-    inline void setHonestyScale(double scale) noexcept
+    inline void setMiscalibrationTolerance(double tol) noexcept
     {
-        if (std::isfinite(scale) && scale > 0.0) honesty_scale_ = scale;
+        if (std::isfinite(tol) && tol > 0.0) miscalibration_tolerance_ = tol;
     }
     inline void setMaxInitialRotations(gpr::Index_t n) noexcept
     {

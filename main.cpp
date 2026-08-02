@@ -428,7 +428,7 @@ struct CliArgs {
     bool dimer_oracle_admission_gate = true;
     double dimer_max_energy = 10.0;
     bool dimer_adaptive_depth = true;
-    double dimer_honesty_scale = 200.0;
+    double dimer_miscalibration_tolerance = 200.0;
     // Two oracle-driven rotations; the calibrated posterior finishes the
     // alignment inside the relaxation phases. Measured 143 to 125 calls
     // over five paired cells against the published six.
@@ -852,14 +852,24 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_adaptive_depth = !cliFalse(value);
                    }));
-    parser.add(Option("--dimer-honesty-scale")
-                   .argName("S")
-                   .help("dimer-honesty-scale S (default 200): adaptive "
-                         "depth divisor is S over the measured-to-claimed "
-                         "force ratio, clamped to [10, divisor]; larger S "
-                         "tolerates less honest handbacks at full depth")
+    parser.add(Option("--dimer-miscalibration-tolerance")
+                   .argName("T")
+                   .help("dimer-miscalibration-tolerance T (default 200): "
+                         "adaptive depth divisor is T over the surrogate's "
+                         "force miscalibration (measured over claimed at "
+                         "the last handback), clamped to [10, divisor]; "
+                         "larger T keeps full depth under a more "
+                         "over-confident surrogate")
                    .handler([&](std::string_view value) {
-                       args.dimer_honesty_scale = parseCliDouble(value);
+                       args.dimer_miscalibration_tolerance =
+                           parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-honesty-scale")
+                   .argName("T")
+                   .help("alias for --dimer-miscalibration-tolerance")
+                   .handler([&](std::string_view value) {
+                       args.dimer_miscalibration_tolerance =
+                           parseCliDouble(value);
                    }));
     parser.add(Option("--dimer-init-rotations")
                    .argName("N")
@@ -1355,7 +1365,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setOracleAdmissionGate(cli.dimer_oracle_admission_gate);
     dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
     dimer.setAdaptiveDepth(cli.dimer_adaptive_depth);
-    dimer.setHonestyScale(cli.dimer_honesty_scale);
+    dimer.setMiscalibrationTolerance(cli.dimer_miscalibration_tolerance);
     if (cli.dimer_init_rotations >= 0)
         dimer.setMaxInitialRotations(cli.dimer_init_rotations);
     if (cli.dimer_tolerance_divisor > 0.0)
