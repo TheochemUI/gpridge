@@ -23,6 +23,7 @@ import argparse
 import concurrent.futures as cf
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -92,7 +93,8 @@ def suggest_flags(trial):
     return f
 
 
-def run_cell(bin_path, fixtures, workdir, cell, flags, timeout_s, env):
+def run_cell(bin_path, fixtures, workdir, cell, flags, timeout_s, env,
+             wrap=None):
     spin, idx = cell.split("/")
     mult, scf = ("2", "uhf") if spin == "doublet" else ("1", "rhf")
     cdir = workdir / f"{spin}_{idx}"
@@ -100,7 +102,7 @@ def run_cell(bin_path, fixtures, workdir, cell, flags, timeout_s, env):
     wdir.mkdir(parents=True, exist_ok=True)
     log = cdir / "run.log"
     fix = fixtures / spin / idx
-    cmd = [str(bin_path),
+    cmd = (list(wrap) if wrap else []) + [str(bin_path),
            "--pos", str(fix / "pos.con"),
            "--orient", str(fix / "direction.dat"),
            "--config", str(fix / "params.bin"),
@@ -141,7 +143,8 @@ def make_objective(args, cells, env):
         for batch in batches:
             with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
                 futs = [ex.submit(run_cell, args.bin, Path(args.fixtures),
-                                  tdir, c, flags, args.timeout, env)
+                                  tdir, c, flags, args.timeout, env,
+                                  args.wrap_argv)
                         for c in batch]
                 for fut in cf.as_completed(futs):
                     cell, conv, evals, wall = fut.result()
@@ -209,10 +212,15 @@ def main():
                    help="sampler seed; leave unset for parallel workers")
     p.add_argument("--smoke", action="store_true",
                    help="one trial, first batch only")
+    p.add_argument("--wrap", default=None,
+                   help="launcher prefix for each cell, e.g. "
+                        "'singularity exec --bind ... image.sif'; also "
+                        "skips the terra-local library environment")
     args = p.parse_args()
 
     root = Path(args.root)
     args.bin = Path(args.bin or root / "build-terra-nwchem-rel/gprd")
+    args.wrap_argv = shlex.split(args.wrap) if args.wrap else None
     cells_file = Path(args.cells or
                       Path(args.workdir) / "tune_cells.txt")
     cells = [ln.strip() for ln in cells_file.read_text().splitlines()
@@ -221,19 +229,22 @@ def main():
                         Path(args.workdir) / f"{args.study}.journal")
     storage_path.parent.mkdir(parents=True, exist_ok=True)
 
-    env_dir = root / ".pixi/envs/scalapack"
-    nwchemc = (HOME / "Git/Github/OmniPotentRPC/nwchemc/"
-               "build-nwchem-system/libnwchemc.so")
     env = dict(os.environ)
     env.update({
-        "NWCHEMC_LIBRARY": str(nwchemc),
-        "RGPOT_NWCHEMC_ENGINE": str(nwchemc),
         "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1", "HDF5_USE_FILE_LOCKING": "FALSE",
-        "LD_LIBRARY_PATH": f"{env_dir}/lib:{nwchemc.parent}:"
-                           + env.get("LD_LIBRARY_PATH", ""),
-        "PATH": f"{env_dir}/bin:" + env["PATH"],
     })
+    if not args.wrap_argv:
+        env_dir = root / ".pixi/envs/scalapack"
+        nwchemc = (HOME / "Git/Github/OmniPotentRPC/nwchemc/"
+                   "build-nwchem-system/libnwchemc.so")
+        env.update({
+            "NWCHEMC_LIBRARY": str(nwchemc),
+            "RGPOT_NWCHEMC_ENGINE": str(nwchemc),
+            "LD_LIBRARY_PATH": f"{env_dir}/lib:{nwchemc.parent}:"
+                               + env.get("LD_LIBRARY_PATH", ""),
+            "PATH": f"{env_dir}/bin:" + env["PATH"],
+        })
 
     storage = JournalStorage(JournalFileBackend(str(storage_path)))
     study = optuna.create_study(
