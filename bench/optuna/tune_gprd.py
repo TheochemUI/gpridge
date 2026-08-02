@@ -155,7 +155,13 @@ def make_objective(args, cells, env):
             step += 1
             score = FAIL_PENALTY * n_fail + calls + TIME_WEIGHT * secs
             trial.report(score, step)
-            if trial.should_prune():
+            # Dominance prune only: fails never decrease, so a trial whose
+            # fail count already exceeds the best completed trial's TOTAL
+            # can no longer win the gate. Anything less certain runs the
+            # full set; a median cut at the hard batch was measured killing
+            # 7-fail candidates against an 8-fail incumbent over call noise.
+            best_fails = _best_completed_fails(trial.study)
+            if best_fails is not None and n_fail > best_fails:
                 _log_trial(tdir, flags, results, score, pruned=True)
                 raise optuna.TrialPruned()
         score = FAIL_PENALTY * n_fail + calls + TIME_WEIGHT * secs
@@ -165,6 +171,14 @@ def make_objective(args, cells, env):
         _log_trial(tdir, flags, results, score, pruned=False)
         return score
     return objective
+
+
+def _best_completed_fails(study):
+    vals = [t.value for t in study.trials
+            if t.state == optuna.trial.TrialState.COMPLETE]
+    if not vals:
+        return None
+    return int(min(vals) // FAIL_PENALTY)
 
 
 def _log_trial(tdir, flags, results, score, pruned):
@@ -227,8 +241,7 @@ def main():
         load_if_exists=True,
         sampler=optuna.samplers.TPESampler(
             seed=args.seed, multivariate=True, group=True),
-        pruner=optuna.pruners.MedianPruner(
-            n_startup_trials=8, n_warmup_steps=1),
+        pruner=optuna.pruners.NopPruner(),
     )
     n = 1 if args.smoke else args.trials
     study.optimize(make_objective(args, cells, env), n_trials=n)
