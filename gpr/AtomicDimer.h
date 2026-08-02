@@ -1167,6 +1167,7 @@ private:
     /// the honesty ratio pulls the depth back to the published tenth, and
     /// it is the configuration that converged the phase-cap tail.
     bool adaptive_depth_ = true;
+    double honesty_scale_ = 200.0;
     double last_claimed_force_ = std::numeric_limits<double>::quiet_NaN();
     double divisor_honesty_ = std::numeric_limits<double>::quiet_NaN();
     static constexpr gpr::Index_t kInnerStagnationPatience = 3;
@@ -1501,6 +1502,14 @@ public:
     inline void setAdaptiveDepth(bool enabled) noexcept
     {
         adaptive_depth_ = enabled;
+    }
+    /// Numerator of the honesty throttle: the adaptive depth divisor is
+    /// honesty_scale / (measured-to-claimed force ratio), clamped to
+    /// [10, divisor]. Larger tolerates less honest handbacks before
+    /// shortening the phase.
+    inline void setHonestyScale(double scale) noexcept
+    {
+        if (std::isfinite(scale) && scale > 0.0) honesty_scale_ = scale;
     }
     inline void setMaxInitialRotations(gpr::Index_t n) noexcept
     {
