@@ -14,9 +14,9 @@
 #SBATCH --mem=0
 #SBATCH --time=24:00:00
 #SBATCH --output=/users/home/rog32/tune/gprdtune_%A_%a.log
-set -uo pipefail
 source /etc/profile
 ml GCCcore/14.2.0 Python/3.13.1
+set -uo pipefail
 
 W=/tmp/rog32_tune_${SLURM_ARRAY_TASK_ID:-0}
 rm -rf "$W"; mkdir -p "$W"
