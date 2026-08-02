@@ -17,5 +17,6 @@ JOBS=${JOBS:-8}
 STUDY=${STUDY:-gprd-tune-v1}
 export TMPDIR=$HOME/tmpbuild
 mkdir -p "$TMPDIR"
-exec python3 "$ROOT/bench/optuna/tune_gprd.py" \
+PY=$ROOT/.pixi/envs/scalapack/bin/python3
+exec "$PY" "$ROOT/bench/optuna/tune_gprd.py" \
     --study "$STUDY" --trials "$TRIALS" --jobs "$JOBS"
