@@ -1828,6 +1828,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
     double previous_inner_force = std::numeric_limits<double>::quiet_NaN();
     gpr::Index_t stagnant_inner_steps = 0;
+    // Best geometry the surrogate certified during this walk. A phase cut
+    // by its iteration budget hands this back instead of whatever point the
+    // truncation lands on: a stalled walk oscillates, and its stopping
+    // point carries anchor forces several times the best it visited.
+    double best_visited_force = std::numeric_limits<double>::infinity();
+    gpr::Coord R_best_visited;
+    gpr::Coord orient_best_visited;
     for (inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
@@ -1861,6 +1868,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
         }
         previous_inner_force = force_now;
+        if (std::isfinite(force_now) && force_now > kPurePriorForceTol &&
+            force_now < best_visited_force) {
+            best_visited_force = force_now;
+            R_best_visited = middle_point.R;
+            orient_best_visited = orient;
+        }
         const bool inner_walk_stagnated =
             inner_stagnation_tol_ > 0.0 &&
             stagnant_inner_steps >= kInnerStagnationPatience;
@@ -1972,6 +1985,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                 std::numeric_limits<double>::quiet_NaN(),
                 DimerProposalGlobalizationAction::OracleTrustedTrial,
                 DimerResidualGlobalizationAction::OracleTrustedTrial);
+            if (std::isfinite(best_visited_force) &&
+                R_best_visited.size() == middle_point.R.size()) {
+                middle_point.R = R_best_visited;
+                orient = orient_best_visited;
+                log_man << "Iteration budget cut the walk; handing back the "
+                           "best visited geometry (surrogate force "
+                        << best_visited_force << ").\n";
+            }
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
