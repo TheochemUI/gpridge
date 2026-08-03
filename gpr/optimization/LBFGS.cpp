@@ -82,16 +82,25 @@ void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
     std::deque<Eigen::VectorXd> y_hist;
     std::deque<double> rho_hist;
     double H0 = default_scaling;
+    // The reference recursion admits every stored pair, negative curvature
+    // included, and scales H0 by the newest pair whatever its sign. A
+    // positive-curvature filter empties the history exactly where the
+    // effective-force landscape turns stiff, the update degenerates to
+    // scaled gradient descent, and the walk creeps: fast-or-stuck inner
+    // iteration counts against the reference's uniform ones. Only an exact
+    // zero or non-finite product is excluded, as division demands.
     for (Index_t i = 0; i < m; ++i) {
         Eigen::VectorXd s = info.deltaOrient.row(i);
         Eigen::VectorXd y = -info.deltaF.row(i);
         const double sy = s.dot(y);
-        if (!(sy > 0.0) || !std::isfinite(sy)) continue;
-        H0 = barzilaiBorweinInverseScale(s, y, default_scaling);
+        if (sy == 0.0 || !std::isfinite(sy)) continue;
+        const double yy = y.squaredNorm();
+        if (yy > 0.0 && std::isfinite(yy)) H0 = sy / yy;
         s_hist.push_back(std::move(s));
         y_hist.push_back(std::move(y));
         rho_hist.push_back(1.0 / sy);
     }
+    if (!(std::isfinite(H0)) || H0 == 0.0) H0 = default_scaling;
     const Eigen::VectorXd force =
         Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
     rot_orient = twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0);
