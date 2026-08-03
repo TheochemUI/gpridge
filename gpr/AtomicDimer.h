@@ -1168,6 +1168,11 @@ private:
     /// it is the configuration that converged the phase-cap tail.
     bool adaptive_depth_ = true;
     double miscalibration_tolerance_ = 200.0;
+    /// Earned relaxation depth: starts at the published shallow tenth and
+    /// at most doubles per calibrated handback toward the configured
+    /// divisor; a lie caps it at tolerance over the miscalibration at
+    /// once. Slow recovery is the point -- an instant reset two-cycles.
+    double effective_divisor_ = 10.0;
     double last_claimed_force_ = std::numeric_limits<double>::quiet_NaN();
     /// Measured-to-claimed force ratio at the last oracle handback; 1 is a
     /// calibrated surrogate, large is over-confident.

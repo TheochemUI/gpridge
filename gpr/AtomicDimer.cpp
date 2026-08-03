@@ -1098,15 +1098,14 @@ double AtomicDimer::surrogateForceTolerance(
 {
     const double floor = stop_citeria_dimer.force * 0.1;
     double divisor = divisor_stop_criteria_gpr;
-    // Trust deep relaxation only while the surrogate has been honest: the
-    // depth for the next phase scales with the measured-to-claimed force
-    // ratio at the last oracle handback. An honest claim keeps the full
-    // depth; a tenfold lie drops the phase back to the published tenth.
-    if (adaptive_depth_ && std::isfinite(force_miscalibration_) &&
-        force_miscalibration_ > 1.0) {
-        divisor = std::max(
-            10.0, std::min(divisor, miscalibration_tolerance_ /
-                                        force_miscalibration_));
+    // Depth is earned, not granted: a lie shrinks the depth immediately,
+    // but a calibrated handback only doubles it back toward the configured
+    // maximum. A memoryless throttle two-cycles -- lie, shallow honest
+    // phase, instant reset to full depth, overshoot, lie -- and the
+    // alternating anchors (2 -> 8 -> 1.8 -> 9 on the tail cell) burn a
+    // phase pair per sawtooth for the whole approach.
+    if (adaptive_depth_ && std::isfinite(effective_divisor_)) {
+        divisor = std::max(10.0, std::min(divisor, effective_divisor_));
     }
     if (!(std::isfinite(divisor) && divisor > 0.0)) {
         return floor;
@@ -4382,6 +4381,20 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 force_miscalibration_ = measured / last_claimed_force_;
         } else if (last_row_rejected_energy_) {
             force_miscalibration_ = 20.0;
+        }
+        // Earned depth: a calibrated handback at most doubles the effective
+        // divisor toward the configured maximum, a lie caps it at
+        // tolerance over the miscalibration immediately. Recovery over
+        // several phases is what breaks the deep-overshoot two-cycle.
+        if (adaptive_depth_) {
+            double next = effective_divisor_ * 2.0;
+            if (std::isfinite(force_miscalibration_) &&
+                force_miscalibration_ > 1.0) {
+                next = std::min(next, miscalibration_tolerance_ /
+                                          force_miscalibration_);
+            }
+            effective_divisor_ = std::max(
+                10.0, std::min(next, divisor_stop_criteria_gpr));
         }
 
         // Consecutive out-of-domain handbacks: the walk keeps proposing
