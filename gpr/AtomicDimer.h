@@ -1523,6 +1523,14 @@ public:
     {
         max_iter_init_rot.outer = n;
     }
+    /// Cap on inner surrogate-walk iterations per relaxation phase. Extra
+    /// iterations cost surrogate evaluations only, never oracle calls; a
+    /// truncated walk hands back a mid-descent geometry the oracle then
+    /// measures.
+    inline void setMaxInnerIterations(gpr::Index_t n) noexcept
+    {
+        if (n > 0) max_iter_new_pairs.inner = n;
+    }
     [[nodiscard]] double getInnerStagnationTolerance() const noexcept
     {
         return inner_stagnation_tol_;
