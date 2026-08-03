@@ -429,6 +429,7 @@ struct CliArgs {
     double dimer_max_energy = 10.0;
     bool dimer_adaptive_depth = true;
     double dimer_miscalibration_tolerance = 200.0;
+    int dimer_inner_max_iter = -1;
     // Two oracle-driven rotations; the calibrated posterior finishes the
     // alignment inside the relaxation phases. Measured 143 to 125 calls
     // over five paired cells against the published six.
@@ -870,6 +871,15 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_miscalibration_tolerance =
                            parseCliDouble(value);
+                   }));
+    parser.add(Option("--dimer-inner-max-iter")
+                   .argName("N")
+                   .help("dimer-inner-max-iter N: cap on inner surrogate "
+                         "iterations per relaxation phase (overrides the "
+                         "configured num_iter); surrogate-only cost")
+                   .handler([&](std::string_view value) {
+                       args.dimer_inner_max_iter =
+                           static_cast<int>(parseCliDouble(value));
                    }));
     parser.add(Option("--dimer-init-rotations")
                    .argName("N")
@@ -1366,6 +1376,9 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setMaxEnergyAboveStart(cli.dimer_max_energy);
     dimer.setAdaptiveDepth(cli.dimer_adaptive_depth);
     dimer.setMiscalibrationTolerance(cli.dimer_miscalibration_tolerance);
+    if (cli.dimer_inner_max_iter > 0)
+        dimer.setMaxInnerIterations(
+            static_cast<gpr::Index_t>(cli.dimer_inner_max_iter));
     if (cli.dimer_init_rotations >= 0)
         dimer.setMaxInitialRotations(cli.dimer_init_rotations);
     if (cli.dimer_tolerance_divisor > 0.0)
