@@ -27,12 +27,16 @@ export SINGULARITYENV_NWCHEM_BASIS_LIBRARY=/opt/nwchem/src/basis/libraries/
 
 TRIALS=${TRIALS:-40}
 JOBS=${JOBS:-24}
+STUDY=${STUDY:-gprd-tune-v1}
+CELLS=${CELLS:-$HOME/tune/tune_cells.txt}
+TIMEOUT=${TIMEOUT:-1800}
 exec python3 "$HOME/tune/tune_gprd.py" \
-    --study gprd-tune-v1 \
+    --study "$STUDY" \
     --workdir "$HOME/tune" \
-    --cells "$HOME/tune/tune_cells.txt" \
-    --storage "$HOME/tune/gprd-tune-v1.journal" \
+    --cells "$CELLS" \
+    --storage "$HOME/tune/$STUDY.journal" \
     --fixtures /opt/fixtures \
     --bin /opt/gprbuild/gprd \
     --wrap "singularity exec $W/gprd.sif" \
+    --timeout "$TIMEOUT" \
     --trials "$TRIALS" --jobs "$JOBS"
