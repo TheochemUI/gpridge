@@ -1135,6 +1135,9 @@ private:
     /// at fleet scale, so it is an escalation, never a default.
     bool deep_rescue_engaged_ = false;
     gpr::Index_t consecutive_budget_cut_phases_ = 0;
+    /// Count of detected SCF-sheet inconsistencies (midpoint-rule
+    /// violations between near rows).
+    gpr::Index_t seam_events_ = 0;
     static constexpr gpr::Index_t kDeepRescuePatience = 3;
     static constexpr double kDeepRescueDivisor = 200.0;
     /// Reject a relaxation phase whose measured force is worse than the force
