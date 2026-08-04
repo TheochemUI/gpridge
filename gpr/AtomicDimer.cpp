@@ -4340,6 +4340,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         bool require_midpoint_oracle = false;
+        const gpr::Index_t esmax_before_phase = num_esmax;
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
@@ -4356,6 +4357,23 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         broadcastIndex(num_esmax);
         broadcastIndex(num_es1);
         require_midpoint_oracle = broadcastBool(require_midpoint_oracle);
+        if (num_esmax > esmax_before_phase) {
+            ++consecutive_budget_cut_phases_;
+        } else {
+            consecutive_budget_cut_phases_ = 0;
+        }
+        if (!deep_rescue_engaged_ &&
+            consecutive_budget_cut_phases_ >= kDeepRescuePatience) {
+            deep_rescue_engaged_ = true;
+            divisor_stop_criteria_gpr =
+                std::max(divisor_stop_criteria_gpr, kDeepRescueDivisor);
+            adaptive_es_threshold_ = false;
+            log_man << "Deep-walk rescue engaged after "
+                    << consecutive_budget_cut_phases_
+                    << " consecutive budget-cut phases: divisor "
+                    << divisor_stop_criteria_gpr
+                    << ", adaptive early stop off.\n";
+        }
         if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
             orient.allFinite()) {
             alignment_reference = orient;

@@ -1128,6 +1128,15 @@ private:
     /// of the Hermes set the calls fall from 180 to 160 and from 132 to 105,
     /// with singlet/117 going 52 to 33 and singlet/066 46 to 33.
     bool adaptive_es_threshold_ = true;
+    /// Deep-walk rescue: a cell whose phases keep exhausting the inner
+    /// iteration budget earns the deep threshold surface (divisor raised,
+    /// adaptive early stop off) for the remainder of the search. The deep
+    /// surface converges the stalled tail cells but costs ordinary cells
+    /// at fleet scale, so it is an escalation, never a default.
+    bool deep_rescue_engaged_ = false;
+    gpr::Index_t consecutive_budget_cut_phases_ = 0;
+    static constexpr gpr::Index_t kDeepRescuePatience = 3;
+    static constexpr double kDeepRescueDivisor = 200.0;
     /// Reject a relaxation phase whose measured force is worse than the force
     /// it started from: re-enter the next phase from the anchor rather than
     /// the geometry the walk reached, and narrow the corridor that licensed
