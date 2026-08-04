@@ -4456,6 +4456,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             divisor_stop_criteria_gpr =
                 std::max(divisor_stop_criteria_gpr, kDeepRescueDivisor);
             adaptive_es_threshold_ = false;
+            // The rescue owns the depth unconditionally. The first deep
+            // walks from a shallow-trained model overshoot, the calibration
+            // throttle punishes them straight back to the shallow tenth,
+            // and the cell stays trapped (post-rescue thresholds 0.4-1.0
+            // where the deep surface asks 0.03). Deep-walk data teaches
+            // the model out of the plateau only if the walks stay deep.
+            adaptive_depth_ = false;
+            effective_divisor_ = kDeepRescueDivisor;
             log_man << "Deep-walk rescue engaged (budget-cut streak "
                     << consecutive_budget_cut_phases_ << ", best force "
                     << rescue_best_force_seen_ << " flat for "
