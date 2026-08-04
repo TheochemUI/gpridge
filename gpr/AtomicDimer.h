@@ -1139,11 +1139,13 @@ private:
     /// violations between near rows).
     gpr::Index_t seam_events_ = 0;
     static constexpr gpr::Index_t kDeepRescuePatience = 3;
-    /// Phases before the rescue engages regardless of budget cuts; the
-    /// converged fleet median is near 35 phases, so sixty is a search
-    /// already twice past typical.
-    static constexpr gpr::Index_t kDeepRescuePhaseBudget = 60;
+    /// Phases without a best-force improvement, while far from tolerance,
+    /// before the rescue engages. Healthy approaches improve their best
+    /// every few phases; endgame plateaus are excluded by the force gate.
+    static constexpr gpr::Index_t kDeepRescuePlateauPatience = 15;
     static constexpr double kDeepRescueDivisor = 200.0;
+    double rescue_best_force_seen_ = std::numeric_limits<double>::infinity();
+    gpr::Index_t phases_since_best_improved_ = 0;
     /// Reject a relaxation phase whose measured force is worse than the force
     /// it started from: re-enter the next phase from the anchor rather than
     /// the geometry the walk reached, and narrow the corridor that licensed
