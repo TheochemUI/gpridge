@@ -4471,6 +4471,31 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << outer_iter << "): divisor "
                     << divisor_stop_criteria_gpr
                     << ", adaptive early stop off.\n";
+            phases_since_best_improved_ = 0;
+        } else if (deep_rescue_engaged_ && plateau_far_from_tolerance &&
+                   replay_kick_ &&
+                   replay_escapes_used_ < kMaxReplayEscapes) {
+            // A plateau that survives the deep surface is the walk
+            // re-entering the same mispredicted basin (44 phases flat at
+            // 4.74 on the holdout AFTER depth was owned). Same remedy as
+            // a replay cycle: re-enter from the best measured midpoint
+            // with a re-seeded orientation, on the same bounded budget.
+            ++replay_escapes_used_;
+            phases_since_best_improved_ = 0;
+            if (best_oracle_midpoint.R.size() == middle_point.R.size())
+                middle_point = best_oracle_midpoint;
+            std::mt19937 rng(static_cast<unsigned>(
+                1729 + outer_iter + 997 * replay_escapes_used_));
+            std::normal_distribution<double> normal(0.0, 1.0);
+            for (Eigen::Index i = 0; i < orient.size(); ++i)
+                *(orient.data() + i) = normal(rng);
+            const double onorm = orient.norm();
+            if (onorm > 1e-15) orient /= onorm;
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            log_man << "Post-rescue plateau escape " << replay_escapes_used_
+                    << ": restored the best oracle midpoint and re-seeded "
+                       "the orientation.\n";
         }
         if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
             orient.allFinite()) {
