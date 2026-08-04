@@ -4431,18 +4431,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             consecutive_budget_cut_phases_ = 0;
         }
         // Two independent triggers, one per stall signature: consecutive
-        // budget-cut walks (truncation churn), and a phase count far past
-        // the typical search (converging walks that make no progress --
-        // 119 phases on the holdout cell with zero budget cuts).
+        // budget-cut walks (truncation churn), and a best-force plateau far
+        // from tolerance (converging walks that make no progress -- the
+        // holdout cell sat at best 9.78 for thirty-six phases; a fixed
+        // phase-count trigger fired there too late to finish in budget).
+        {
+            const double best_now = bestMidpointForceNorm();
+            if (std::isfinite(best_now) &&
+                best_now < rescue_best_force_seen_ * (1.0 - 1e-3)) {
+                rescue_best_force_seen_ = best_now;
+                phases_since_best_improved_ = 0;
+            } else {
+                ++phases_since_best_improved_;
+            }
+        }
+        const bool plateau_far_from_tolerance =
+            phases_since_best_improved_ >= kDeepRescuePlateauPatience &&
+            std::isfinite(rescue_best_force_seen_) &&
+            rescue_best_force_seen_ > 10.0 * stop_citeria_dimer.force;
         if (!deep_rescue_engaged_ &&
             (consecutive_budget_cut_phases_ >= kDeepRescuePatience ||
-             outer_iter >= kDeepRescuePhaseBudget)) {
+             plateau_far_from_tolerance)) {
             deep_rescue_engaged_ = true;
             divisor_stop_criteria_gpr =
                 std::max(divisor_stop_criteria_gpr, kDeepRescueDivisor);
             adaptive_es_threshold_ = false;
             log_man << "Deep-walk rescue engaged (budget-cut streak "
-                    << consecutive_budget_cut_phases_ << ", phase "
+                    << consecutive_budget_cut_phases_ << ", best force "
+                    << rescue_best_force_seen_ << " flat for "
+                    << phases_since_best_improved_ << " phases, phase "
                     << outer_iter << "): divisor "
                     << divisor_stop_criteria_gpr
                     << ", adaptive early stop off.\n";
