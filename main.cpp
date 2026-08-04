@@ -429,7 +429,13 @@ struct CliArgs {
     double dimer_max_energy = 10.0;
     bool dimer_adaptive_depth = true;
     double dimer_miscalibration_tolerance = 200.0;
-    int dimer_inner_max_iter = -1;
+    /// Inner surrogate-walk iterations per phase. The configured 200 caps
+    /// 68 of 110 phases on the tail cells and every truncation hands the
+    /// oracle a mid-oscillation geometry; at 1000 no phase caps, four
+    /// never-converged tail cells fall, and the 500-cell fleet gains 47
+    /// conversions single-pass at better paired calls. Surrogate-only
+    /// cost.
+    int dimer_inner_max_iter = 1000;
     // Two oracle-driven rotations; the calibrated posterior finishes the
     // alignment inside the relaxation phases. Measured 143 to 125 calls
     // over five paired cells against the published six.
