@@ -23,6 +23,11 @@ set -uo pipefail
 : "${CELL_WALL_S:=43200}"
 : "${THREADS_PER_CELL:=4}"
 : "${CELLS_PER_SHARD:=8}"
+: "${ORACLE_OVERLAY:=}"
+ORACLE_BIND=""
+[ -n "$ORACLE_OVERLAY" ] && \
+    ORACLE_BIND="-B $ORACLE_OVERLAY:/opt/engine/libnwchemc.so"
+export ORACLE_BIND
 export OMP_NUM_THREADS=$THREADS_PER_CELL
 export OPENBLAS_NUM_THREADS=$THREADS_PER_CELL
 export MKL_NUM_THREADS=$THREADS_PER_CELL
@@ -41,6 +46,7 @@ run_cell() {
   ( cd "$d" && timeout "$CELL_WALL_S" singularity exec \
       -B $BINOVER/gprd:/opt/gprbuild/gprd \
       -B $BINOVER/libgpr_optim.so:/opt/gprbuild/libgpr_optim.so \
+      $ORACLE_BIND \
       "$SIF" /opt/gprbuild/gprd \
       --pos /opt/fixtures/$spin/$id/pos.con --orient /opt/fixtures/$spin/$id/direction.dat \
       --config /opt/fixtures/$spin/$id/params.bin \
