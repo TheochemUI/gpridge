@@ -24,7 +24,14 @@ export OMP_DYNAMIC=false
 : "${DIMER_FLAGS:=--dimer-walk-mode classic}"
 : "${MODEL_FLAGS:=--gp-model-profile gprd_zbl --gp-zbl-prior-mean true}"
 : "${CELL_WALL_S:=3600}"
+# Optional oracle overlay: bind a rebuilt libnwchemc over the image's
+# baked engine, the same way BINOVER overlays the gprd binary.
+: "${ORACLE_OVERLAY:=}"
+ORACLE_BIND=""
+[ -n "$ORACLE_OVERLAY" ] && \
+    ORACLE_BIND="-B $ORACLE_OVERLAY:/opt/engine/libnwchemc.so"
 export OUT SIF_SRC BINOVER DIMER_FLAGS MODEL_FLAGS CELL_WALL_S CELLS_PER_SHARD
+export ORACLE_BIND
 mkdir -p "$OUT"
 RES=$OUT/results_shard${SLURM_ARRAY_TASK_ID}.txt; : > "$RES"
 export TMPDIR="${SLURM_TMPDIR:-/tmp/rog32_${SLURM_JOB_ID}}"; mkdir -p "$TMPDIR"
@@ -36,6 +43,7 @@ run_cell() {
   ( cd "$d" && timeout "$CELL_WALL_S" singularity exec \
       -B $BINOVER/gprd:/opt/gprbuild/gprd \
       -B $BINOVER/libgpr_optim.so:/opt/gprbuild/libgpr_optim.so \
+      $ORACLE_BIND \
       "$SIF" /opt/gprbuild/gprd \
       --pos /opt/fixtures/$spin/$id/pos.con --orient /opt/fixtures/$spin/$id/direction.dat \
       --config /opt/fixtures/$spin/$id/params.bin \
