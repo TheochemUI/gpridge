@@ -4430,15 +4430,20 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         } else {
             consecutive_budget_cut_phases_ = 0;
         }
+        // Two independent triggers, one per stall signature: consecutive
+        // budget-cut walks (truncation churn), and a phase count far past
+        // the typical search (converging walks that make no progress --
+        // 119 phases on the holdout cell with zero budget cuts).
         if (!deep_rescue_engaged_ &&
-            consecutive_budget_cut_phases_ >= kDeepRescuePatience) {
+            (consecutive_budget_cut_phases_ >= kDeepRescuePatience ||
+             outer_iter >= kDeepRescuePhaseBudget)) {
             deep_rescue_engaged_ = true;
             divisor_stop_criteria_gpr =
                 std::max(divisor_stop_criteria_gpr, kDeepRescueDivisor);
             adaptive_es_threshold_ = false;
-            log_man << "Deep-walk rescue engaged after "
-                    << consecutive_budget_cut_phases_
-                    << " consecutive budget-cut phases: divisor "
+            log_man << "Deep-walk rescue engaged (budget-cut streak "
+                    << consecutive_budget_cut_phases_ << ", phase "
+                    << outer_iter << "): divisor "
                     << divisor_stop_criteria_gpr
                     << ", adaptive early stop off.\n";
         }
