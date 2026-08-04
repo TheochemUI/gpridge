@@ -4047,6 +4047,74 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
             last_row_rejected_energy_ = true;
         }
     }
+    // Sheet-consistency guard: a true PES is gradient-integrable, so a new
+    // row landing near an existing one must satisfy the midpoint rule
+    // |dE - (g_avg . dR)| up to curvature. A violation far beyond that
+    // bound means the two rows sit on different SCF solutions (measured on
+    // the seam cell: rows 0.005 A apart, 0.1 eV apart, gradients ~1 eV/A).
+    // Feeding both sheets to one GP poisons every prediction. Keep the
+    // lower sheet: replace the stored row when the new one is lower, and
+    // when the new one is higher, hand the walk back the retained trusted
+    // row as its recovery anchor instead of admitting the seam row.
+    if (obs.R.rows() > 0 && obs.E.size() > 0 && obs.G.rows() > 0 &&
+        all_obs.R.rows() > 0 && obs.R.cols() == all_obs.R.cols()) {
+        const gpr::Index_t natoms3 = obs.R.cols();
+        gpr::Index_t nearest = -1;
+        double nearest_maxd = std::numeric_limits<double>::infinity();
+        for (gpr::Index_t i = 0; i < all_obs.R.rows(); ++i) {
+            double maxd2 = 0.0;
+            for (gpr::Index_t j = 0; j + 2 < natoms3; j += 3) {
+                const double dx = obs.R(0, j) - all_obs.R(i, j);
+                const double dy = obs.R(0, j + 1) - all_obs.R(i, j + 1);
+                const double dz = obs.R(0, j + 2) - all_obs.R(i, j + 2);
+                maxd2 = std::max(maxd2, dx * dx + dy * dy + dz * dz);
+            }
+            const double maxd = std::sqrt(maxd2);
+            if (maxd < nearest_maxd) {
+                nearest_maxd = maxd;
+                nearest = i;
+            }
+        }
+        constexpr double kSeamCheckRadius = 0.05;   // A, max-atom
+        constexpr double kSeamDefectFloor = 0.05;   // eV
+        if (nearest >= 0 && nearest_maxd < kSeamCheckRadius) {
+            double predicted = 0.0;
+            for (gpr::Index_t j = 0; j < natoms3; ++j) {
+                predicted += 0.5 *
+                             (obs.G(0, j) + all_obs.G(nearest, j)) *
+                             (obs.R(0, j) - all_obs.R(nearest, j));
+            }
+            const double de = obs.E(0, 0) - all_obs.E(nearest, 0);
+            const double defect = std::abs(de - predicted);
+            if (defect > kSeamDefectFloor &&
+                defect > std::abs(predicted)) {
+                ++seam_events_;
+                if (obs.E(0, 0) < all_obs.E(nearest, 0)) {
+                    log_man << "SCF seam at max-atom distance "
+                            << nearest_maxd << " (defect " << defect
+                            << " eV): new row is the lower sheet; "
+                               "replacing stored row "
+                            << nearest << ".\n";
+                    all_obs.R.row(nearest) = obs.R.row(0);
+                    all_obs.E(nearest, 0) = obs.E(0, 0);
+                    all_obs.G.row(nearest) = obs.G.row(0);
+                    markObservedDataChanged();
+                    recordImspeQueryHistory(obs.R);
+                    consecutive_degenerate_probes_ = 0;
+                    consecutive_replayed_phases_ = 0;
+                    return true;
+                }
+                log_man << "SCF seam at max-atom distance " << nearest_maxd
+                        << " (defect " << defect
+                        << " eV): rejecting the upper-sheet row and "
+                           "re-anchoring on the retained observation.\n";
+                obs.R.row(0) = all_obs.R.row(nearest);
+                obs.E(0, 0) = all_obs.E(nearest, 0);
+                obs.G.row(0) = all_obs.G.row(nearest);
+                return false;
+            }
+        }
+    }
     if (!apply_emd_dedup || !oracle_admission_gate_) {
         // The accurate call is paid for, so the row it produced joins the
         // training set. This is what the published implementation does for
