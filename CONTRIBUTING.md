@@ -63,7 +63,7 @@ Some things that will increase the chance that your pull request is accepted:
 | Build      | `pixi run -e python build`    | `python`    | Build Python bindings            |
 | Test       | `pixi run -e python test`     | `python`    | Run pytest suite                 |
 | Bench      | `pixi run -e python bench`    | `python`    | A/B benchmark comparison vs main |
-| Docs       | `pixi run -e docs doxybuild`  | `docs`      | Generate Doxygen XML + doxyrest RST |
+| Docs       | `pixi run -e docs docbld`     | `docs`      | Sphinx book + doxyYoda C++ HTML  |
 | Sphinx     | `pixi run -e docs sphinxbld`  | `docs`      | Build Sphinx user docs           |
 | Serve docs | `pixi run -e docs srv_docs`   | `docs`      | Build and serve docs locally     |
 
@@ -133,14 +133,17 @@ evaluation, optimizer iteration loops):
 
 ## Sphinx Documentation
 
-User-facing documentation lives in `docs/orgmode/` as Org-mode files. The
-C++ API documentation is generated separately by Doxygen with the doxyYoda theme.
+User-facing documentation lives in `docs/orgmode/` as Org-mode files.
+The C++ API is generated two ways. Doxygen XML is folded into the
+Sphinx book via doxyrest. A sibling doxyYoda HTML tree lands in
+`docs/build/api-cpp/`:
 
 ```bash
-# Build user docs (org -> rst -> html)
+# Convert org → rst, then build Sphinx HTML
 cd docs && emacs --batch --load export.el
 pixi run -e docs sphinxbld
 
-# Build C++ API docs
-pixi run -e docs doxybuild
+# Full book + sibling doxyYoda HTML
+pixi run -e docs setup-doxyrest
+pixi run -e docs docbld
 ```
