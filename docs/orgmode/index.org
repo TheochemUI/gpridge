@@ -113,6 +113,12 @@ gpr_optim project).  It provides:
 
 * C++ API Reference
 
+The pages below are the Doxygen XML tree folded into this handbook via
+doxyrest. A standalone doxyYoda HTML site (inline source, CSS Grid
+treeview) is published next to this book at
+[[https://gproptim.rgoswami.me/api-cpp/][gproptim.rgoswami.me/api-cpp]]
+(or =api-cpp/index.html= when serving =docs/build= locally).
+
 #+begin_export rst
 .. toctree::
    :maxdepth: 2

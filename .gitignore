@@ -222,6 +222,8 @@ html/
 /docs/build/
 /docs/_build/
 /docs/doctrees/
+/docs/doxyYoda/
+/docs/doxygen-html/
 /docs/source/**
 
 # Re-include the real configuration and assets under docs/source/

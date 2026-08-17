@@ -59,6 +59,11 @@ html_theme_options = {
     "og_image_url": "https://gpridge.rgoswami.me/_static/og-image.png",
     "nav_links": [
         {
+            "title": "C++ API",
+            "url": "/api-cpp/index.html",
+            "resource": True,
+        },
+        {
             "title": "Ecosystem",
             "children": [
                 {
