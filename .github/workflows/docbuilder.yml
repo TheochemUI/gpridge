@@ -32,6 +32,9 @@ jobs:
       - name: Build Sphinx HTML
         run: pixi run -e docs sphinxbld
 
+      - name: Build doxyYoda C++ API HTML
+        run: pixi run -e docs install-doxyhtml
+
       - name: Add CNAME
         run: echo 'gproptim.rgoswami.me' > docs/build/CNAME
 
