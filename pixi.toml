@@ -395,7 +395,7 @@ profile-hssvd-mpip = { cmd = "GPR_PETMAD_UQ_MODES=map GPR_PETMAD_UQ_REPS=1 GPR_P
 profile-hssvd-cachegrind = { cmd = "bash scripts/profile_hssvd_cachegrind.sh" }
 
 [feature.docs.tasks]
-srv_docs = {cmd = "python -m http.server -d docs/build"}
+srv_docs = {cmd = "python -m http.server -d docs/build", depends-on = ["install-doxyhtml"]}
 docdel = {cwd = "docs", cmd = "rm -rf build doctrees doxygen-html source/xml source/api source/contributing source/*.rst"}
 
 # ----------------------------------------------------------------------------
