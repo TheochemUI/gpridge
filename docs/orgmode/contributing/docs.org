@@ -16,6 +16,8 @@ pixi run -e docs sphinxbld
 
 =mkrst= exports =docs/orgmode/**/*.org= into =docs/source/**/*.rst=.
 =sphinxbld= runs the Shibuya-themed Sphinx build.
+=doxyhtml= (after =fetch-doxyyoda=) writes a standalone doxyYoda
+C++ API site into =docs/build/api-cpp/=.
 
 * Diataxis map
 

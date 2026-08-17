@@ -84,7 +84,7 @@ Note that the ~readme~ file is generated from ~README.org~.
 | Build      | ~pixi run -e python build~    | ~python~    | Build Python bindings            |
 | Test       | ~pixi run -e python test~     | ~python~    | Run pytest suite                 |
 | Bench      | ~pixi run -e python bench~    | ~python~    | A/B benchmark comparison vs main |
-| Docs       | ~pixi run -e docs mkdoxydoc~  | ~docs~      | Generate Doxygen API docs        |
+| Docs       | ~pixi run -e docs docbld~     | ~docs~      | Sphinx book + doxyYoda C++ HTML  |
 | Serve docs | ~pixi run -e docs srv_docs~   | ~docs~      | Build and serve docs locally     |
 
 *** Benchmarking
@@ -173,9 +173,11 @@ cd docs && emacs --batch --load export.el
 pixi run -e docs sphinxbld
 #+end_src
 
-The C++ API documentation is generated separately by Doxygen with the
-doxyYoda theme:
+The C++ API is generated two ways. Doxygen XML is folded into the
+Sphinx book via doxyrest. A sibling doxyYoda HTML tree (inline
+source, treeview) lands in =docs/build/api-cpp/=:
 
 #+begin_src bash
-pixi run -e docs mkdoxydoc
+pixi run -e docs setup-doxyrest
+pixi run -e docs docbld
 #+end_src
