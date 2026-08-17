@@ -68,7 +68,7 @@ parse-scalapack-scaling = { cmd = "python scripts/parse_scalapack_scaling_logs.p
 plot-scalapack-scaling = { cmd = "python scripts/plot_scalapack_scaling.py --input bench_data/scalapack_scaling/summary.csv --output-dir bench_data/scalapack_scaling/figures", depends-on = ["parse-scalapack-scaling"] }
 
 [feature.docs.dependencies]
-doxygen = ">=1.13.2,<2"
+doxygen = ">=1.17,<2"
 sphinx = ">=8.0,<9"
 shibuya = ">=2025.1,<2026"
 sphinx-sitemap = ">=2.6,<3"
@@ -100,9 +100,24 @@ cmd = "doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
 depends-on = ["mkrst", "doxybuild"]
 cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
 
+[feature.docs.tasks.fetch-doxyyoda]
+description = "Download the doxyYoda 0.2.2 HTML theme"
+cmd = "bash scripts/get_doxyyoda.sh"
+
+[feature.docs.tasks.doxyhtml]
+description = "Standalone doxyYoda C++ API HTML"
+cwd = "docs/source"
+depends-on = ["fetch-doxyyoda"]
+cmd = "doxygen Doxyfile_doxyyoda.cfg"
+
+[feature.docs.tasks.install-doxyhtml]
+description = "Copy doxyYoda HTML into the Sphinx publish tree"
+depends-on = ["sphinxbld", "doxyhtml"]
+cmd = "rm -rf docs/build/api-cpp && cp -a docs/doxygen-html/html docs/build/api-cpp"
+
 [feature.docs.tasks.docbld]
-description = "Full docs build (org export + Doxygen + Sphinx)"
-depends-on = ["mkrst", "doxybuild", "sphinxbld"]
+description = "Full docs build (org export + Doxygen + Sphinx + doxyYoda HTML)"
+depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
@@ -381,7 +396,7 @@ profile-hssvd-cachegrind = { cmd = "bash scripts/profile_hssvd_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
-docdel = {cwd = "docs", cmd = "rm -rf build doctrees source/xml source/api source/contributing source/*.rst"}
+docdel = {cwd = "docs", cmd = "rm -rf build doctrees doxygen-html source/xml source/api source/contributing source/*.rst"}
 
 # ----------------------------------------------------------------------------
 # bench: paper-grade lifetime benchmarking via asv (airspeed velocity).
