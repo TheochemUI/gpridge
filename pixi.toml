@@ -113,7 +113,7 @@ cmd = "doxygen Doxyfile_doxyyoda.cfg"
 [feature.docs.tasks.install-doxyhtml]
 description = "Copy doxyYoda HTML into the Sphinx publish tree"
 depends-on = ["sphinxbld", "doxyhtml"]
-cmd = "rm -rf docs/build/api-cpp && cp -a docs/doxygen-html/html docs/build/api-cpp"
+cmd = "rm -rf docs/build/api-cpp && cp -R docs/doxygen-html/html docs/build/api-cpp"
 
 [feature.docs.tasks.docbld]
 description = "Full docs build (org export + Doxygen + Sphinx + doxyYoda HTML)"
