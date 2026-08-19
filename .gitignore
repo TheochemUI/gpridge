@@ -234,6 +234,7 @@ html/
 !/docs/source/_templates/**
 !/docs/source/Doxyfile*.cfg
 !/docs/source/doxyrest-config.lua
+!/docs/source/mainpage.dox
 
 # Explicitly ignore the large generated trees (Doxygen + doxyrest output)
 /docs/source/xml/
