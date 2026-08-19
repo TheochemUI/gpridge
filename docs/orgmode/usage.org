@@ -154,4 +154,6 @@ Observations use row-major matrices where rows = number of observations:
 | ~G~   | ~(n_obs, 3 * n_moving)~     | Gradients (not forces)           |
 
 * C++ API
-See the [[https://gproptim.rgoswami.me][Doxygen API reference]] for full C++ documentation.
+The headers are the sibling doxyYoda tree at =docs/build/api-cpp/= after
+=pixi run -e docs docbld=. This book is the install, theory, and Python
+API. Neither is on gproptim.rgoswami.me (coming soon).
