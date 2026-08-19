@@ -136,7 +136,8 @@ evaluation, optimizer iteration loops):
 User-facing documentation lives in `docs/orgmode/` as Org-mode files.
 The C++ API is generated two ways. Doxygen XML is folded into the
 Sphinx book via doxyrest. A sibling doxyYoda HTML tree lands in
-`docs/build/api-cpp/`:
+`docs/build/api-cpp/`. gproptim.rgoswami.me is a coming-soon page
+and serves neither.
 
 ```bash
 # Convert org → rst, then build Sphinx HTML
