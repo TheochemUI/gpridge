@@ -294,6 +294,9 @@ cmd = '''bash -c '
   TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
   export CMAKE_PREFIX_PATH="$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
   export PKG_CONFIG_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+  VESIN_LIB=$(python -c "import vesin, pathlib; print(pathlib.Path(vesin.__file__).resolve().parent / 'lib')")
+  export LIBRARY_PATH="${VESIN_LIB}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+  export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
   MESON_SETUP=(meson setup)
   if [[ -d build-scalapack-real/meson-private ]]; then
