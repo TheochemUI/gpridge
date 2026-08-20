@@ -507,6 +507,15 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
+if get_option('use_rgpot_metatomic')
+    # MetatomicPot.a calls vesin_neighbors/vesin_free. rgpot_dep does
+    # not propagate the C vesin from the pixi wheel, and --as-needed
+    # drops a bare -Lvesin/lib from the native file.
+    gpr_optim_deps += meson.get_compiler('cpp').find_library(
+        'vesin',
+        required: true,
+    )
+endif
 
 libgpr_optim = library(
     'gpr_optim',
