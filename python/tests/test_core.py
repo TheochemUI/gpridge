@@ -224,6 +224,20 @@ class TestFromRgpot:
         with pytest.raises(Exception):
             gpr_optim.PotentialWrapper.from_rgpot(object())
 
+    def test_wraps_cpp_potential_base(self):
+        from gpr_optim._core import _test_make_rgpot_base
+
+        base = _test_make_rgpot_base()
+        pot = gpr_optim.PotentialWrapper.from_rgpot(base)
+        positions, atnrs, box = self._inputs()
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
+            positions, atnrs, box
+        )
+        assert energy == pytest.approx(3.5)
+        np.testing.assert_allclose(forces, 2.0)
+        assert e_rms == pytest.approx(0.125)
+        assert f_rms == pytest.approx(0.0)
+
 
 class TestDefaultParameters:
     def test_returns_dict(self):

@@ -1,0 +1,1 @@
+Python ``from_rgpot`` wraps a real ``rgpot::PotentialBase`` (nanobind trampoline + ``shared_ptr`` holder) in addition to the callable adapter. C++ callers use the documented ``from_rgpot(shared_ptr<PotentialBase>)`` helper.
