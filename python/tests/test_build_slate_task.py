@@ -41,5 +41,13 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "VESIN_LIB" in command
     assert "/ 'lib')" not in command
     assert "bytes([108,105,98])" in command
+
+
+def test_flux_launcher_merges_multiple_configfiles():
+    repo = Path(__file__).resolve().parents[2]
+    text = (repo / "bench/elja/scripts/sbatch_flux_in_slurm.sh").read_text()
+    assert "merged-snakemake-config.yaml" in text
+    assert "Snakemake 9.25" in text
+    assert "deep_merge" in text
     meson = (repo / "meson.build").read_text()
     assert "find_library(\n        'vesin'" in meson or "find_library('vesin'" in meson
