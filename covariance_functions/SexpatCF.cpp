@@ -326,12 +326,11 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 #ifdef USE_HIGHWAY
     if (dist_field.size() >= 8) {
         gpr::hwy_kernels::se_kernel_exp_truncate_sq(dist_field.data(), C.data(),
-                                                    magnSigma2, DBL_EPSILON,
+                                                    magnSigma2, 0.0,
                                                     dist_field.size());
     } else {
 #endif
         C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
-        C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
 #ifdef USE_HIGHWAY
     }
 #endif
@@ -835,11 +834,8 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
     const bool scalar_length = n_length_scales == 1;
 
     if (geometry.derivative_options == 0) {
-        // Kff: the shared kernel IS the block value (modulo the abs > epsilon
-        // truncation that evaluateCrossBlockGeometry applies to suppress
-        // denormal noise from the exp tail).
-        out = (shared_kernel.array().abs() > DBL_EPSILON)
-                  .select(shared_kernel, 0.0);
+        // Kff: the shared kernel is the block value.
+        out = shared_kernel;
         return true;
     }
 
@@ -1081,10 +1077,8 @@ bool SexpatCF::calculateDirectionalCovarianceMatrixFromGeometry(
     (void)scalar_length;
     (void)n_pt;
 
-    const FieldMatrixd active_kernel =
-        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
-    first = (active_kernel.array() * k1.array()).matrix();
-    second = (active_kernel.array() * k2.array()).matrix();
+    first = (shared_kernel.array() * k1.array()).matrix();
+    second = (shared_kernel.array() * k2.array()).matrix();
     return true;
 }
 
@@ -1119,12 +1113,10 @@ bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
         return false;
     }
 
-    const FieldMatrixd active_kernel =
-        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
-    first = (-0.5 * active_kernel.array() *
+    first = (-0.5 * shared_kernel.array() *
              (k1.array() * d1.array() + d1_first.array()))
                 .matrix();
-    second = (-0.5 * active_kernel.array() *
+    second = (-0.5 * shared_kernel.array() *
               (k2.array() * d1.array() + 2.0 * k1.array() * d1_first.array() +
                d1_second.array()))
                  .matrix();
@@ -1186,12 +1178,10 @@ bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
                  d1.array() * d2_second.array()))
             .matrix();
 
-    const FieldMatrixd active_kernel =
-        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
-    first = (active_kernel.array() *
+    first = (shared_kernel.array() *
              (k1.array() * base.array() + base_first.array()))
                 .matrix();
-    second = (active_kernel.array() *
+    second = (shared_kernel.array() *
               (k2.array() * base.array() +
                2.0 * k1.array() * base_first.array() + base_second.array()))
                  .matrix();
@@ -1533,9 +1523,8 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
 
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
-    // K = magnSigma2 * exp(-0.5 * dist²), truncated
+    // K = magnSigma2 * exp(-0.5 * dist²). Same untruncated k as ginput.
     K = (magnSigma2 * (-0.5 * dist.array()).exp()).matrix();
-    K = (K.array().abs() > DBL_EPSILON).select(K, 0.0);
     DKff.push_back(K);
 
     if (lengthScale.size() == 1) {
