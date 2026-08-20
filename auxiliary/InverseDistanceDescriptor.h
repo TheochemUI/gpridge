@@ -18,10 +18,11 @@ namespace gpr {
  *
  * Maps Cartesian coordinates to the inverse-distance feature space
  * used by the SexpatCF kernel. The feature vector phi(x) contains
- * 1/r_ij for all atom pairs, in the same ordering as
- * Distance::dist_at().
+ * 1/r_ij for active atom pairs, in the same ordering as
+ * Distance::dist_at(). EMPTY pairtypes (pt == EMPTY, pt < 0, or
+ * pt >= n_pt) are omitted.
  *
- * Pair ordering:
+ * Pair ordering (inactive pairtypes skipped):
  *   1. Moving-moving pairs: j=0..N_mov-2, i=j+1..N_mov-1
  *   2. Moving-frozen pairs: j=0..N_mov-1, i=0..N_fro-1
  *
@@ -36,7 +37,10 @@ namespace gpr {
 class InverseDistanceDescriptor {
 public:
     /**
-     * @brief Number of features = n_mov*(n_mov-1)/2 + n_mov*n_fro.
+     * @brief Number of features after omitting EMPTY pairtypes.
+     *
+     * Equals featurePairtypes().size(). Matches Distance::dist_at,
+     * which skips pt == EMPTY, pt < 0, and pt >= n_pt.
      *
      * @param conf_info Atom configuration with moving/frozen counts.
      * @return Feature dimension.
@@ -47,7 +51,8 @@ public:
      * @brief Pairtype index for each feature.
      *
      * Returns vector of length featureDimension, where entry f is the
-     * pairtype index for feature f. Used for per-pairtype ARD
+     * pairtype index for feature f. EMPTY pairtypes are omitted,
+     * matching Distance::dist_at. Used for per-pairtype ARD
      * lengthscale lookup in RFF frequency sampling.
      *
      * @param conf_info Atom configuration.
