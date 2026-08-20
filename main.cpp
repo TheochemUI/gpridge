@@ -329,6 +329,7 @@ struct CliArgs {
     std::string model_path;   // --model path/to/model.pt
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem
+    bool potential_set = false;
     std::string device = "cpu";  // --device cpu|cuda  (metatomic backend)
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
@@ -495,7 +496,10 @@ CliArgs parseCli(int argc, char** argv)
         Option("--potential")
             .argName("NAME")
             .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem (build-dependent)")
-            .handler([&](std::string_view value) { args.potential = value; }));
+            .handler([&](std::string_view value) {
+                args.potential = std::string(value);
+                args.potential_set = true;
+            }));
     parser.add(
         Option("--device")
             .argName("DEV")
@@ -1248,7 +1252,12 @@ int main(int argc, char** argv)
         return 1;
 #endif
     } else {
-        // Legacy CuH2 path (no CLI args)
+        if (cli.potential_set) {
+            std::cerr << "Error: --potential requires --pos\n";
+            finalizeMpiIfNeeded();
+            return 1;
+        }
+        // Legacy CuH2 path (no --pos)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
