@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * LBFGS.h
+ * Dimer.h
  *
  *  Created on: 30 Oct 2020
  *      Author: Maxim Masterov
@@ -24,13 +24,13 @@ namespace dimer {
 
 /**
  * @brief Projects rigid-body translations and rotations out of a Cartesian
- * step vector using QR decomposition.
+ * step vector using classical Gram-Schmidt.
  *
  * This function constructs a basis for the 3 translational and 3 rotational
- * degrees of freedom. It then uses Eigen's numerically stable Householder
- * QR decomposition to find an orthonormal basis for this subspace. Finally,
- * it subtracts the component of the step vector that lies within this
- * subspace.
+ * degrees of freedom. It then orthonormalizes that basis with classical
+ * Gram-Schmidt, dropping any vector whose residual norm is at most 1e-9
+ * (linear molecules lose one rotation). Finally, it subtracts the
+ * component of the step vector that lies within this subspace.
  *
  * @param R The current atomic coordinates, used to define the rotational
  * basis.
@@ -59,8 +59,9 @@ public:
      * @brief Default constructor.
      *
      * @param separation Dimer separation
-     * @param has_frozen_atoms Flag to indicate if the system is a subset of a
-     * larger system
+     * @param is_subsystem True when the dimer coordinates are a subset of a
+     * larger system. Skips rigid rotation/translation removal, which is not
+     * robust on partial coordinates.
      */
     Dimer(double separation, bool is_subsystem = false)
         : dimer_sep(separation), is_subsystem(is_subsystem){};
@@ -216,7 +217,7 @@ private:
      * step length.
      * @param F_trans Translational force acting on image 1 of the dimer.
      * @param r New unit vector along the direction of the dimer.
-     * @param rotinfo Updated structure with information on previous external
+     * @param transinfo Updated structure with information on previous external
      * iterations.
      */
     void updateLBFGSInfoStructTrans(

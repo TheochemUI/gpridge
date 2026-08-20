@@ -72,7 +72,16 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
     W_.resize(D_rff, d_feat);
     b_.resize(D_rff);
     for (int f = 0; f < d_feat; ++f) {
-        double std_dev = std::sqrt(2.0 * s2(pt[f]));
+        const int ptf = pt[static_cast<std::size_t>(f)];
+        double s2_f = 0.0;
+        if (ptf >= 0 && ptf < s2.size()) {
+            s2_f = s2(ptf);
+        } else if (s2.size() == 1) {
+            s2_f = s2(0);
+        } else {
+            continue;
+        }
+        const double std_dev = std::sqrt(2.0 * s2_f);
         for (int r = 0; r < D_rff; ++r) {
             W_(r, f) = normal(rng) * std_dev;
         }

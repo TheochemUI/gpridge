@@ -101,7 +101,7 @@ struct TrainingGeometryObjective {
                                       double& curvature)
     {
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                               curvature);
+                                               curvature, &geometry);
     }
 };
 
@@ -443,14 +443,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 }
 
 /**
- * @brief Selects a subset of observations for hyperparameter optimization using
- * Farthest Point Sampling (FPS), after filtering out high-force configurations.
+ * @brief Select a hyperparameter-optimization subset via FPS-EMD.
  *
- * This function first filters the full dataset to exclude any points where the
- * maximum force component exceeds a defined threshold. It then uses a combined
- * strategy on the remaining valid points:
- * 1. Selects the most recent valid points.
- * 2. Selects the rest using Farthest Point Sampling (FPS) for diversity.
+ * FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2025),
+ * doi:10.1002/cphc.202500730) is a hyperparameter subset: full X stays
+ * for prediction. Keep fps_options.latest_points (default 2) most
+ * recent observations, then greedy-maximin the remainder of
+ * fps_options.history on fps_options.metric (default EMD). The
+ * force_threshold gate is +inf and does not drop points.
  *
  * @param full_observation The complete set of observations.
  * @return An Observation object containing the selected subset.

@@ -81,6 +81,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     middle_point_init = init_middle_point;
     all_obs = init_observations;
+    N_obs_init = all_obs.R.rows();
     markObservedDataChanged();
 
     atoms_config = init_atoms_config;

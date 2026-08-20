@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * GPR.h
+ * AtomicDimer.h
  *
  *  Created on: 23 Oct 2020
  *      Author: Maxim Masterov
@@ -650,9 +650,10 @@ public:
     /**
      * @brief Final convergence test for force.
      *
-     * @detail Function find maximum absolute component of the force acting on
-     * the middle point of the dimer and returns \e true if the value is less
-     * than \e T_dimer.
+     * Compares forceNormForConvergence of the midpoint gradient to
+     * stop_criteria (T_dimer). The default norm is L2 of the full
+     * gradient vector (ConvergenceNormType::L2_NORM). Linf and
+     * per-atom max are selectable; they are not the default.
      *
      * @param middle_point The current mid-point of the configuration
      * @param stop_criteria The final convergence threshold

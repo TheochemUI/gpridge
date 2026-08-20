@@ -32,6 +32,17 @@ class TestGPRCalculator:
         assert calc.total_inner_calls == 0
         assert calc.total_gpr_calls == 0
 
+    def test_from_rgpot_constructs_without_ase(self):
+        from gpr_optim import GPRCalculator
+
+        def rgpot_style(positions, atomic_numbers, cell):
+            pos = np.asarray(positions)
+            return 1.25, np.zeros_like(pos)
+
+        calc = GPRCalculator.from_rgpot(rgpot_style)
+        assert calc._rgpot_wrapper is not None
+        assert calc.total_inner_calls == 0
+
     def test_import_without_ase_initializes_plain_object_state(self, monkeypatch):
         real_import = builtins.__import__
 

@@ -329,6 +329,7 @@ struct CliArgs {
     std::string model_path;   // --model path/to/model.pt
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem
+    bool potential_set = false;
     std::string device = "cpu";  // --device cpu|cuda  (metatomic backend)
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
@@ -387,10 +388,12 @@ struct CliArgs {
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
-    // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
-    // ChemPhysChem, arxiv 2510.06030 -- the published method for this
-    // repo). Default true: production runs cap n_obs at Msub <= 30 via
-    // farthest-point-sampling on the Wasserstein-1 atom-pair distance,
+    // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
+    // ChemPhysChem 27 (2025), doi:10.1002/cphc.202500730). It lives
+    // in selectOptimizationSubset / fps_history: keep the two latest
+    // points and greedy-maximin the rest on fps_metric (default EMD).
+    // Full X stays for prediction. gprd has no prune CLI; magnitude
+    // |G| eviction is not this method.
 
     // PSIS-Laplace switch for the LAPLACE_SLICE arm. Default false:
     // production stays on the validated slice path. Set true to use
@@ -493,7 +496,10 @@ CliArgs parseCli(int argc, char** argv)
         Option("--potential")
             .argName("NAME")
             .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem (build-dependent)")
-            .handler([&](std::string_view value) { args.potential = value; }));
+            .handler([&](std::string_view value) {
+                args.potential = std::string(value);
+                args.potential_set = true;
+            }));
     parser.add(
         Option("--device")
             .argName("DEV")
@@ -1147,10 +1153,6 @@ int main(int argc, char** argv)
         if (!cli.curvature_mode.empty()) {
             parameters.curvature_mode.value = cli.curvature_mode;
         }
-        // FPS-EMD pruning is the published method (Goswami & Jonsson
-        // 2026 ChemPhysChem, arxiv 2510.06030); production default is
-        // on, --no-prune / --use-prune false disables for unpruned
-        // baseline benches.
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
@@ -1250,7 +1252,12 @@ int main(int argc, char** argv)
         return 1;
 #endif
     } else {
-        // Legacy CuH2 path (no CLI args)
+        if (cli.potential_set) {
+            std::cerr << "Error: --potential requires --pos\n";
+            finalizeMpiIfNeeded();
+            return 1;
+        }
+        // Legacy CuH2 path (no --pos)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);

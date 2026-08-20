@@ -33,31 +33,22 @@ enum class AcquisitionType {
     MaxForce,             // Select image with highest NEB force
     UCB,                  // Upper confidence bound: |F| + kappa * sigma_perp
     ThompsonSampling,     // Sample from GP posterior, select max |F|
-    IMSPE,                // Integrated mean squared prediction error
-                          // reduction (Sacks 1989, R&W §5.4.2). Pick the
-                          // chain image whose oracle observation maximally
-                          // reduces summed chain posterior variance.
-    ExpectedImprovement,  // EI for argmax-E saddle finding (R&W §5.4.1).
-                          // Picks the chain image with the highest
-                          // (mu - mu_best) Phi(z) + sigma phi(z).
-    PriorityCascade,      // The legacy hand-ordered OIE selector (the
-                          // current default behaviour of the OIE outer
-                          // loop). Named explicitly so it remains
-                          // selectable when other arms are added.
-    TPE,                  // Tree-structured Parzen Estimator over the
-                          // discrete interior-image index axis
-                          // (docs/orgmode/design/oie_tpe_acquisition.org).
-                          // Good/bad density ratio on a standardized
-                          // information-gain utility; explore/exploit from
-                          // the GP-UCB beta_t schedule (no kappa, no magic
-                          // thresholds).
-    PSBAX,                // Posterior-Sampling Bayesian Algorithm Execution
-                          // (Cheng et al. NeurIPS 2024, arXiv:2410.20596;
-                          // InfoBAX, Neiswanger et al. ICML 2021,
-                          // arXiv:2104.09460). Draws one joint energy-gradient
-                          // posterior realization, executes one production NEB
-                          // action on that draw, and queries the most uncertain
-                          // trust-certified action output.
+    IMSPE,                // GP-OIE chain IMSPE (Sacks 1989, R&W 5.4.2).
+                          // selectNextImage scores joint energy+gradient
+                          // variance, not the chain IMSPE reduction.
+    ExpectedImprovement,  // EI for argmax-E saddle finding (R&W 5.4.1).
+                          // selectNextImage scores energy variance.
+    PriorityCascade,      // GP-OIE outer-loop cascade selector.
+                          // selectNextImage scores joint energy+gradient
+                          // variance.
+    TPE,                  // GP-OIE interior-index TPE
+                          // (oie::selectTpeOracleTarget). selectNextImage
+                          // scores joint energy+gradient variance and
+                          // does not use kappa.
+    PSBAX,                // GP-OIE chain PS-BAX (Cheng et al. NeurIPS
+                          // 2024; InfoBAX, Neiswanger et al. ICML 2021).
+                          // selectNextImage scores joint energy+gradient
+                          // variance.
 };
 
 /**
@@ -73,7 +64,19 @@ struct ObservationVariance {
 };
 
 /**
- * @brief Select the next image to evaluate via acquisition strategy.
+ * @brief Select the next unevaluated intermediate image by a per-image score.
+ *
+ * This helper scores each image independently. It does not run the
+ * chain-level TPE, PS-BAX, or IMSPE selectors used by the GP-OIE
+ * outer loop.
+ *
+ *   MaxVariance         force-variance trace
+ *   MaxForce            ||F_NEB||
+ *   UCB                 ||F_NEB|| + kappa * sigma_perp
+ *   ThompsonSampling    N(||F_NEB||, sigma_perp) if rng is set
+ *   ExpectedImprovement energy variance
+ *   IMSPE, TPE, PSBAX,
+ *   PriorityCascade     joint energy+gradient variance trace
  *
  * @param neb_forces NEB forces at each intermediate image
  * @param variances Joint energy-and-gradient variance at each intermediate
@@ -81,9 +84,10 @@ struct ObservationVariance {
  * @param tangents Unit tangent vectors at each intermediate image
  * @param evaluated Which images have been evaluated this iteration
  * @param strategy Acquisition strategy to use
- * @param kappa UCB exploration parameter (for UCB strategy)
+ * @param kappa UCB exploration weight. Used only for AcquisitionType::UCB.
  * @param rng Random number generator (for Thompson sampling)
- * @return Index of the selected image (1-based, intermediate only)
+ * @return Index into the intermediate-image arrays (0-based), or -1 if
+ *         every image is already evaluated
  */
 int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
                     const std::vector<ObservationVariance>& variances,

@@ -115,6 +115,39 @@ class TestPresetParameters:
             atoms_config,
         )
 
+    def test_run_dimer_accepts_existing_potential_wrapper(self, monkeypatch):
+        from gpr_optim import _api
+
+        calls = {}
+
+        class FakePotentialWrapper:
+            def __init__(self, fn=None):
+                if fn is not None:
+                    raise AssertionError("must not re-wrap an existing wrapper")
+
+        class FakeAtomicDimer:
+            def initialize(self, *args):
+                calls["initialize"] = args
+
+            def execute(self, potential):
+                calls["execute"] = potential
+
+        monkeypatch.setattr(_api, "PotentialWrapper", FakePotentialWrapper)
+        monkeypatch.setattr(_api, "AtomicDimer", FakeAtomicDimer)
+
+        existing = FakePotentialWrapper()
+        dimer = _api.run_dimer(
+            {"max_iter": 1},
+            object(),
+            object(),
+            np.array([[1.0, 0.0, 0.0]]),
+            object(),
+            existing,
+        )
+
+        assert isinstance(dimer, FakeAtomicDimer)
+        assert calls["execute"] is existing
+
 
 class TestAtomsConfigFromASE:
     @pytest.fixture
