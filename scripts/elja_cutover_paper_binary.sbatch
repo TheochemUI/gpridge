@@ -31,8 +31,9 @@ if [[ ! -x "$NEW_GPRD" || ! -x "$NEW_GPRN" ]]; then
   echo "missing new binaries: $NEW_GPRD $NEW_GPRN" >&2
   exit 2
 fi
-strings "$NEW_GPRD" | grep -F -q "Warm-start trust update accepted at SCG"
-strings "$NEW_GPRD" | grep -F -q "Saddle energy (eV):"
+strings -a "$NEW_REPO/$BUILD_DIR/libgpr_optim.so" | grep -F -q "Warm-start trust update accepted at SCG"
+strings -a "$NEW_REPO/$BUILD_DIR/libgpr_optim.so" | grep -F -q "Saddle energy (eV):"
+strings -a "$NEW_REPO/$BUILD_DIR/libgpr_optim.so" | grep -F -q "distributed_symmetric_eigen"
 
 echo "=== cutover start $(date -Iseconds) live=$LIVE_JOB repo=$REPO new=$NEW_REPO/$BUILD_DIR ==="
 git -C "$NEW_REPO" rev-parse --short HEAD
@@ -58,8 +59,9 @@ mkdir -p "$DEST"
 rsync -a --delete "$NEW_REPO/$BUILD_DIR/" "$DEST/"
 test -x "$DEST/gprd"
 test -x "$DEST/gprn"
-strings "$DEST/gprd" | grep -F -q "Warm-start trust update accepted at SCG"
-strings "$DEST/gprd" | grep -F -q "Saddle energy (eV):"
+strings -a "$DEST/libgpr_optim.so" | grep -F -q "Warm-start trust update accepted at SCG"
+strings -a "$DEST/libgpr_optim.so" | grep -F -q "Saddle energy (eV):"
+strings -a "$DEST/libgpr_optim.so" | grep -F -q "distributed_symmetric_eigen"
 
 RES="$REPO/bench/repro/results/paper_hssvd_full_oie_np16"
 if [[ -d "$RES" ]]; then

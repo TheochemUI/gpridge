@@ -86,10 +86,13 @@ print("build_options", {k: opts[k] for k in ("linalg_backend", "deterministic_re
 assert opts.get("linalg_backend") == "scalapack", opts.get("linalg_backend")
 assert opts.get("deterministic_reductions") is True, opts.get("deterministic_reductions")
 PY
-# Identity of the SCG-budget and saddle-energy fixes. Fail closed if
-# this tree is older than those commits.
-strings "$REPO/$BUILD_DIR/gprd" | grep -F -q "Warm-start trust update accepted at SCG"
-strings "$REPO/$BUILD_DIR/gprd" | grep -F -q "Saddle energy (eV):"
+# Identity of the SCG-budget, saddle-energy, and distributed dual-eigen
+# fixes. Those literals live in libgpr_optim.so, not the thin gprd
+# driver.
+LIB="$REPO/$BUILD_DIR/libgpr_optim.so"
+strings -a "$LIB" | grep -F -q "Warm-start trust update accepted at SCG"
+strings -a "$LIB" | grep -F -q "Saddle energy (eV):"
+strings -a "$LIB" | grep -F -q "distributed_symmetric_eigen"
 echo "binary_sha=$(git -C "$REPO" rev-parse --short HEAD)"
 echo "gprd=$(ls -l "$REPO/$BUILD_DIR/gprd")"
 
