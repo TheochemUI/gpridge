@@ -55,7 +55,10 @@
 #include "managers/io/CapnProtoManager.h"
 #endif
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
+#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
+#define GPRN_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
+#endif
 #include "rgpot/LennardJones/LJPot.hpp"
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
@@ -2210,7 +2213,10 @@ int main(int argc, char** argv)
         product.positions, product.atomic_numbers, product.atom_ids,
         product.moving_atoms);
 
-    bool potential_available = cli.potential == "lj" || cli.potential == "cuh2";
+    bool potential_available = cli.potential == "lj";
+#ifdef GPRN_HAS_RGPOT_CUH2
+    potential_available = potential_available || cli.potential == "cuh2";
+#endif
 #ifdef RGPOT_HAS_XTB
     potential_available = potential_available || cli.potential == "xtb" ||
                           cli.potential == "gfn2" || cli.potential == "gfnff";
@@ -2271,10 +2277,12 @@ int main(int argc, char** argv)
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
         }
+#ifdef GPRN_HAS_RGPOT_CUH2
         if (potential_name == "cuh2") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::CuH2Pot>());
         }
+#endif
 #ifdef RGPOT_HAS_XTB
         if (potential_name == "xtb" || potential_name == "gfn2") {
             return pot::PotentialWrapper::from_rgpot(
