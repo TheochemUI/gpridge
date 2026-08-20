@@ -290,6 +290,8 @@ cmd = '''bash -c '
 ' '''
 
 [feature.scalapack.dependencies]
+# Elja compute images have no /usr/bin/git; SLATE prefix clone needs it.
+git = ">=2.45"
 openmpi = ">=5.0,<6"
 # zlib dev symlink (libz.so): the HDF5 link line carries -lz and the
 # runtime-only libz.so.1 from transitive deps cannot satisfy it.
