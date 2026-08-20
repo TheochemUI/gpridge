@@ -949,6 +949,16 @@ def test_paper_campaign_keeps_baker_science_and_eon_free_hermes():
     assert "JCTC 2025 SI" in readme
     assert "hermes_nwchem_arm.yaml" in readme
 
+    history = _load_benchmark_history()
+    cfg = {
+        "systems": {},
+        "generated_hermes_systems": hermes,
+    }
+    generated = history.materialize_generated_hermes_systems(cfg)
+    assert len(generated) == 500
+    assert "parity" not in cfg["systems"]["hermes_singlet_000"]
+    assert "parity" not in cfg["systems"]["hermes_doublet_234"]
+
 
 def test_paper_reproducer_prep_hermes_omits_eon_displacement_root(tmp_path):
     if shutil.which("snakemake") is None:
