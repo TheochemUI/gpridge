@@ -34,6 +34,8 @@ configs:
 paths:
   repo: ../..
   results: ../repro/results/paper_hssvd_full_oie_np16
+  # Conda ScaLAPACK binaries. Do not wait on a SLATE-from-source prefix.
+  build_dir: build-scalapack-real
 
 ranks: [16]
 trials: 1

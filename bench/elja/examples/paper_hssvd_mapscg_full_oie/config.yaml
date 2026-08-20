@@ -27,6 +27,9 @@ configs:
 
 paths:
   results: results/paper_hssvd_mapscg_full_oie_np16_dist_hssvd_live_parity
+  # Overlay must beat config/config.yaml's hardcoded develop checkout.
+  repo: ../..
+  build_dir: build-scalapack-real
 
 ranks: [16]
 trials: 1

@@ -102,7 +102,18 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
     )
 
 
+def cmake_jobs(requested: int) -> int:
+    if requested > 0:
+        return requested
+    for key in ("SLURM_CPUS_PER_TASK", "SLURM_CPUS_ON_NODE"):
+        raw = os.environ.get(key, "")
+        if raw.isdigit() and int(raw) > 0:
+            return int(raw)
+    return os.cpu_count() or 2
+
+
 def cmake_build(args: argparse.Namespace, env: dict[str, str]) -> None:
+    jobs = cmake_jobs(args.jobs)
     run(
         [
             "cmake",
@@ -111,7 +122,7 @@ def cmake_build(args: argparse.Namespace, env: dict[str, str]) -> None:
             "--target",
             "install",
             "--parallel",
-            str(args.jobs),
+            str(jobs),
         ],
         env,
     )
@@ -132,7 +143,13 @@ def parse_args() -> argparse.Namespace:
         "--prefix", type=Path, default=cache_root / f"prefix-{DEFAULT_TAG}"
     )
     parser.add_argument("--env-prefix", type=Path, default=None)
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=0,
+        help="cmake --parallel (0 = SLURM_CPUS_PER_TASK or nproc, not the "
+        "login-node cpu_count of a busy login or a 96-thread oversubscribe)",
+    )
     # SLATE's device offload is the reason to prefer it over ScaLAPACK;
     # a "none" build makes slate::num_devices() report 0 and every
     # Target::Devices request silently degrade to host execution.
