@@ -764,16 +764,19 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                                           const Eigen::VectorXd& theta,
                                           FieldMatrixd& out) const
 {
-    out.resize(0, 0);
-    if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
+    auto fail = [&out]() {
+        out.resize(0, 0);
         return false;
+    };
+    if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
+        return fail();
     }
 
     const auto n_pairtypes =
         static_cast<Eigen::Index>(geometry.distance.size());
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales) {
-        return false;
+        return fail();
     }
     const bool scalar_length = n_length_scales == 1;
     if (!scalar_length && n_length_scales != n_pairtypes) {
@@ -893,17 +896,20 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, FieldMatrixd& out) const
 {
-    out.resize(0, 0);
-    if (!geometry.valid || theta.size() < 2) return false;
+    auto fail = [&out]() {
+        out.resize(0, 0);
+        return false;
+    };
+    if (!geometry.valid || theta.size() < 2) return fail();
     const auto n_pairtypes =
         static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
     const auto n_length_scales = lengthScale.size();
     if (n_pairtypes <= 0 || n_length_scales <= 0 ||
         theta.size() < 1 + n_length_scales) {
-        return false;
+        return fail();
     }
     const bool scalar_length = n_length_scales == 1;
-    if (!scalar_length && n_length_scales != n_pairtypes) return false;
+    if (!scalar_length && n_length_scales != n_pairtypes) return fail();
 
     const Eigen::Index rows = shared_distance_neg_per_pt[0].rows();
     const Eigen::Index cols = shared_distance_neg_per_pt[0].cols();
