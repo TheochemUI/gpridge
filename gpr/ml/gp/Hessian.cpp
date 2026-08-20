@@ -212,6 +212,11 @@ bool GaussianProcessRegression::assembleExactHessian(
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+        return false;
+    }
     if (sexpat_cov_func == nullptr) return false;
     if (!is_decomposed_succesfully) return false;
     auto hssvd_curvature_ready = [&]() {
