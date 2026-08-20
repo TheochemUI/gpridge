@@ -366,7 +366,7 @@ public:
 
     /**
      * @brief Geometry-path replacement for calculateGradOfCovMatrix.
-     * Produces DKff[0] = K (truncated kernel), DKff[1+pt] = K *
+     * Produces DKff[0] = K (untruncated kernel), DKff[1+pt] = K *
      * inv_l_pt^2 * shared_distance_neg[pt] (== -K * dist_pt_actual in the
      * legacy negated sign convention). Scalar-length case collapses to a
      * single DKff[1] entry that sums across pairtypes.

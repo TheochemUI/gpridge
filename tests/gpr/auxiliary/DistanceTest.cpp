@@ -245,6 +245,39 @@ TEST_F(DistanceTest, DistAt)
     }
 }
 
+TEST_F(DistanceTest, DistAtSkipsEmptyMovingPairtype)
+{
+    AtomsConfiguration empty_pair;
+    empty_pair.atoms_mov.type.resize(1, 2);
+    empty_pair.atoms_mov.type.setConstant(0);
+    empty_pair.atoms_froz_active.type.resize(1, 0);
+    empty_pair.atoms_froz_active.positions.resize(1, 0);
+    empty_pair.pairtype.resize(1, 1);
+    empty_pair.pairtype(0, 0) = EMPTY;
+    empty_pair.n_pt = 1;
+
+    AtomsConfiguration active_pair = empty_pair;
+    active_pair.pairtype(0, 0) = 0;
+
+    gpr::Coord x1(1, 6);
+    gpr::Coord x2(1, 6);
+    x1 << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    x2 << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+
+    gpr::FieldMatrixd lengthscale(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    gpr::FieldMatrixd dist_empty;
+    gpr::FieldMatrixd dist_active;
+    distance.dist_at(x1, x2, empty_pair, lengthscale, dist_empty);
+    distance.dist_at(x1, x2, active_pair, lengthscale, dist_active);
+
+    ASSERT_EQ(dist_empty.rows(), 1);
+    ASSERT_EQ(dist_empty.cols(), 1);
+    EXPECT_EQ(dist_empty(0, 0), 0.0);
+    EXPECT_GT(dist_active(0, 0), 0.0);
+}
+
 TEST_F(DistanceTest, DistAtVecReconstructsScalarDistance)
 {
     gpr::Coord x1;

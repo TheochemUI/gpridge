@@ -80,13 +80,9 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
             case AcquisitionType::TPE:
             case AcquisitionType::PSBAX:
             case AcquisitionType::IMSPE:
-                // PriorityCascade and TPE are chain-level selectors whose
-                // full logic lives in GPNEB.cpp; reached through this
-                // per-image helper they fall back to variance-greedy
-                // scoring over every channel in the acquired observation.
-                // Full chain IMSPE, TPE, and PS-BAX use posterior covariance
-                // in GPNEB.cpp.
-                // DOI: 10.1214/ss/1177012413; 10.1023/A:1008306431147.
+                // Per-image fallback: score the joint energy+gradient
+                // variance trace. This function does not run chain-level
+                // TPE, PS-BAX, or IMSPE.
                 score = joint_variance;
                 break;
 

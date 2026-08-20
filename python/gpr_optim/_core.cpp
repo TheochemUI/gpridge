@@ -1,4 +1,9 @@
+#include <array>
 #include <cstring>
+#include <memory>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
@@ -261,6 +266,102 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
 // Throws on unknown keys or type mismatches.
 static void validate_parameters(nb::dict d) { make_input_parameters(d); }
 
+// rgpot-style Python callable: (positions, atmtypes, cell) ->
+// (energy, forces[, energy_noise_rms[, force_noise_rms]]).
+struct PyRgPotAdapter {
+  nb::object pot;
+
+  std::tuple<double, rgpot::types::AtomMatrix, double, double> operator()(
+      const rgpot::types::AtomMatrix &positions,
+      const std::vector<int> &atmtypes,
+      const std::array<std::array<double, 3>, 3> &cell) const {
+    nb::gil_scoped_acquire gil;
+
+    const size_t n = positions.rows();
+    size_t shape_n3[] = {n, 3};
+    size_t shape_n[] = {n};
+    size_t shape_33[] = {3, 3};
+
+    auto pos =
+        nb::ndarray<nb::numpy, const double>(positions.data(), 2, shape_n3);
+    auto atnrs =
+        nb::ndarray<nb::numpy, const int>(atmtypes.data(), 1, shape_n);
+
+    double cell_flat[9];
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) {
+        cell_flat[r * 3 + c] =
+            cell[static_cast<size_t>(r)][static_cast<size_t>(c)];
+      }
+    }
+    auto box_arr =
+        nb::ndarray<nb::numpy, const double>(cell_flat, 2, shape_33);
+
+    nb::object result = pot(pos, atnrs, box_arr);
+    const size_t arity = nb::len(result);
+    if (arity < 2 || arity > 4)
+      throw nb::value_error(
+          "from_rgpot: callable must return (energy, forces) or "
+          "(energy, forces, energy_noise_rms) or "
+          "(energy, forces, energy_noise_rms, force_noise_rms)");
+
+    const double energy = nb::cast<double>(result[0]);
+    auto forces_nd =
+        nb::cast<nb::ndarray<const double, nb::numpy>>(result[1]);
+    if (forces_nd.ndim() != 2 || forces_nd.shape(0) != n ||
+        forces_nd.shape(1) != 3)
+      throw nb::value_error("from_rgpot: forces must have shape (N, 3)");
+
+    rgpot::types::AtomMatrix forces(n, 3);
+    const double *src = forces_nd.data();
+    for (size_t i = 0; i < n; ++i) {
+      forces(i, 0) = src[3 * i];
+      forces(i, 1) = src[3 * i + 1];
+      forces(i, 2) = src[3 * i + 2];
+    }
+
+    const double energy_noise_rms =
+        arity >= 3 ? nb::cast<double>(result[2]) : 0.0;
+    const double force_noise_rms =
+        arity >= 4 ? nb::cast<double>(result[3]) : 0.0;
+    return {energy, std::move(forces), energy_noise_rms, force_noise_rms};
+  }
+};
+
+static std::pair<double, nb::object> call_wrapper_force(
+    pot::PotentialWrapper &pot,
+    nb::ndarray<const double, nb::numpy> positions,
+    nb::ndarray<const int, nb::numpy> atomic_numbers,
+    nb::ndarray<const double, nb::numpy> box) {
+  size_t n = positions.shape(0);
+  std::vector<double> forces(3 * n, 0.0);
+  double energy = 0.0;
+  pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
+            forces.data(), &energy, nullptr, box.data());
+  size_t shape[] = {n, 3};
+  auto forces_out = nb::ndarray<nb::numpy, double>(forces.data(), 2, shape);
+  return {energy, nb::cast(forces_out)};
+}
+
+static nb::tuple call_wrapper_force_with_uncertainty(
+    pot::PotentialWrapper &pot,
+    nb::ndarray<const double, nb::numpy> positions,
+    nb::ndarray<const int, nb::numpy> atomic_numbers,
+    nb::ndarray<const double, nb::numpy> box) {
+  size_t n = positions.shape(0);
+  std::vector<double> forces(3 * n, 0.0);
+  double energy = 0.0;
+  double energy_noise_rms = 0.0;
+  double force_noise_rms = 0.0;
+  pot.forceWithUncertainty(static_cast<long>(n), positions.data(),
+                           atomic_numbers.data(), forces.data(), &energy,
+                           &energy_noise_rms, &force_noise_rms, box.data());
+  size_t shape[] = {n, 3};
+  auto forces_out = nb::ndarray<nb::numpy, double>(forces.data(), 2, shape);
+  return nb::make_tuple(energy, nb::cast(forces_out), energy_noise_rms,
+                        force_noise_rms);
+}
+
 // Fully initialize an AtomsConfiguration's internal structures.
 // This mirrors initializeAtomsConfiguration() in main.cpp.
 static void
@@ -522,7 +623,49 @@ NB_MODULE(_core, m) {
           "  fn(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
           "     forces: ndarray[N,3], box: ndarray[3,3]) -> float\n\n"
           "The forces array is writable; write forces directly into it.\n"
-          "Return the total energy as a float.");
+          "Return the total energy as a float.")
+      .def_static(
+          "from_rgpot",
+          [](nb::object pot) {
+            if (pot.is_none())
+              throw nb::value_error("from_rgpot: pot must not be None");
+            if (!nb::hasattr(pot, "__call__"))
+              throw nb::type_error(
+                  "from_rgpot: pot must be an rgpot-style callable "
+                  "(positions, atomic_numbers, cell) -> "
+                  "(energy, forces[, energy_noise_rms[, force_noise_rms]])");
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<PyRgPotAdapter>(PyRgPotAdapter{nb::object(pot)}));
+          },
+          "pot"_a,
+          "Wrap an rgpot-style callable as a PotentialWrapper.\n\n"
+          "This is the Python hook for PotentialWrapper::from_rgpot. rgpot\n"
+          "C++ types are not bound here; pass a callable with the rgpot\n"
+          "operator() signature:\n"
+          "  pot(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
+          "      cell: ndarray[3,3]) -> (energy, forces)\n"
+          "      or (energy, forces, energy_noise_rms)\n"
+          "      or (energy, forces, energy_noise_rms, force_noise_rms)\n\n"
+          "The returned wrapper is the same type-erased PES the CLI attaches\n"
+          "via from_rgpot.")
+      .def(
+          "force",
+          [](pot::PotentialWrapper &self,
+             nb::ndarray<const double, nb::numpy> positions,
+             nb::ndarray<const int, nb::numpy> atomic_numbers,
+             nb::ndarray<const double, nb::numpy> box) {
+            auto [energy, forces] =
+                call_wrapper_force(self, positions, atomic_numbers, box);
+            return nb::make_tuple(energy, forces);
+          },
+          "positions"_a, "atomic_numbers"_a, "box"_a,
+          "Evaluate energy and forces. Returns (energy, forces[N,3]).")
+      .def(
+          "force_with_uncertainty",
+          &call_wrapper_force_with_uncertainty, "positions"_a,
+          "atomic_numbers"_a, "box"_a,
+          "Evaluate energy, forces, and both noise channels.\n"
+          "Returns (energy, forces[N,3], energy_noise_rms, force_noise_rms).");
 
   // --- _test_force_call (regression test helper) ---
   m.def(
@@ -531,23 +674,20 @@ NB_MODULE(_core, m) {
          nb::ndarray<const double, nb::numpy> positions,
          nb::ndarray<const int, nb::numpy> atomic_numbers,
          nb::ndarray<const double, nb::numpy> box) {
-        size_t n = positions.shape(0);
-        std::vector<double> forces(3 * n, 0.0);
-        double energy = 0.0;
-
-        pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
-                  forces.data(), &energy, nullptr, box.data());
-
-        size_t shape[] = {n, 3};
-        auto forces_out =
-            nb::ndarray<nb::numpy, double>(forces.data(), 2, shape);
-        return nb::make_tuple(energy, nb::cast(forces_out));
+        auto [energy, forces] =
+            call_wrapper_force(pot, positions, atomic_numbers, box);
+        return nb::make_tuple(energy, forces);
       },
       "potential"_a, "positions"_a, "atomic_numbers"_a, "box"_a,
       "Test helper: call a PotentialWrapper once and return (energy, "
       "forces).\n\n"
       "Used by the test suite to verify forces writeback without a full\n"
       "dimer run.");
+  m.def("_test_force_call_with_uncertainty",
+        &call_wrapper_force_with_uncertainty, "potential"_a, "positions"_a,
+        "atomic_numbers"_a, "box"_a,
+        "Test helper: call forceWithUncertainty and return\n"
+        "(energy, forces, energy_noise_rms, force_noise_rms).");
 
   // --- AtomicDimer ---
   nb::class_<atmd::AtomicDimer>(

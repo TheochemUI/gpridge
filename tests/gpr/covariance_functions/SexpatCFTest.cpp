@@ -928,5 +928,46 @@ TEST_F(SexpAtTest, sexpat_cache_different_lengthscales)
     }
 }
 
+TEST_F(SexpAtTest, evaluateCrossBlockGeometryKeepsSubEpsilonKernel)
+{
+    gpr::SexpatCF kernel;
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(1.0);
+    kernel.setMagnSigma2(1.0);
+
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setConstant(0);
+    conf.atoms_froz_active.type.resize(1, 0);
+    conf.atoms_froz_active.positions.resize(1, 0);
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = 0;
+    conf.n_pt = 1;
+    kernel.setConfInfo(conf);
+
+    gpr::Coord x_close(1, 6);
+    gpr::Coord x_far(1, 6);
+    x_close << 0.0, 0.0, 0.0, 0.1, 0.0, 0.0;
+    x_far << 0.0, 0.0, 0.0, 20.0, 0.0, 0.0;
+
+    gpr::FieldMatrixIdx dims1(1, 1);
+    gpr::FieldMatrixIdx dims2(1, 1);
+    dims1.setZero();
+    dims2.setZero();
+
+    gpr::SexpatCF::CrossBlockGeometry geometry;
+    ASSERT_TRUE(kernel.buildCrossBlockGeometry(x_close, x_far, 0, dims1, dims2,
+                                               geometry));
+
+    const Eigen::VectorXd theta = logTheta(1.0, {1.0});
+    gpr::FieldMatrixd out;
+    ASSERT_TRUE(kernel.evaluateCrossBlockGeometry(geometry, theta, out));
+    ASSERT_EQ(out.rows(), 1);
+    ASSERT_EQ(out.cols(), 1);
+    EXPECT_GT(out(0, 0), 0.0);
+    EXPECT_LE(std::abs(out(0, 0)), DBL_EPSILON);
+    EXPECT_NE(out(0, 0), 0.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

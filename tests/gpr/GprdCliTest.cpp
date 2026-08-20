@@ -58,6 +58,7 @@ TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 
     CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
 
+    EXPECT_TRUE(cli.potential_set);
     EXPECT_EQ(cli.potential, "nwchem");
     EXPECT_EQ(cli.nwchem_basis, "sto-3g");
     EXPECT_EQ(cli.nwchem_theory, "dft");
@@ -106,6 +107,17 @@ TEST(GprdCliTest, NwchemScfTheoryWithXcPromotesToDft)
     EXPECT_EQ(recipe.scf_type, "blyp");
     EXPECT_EQ(recipe.xc, "blyp");
     EXPECT_EQ(recipe.dft_input_block.find("odft"), std::string::npos);
+}
+
+TEST(GprdCliTest, PotentialWithoutPosReturnsError)
+{
+    std::array<char*, 3> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+    };
+
+    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()), argv.data()), 1);
 }
 
 TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)

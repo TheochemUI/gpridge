@@ -73,6 +73,9 @@ public:
     performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     void setGPRRotationToleranceForTest(double angle);
+    bool checkRotationalConvergenceForTest(const gpr::Coord& orient,
+                                           const gpr::Coord& orient_old,
+                                           double stop_criteria);
     void setGPRRotationIterationsForTest(gpr::Index_t iterations);
     void setDimerForceToleranceForTest(double force);
     double initialRotationStopCriterionForTest() const;

@@ -35,6 +35,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 {
     curvature = std::numeric_limits<double>::quiet_NaN();
 
+    // Rasmussen-Williams 5.9 is the NLML Hessian. LOO and LOCAL_LOO
+    // energy/gradient already switch in Optimize.cpp; SCG uses the
+    // Moller FD probe when this returns false.
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+        return false;
+    }
+
     if (!is_decomposed_succesfully || direction.size() == 0) return false;
     if (sexpat_cov_func == nullptr) return false;
     // The analytic oracle is valid for single-pair-type systems:
@@ -203,6 +212,11 @@ bool GaussianProcessRegression::assembleExactHessian(
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+        return false;
+    }
     if (sexpat_cov_func == nullptr) return false;
     if (!is_decomposed_succesfully) return false;
     auto hssvd_curvature_ready = [&]() {
