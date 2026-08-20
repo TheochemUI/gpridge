@@ -97,6 +97,57 @@ command -v flux
 command -v snakemake
 flux --version || true
 
+# Snakemake 9.25 reports only the last --configfile in Config file(s)
+# and drops earlier CLI overlays. Fold CONFIG plus any extra
+# --configfile into one YAML so paper_campaign.yaml cannot vanish
+# behind flux_in_slurm.yaml.
+MERGED="$RESULTS_DIR/merged-snakemake-config.yaml"
+NEW_EXTRA=()
+MERGE_FILES=("$CONFIG")
+_i=0
+while [[ $_i -lt ${#EXTRA_SNAKE[@]} ]]; do
+  if [[ ${EXTRA_SNAKE[$_i]} == --configfile && $((_i + 1)) -lt ${#EXTRA_SNAKE[@]} ]]; then
+    MERGE_FILES+=("${EXTRA_SNAKE[$((_i + 1))]}")
+    _i=$((_i + 2))
+    continue
+  fi
+  NEW_EXTRA+=("${EXTRA_SNAKE[$_i]}")
+  _i=$((_i + 1))
+done
+python3 - "$MERGED" "${MERGE_FILES[@]}" <<'PY'
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    raise SystemExit("pyyaml required to merge snakemake --configfile overlays")
+
+
+def deep_merge(left, right):
+    if isinstance(left, dict) and isinstance(right, dict):
+        out = dict(left)
+        for key, value in right.items():
+            out[key] = (
+                deep_merge(out[key], value) if key in out else deepcopy(value)
+            )
+        return out
+    return deepcopy(right)
+
+
+out_path = Path(sys.argv[1])
+merged = {}
+for raw in sys.argv[2:]:
+    data = yaml.safe_load(Path(raw).read_text()) or {}
+    merged = deep_merge(merged, data)
+out_path.write_text(yaml.safe_dump(merged, sort_keys=False))
+print(out_path)
+PY
+CONFIG="$MERGED"
+EXTRA_SNAKE=("${NEW_EXTRA[@]}")
+echo "MERGED_CONFIG=$CONFIG files=${MERGE_FILES[*]}"
+
 # Drop stale locks from prior kill/power-loss / multi-rank races.
 snakemake --unlock --configfile "$CONFIG" >/dev/null 2>&1 || true
 
