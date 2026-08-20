@@ -31,8 +31,12 @@ export PATH="/usr/bin:/bin:${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/b
 echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO build=$BUILD_DIR pixi_env=$PIXI_ENV_ROOT cpus=${SLURM_CPUS_PER_TASK:-?} host=$(hostname) ==="
 command -v pixi
 command -v git || true
-command -v gcc
-command -v g++
+# Conda-forge toolchain is x86_64-conda-linux-gnu-cc, not `gcc`.
+# `command -v gcc` under set -e aborts on stripped compute images.
+command -v gcc || true
+command -v g++ || true
+command -v x86_64-conda-linux-gnu-cc || true
+command -v x86_64-conda-linux-gnu-c++ || true
 git -C "$REPO" rev-parse --short HEAD
 git -C "$REPO" status -sb
 
