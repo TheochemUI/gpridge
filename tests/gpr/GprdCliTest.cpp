@@ -58,6 +58,7 @@ TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 
     CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
 
+    EXPECT_TRUE(cli.potential_set);
     EXPECT_EQ(cli.potential, "nwchem");
     EXPECT_EQ(cli.nwchem_basis, "sto-3g");
     EXPECT_EQ(cli.nwchem_theory, "dft");
