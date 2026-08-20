@@ -21,27 +21,68 @@
 set -euo pipefail
 
 REPO="${GPR_OPTIM_REPO:-${SLURM_SUBMIT_DIR:-$PWD}}"
+BUILD_DIR="${GPR_SCALAPACK_BUILD_DIR:-build-scalapack-real}"
+PIXI_ENV_ROOT="${GPR_PIXI_ENV_ROOT:-$REPO}"
 cd "$REPO"
 export PATH="${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
 
-echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO cpus=${SLURM_CPUS_PER_TASK:-?} ==="
+echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO build=$BUILD_DIR pixi_env=$PIXI_ENV_ROOT cpus=${SLURM_CPUS_PER_TASK:-?} ==="
 command -v pixi
 command -v git || true
 git -C "$REPO" rev-parse --short HEAD
 git -C "$REPO" status -sb
 
-pixi run -e scalapack build-scalapack-real
+if [[ "$PIXI_ENV_ROOT" == "$REPO" && "$BUILD_DIR" == "build-scalapack-real" ]]; then
+  pixi run -e scalapack build-scalapack-real
+else
+  # Alternate tree or dir: reuse an existing scalapack pixi env and do
+  # not touch a live campaign's build-scalapack-real.
+  ENV_DIR="$PIXI_ENV_ROOT/.pixi/envs/scalapack"
+  if [[ ! -x "$ENV_DIR/bin/python" ]]; then
+    echo "missing pixi scalapack env at $ENV_DIR" >&2
+    exit 3
+  fi
+  export PATH="$ENV_DIR/bin:${PATH}"
+  export LD_LIBRARY_PATH="$ENV_DIR/lib:${LD_LIBRARY_PATH:-}"
+  export PKG_CONFIG_PATH="$ENV_DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+  export CARGO_HOME="$PIXI_ENV_ROOT/.pixi/cargo-isolated"
+  mkdir -p "$CARGO_HOME"
+  export CARGO_ENCODED_RUSTFLAGS=
+  python scripts/write_torch_native_file.py --require-metatomic .scalapack-native.ini
+  TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
+  export CMAKE_PREFIX_PATH="$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
+  VESIN_LIB=$(python -c "import vesin, pathlib; print(pathlib.Path(vesin.__file__).resolve().parent.joinpath(bytes([108,105,98]).decode()))")
+  export LIBRARY_PATH="${VESIN_LIB}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+  export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
+  MESON_SETUP=(meson setup)
+  if [[ -d "$BUILD_DIR/meson-private" ]]; then
+    MESON_SETUP+=( --reconfigure )
+  fi
+  "${MESON_SETUP[@]}" "$BUILD_DIR" --buildtype release \
+    --native-file .scalapack-native.ini \
+    -Duse_capnp=true -Dwith_tests=true -Dlinalg_backend=scalapack \
+    -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
+    -Ddeterministic_reductions=true -Dwith_ira=true
+  ninja -C "$BUILD_DIR" -j "$JOBS" gprd gprn
+fi
 
-test -x "$REPO/build-scalapack-real/gprd"
-test -x "$REPO/build-scalapack-real/gprn"
-python3 - <<'PY'
+test -x "$REPO/$BUILD_DIR/gprd"
+test -x "$REPO/$BUILD_DIR/gprn"
+python3 - <<PY
 import json
 from pathlib import Path
-p = Path("build-scalapack-real/meson-info/intro-buildoptions.json")
+p = Path("$BUILD_DIR/meson-info/intro-buildoptions.json")
 opts = {x["name"]: x["value"] for x in json.loads(p.read_text())}
 print("build_options", {k: opts[k] for k in ("linalg_backend", "deterministic_reductions") if k in opts})
 assert opts.get("linalg_backend") == "scalapack", opts.get("linalg_backend")
 assert opts.get("deterministic_reductions") is True, opts.get("deterministic_reductions")
 PY
+# Identity of the SCG-budget and saddle-energy fixes. Fail closed if
+# this tree is older than those commits.
+strings "$REPO/$BUILD_DIR/gprd" | grep -F -q "Warm-start trust update accepted at SCG"
+strings "$REPO/$BUILD_DIR/gprd" | grep -F -q "Saddle energy (eV):"
+echo "binary_sha=$(git -C "$REPO" rev-parse --short HEAD)"
+echo "gprd=$(ls -l "$REPO/$BUILD_DIR/gprd")"
 
 echo "=== scalapack-real ok $(date -Iseconds) ==="
