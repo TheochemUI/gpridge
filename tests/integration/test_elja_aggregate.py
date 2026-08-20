@@ -8,6 +8,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -920,6 +921,69 @@ def test_paper_reproducer_front_door_fans_out_full_campaign(tmp_path):
     )
     assert "hermes_singlet_000/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
     assert "hermes_doublet_234/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    assert "--displacement-root" not in output
+
+
+def test_paper_campaign_keeps_baker_science_and_eon_free_hermes():
+    paper = yaml.safe_load(
+        (ROOT / "bench/repro/config/paper_campaign.yaml").read_text()
+    )
+    flux = yaml.safe_load((ROOT / "bench/repro/config/flux_in_slurm.yaml").read_text())
+    readme = (ROOT / "bench/repro/README.org").read_text()
+    baker = paper["generated_baker_systems"]
+    hermes = paper["generated_hermes_systems"]
+    assert paper["hermes_displacement_root"] == ""
+    assert "baseline_csv" not in hermes
+    assert "fallback_baseline_csv" not in hermes
+    assert baker["nimages"] == 18
+    assert baker["converged_force"] == 0.0514221
+    assert baker["model"] == "bench_data/petmad/pet-mad-s-v1.5.0.pt"
+    assert baker["potential"] == "metatomic"
+    assert hermes["spin_counts"] == {"singlet": 265, "doublet": 235}
+    assert hermes["potential"] == "metatomic"
+    assert hermes["model"] == "bench_data/petmad/pet-mad-s-v1.5.0.pt"
+    assert set(flux) == {"resources"}
+    assert flux["resources"]["default_runtime"] == 72000
+    assert "sbatch_flux_in_slurm.sh" in readme
+    assert "pixi run elja= is the older per-cell Slurm" in readme
+    assert "JCTC 2025 SI" in readme
+    assert "hermes_nwchem_arm.yaml" in readme
+
+
+def test_paper_reproducer_prep_hermes_omits_eon_displacement_root(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    hermes_zip = tmp_path / "sella_si_data.zip"
+    hermes_zip.write_bytes(b"zip placeholder")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "prep_hermes_all",
+            "--configfile",
+            "config/paper_campaign.yaml",
+            "--config",
+            f"hermes_zip={hermes_zip}",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/repro",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "make_hermes_inputs.py" in output
+    assert "--displacement-root" not in output
+    assert f"--hermes-zip {hermes_zip}" in output
 
 
 def test_paper_reproducer_scaling_front_door_fans_out_representatives(tmp_path):

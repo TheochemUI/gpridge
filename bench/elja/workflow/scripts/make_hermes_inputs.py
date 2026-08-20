@@ -7,18 +7,25 @@
 #   "pycapnp",
 # ]
 # ///
-"""Prepare gprd inputs for one Hermes ZBL dimer system.
+"""Prepare gprd inputs for one Hermes dimer system.
 
 Per-system outputs (under `<out_dir>/`):
     pos.con            -- centered .con (cell [25,25,25])
     direction.dat      -- initial dimer orientation
     params.bin         -- gpr_optim CapnProto config generated from TOML
 
-Reads the .xyz frame for `<spin>/<id>.xyz` out of the Hermes
-`data/sella_si_data.zip` shipped with `../gprd_zbl/`. Centers the
-cell to [25,25,25] unless an eOn displacement directory supplies the
-original pos.con, direction.dat, and displacement.con. The original
-softest-mode displacement is the benchmark fixture when available.
+Reads `sella_si/{spin}s/{id}.xyz` from the JCTC 2025 SI archive
+(`data/sella_si_data.zip`, doi:10.1021/acs.jctc.5c00866). That zip is
+the 500-xyz molecular-reactions set named by
+`bench/elja/baselines/sella_gprd_jctc.csv`. ChemPhysChem
+10.1002/cphc.202500730 is the FPS-EMD prune paper, not this archive.
+
+Default path (no `--displacement-root`): center the xyz in a
+[25,25,25] cell and write a seeded unit-norm direction. An optional
+`--displacement-root` may copy a precomputed pos.con / direction.dat /
+displacement.con triple; if that flag is set and the triple is
+missing, the script exits. gprd is not invoked here and never takes
+`--potential eon`.
 
 Usage:
     uv run --script make_hermes_inputs.py \

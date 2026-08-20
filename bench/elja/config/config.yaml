@@ -124,10 +124,15 @@ paths:
   # Pixi env name on the compute node. The wrapper does `pixi run -e <env>`.
   pixi_env: "scalapack"
 
-# Original eOn MinModeExplorer displacement fixtures for the Sella-SI dimer
-# benchmark. Hermes prep fails closed when this root is configured but a
-# per-system pos.con / direction.dat / displacement.con triple is missing.
-hermes_displacement_root: "/users/home/rog32/Git/Github/TheochemUI/gprd_sella_bench/bench_runs/eon/runs/1e8m/idimer/final_cgrot_lbfgs_dimer"
+# Hermes 500 geometries come from the JCTC 2025 SI zip
+# (sella_si/{spin}s/{idx}.xyz; doi:10.1021/acs.jctc.5c00866), not from
+# ChemPhysChem 10.1002/cphc.202500730 (FPS-EMD prune paper) and not from
+# eOn. Leave empty so prep_hermes emits no --displacement-root and
+# make_hermes_inputs.py writes pos.con + a seeded direction.dat from the
+# zip. An optional eOn MinModeExplorer tree may be set here; prep then
+# fails closed if a per-system pos.con / direction.dat / displacement.con
+# triple is missing. gprd/gprn never take --potential eon.
+hermes_displacement_root: ""
 
 # --- Per-rule resource overrides --------------------------------------------
 # Snakemake slurm executor reads these via `resources:`; see profile/elja/.

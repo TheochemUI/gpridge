@@ -1,5 +1,5 @@
-# Hermes (Sella-SI) dimer smoke: 5 singlets + 5 doublets at
-# LSLICE+DELTA np=8 to validate the prep + matrix pipeline before
+# Hermes dimer smoke: 5 singlets + 5 doublets at LSLICE+DELTA np=8
+# to validate the JCTC 2025 SI zip prep + matrix pipeline before
 # the full 500-system sweep. The dimer headline (LSLICE+DELTA
 # 0.74x MAP+SCG wall at np=8 on d016) should transfer here because
 # dimer is the same algorithmic surface as d016, just different

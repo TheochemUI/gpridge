@@ -1,9 +1,14 @@
-# Prepare Hermes ZBL dimer inputs from sella_si_data.zip or the eOn
-# displacement fixture root. Each (spin, id) pair produces
-# pos.con + direction.dat + params.bin under
+# Prepare Hermes dimer inputs from the JCTC 2025 SI zip
+# (sella_si/{spin}s/{idx}.xyz; doi:10.1021/acs.jctc.5c00866). Each
+# (spin, id) pair produces pos.con + direction.dat + params.bin under
 # <repo>/../hermes_dimer_fixtures/{spin}/{id}/ so the run_one_trial
-# dimer matrix can consume them as inputs without re-extracting per
-# trial.
+# dimer matrix can consume them without re-extracting per trial.
+#
+# Default hermes_displacement_root is empty: write_pos_con +
+# write_direction from the zip. ChemPhysChem 10.1002/cphc.202500730
+# is the prune paper, not this archive. An optional eOn
+# MinModeExplorer tree may be passed as --displacement-root; gprd
+# itself never uses --potential eon.
 #
 # The zip ships with gprd_zbl (sibling clone on elja); make_hermes_
 # inputs.py is the cloned/adapted gprd_orchestrator helper.
