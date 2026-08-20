@@ -125,6 +125,7 @@ add_library(gpr_optim
     gpr/AtomicDimerInit.cpp
     gpr/auxiliary/Distance.cpp
     gpr/auxiliary/Gradient.cpp
+    gpr/auxiliary/InternalCoordinates.cpp
     gpr/auxiliary/ProblemSetUp.cpp
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/SexpatCF.cpp
@@ -186,6 +187,7 @@ endif()
 if(GPR_OPTIM_USE_HIGHWAY)
     target_sources(gpr_optim PRIVATE
         gpr/auxiliary/DistanceHwy.cpp
+        gpr/auxiliary/GradientHwy.cpp
         gpr/covariance_functions/SexpatCFHwy.cpp
     )
     target_link_libraries(gpr_optim PRIVATE PkgConfig::HWY)
