@@ -365,6 +365,7 @@ void AtomicDimer::clear()
     middle_point_init.clear();
     image1.clear();
     all_obs.clear();
+    N_obs_init = 0;
 
     E_zero_level.resize(0, 0);
     phase_history_.clear();
