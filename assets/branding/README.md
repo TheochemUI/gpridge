@@ -39,3 +39,10 @@ Dark (dark bg):
 The design directly encodes the technical idea: soft GP posterior (the blurred kernels) + the sharp ridge the method walks, with two points and the local direction + negative-curvature indicator.
 
 Generated from the interactive options presented in the Visual Companion (Gaussian Ridge + gpridge).
+
+## 2026 mark (concepts/)
+
+- `concepts/gpridge-icon-light.jpg` — concentric posterior field, saddle ridge, dimer points, curvature tick. Preferred square mark.
+- `concepts/gpridge-icon-dark.jpg` — same idea on charcoal for dark UIs.
+
+The SVG wordmark above remains the in-repo header until the raster mark is traced to SVG.
