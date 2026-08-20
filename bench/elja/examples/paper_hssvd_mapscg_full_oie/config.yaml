@@ -39,7 +39,7 @@ restrict_configs: [map_scg_hssvd_nonorm]
 generated_baker_systems:
   baseline_csv: baselines/baker_bench.csv
   baseline_calls_column: Calls_MMF
-  baseline_time_column: Time_MMF
+  baseline_time_column: null
   labels:
     - 01_hcn
     - 02_hcch

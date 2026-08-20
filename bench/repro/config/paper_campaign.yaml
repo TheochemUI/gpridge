@@ -45,7 +45,10 @@ restrict_configs: [map_scg_hssvd_nonorm]
 generated_baker_systems:
   baseline_csv: baselines/baker_bench.csv
   baseline_calls_column: Calls_MMF
-  baseline_time_column: Time_MMF
+  # Time_MMF is an old MMF host time, not a PET-MAD+MPI envelope.
+  # run_one.sh compares wall_external_s (startup included) to
+  # max_internal_wall_s and emits rc=125 in under 20 s.
+  baseline_time_column: null
   labels:
     - 01_hcn
     - 02_hcch
