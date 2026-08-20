@@ -853,8 +853,11 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
     const double n_old = v_old.norm();
     if (!(n > 0.0) || !(n_old > 0.0)) return false;
     // Dimer axis is unsigned; use the acute angle between unit axes.
-    const double cosine = std::min(1.0, std::abs(v.dot(v_old) / (n * n_old)));
-    if (!std::isfinite(cosine)) return false;
+    // Check the raw cosine before min(): min(1, NaN) is 1 and would
+    // report a zero angle.
+    const double raw = v.dot(v_old) / (n * n_old);
+    if (!std::isfinite(raw)) return false;
+    const double cosine = std::min(1.0, std::abs(raw));
     return std::acos(cosine) < stop_criteria;
 }
 
