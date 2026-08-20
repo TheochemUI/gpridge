@@ -1020,28 +1020,35 @@ bool SexpatCF::buildSharedKernel(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, FieldMatrixd& kernel_out) const
 {
-    kernel_out.resize(0, 0);
-    if (theta.size() < 2 || shared_distance_neg_per_pt.empty()) return false;
+    auto fail = [&kernel_out]() {
+        kernel_out.resize(0, 0);
+        return false;
+    };
+    if (theta.size() < 2 || shared_distance_neg_per_pt.empty()) return fail();
     const auto n_pairtypes =
         static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
-        return false;
+        return fail();
     const bool scalar_length = n_length_scales == 1;
-    if (!scalar_length && n_length_scales != n_pairtypes) return false;
+    if (!scalar_length && n_length_scales != n_pairtypes) return fail();
 
     const Eigen::Index rows = shared_distance_neg_per_pt[0].rows();
     const Eigen::Index cols = shared_distance_neg_per_pt[0].cols();
-    FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
+    if (kernel_out.rows() != rows || kernel_out.cols() != cols) {
+        kernel_out.resize(rows, cols);
+    }
+    kernel_out.setZero();
     for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
         const auto& q_pt =
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
-        if (q_pt.rows() != rows || q_pt.cols() != cols) return false;
+        if (q_pt.rows() != rows || q_pt.cols() != cols) return fail();
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
         const double inv_length_sq = std::exp(-2.0 * log_length);
-        q.noalias() += inv_length_sq * q_pt;
+        kernel_out.noalias() += inv_length_sq * q_pt;
     }
-    kernel_out = (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    kernel_out.array() =
+        std::exp(theta(0)) * (-0.5 * kernel_out.array()).exp();
     return true;
 }
 
@@ -1049,17 +1056,24 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
     const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
     const Eigen::VectorXd& theta, FieldMatrixd& out) const
 {
-    out.resize(0, 0);
-    if (!geometry.valid || theta.size() < 2) return false;
+    auto fail = [&out]() {
+        out.resize(0, 0);
+        return false;
+    };
+    if (!geometry.valid || theta.size() < 2) return fail();
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
-        return false;
+        return fail();
     const bool scalar_length = n_length_scales == 1;
 
     if (geometry.derivative_options == 0) {
         // Kff is the shared kernel. Force blocks use the same untruncated
         // k so cov(E, dE) stays d/dx' k (Rasmussen-Williams 9.4).
-        out = shared_kernel;
+        if (out.rows() != shared_kernel.rows() ||
+            out.cols() != shared_kernel.cols()) {
+            out.resize(shared_kernel.rows(), shared_kernel.cols());
+        }
+        out.noalias() = shared_kernel;
         return true;
     }
 

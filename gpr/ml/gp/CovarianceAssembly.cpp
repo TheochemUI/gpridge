@@ -88,20 +88,24 @@ namespace {
             ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;
 
+        if (block.block_n == 0 && block.block_m == 0 &&
+            block.derivative_options == 0) {
+            // Kff is shared_kernel. evaluate*(case 0) is a copy of it.
+            if (shared_kernel.rows() > Ktemp.rows() ||
+                shared_kernel.cols() > Ktemp.cols()) {
+                return false;
+            }
+            Ktemp.block(0, 0, shared_kernel.rows(), shared_kernel.cols()) =
+                shared_kernel;
+            continue;
+        }
+
         if (!sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
                 block.geometry, shared_kernel, theta, block_out)) {
             return false;
         }
 
-        if (block.block_n == 0 && block.block_m == 0 &&
-            block.derivative_options == 0) {
-            // Kff: top-left corner of size block.geometry's matrix.
-            if (block_out.rows() > Ktemp.rows() ||
-                block_out.cols() > Ktemp.cols()) {
-                return false;
-            }
-            Ktemp.block(0, 0, block_out.rows(), block_out.cols()) = block_out;
-        } else if (block.block_n != 0 && block.block_m == 0) {
+        if (block.block_n != 0 && block.block_m == 0) {
             // Kdf at (block_n, 0): write block + transpose.
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
                                     block_out, Ktemp);
