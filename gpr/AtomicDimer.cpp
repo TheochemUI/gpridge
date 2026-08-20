@@ -23,6 +23,8 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <ostream>
+#include <sstream>
 
 #include "../managers/io/FileManager.h"
 #include "gpr/Enums.h"
@@ -231,6 +233,12 @@ bool shouldLogDimerFinalState(const gpr::Index_t debug_level) noexcept
 {
     return debug_level == DEBUG_L1 || debug_level == DEBUG_L2 ||
            debug_level == DEBUG_L3;
+}
+
+void writeDimerCampaignSummary(std::ostream& os, double energy, bool converged)
+{
+    os << "Saddle energy (eV): " << energy << "\n";
+    os << "Converged: " << (converged ? "yes" : "no") << "\n";
 }
 
 Eigen::Index selectHssvdModeIndex(
@@ -3350,7 +3358,14 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                           start)
                 .count();
+        log_man << "Elapsed time: " << elapsed_seconds << "s\n";
         logPhaseTimingSummary(elapsed_seconds);
+        if (middle_point_final.E.size() > 0) {
+            std::ostringstream summary;
+            writeDimerCampaignSummary(summary, getFinalEnergy(),
+                                      getConverged());
+            log_man << summary.str();
+        }
         return;
     }
 
@@ -3392,6 +3407,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
     logPhaseTimingSummary(elp_time.count());
+    if (middle_point_final.E.size() > 0) {
+        std::ostringstream summary;
+        writeDimerCampaignSummary(summary, getFinalEnergy(), getConverged());
+        log_man << summary.str();
+    }
 
     if (shouldLogDimerFinalState(debug_level)) {
         log_man << "Final midpoint positions:\n" << middle_point.R << '\n';

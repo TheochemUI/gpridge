@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -706,6 +707,21 @@ TEST_F(AtomicDimerTest, FinalStateMatrixLogRequiresDebugOutput)
     EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L1));
     EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L2));
     EXPECT_TRUE(atmd::shouldLogDimerFinalState(DEBUG_L3));
+}
+
+TEST(DimerCampaignSummaryTest, AlwaysEmitsSaddleEnergyAndConverged)
+{
+    std::ostringstream os;
+    atmd::writeDimerCampaignSummary(os, -6232.319769, true);
+    const std::string yes = os.str();
+    EXPECT_NE(yes.find("Saddle energy (eV): -6232"), std::string::npos);
+    EXPECT_NE(yes.find("Converged: yes\n"), std::string::npos);
+    os.str("");
+    os.clear();
+    atmd::writeDimerCampaignSummary(os, 2.26, false);
+    const std::string no = os.str();
+    EXPECT_NE(no.find("Saddle energy (eV): 2.26"), std::string::npos);
+    EXPECT_NE(no.find("Converged: no\n"), std::string::npos);
 }
 
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
