@@ -1,7 +1,7 @@
 # Prepare Hermes dimer inputs from the JCTC 2025 SI zip
 # (sella_si/{spin}s/{idx}.xyz; doi:10.1021/acs.jctc.5c00866). Each
 # (spin, id) pair produces pos.con + direction.dat + params.bin under
-# <repo>/../hermes_dimer_fixtures/{spin}/{id}/ so the run_one_trial
+# <repo>/bench_data/hermes/{spin}/{id}/ so the run_one_trial
 # dimer matrix can consume them without re-extracting per trial.
 #
 # Default hermes_displacement_root is empty: write_pos_con +
@@ -42,7 +42,7 @@ _PARAMS_SCHEMA = config.get(
     config["paths"]["repo"] + "/schema/gprd_params.capnp",
 )
 _HERMES_FIXTURES = os.path.normpath(
-    os.path.join(config["paths"]["repo"], "..", "hermes_dimer_fixtures")
+    os.path.join(config["paths"]["repo"], "bench_data", "hermes")
 )
 _HERMES_DISPLACEMENT_ROOT = config.get("hermes_displacement_root", "")
 

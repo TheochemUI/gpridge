@@ -249,9 +249,9 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
             sysname = f"hermes_{spin}_{idx}"
             system = {
                 "kind": "dimer",
-                "pos": f"../hermes_dimer_fixtures/{spin}/{idx}/pos.con",
-                "orient": f"../hermes_dimer_fixtures/{spin}/{idx}/direction.dat",
-                "config_bin": f"../hermes_dimer_fixtures/{spin}/{idx}/params.bin",
+                "pos": f"bench_data/hermes/{spin}/{idx}/pos.con",
+                "orient": f"bench_data/hermes/{spin}/{idx}/direction.dat",
+                "config_bin": f"bench_data/hermes/{spin}/{idx}/params.bin",
                 "potential": potential,
                 "model": model,
                 "convergence_force_norm": convergence_force_norm,
