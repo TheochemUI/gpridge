@@ -1068,9 +1068,19 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
 
     // The derivative blocks need per-pairtype inv_length_sq weighting on the
     // d1/d2/d12 fields. Accumulate then apply against the shared kernel.
-    FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d1;
+    FieldMatrixd d2;
+    FieldMatrixd d12;
+    const bool need_d1 = geometry.derivative_options != 0;
+    const bool need_d2d12 =
+        geometry.derivative_options ==
+        (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+         OptionsForGradCalculation::D12);
+    if (need_d1) d1 = FieldMatrixd::Zero(rows, cols);
+    if (need_d2d12) {
+        d2 = FieldMatrixd::Zero(rows, cols);
+        d12 = FieldMatrixd::Zero(rows, cols);
+    }
     const auto n_pairtypes_d1 = static_cast<Eigen::Index>(geometry.d1.size());
     const auto n_pairtypes_d12 = static_cast<Eigen::Index>(geometry.d12.size());
     const auto n_pairtypes =
@@ -1089,9 +1099,12 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
     for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
         const double inv_length_sq = std::exp(-2.0 * log_length);
-        if (!add(geometry.d1, d1, pt, inv_length_sq) ||
-            !add(geometry.d2, d2, pt, inv_length_sq) ||
-            !add(geometry.d12, d12, pt, inv_length_sq)) {
+        if (need_d1 && !add(geometry.d1, d1, pt, inv_length_sq)) {
+            return false;
+        }
+        if (need_d2d12 &&
+            (!add(geometry.d2, d2, pt, inv_length_sq) ||
+             !add(geometry.d12, d12, pt, inv_length_sq))) {
             return false;
         }
     }
@@ -1101,7 +1114,8 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
             if (geometry.d1.empty()) return false;
             // Kdf: -0.5 * (sum_pt inv_l^2 * d1[pt]) * kernel  (the
             // -0.5*inv_l^2 factor is already inside d1 via the accumulate).
-            out = (-0.5 * shared_kernel.array() * d1.array()).matrix();
+            out = shared_kernel;
+            out.array() *= -0.5 * d1.array();
             return true;
         case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
             OptionsForGradCalculation::D12:
@@ -1109,9 +1123,9 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
                 geometry.d12.empty()) {
                 return false;
             }
-            out = (shared_kernel.array() *
-                   (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
-                      .matrix();
+            out = shared_kernel;
+            out.array() *=
+                (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
             return true;
     }
     return false;
