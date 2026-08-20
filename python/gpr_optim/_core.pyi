@@ -260,12 +260,37 @@ ForceFn = Callable[
     float,
 ]
 
+# rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
+# -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
+RgPotFn = Callable[
+    [NDArray[np.float64], NDArray[np.int32], NDArray[np.float64]],
+    tuple[float, NDArray[np.float64]]
+    | tuple[float, NDArray[np.float64], float]
+    | tuple[float, NDArray[np.float64], float, float],
+]
+
 class PotentialWrapper:
-    """Plug-in oracle wrapper. Constructed from a Python callable that
-    writes forces in place and returns the total energy for a given
-    (positions, atomic_nrs, forces, box)."""
+    """Plug-in oracle wrapper.
+
+    Construct from an EON-style write-in-place callable, or from an
+    rgpot-style PES via :meth:`from_rgpot`.
+    """
 
     def __init__(self, fn: ForceFn) -> None: ...
+    @staticmethod
+    def from_rgpot(pot: RgPotFn | Any) -> PotentialWrapper: ...
+    def force(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> tuple[float, NDArray[np.float64]]: ...
+    def force_with_uncertainty(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> tuple[float, NDArray[np.float64], float, float]: ...
 
 # ---------- Core models ---------------------------------------------
 
