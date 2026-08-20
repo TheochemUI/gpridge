@@ -765,6 +765,20 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          int n_coords, int n_images,
                          const gpr_neb_config_t* config);
 
+/**
+ * Same as gpr_neb_search, but evaluates a PotentialWrapper handle.
+ *
+ * Use this to attach an rgpot-backed PES wrapped with
+ * gpr_potential_from_force_with_uncertainty. atomic_nrs has length
+ * n_coords/3; box is 9 doubles, row-major 3x3. The NEB oracle is
+ * energy and gradient = -force, matching makeLazyPotentialOracle.
+ */
+gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
+                                   const double* box, const double* R_initial,
+                                   const double* R_final, int n_coords,
+                                   int n_images,
+                                   const gpr_neb_config_t* config);
+
 /** 1 if converged, 0 otherwise. */
 int gpr_neb_result_converged(gpr_neb_t result);
 

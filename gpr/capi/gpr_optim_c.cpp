@@ -5,6 +5,7 @@
 #include "gpr_optim_c.h"
 
 #include <Eigen/Dense>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/GPNEB.h"
+#include "../neb/LazyPotentialOracle.h"
 #include "../optimization/GPMinimizer.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/PotentialWrapper.h"
@@ -1268,33 +1270,9 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 // Section 9: NEB Search
 // ======================================================================
 
-gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
-                         const double* R_initial, const double* R_final,
-                         int n_coords, int n_images,
-                         const gpr_neb_config_t* config)
+static void apply_c_neb_config(const gpr_neb_config_t* config,
+                               gpr::neb::GPNEBConfig& neb_cfg)
 {
-    GPR_TRY
-    if (!oracle || !R_initial || !R_final || !config) {
-        set_error("null argument to gpr_neb_search");
-        return nullptr;
-    }
-    if (n_coords <= 0 || n_images <= 0) {
-        set_error("n_coords and n_images must be positive");
-        return nullptr;
-    }
-
-    // Map C oracle to C++ NEBOracle
-    gpr::neb::NEBOracle cpp_oracle =
-        [oracle, user_data, n_coords](
-            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
-        double e;
-        Eigen::VectorXd g(n_coords);
-        oracle(n_coords, pos.data(), &e, g.data(), user_data);
-        return {e, g};
-    };
-
-    // Map config
-    gpr::neb::GPNEBConfig neb_cfg;
     neb_cfg.mode = static_cast<gpr::neb::NEBMode>(config->mode);
     neb_cfg.conv_tol = config->conv_tol;
     neb_cfg.max_outer_iter = config->max_outer_iter;
@@ -1354,17 +1332,80 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
+}
 
-    // Endpoints
+static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
+                                  const double* R_initial,
+                                  const double* R_final, int n_coords,
+                                  int n_images, const gpr_neb_config_t* config)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    apply_c_neb_config(config, neb_cfg);
     Eigen::VectorXd initial =
         Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
     Eigen::VectorXd final_state =
         Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
-
     auto* result = new gpr_neb_s;
     result->result =
-        gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images, neb_cfg);
+        gpr::neb::gpNEB(std::move(cpp_oracle), initial, final_state, n_images,
+                        neb_cfg);
     return result;
+}
+
+gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
+                         const double* R_initial, const double* R_final,
+                         int n_coords, int n_images,
+                         const gpr_neb_config_t* config)
+{
+    GPR_TRY
+    if (!oracle || !R_initial || !R_final || !config) {
+        set_error("null argument to gpr_neb_search");
+        return nullptr;
+    }
+    if (n_coords <= 0 || n_images <= 0) {
+        set_error("n_coords and n_images must be positive");
+        return nullptr;
+    }
+
+    gpr::neb::NEBOracle cpp_oracle =
+        [oracle, user_data, n_coords](
+            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
+        double e;
+        Eigen::VectorXd g(n_coords);
+        oracle(n_coords, pos.data(), &e, g.data(), user_data);
+        return {e, g};
+    };
+    return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final, n_coords,
+                            n_images, config);
+    GPR_CATCH_NULL
+}
+
+gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
+                                   const double* box, const double* R_initial,
+                                   const double* R_final, int n_coords,
+                                   int n_images,
+                                   const gpr_neb_config_t* config)
+{
+    GPR_TRY
+    if (!pot || !atomic_nrs || !box || !R_initial || !R_final || !config) {
+        set_error("null argument to gpr_neb_search_potential");
+        return nullptr;
+    }
+    if (n_coords <= 0 || n_coords % 3 != 0 || n_images <= 0) {
+        set_error("n_coords must be a positive multiple of 3");
+        return nullptr;
+    }
+
+    const int n_atoms = n_coords / 3;
+    std::vector<int> z(atomic_nrs, atomic_nrs + n_atoms);
+    std::array<double, 9> box_arr{};
+    std::memcpy(box_arr.data(), box, sizeof(double) * 9);
+    int oracle_calls = 0;
+    auto factory = [wrapper = pot->wrapper]() { return wrapper; };
+    auto cpp_oracle = gpr::neb::makeLazyPotentialOracle(
+        std::move(factory), std::move(z), box_arr, oracle_calls);
+    return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final, n_coords,
+                            n_images, config);
     GPR_CATCH_NULL
 }
 
