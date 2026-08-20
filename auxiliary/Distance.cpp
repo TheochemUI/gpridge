@@ -443,7 +443,7 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::AtomsConfiguration& conf_info,
                        const gpr::FieldMatrixd& lengthscale,
-                       gpr::FieldMatrixd& dist)
+                       gpr::FieldMatrixd& dist, bool take_sqrt)
 {
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
@@ -601,8 +601,10 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         }
     }
 
-    Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()) =
-        Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()).sqrt();
+    if (take_sqrt) {
+        Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()) =
+            Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()).sqrt();
+    }
 }
 
 void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,

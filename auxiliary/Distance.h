@@ -205,7 +205,8 @@ public:
      */
     void dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                  const gpr::AtomsConfiguration& conf_info,
-                 const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
+                 const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist,
+                 bool take_sqrt = true);
 
     /**
      * @brief Similar to \e dist_at but calculates vector of distances for every
