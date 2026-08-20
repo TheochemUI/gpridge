@@ -23,6 +23,15 @@ option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
 set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
+set(GPR_OPTIM_RGPOT_REVISION
+    "7c2752343731818c7ac5b2d386e38c68304b5062"
+    CACHE STRING "Immutable rgpot revision used by FetchContent")
+set(GPR_OPTIM_READCON_REVISION
+    "48421bbd3d1e4fc0f3446872b7b7fa16f1eeb216"
+    CACHE STRING "Immutable readcon-core revision used by FetchContent")
+
+message(STATUS "gpr_optim rgpot revision: ${GPR_OPTIM_RGPOT_REVISION}")
+message(STATUS "gpr_optim readcon-core revision: ${GPR_OPTIM_READCON_REVISION}")
 
 # --- Dependencies ---
 find_package(Eigen3 3.3 QUIET)
@@ -59,7 +68,7 @@ if(NOT rgpot_FOUND)
         include(FetchContent)
         FetchContent_Declare(rgpot
             GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
-            GIT_TAG HEAD
+            GIT_TAG ${GPR_OPTIM_RGPOT_REVISION}
             GIT_SHALLOW TRUE
         )
         set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
@@ -90,7 +99,7 @@ if(GPR_OPTIM_USE_READCON)
         include(FetchContent)
         FetchContent_Declare(readcon-core
             GIT_REPOSITORY https://github.com/lode-org/readcon-core.git
-            GIT_TAG HEAD
+            GIT_TAG ${GPR_OPTIM_READCON_REVISION}
             GIT_SHALLOW TRUE
         )
         FetchContent_MakeAvailable(readcon-core)
