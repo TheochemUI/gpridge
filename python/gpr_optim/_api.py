@@ -246,21 +246,24 @@ def default_gpr_parameters():
 def from_rgpot(pot):
     """Wrap an rgpot-style PES as a :class:`~gpr_optim.PotentialWrapper`.
 
-    ``pot`` is a callable matching rgpot ``operator()``::
+    ``pot`` is a bound ``rgpot::PotentialBase`` or a callable matching
+    rgpot ``operator()``::
 
         pot(positions, atomic_numbers, cell) -> (energy, forces)
         # or (energy, forces, energy_noise_rms)
         # or (energy, forces, energy_noise_rms, force_noise_rms)
 
-    This is the Python hook for ``PotentialWrapper::from_rgpot``. rgpot
-    C++ types are not bound; pass the object or callable that implements
-    that signature. The returned wrapper is the same type-erased PES the
-    CLI attaches.
+    This is the Python hook for ``PotentialWrapper::from_rgpot``. C++
+    callers use the templated ``from_rgpot(RgPot&)`` /
+    ``from_rgpot(shared_ptr<RgPot>)`` overloads or the C++-only
+    ``from_rgpot(shared_ptr<rgpot::PotentialBase>)``. rgpot does not
+    publish nanobind types; a real C++ pot is held through that base.
+    The returned wrapper is the same type-erased PES the CLI attaches.
 
     Parameters
     ----------
-    pot : callable
-        rgpot-style potential.
+    pot : rgpot::PotentialBase or callable
+        Bound C++ PotentialBase, or an rgpot-style callable.
 
     Returns
     -------

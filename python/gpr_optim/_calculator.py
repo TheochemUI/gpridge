@@ -122,7 +122,8 @@ class GPRCalculator(_CALC_BASE):
 
     @classmethod
     def from_rgpot(cls, pot, **kwargs):
-        """Build a GPRCalculator whose inner PES is an rgpot-style callable.
+        """Build a GPRCalculator whose inner PES is an rgpot PotentialBase
+        or rgpot-style callable.
 
         ``pot`` is passed to :func:`gpr_optim.from_rgpot` /
         :meth:`PotentialWrapper.from_rgpot`. Evaluations use that wrapper
