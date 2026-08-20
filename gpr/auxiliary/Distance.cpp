@@ -904,7 +904,9 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0) continue;
+                if (pt == EMPTY || pt < 0 ||
+                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                    continue;
                 cache_.pair_types.push_back(pt);
 
                 std::vector<double> ir1(n1), ir2(n2);
@@ -933,7 +935,9 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0) continue;
+                if (pt == EMPTY || pt < 0 ||
+                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                    continue;
                 cache_.pair_types.push_back(pt);
 
                 std::vector<double> ir1(n1), ir2(n2);
