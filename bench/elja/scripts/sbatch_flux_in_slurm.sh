@@ -13,6 +13,8 @@
 #   FLUX_SNAKE_JOBS        (default: 4)  -- concurrent flux jobs
 set -euo pipefail
 
+export PATH="${HOME}/.pixi/bin:${HOME}/.local/bin:${PATH}"
+
 CONFIG=${1:-examples/baker_flux_smoke/config.yaml}
 shift || true
 EXTRA_SNAKE=("$@")
