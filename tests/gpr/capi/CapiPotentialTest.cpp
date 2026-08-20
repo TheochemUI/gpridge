@@ -101,3 +101,13 @@ TEST(CapiPotential, DimerSearchPotentialRejectsNullHandle)
                                          nullptr, nullptr, nullptr, nullptr),
               GPR_ERR_INVALID_ARG);
 }
+
+TEST(CapiPotential, NebSearchPotentialRejectsNullHandle)
+{
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    double R[3] = {0.0, 0.0, 0.0};
+    int z[1] = {1};
+    double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    EXPECT_EQ(gpr_neb_search_potential(nullptr, z, box, R, R, 3, 1, &config),
+              nullptr);
+}
