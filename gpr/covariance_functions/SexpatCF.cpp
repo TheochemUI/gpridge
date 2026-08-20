@@ -373,6 +373,7 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     C.resize(dist_field.rows(), dist_field.cols());
 #ifdef USE_HIGHWAY
     if (dist_field.size() >= 8) {
+        // Highway se_kernel_exp_truncate_sq is called with threshold 0.0 (untruncated).
         gpr::hwy_kernels::se_kernel_exp_truncate_sq(dist_field.data(), C.data(),
                                                     magnSigma2, 0.0,
                                                     dist_field.size());
@@ -1702,11 +1703,6 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
         }
     }
     return true;
-}
-
-void SexpatCF::truncateValue(double& value)
-{
-    if (fabs(value) <= DBL_EPSILON) value = 0.;
 }
 
 void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
