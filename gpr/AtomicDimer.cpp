@@ -845,12 +845,17 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    if (acos(Eigen::Map<const Eigen::VectorXd>(orient.data(), orient.size())
-                 .dot(Eigen::Map<const Eigen::VectorXd>(
-                     orient_old.data(), orient_old.size()))) < stop_criteria) {
-        return true;
-    }
-    return false;
+    const Eigen::Map<const Eigen::VectorXd> v(orient.data(), orient.size());
+    const Eigen::Map<const Eigen::VectorXd> v_old(orient_old.data(),
+                                                  orient_old.size());
+    if (v.size() != v_old.size() || v.size() == 0) return false;
+    const double n = v.norm();
+    const double n_old = v_old.norm();
+    if (!(n > 0.0) || !(n_old > 0.0)) return false;
+    // Dimer axis is unsigned; use the acute angle between unit axes.
+    const double cosine = std::min(1.0, std::abs(v.dot(v_old) / (n * n_old)));
+    if (!std::isfinite(cosine)) return false;
+    return std::acos(cosine) < stop_criteria;
 }
 
 bool AtomicDimer::isRotationCurvatureInformative(
