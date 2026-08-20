@@ -511,9 +511,7 @@ if get_option('use_rgpot_metatomic')
     # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
     # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
     # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
-    if rgpot_proj.has_variable('vesin_dep')
-        gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
-    endif
+    gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 endif
 
 libgpr_optim = library(

@@ -40,6 +40,7 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "${HOME}/.cargo/bin" in command
     meson = (repo / "meson.build").read_text()
     assert "get_variable('vesin_dep')" in meson
+    assert "has_variable" not in meson
     assert "find_library(\n        'vesin'" not in meson
     assert "find_library('vesin'" not in meson
 
