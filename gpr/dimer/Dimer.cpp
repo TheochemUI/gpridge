@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * LBFGS.cpp
+ * Dimer.cpp
  *
  *  Created on: 30 Oct 2020
  *      Author: Maxim Masterov
@@ -208,8 +208,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                                gpr::FieldMatrixd(F_rot - rotinfo.F_old));
     }
 
-    // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
-    // esp. without rotation removal..
+    // L-BFGS supplies the rotation-plane direction for the modified Newton
+    // angle step.
     lbfgs.execute(F_rot, rotinfo, r);
 
     const RotationStepResult result = optimizeRotationAngle(
