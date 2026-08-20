@@ -15,3 +15,25 @@ def test_build_slate_task_owns_cargo_rustflags():
     assert command.index(cargo_home_export) < command.index(meson_setup)
     assert rustflags_export in command
     assert command.index(rustflags_export) < command.index(meson_setup)
+
+
+def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
+    repo = Path(__file__).resolve().parents[2]
+    data = tomllib.loads((repo / "pixi.toml").read_text())
+
+    command = data["feature"]["scalapack"]["tasks"]["build-scalapack-real"]["cmd"]
+
+    cargo_home_export = 'export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"'
+    rustflags_export = "export CARGO_ENCODED_RUSTFLAGS="
+    assert cargo_home_export in command
+    assert "meson setup" in command
+    assert command.index(cargo_home_export) < command.index("meson setup")
+    assert rustflags_export in command
+    assert command.index(rustflags_export) < command.index("meson setup")
+    assert "build-scalapack-real" in command
+    assert "-Dlinalg_backend=scalapack" in command
+    assert "build-slate-prefix" not in command
+    assert "SLATE_ROOT" not in command
+    assert "ninja -C build-scalapack-real" in command
+    assert "gprd gprn" in command
+    assert "SLURM_CPUS_PER_TASK" in command
