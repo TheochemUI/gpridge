@@ -24,11 +24,15 @@ REPO="${GPR_OPTIM_REPO:-${SLURM_SUBMIT_DIR:-$PWD}}"
 BUILD_DIR="${GPR_SCALAPACK_BUILD_DIR:-build-scalapack-real}"
 PIXI_ENV_ROOT="${GPR_PIXI_ENV_ROOT:-$REPO}"
 cd "$REPO"
-export PATH="${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
+# Compute images sometimes drop /usr/bin from the inherited login PATH.
+# Meson then reports "Unknown compiler" even though gcc is installed.
+export PATH="/usr/bin:/bin:${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
 
-echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO build=$BUILD_DIR pixi_env=$PIXI_ENV_ROOT cpus=${SLURM_CPUS_PER_TASK:-?} ==="
+echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO build=$BUILD_DIR pixi_env=$PIXI_ENV_ROOT cpus=${SLURM_CPUS_PER_TASK:-?} host=$(hostname) ==="
 command -v pixi
 command -v git || true
+command -v gcc
+command -v g++
 git -C "$REPO" rev-parse --short HEAD
 git -C "$REPO" status -sb
 
