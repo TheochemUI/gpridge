@@ -22,7 +22,7 @@ set -euo pipefail
 
 REPO="${GPR_OPTIM_REPO:-${SLURM_SUBMIT_DIR:-$PWD}}"
 cd "$REPO"
-export PATH="${HOME}/.pixi/bin:${HOME}/.local/bin:${PATH}"
+export PATH="${HOME}/.pixi/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
 
 echo "=== scalapack-real start $(date -Iseconds) job=${SLURM_JOB_ID:-none} repo=$REPO cpus=${SLURM_CPUS_PER_TASK:-?} ==="
 command -v pixi
