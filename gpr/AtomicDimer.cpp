@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * GPR.cpp
+ * AtomicDimer.cpp
  *
  *  Created on: 23 Oct 2020
  *      Author: Maxim Masterov
@@ -305,7 +305,7 @@ AtomicDimer::AtomicDimer()
 {
     clear();
 
-    // Assume cubic cell
+    // Planted CuH2 fixture cell: orthorhombic 15.35 x 21.70 x 100.
     cell_dimensions[0] = {15.3455999999999992, 0., 0.};
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
@@ -365,6 +365,7 @@ void AtomicDimer::clear()
     middle_point_init.clear();
     image1.clear();
     all_obs.clear();
+    N_obs_init = 0;
 
     E_zero_level.resize(0, 0);
     phase_history_.clear();
@@ -844,12 +845,20 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    if (acos(Eigen::Map<const Eigen::VectorXd>(orient.data(), orient.size())
-                 .dot(Eigen::Map<const Eigen::VectorXd>(
-                     orient_old.data(), orient_old.size()))) < stop_criteria) {
-        return true;
-    }
-    return false;
+    const Eigen::Map<const Eigen::VectorXd> v(orient.data(), orient.size());
+    const Eigen::Map<const Eigen::VectorXd> v_old(orient_old.data(),
+                                                  orient_old.size());
+    if (v.size() != v_old.size() || v.size() == 0) return false;
+    const double n = v.norm();
+    const double n_old = v_old.norm();
+    if (!(n > 0.0) || !(n_old > 0.0)) return false;
+    // Dimer axis is unsigned; use the acute angle between unit axes.
+    // Check the raw cosine before min(): min(1, NaN) is 1 and would
+    // report a zero angle.
+    const double raw = v.dot(v_old) / (n * n_old);
+    if (!std::isfinite(raw)) return false;
+    const double cosine = std::min(1.0, std::abs(raw));
+    return std::acos(cosine) < stop_criteria;
 }
 
 bool AtomicDimer::isRotationCurvatureInformative(

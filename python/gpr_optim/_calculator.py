@@ -118,6 +118,24 @@ class GPRCalculator(_CALC_BASE):
         self._gpr_model = None
         self._atoms_config = None
         self._is_trained = False
+        self._rgpot_wrapper = None
+
+    @classmethod
+    def from_rgpot(cls, pot, **kwargs):
+        """Build a GPRCalculator whose inner PES is an rgpot-style callable.
+
+        ``pot`` is passed to :func:`gpr_optim.from_rgpot` /
+        :meth:`PotentialWrapper.from_rgpot`. Evaluations use that wrapper
+        instead of an ASE calculator.
+        """
+        from gpr_optim._api import from_rgpot
+        from gpr_optim._core import PotentialWrapper
+
+        inst = cls(inner_calc=pot, **kwargs)
+        inst._rgpot_wrapper = (
+            pot if isinstance(pot, PotentialWrapper) else from_rgpot(pot)
+        )
+        return inst
 
     @property
     def total_inner_calls(self):
@@ -170,6 +188,20 @@ class GPRCalculator(_CALC_BASE):
 
     def _evaluate_inner(self, atoms):
         """Call the inner calculator and store results."""
+        if self._rgpot_wrapper is not None:
+            positions = np.asarray(atoms.get_positions(), dtype=np.float64)
+            atomic_nrs = np.asarray(atoms.get_atomic_numbers(), dtype=np.int32)
+            cell = np.asarray(atoms.get_cell(), dtype=np.float64).reshape(3, 3)
+            energy, forces = self._rgpot_wrapper.force(
+                positions, atomic_nrs, cell
+            )
+            self._inner_calls += 1
+            self.results = {
+                "energy": float(energy),
+                "forces": np.asarray(forces, dtype=np.float64),
+            }
+            return
+
         atoms.calc = self.inner_calc
         energy = atoms.get_potential_energy()
         forces = atoms.get_forces().copy()

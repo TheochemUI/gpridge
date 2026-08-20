@@ -40,6 +40,11 @@ inline double AtomicDimer::calculateCurvature(
         }
     }
 
+    if (approx_obs.G.rows() < 2 || approx_obs.G.cols() != orient.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
     double curvature = 0.;
 
     for (gpr::Index_t j = 0; j < approx_obs.G.cols(); ++j) {

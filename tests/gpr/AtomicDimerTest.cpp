@@ -586,6 +586,13 @@ void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
     dimer.stop_citeria_gpr.angle_rotation = angle;
 }
 
+bool AtomicDimerTest::checkRotationalConvergenceForTest(
+    const gpr::Coord& orient, const gpr::Coord& orient_old,
+    double stop_criteria)
+{
+    return dimer.checkRotationalConvergence(orient, orient_old, stop_criteria);
+}
+
 void AtomicDimerTest::setGPRRotationIterationsForTest(gpr::Index_t iterations)
 {
     dimer.max_iter_relax_rot.inner = iterations;
@@ -836,6 +843,19 @@ TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
 
     EXPECT_DOUBLE_EQ(initialRotationStopCriterionForTest(),
                      configured_initial_rotation);
+}
+
+TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
+{
+    gpr::Coord axis(1, 6);
+    axis << 1.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    gpr::Coord flipped = -axis;
+    EXPECT_TRUE(checkRotationalConvergenceForTest(axis, flipped, 1.0e-12));
+    EXPECT_TRUE(checkRotationalConvergenceForTest(axis, axis, 1.0e-12));
+    gpr::Coord orthogonal(1, 6);
+    orthogonal << 0.0, 1.0, 0.0, 0.0, 0.0, 0.0;
+    EXPECT_FALSE(
+        checkRotationalConvergenceForTest(axis, orthogonal, 1.0e-12));
 }
 
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)

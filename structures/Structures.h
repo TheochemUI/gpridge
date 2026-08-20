@@ -417,10 +417,9 @@ struct InputParameters {
     KeyValuePair<int> eval_image1 = {"eval_image1", 0};
 
     /**
-     * Final convergence threshold for 'maxF_R', which is the maximum component
-     * of the force acting on the middle point of the dimer (i.e., the algorithm
-     * is stopped when all components of the accurate force are below
-     * 'T_dimer').
+     * Final convergence threshold for the midpoint force, compared with
+     * forceNormForConvergence. Default norm is L2 of the full gradient
+     * (convergence_force_norm = 0). Linf and per-atom max are selectable.
      */
     KeyValuePair<double> T_dimer = {"T_dimer", 0.};
 

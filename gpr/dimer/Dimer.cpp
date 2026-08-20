@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * LBFGS.cpp
+ * Dimer.cpp
  *
  *  Created on: 30 Oct 2020
  *      Author: Maxim Masterov
@@ -11,6 +11,9 @@
  */
 
 #include "Dimer.h"
+
+#include <cmath>
+#include <limits>
 
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
@@ -163,12 +166,13 @@ void Dimer::translateDimerForPosCurv(
 
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
-    orient_search = F_trans / F_trans.norm();
-    R = R + orient_search * param_trans.step_length;
-
+    const double f_norm = F_trans.norm();
     transinfo.F_old.setZero();
     transinfo.deltaOrient.resize(0, 0);
     transinfo.deltaF.resize(0, 0);
+    if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
+    orient_search = F_trans / f_norm;
+    R = R + orient_search * param_trans.step_length;
 }
 
 void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -208,8 +212,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
                                gpr::FieldMatrixd(F_rot - rotinfo.F_old));
     }
 
-    // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
-    // esp. without rotation removal..
+    // L-BFGS supplies the rotation-plane direction for the modified Newton
+    // angle step.
     lbfgs.execute(F_rot, rotinfo, r);
 
     const RotationStepResult result = optimizeRotationAngle(
@@ -386,6 +390,11 @@ void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
 double Dimer::calculateCurvature(const gpr::Coord& G01,
                                  const gpr::Coord& orient)
 {
+    if (G01.rows() < 2 || G01.cols() != orient.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
     double C = 0.;
 
     for (gpr::Index_t n = 0; n < G01.cols(); ++n) {

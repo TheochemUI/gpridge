@@ -165,6 +165,66 @@ class TestPotentialWrapper:
         assert pot is not None
 
 
+class TestFromRgpot:
+    """Construct PotentialWrapper.from_rgpot without a heavy PES."""
+
+    @staticmethod
+    def _inputs(n=2):
+        positions = np.arange(n * 3, dtype=np.float64).reshape(n, 3)
+        atnrs = np.ones(n, dtype=np.int32)
+        box = np.eye(3) * 10.0
+        return positions, atnrs, box
+
+    def test_pair_return(self):
+        def rgpot_style(positions, atomic_numbers, cell):
+            pos = np.asarray(positions)
+            return 3.5, np.full_like(pos, 2.0)
+
+        pot = gpr_optim.PotentialWrapper.from_rgpot(rgpot_style)
+        positions, atnrs, box = self._inputs()
+        energy, forces = pot.force(positions, atnrs, box)
+        assert energy == pytest.approx(3.5)
+        np.testing.assert_allclose(forces, 2.0)
+
+    def test_tuple_return_preserves_energy_noise(self):
+        def rgpot_style(positions, atomic_numbers, cell):
+            pos = np.asarray(positions)
+            return 7.25, np.full_like(pos, -4.0), 0.125
+
+        pot = gpr_optim.from_rgpot(rgpot_style)
+        positions, atnrs, box = self._inputs()
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
+            positions, atnrs, box
+        )
+        assert energy == pytest.approx(7.25)
+        np.testing.assert_allclose(forces, -4.0)
+        assert e_rms == pytest.approx(0.125)
+        assert f_rms == pytest.approx(0.0)
+
+    def test_quad_return_preserves_both_noise_channels(self):
+        def rgpot_style(positions, atomic_numbers, cell):
+            pos = np.asarray(positions)
+            return 2.5, np.full_like(pos, 1.5), 0.03, 0.07
+
+        pot = gpr_optim.PotentialWrapper.from_rgpot(rgpot_style)
+        positions, atnrs, box = self._inputs()
+        energy, forces, e_rms, f_rms = pot.force_with_uncertainty(
+            positions, atnrs, box
+        )
+        assert energy == pytest.approx(2.5)
+        np.testing.assert_allclose(forces, 1.5)
+        assert e_rms == pytest.approx(0.03)
+        assert f_rms == pytest.approx(0.07)
+
+    def test_none_raises(self):
+        with pytest.raises(Exception):
+            gpr_optim.PotentialWrapper.from_rgpot(None)
+
+    def test_non_callable_raises(self):
+        with pytest.raises(Exception):
+            gpr_optim.PotentialWrapper.from_rgpot(object())
+
+
 class TestDefaultParameters:
     def test_returns_dict(self):
         params = gpr_optim.default_parameters()

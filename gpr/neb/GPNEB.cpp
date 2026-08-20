@@ -2164,14 +2164,11 @@ bool shouldAcceptOieHookConvergence(bool hook_converged, const NEBPath& path,
 
 bool bandPerpendicularForceConverged(const NEBPath& path, double force_tol)
 {
-    // Whole-band MEP certificate, matching the reference CI-NEB criterion
-    // (every image relaxed under the convergence force, not the CI stencil
-    // alone). A CI-local stencil is satisfiable off the col: on a flat
-    // ridge the 0.05 eV/A tolerance admits a bead a quarter eV above the
-    // true crossing while its own +-1 stencil passes (25: seeded band
-    // certified 2.606 against the 2.347 reference on the SAME channel
-    // with identical reaction energy). Every interior image must carry
-    // finite true-PES data; the caller evaluates missing interiors first.
+    // Whole-band MEP certificate: every interior image must sit under
+    // force_tol, not only the climbing-image stencil. A CI-local
+    // stencil can pass on a flat ridge while a neighbor bead remains
+    // above the true crossing. Every interior image must carry finite
+    // true-PES data; the caller evaluates missing interiors first.
     if (!(std::isfinite(force_tol) && force_tol > 0.0)) return false;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (!path.image(i).evaluated) return false;
@@ -5985,10 +5982,10 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
         obs.G(k, j) = gradient(j);
 }
 
-// Wire the layered-chain knobs from a GPNEBConfig onto a constructed
-// GaussianProcessRegression. Mirrors main.cpp's applyHyperparameterMode +
-// the uncertainty-mode dispatch in main() lines 387-441 exactly so the
-// gprn binary exposes the same layered semantics as gprd.
+// Wire layered-chain knobs from a GPNEBConfig onto a constructed
+// GaussianProcessRegression: hyperparameter mode/objective, uncertainty
+// mode, HS-SVD, ZBL/nugget/kappa, ScaLAPACK, theta-shift skip, PSIS /
+// INLA-Delta, and RFF. gprn uses the same GP layering as gprd.
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
@@ -9438,16 +9435,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : !joint_readiness.resolved();
             {
                 // Phase 1 acquisition dispatch. config.acquisition
-                // selects one of (UCB / IMSPE-approx / EI / MaxVar /
-                // ThompsonSampling). The UCB default mirrors the
-                // CatLearn BOCalculator with our triplet aggregation
-                // for spatial coherence. IMSPE-approx is Sacks 1989
-                // /R&W \S 5.4.2 expected-variance-reduction using
-                // the prior kernel as a cheap proxy for posterior
-                // cross-covariance (exact posterior cross-cov needs
-                // L^{-1} k(X, x_*) which is not yet exposed by the
-                // GP class). EI is the saddle-finding analytic
-                // acquisition (mu - mu_best) Phi(z) + sigma phi(z).
+                // picks the interior image to oracle next:
+                // MaxVariance scores per-image force variance;
+                // IMSPE scores the joint-observation force-trace
+                // reduction from calculateObservationPosteriorCovariance;
+                // EI scores (mu - mu_best) Phi(z) + sigma phi(z);
+                // unresolved PSBAX uses the joint-readiness deficit;
+                // every other arm uses UCB, F_NEB + kappa * sigma_F
+                // on the image triplet (tangent/spring stencil).
                 std::vector<double> acquisition_score(
                     n_im, -std::numeric_limits<double>::infinity());
                 std::vector<char> acquisition_eligible(n_im, 0);
@@ -13135,12 +13130,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
         // Band L-BFGS step. Same chain optimizer the GP-OIE branch uses
         // (gpr::neb::detail::GlobalLBFGSOptimizer with Nocedal two-loop
-        // recursion and per-atom maxMove clip), matching eOn/ChemGP's
-        // NEB chain optimization. The previous per-image steepest
-        // descent (step = inner_step_size * nebForce, clipped to 0.1 A)
-        // was a stub: it converged the chain barrier within a few
-        // percent of the true saddle for some cells but never drove
-        // max force below conv_tol in 200 iters.
+        // recursion and per-atom maxMove clip), matching eOn/ChemGP
+        // NEB chain optimization. Per-image steepest descent
+        // (step = inner_step_size * nebForce, clipped to 0.1 A) can
+        // park the barrier near the saddle while leaving max force
+        // above conv_tol; L-BFGS is the force-reducing step.
         path.computeNEBForces();
         const int prev_hist = ndl_band_optimizer.historySize();
         (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
