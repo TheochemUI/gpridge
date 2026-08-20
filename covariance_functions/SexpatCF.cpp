@@ -583,7 +583,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                 .matrix();
         switch (geometry.derivative_options) {
             case 0:
-                out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+                out = kernel;
                 return true;
             case OptionsForGradCalculation::D1:
                 if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
@@ -653,7 +653,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
-            out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+            out = kernel;
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
@@ -702,7 +702,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                 .matrix();
         switch (geometry.derivative_options) {
             case 0:
-                out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+                out = kernel;
                 return true;
             case OptionsForGradCalculation::D1:
                 if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
@@ -774,7 +774,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
-            out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+            out = kernel;
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
@@ -927,10 +927,9 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
         return fail();
     }
 
-    // DKff[0] = K (truncated to suppress denormal tail).
-    FieldMatrixd& K_truncated = DKff[0];
-    K_truncated =
-        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
+    // DKff[0] = K. Same untruncated kernel as the force dK blocks.
+    FieldMatrixd& K = DKff[0];
+    K = shared_kernel;
 
     // dK/dlog(l) = +K * (r^2 / l^2). shared_distance_neg_per_pt stores
     // the NEGATION of dist_at_vec's output, and dist_at_vec itself
@@ -946,13 +945,12 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
             dist_sq.noalias() +=
                 shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         }
-        DKff[1] =
-            (K_truncated.array() * inv_length_sq * dist_sq.array()).matrix();
+        DKff[1] = (K.array() * inv_length_sq * dist_sq.array()).matrix();
     } else {
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
             const double inv_length_sq = std::exp(-2.0 * theta(1 + pt));
             DKff[static_cast<std::size_t>(1 + pt)] =
-                (K_truncated.array() * inv_length_sq *
+                (K.array() * inv_length_sq *
                  shared_distance_neg_per_pt[static_cast<std::size_t>(pt)]
                      .array())
                     .matrix();
@@ -2096,6 +2094,12 @@ bool SexpatCF::prepareAlphaK(
             scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
         return 1.0 / (l * l);
     };
+    auto active_pairtype = [&](Index_t pt) {
+        if (pt == EMPTY || pt < 0) return false;
+        if (!scalar_length && pt >= lengthScale.size()) return false;
+        if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
+        return true;
+    };
 
     if (N_mov > 1) {
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
@@ -2103,6 +2107,7 @@ bool SexpatCF::prepareAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
                 pairs.push_back(
                     AlphaKPairInfo{i, j, false, inv_l2_for_pairtype(pt)});
             }
@@ -2114,6 +2119,7 @@ bool SexpatCF::prepareAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
                 pairs.push_back(
                     AlphaKPairInfo{j, i, true, inv_l2_for_pairtype(pt)});
             }
@@ -2404,6 +2410,12 @@ void SexpatCF::trainingGradientAlphaK(
     auto length_index_for_pairtype = [&](Index_t pt) -> Eigen::Index {
         return scalar_length ? 0 : static_cast<Eigen::Index>(pt);
     };
+    auto active_pairtype = [&](Index_t pt) {
+        if (pt == EMPTY || pt < 0) return false;
+        if (!scalar_length && pt >= lengthScale.size()) return false;
+        if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
+        return true;
+    };
 
     if (N_mov > 1) {
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
@@ -2411,6 +2423,7 @@ void SexpatCF::trainingGradientAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
                 pairs.push_back(PairInfo{i, j, pt, false,
                                          inv_l2_for_pairtype(pt),
                                          length_index_for_pairtype(pt)});
@@ -2423,6 +2436,7 @@ void SexpatCF::trainingGradientAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (!active_pairtype(pt)) continue;
                 pairs.push_back(PairInfo{j, i, pt, true,
                                          inv_l2_for_pairtype(pt),
                                          length_index_for_pairtype(pt)});
