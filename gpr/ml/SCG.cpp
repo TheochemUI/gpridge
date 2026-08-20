@@ -18,6 +18,7 @@ SCG::SCG()
 {
     settings.setDefault();
     failedOptim = false;
+    exhaustedIterationBudget = false;
 }
 
 SCG::~SCG()

@@ -598,6 +598,7 @@ TEST_F(SCGTest, optimization)
     data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
                                          final_eg);
     EXPECT_FALSE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
     EXPECT_LT(final_grad.norm(), 1e-3);
 
     constexpr double reference_tol = 1e-4;
@@ -608,6 +609,43 @@ TEST_F(SCGTest, optimization)
             << data.w(n) << " reference=" << data.w_ref(n)
             << " final_energy=" << final_energy
             << " final_grad_norm=" << final_grad.norm();
+}
+
+TEST_F(SCGTest, IterationBudgetSetsExhaustedFlag)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.max_iter = 1;
+    data.settings.common.tolerance_func = 1e-12;
+    data.settings.common.tolerance_sol = 1e-12;
+    data.settings.common.report_level = 0;
+    scg.setAlgorithmSettings(data.settings);
+    scg.optimize(data.x, data.x_ind, data.y, data.w,
+                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                 data.model, /*current barrier strength*/ 0);
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_TRUE(scg.exhaustedIterationBudget);
+}
+
+TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgMaxIterationsForTesting(400);
+    data.model.setWarmStartMaxIterations(1);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+
+    const gpr::Observation obs_train = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(obs_train);
+    ASSERT_TRUE(data.model.hasBeenOptimized());
+    ASSERT_FALSE(data.model.failedOptim());
+
+    gpr::Observation obs_next = obs_train;
+    obs_next.E(0, 0) += 0.05;
+    data.model.optimize(obs_next);
+    EXPECT_FALSE(data.model.failedOptim());
+    EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
 }
 
 TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
