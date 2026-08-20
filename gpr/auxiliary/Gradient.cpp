@@ -12,6 +12,8 @@
 
 #include "Gradient.h"
 
+#include "../../backend/Macros.h"
+
 #ifdef USE_HIGHWAY
 #include "GradientHwy.h"
 #endif
@@ -60,6 +62,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
+    if (pt == EMPTY || pt < 0) return;
+    if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
 
     const double length_scale = lengthScale.size() == 1
                                     ? lengthScale(0, 0)
@@ -242,6 +246,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     gpr::Index_t pt =
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
+    if (pt == EMPTY || pt < 0) return;
+    if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
 
     const double length_scale = lengthScale.size() == 1
                                     ? lengthScale(0, 0)
