@@ -22,7 +22,10 @@
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
+#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
+#define GPRD_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
+#endif
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
@@ -160,6 +163,7 @@ void configureMetatomicTorchThreads()
 // Legacy CuH2 setup (unchanged, used when no --pos is given)
 // ---------------------------------------------------------------------------
 
+#ifdef GPRD_HAS_RGPOT_CUH2
 void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
@@ -235,6 +239,7 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient_init, atoms_config);
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Generic .con path (via readcon-core)
@@ -1173,9 +1178,15 @@ int main(int argc, char** argv)
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
             atomic_dimer.execute(potential);
         } else if (cli.potential == "cuh2") {
+#ifdef GPRD_HAS_RGPOT_CUH2
             rgpot::CuH2Pot cuh2;
             auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
             atomic_dimer.execute(potential);
+#else
+            std::cerr << "Error: --potential cuh2 requires rgpot CuH2Pot.hpp\n";
+            finalizeMpiIfNeeded();
+            return 1;
+#endif
 #ifdef RGPOT_HAS_XTB
         } else if (cli.potential == "xtb" || cli.potential == "gfn2") {
             rgpot::XTBPot xtb;
@@ -1258,6 +1269,7 @@ int main(int argc, char** argv)
             return 1;
         }
         // Legacy CuH2 path (no --pos)
+#ifdef GPRD_HAS_RGPOT_CUH2
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
@@ -1271,6 +1283,12 @@ int main(int argc, char** argv)
             finalizeMpiIfNeeded();
             return 2;
         }
+#else
+        std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
+                     "pass --pos for other potentials\n";
+        finalizeMpiIfNeeded();
+        return 1;
+#endif
     }
 
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
