@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="128" viewBox="0 0 420 128" fill="none">
+  <g transform="translate(0 0)">
+    <g transform="translate(64 64) rotate(-38) translate(-64 -64)">
+      <g fill="none" stroke="#0D9488" stroke-width="1.15" stroke-linecap="round">
+        <ellipse cx="64" cy="40" rx="10" ry="7"/>
+        <ellipse cx="64" cy="40" rx="16" ry="11"/>
+        <ellipse cx="64" cy="40" rx="22" ry="15"/>
+        <ellipse cx="64" cy="88" rx="10" ry="7"/>
+        <ellipse cx="64" cy="88" rx="16" ry="11"/>
+        <ellipse cx="64" cy="88" rx="22" ry="15"/>
+        <path d="M36 40 C 36 54, 48 58, 64 64 C 80 70, 92 74, 92 88"/>
+        <path d="M30 40 C 30 56, 46 61, 64 64 C 82 67, 98 72, 98 88"/>
+        <path d="M24 40 C 24 58, 44 63, 64 64 C 84 65, 104 70, 104 88"/>
+        <path d="M92 40 C 92 54, 80 58, 64 64 C 48 70, 36 74, 36 88"/>
+        <path d="M98 40 C 98 56, 82 61, 64 64 C 46 67, 30 72, 30 88"/>
+        <path d="M104 40 C 104 58, 84 63, 64 64 C 44 65, 24 70, 24 88"/>
+      </g>
+      <path d="M22 64 H 106" stroke="#0F766E" stroke-width="7.2" stroke-linecap="round"/>
+      <circle cx="48" cy="64" r="4.6" fill="#F59E0B"/>
+      <circle cx="80" cy="64" r="4.6" fill="#F59E0B"/>
+      <line x1="53.5" y1="64" x2="74.5" y2="64" stroke="#F59E0B" stroke-width="2.1" stroke-linecap="round"/>
+      <line x1="64" y1="58.5" x2="64" y2="69.5" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+    </g>
+  </g>
+  <text x="148" y="78" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="48" font-weight="600" letter-spacing="-0.03em" fill="#0F172A">gpridge</text>
+</svg>

@@ -40,9 +40,13 @@ The design directly encodes the technical idea: soft GP posterior (the blurred k
 
 Generated from the interactive options presented in the Visual Companion (Gaussian Ridge + gpridge).
 
-## 2026 mark (concepts/)
+## Saddle mark (canonical)
 
-- `concepts/gpridge-icon-light.jpg` — concentric posterior field, saddle ridge, dimer points, curvature tick. Preferred square mark.
-- `concepts/gpridge-icon-dark.jpg` — same idea on charcoal for dark UIs.
+One drawing, two palettes. Light and dark share the same paths.
 
-The SVG wordmark above remains the in-repo header until the raster mark is traced to SVG.
+- `gpridge-saddle-icon.svg` / `gpridge-saddle-icon-dark.svg` — topographic saddle contours, ridge, dimer, curvature tick
+- `gpridge-saddle-logo.svg` — same icon plus the wordmark
+- `concepts/gpridge-icon-light.jpg` / `gpridge-icon-dark.jpg` — painted twins of that geometry
+- `concepts/gpridge-wordmark.jpg` — lockup using the light icon
+
+The older `gpridge-icon.svg` pair is the 2025 ridge sketch. New work should use the saddle mark.
