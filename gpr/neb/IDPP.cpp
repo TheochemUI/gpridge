@@ -318,19 +318,25 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            double spring_constant, int steps, double step_size,
                            bool inverse_distance,
                            const std::vector<char>& moving_atoms,
-                           bool full_target_match = false)
+                           bool full_target_match = false,
+                           double force_tol = 0.0)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
     validateMovingAtoms(n_atoms, moving_atoms);
+    std::vector<Eigen::MatrixXd> d_targets(static_cast<std::size_t>(N));
+    for (int img = 1; img < N - 1; ++img) {
+        const double t =
+            static_cast<double>(img) / static_cast<double>(N - 1);
+        d_targets[static_cast<std::size_t>(img)] =
+            buildDTargetForFraction(d_init, d_final, t, inverse_distance);
+    }
     double max_force = 0.0;
     for (int iter = 0; iter < steps; ++iter) {
         max_force = 0.0;
         for (int img = 1; img < N - 1; ++img) {
-            const double t =
-                static_cast<double>(img) / static_cast<double>(N - 1);
-            Eigen::MatrixXd d_target =
-                buildDTargetForFraction(d_init, d_final, t, inverse_distance);
+            const Eigen::MatrixXd& d_target =
+                d_targets[static_cast<std::size_t>(img)];
             Eigen::VectorXd idpp_force = -idppGradient(
                 path[img], d_target, n_atoms, /*weighted=*/!full_target_match);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
@@ -368,6 +374,10 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
             path[img] += step * f_total;
             restoreFixedAtomCoordinates(path[img], path.front(), n_atoms,
                                         moving_atoms);
+        }
+        if (force_tol > 0.0 && std::isfinite(force_tol) &&
+            max_force < force_tol) {
+            break;
         }
     }
     return max_force;
@@ -488,8 +498,7 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
     // Final collective relax.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/false,
-                        moving_atoms);
-    (void)force_tol;
+                        moving_atoms, /*full_target_match=*/false, force_tol);
 
     std::vector<Eigen::VectorXd> result(n_images);
     for (int i = 0; i < n_images; ++i)
@@ -557,7 +566,7 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
 
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/true,
-                        moving_atoms);
+                        moving_atoms, /*full_target_match=*/false, force_tol);
     // Final pass: pull each image onto its own inverse-distance target with the
     // full force so concerted bond rearrangements (forming bond closes as the
     // breaking bond opens) are realized rather than projected out. This is what
@@ -565,8 +574,7 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
     // apart into a stepwise break-then-form path.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/true,
-                        moving_atoms, /*full_target_match=*/true);
-    (void)force_tol;
+                        moving_atoms, /*full_target_match=*/true, force_tol);
 
     std::vector<Eigen::VectorXd> result(n_images);
     for (int i = 0; i < n_images; ++i)
