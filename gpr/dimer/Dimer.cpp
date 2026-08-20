@@ -12,6 +12,8 @@
 
 #include "Dimer.h"
 
+#include <cmath>
+
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
 #include "../optimization/LBFGS.h"
@@ -163,7 +165,9 @@ void Dimer::translateDimerForPosCurv(
 
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
-    orient_search = F_trans / F_trans.norm();
+    const double f_norm = F_trans.norm();
+    if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
+    orient_search = F_trans / f_norm;
     R = R + orient_search * param_trans.step_length;
 
     transinfo.F_old.setZero();
