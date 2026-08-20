@@ -95,8 +95,12 @@ interface and rgpot's ~AtomMatrix~ format.
 
 *** From Python rgpot-style callables
 
-rgpot C++ types are not bound in the Python module. Pass a callable
-with the same ~operator()~ signature ~from_rgpot~ uses on C++:
+rgpot does not publish nanobind types. C++ callers wrap
+~rgpot::PotentialBase~ with the C++-only
+~PotentialWrapper::from_rgpot(std::shared_ptr<rgpot::PotentialBase>)~
+(or the templated ~RgPot~ / ~shared_ptr<RgPot>~ overloads). Python
+~from_rgpot~ accepts a bound ~PotentialBase~ or a callable with the
+same ~operator()~ signature:
 
 #+begin_src python
 from gpr_optim import PotentialWrapper, from_rgpot

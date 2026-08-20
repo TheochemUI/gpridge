@@ -272,8 +272,8 @@ RgPotFn = Callable[
 class PotentialWrapper:
     """Plug-in oracle wrapper.
 
-    Construct from an EON-style write-in-place callable, or from an
-    rgpot-style PES via :meth:`from_rgpot`.
+    Construct from a write-in-place callable, or from an rgpot
+    PotentialBase / rgpot-style callable via :meth:`from_rgpot`.
     """
 
     def __init__(self, fn: ForceFn) -> None: ...

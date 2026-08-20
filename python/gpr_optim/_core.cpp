@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -27,6 +29,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "rgpot/Potential.hpp"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
 #include "gpr/prior/PriorLogNormal.h"
@@ -328,6 +331,35 @@ struct PyRgPotAdapter {
   }
 };
 
+// Nanobind trampoline + shared_ptr holder for virtual rgpot::PotentialBase.
+// rgpot does not publish its own Python types; this registers the C++ base
+// so from_rgpot can accept a real PotentialBase without a second PES API.
+class PyPotentialBase : public rgpot::PotentialBase {
+public:
+  using rgpot::PotentialBase::PotentialBase;
+  NB_TRAMPOLINE(rgpot::PotentialBase, 1);
+
+  std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+      const rgpot::types::AtomMatrix &positions,
+      const std::vector<int> &atmtypes,
+      const std::array<std::array<double, 3>, 3> &box) override {
+    NB_OVERRIDE_PURE_NAME("__call__", operator(), positions, atmtypes, box);
+  }
+};
+
+class ConstantPotentialBase final : public rgpot::PotentialBase {
+public:
+  ConstantPotentialBase() : PotentialBase(rgpot::PotType::UNKNOWN) {}
+
+  std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+      const rgpot::types::AtomMatrix &positions, const std::vector<int> &,
+      const std::array<std::array<double, 3>, 3> &) override {
+    rgpot::types::AtomMatrix forces(positions.rows(), 3);
+    std::fill(forces.data(), forces.data() + forces.size(), 2.0);
+    return {3.5, std::move(forces), 0.125};
+  }
+};
+
 static std::pair<double, nb::object> call_wrapper_force(
     pot::PotentialWrapper &pot,
     nb::ndarray<const double, nb::numpy> positions,
@@ -571,6 +603,22 @@ NB_MODULE(_core, m) {
         "n_atom_types : int\n"
         "    Number of unique atom types.\n");
 
+  // --- rgpot::PotentialBase (C++ type holder, not a second PES API) ---
+  nb::class_<rgpot::PotentialBase, PyPotentialBase,
+             std::shared_ptr<rgpot::PotentialBase>>(
+      m, "_RgPotPotentialBase",
+      "Internal holder for a virtual rgpot::PotentialBase.\n"
+      "Not a second PES API; pass instances to from_rgpot.");
+  m.def(
+      "_test_make_rgpot_base",
+      []() {
+        return std::shared_ptr<rgpot::PotentialBase>(
+            std::make_shared<ConstantPotentialBase>());
+      },
+      "Test helper: a constant rgpot::PotentialBase (energy=3.5, forces=2,\n"
+      "energy_noise_rms=0.125) so from_rgpot can wrap a real C++ pot\n"
+      "without a heavy PES.");
+
   // --- PotentialWrapper ---
   nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
       .def(
@@ -629,19 +677,27 @@ NB_MODULE(_core, m) {
           [](nb::object pot) {
             if (pot.is_none())
               throw nb::value_error("from_rgpot: pot must not be None");
+            std::shared_ptr<rgpot::PotentialBase> base;
+            if (nb::try_cast(pot, base, /*convert=*/false) && base)
+              return pot::PotentialWrapper::from_rgpot(std::move(base));
             if (!nb::hasattr(pot, "__call__"))
               throw nb::type_error(
-                  "from_rgpot: pot must be an rgpot-style callable "
+                  "from_rgpot: pot must be an rgpot::PotentialBase or an "
+                  "rgpot-style callable "
                   "(positions, atomic_numbers, cell) -> "
                   "(energy, forces[, energy_noise_rms[, force_noise_rms]])");
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<PyRgPotAdapter>(PyRgPotAdapter{nb::object(pot)}));
           },
           "pot"_a,
-          "Wrap an rgpot-style callable as a PotentialWrapper.\n\n"
-          "This is the Python hook for PotentialWrapper::from_rgpot. rgpot\n"
-          "C++ types are not bound here; pass a callable with the rgpot\n"
-          "operator() signature:\n"
+          "Wrap an rgpot PotentialBase or rgpot-style callable.\n\n"
+          "C++ callers use PotentialWrapper::from_rgpot(RgPot&) /\n"
+          "from_rgpot(shared_ptr<RgPot>) / the C++-only\n"
+          "from_rgpot(shared_ptr<rgpot::PotentialBase>). rgpot does not\n"
+          "publish nanobind types; this module holds PotentialBase via a\n"
+          "shared_ptr trampoline so a real C++ pot can be passed through.\n"
+          "A Python callable with the rgpot operator() signature is also\n"
+          "accepted:\n"
           "  pot(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
           "      cell: ndarray[3,3]) -> (energy, forces)\n"
           "      or (energy, forces, energy_noise_rms)\n"

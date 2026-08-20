@@ -27,6 +27,10 @@ struct PotClient;
 
 #include "rgpot/types/AtomMatrix.hpp"
 
+namespace rgpot {
+class PotentialBase;
+}
+
 namespace pot {
 
 /**
@@ -188,6 +192,18 @@ public:
                 return (*pot)(positions, atmtypes, cell);
             });
     }
+
+    /**
+     * @brief C++-only helper: wrap a virtual rgpot::PotentialBase.
+     *
+     * rgpot does not publish nanobind/pybind types, so Python cannot name
+     * this overload. C++ callers that already hold a PotentialBase use
+     * this (the caller does not need Potential.hpp in the same TU).
+     * Python from_rgpot accepts a bound PotentialBase via the nanobind
+     * trampoline, or a callable with the same operator() contract.
+     */
+    static PotentialWrapper from_rgpot(
+        std::shared_ptr<rgpot::PotentialBase> pot);
 
 private:
     template <typename T>
