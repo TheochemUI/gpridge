@@ -25,7 +25,7 @@
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
-#include "../../linalg/ScalapackBackend.h"  // distributed_thin_svd_colblock
+#include "../../linalg/ScalapackBackend.h"  // distributed_symmetric_eigen
 #endif
 
 namespace gpr {
@@ -859,27 +859,35 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int eigensystem_ok = 0;
-    if (st.is_root()) {
-        eigensystem_ok = fastAllEigenpairs(sym, evals_asc, evecs_asc) ? 1 : 0;
-        if (eigensystem_ok == 0) {
-            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
-            if (es.info() == Eigen::Success && es.eigenvalues().size() > 0) {
-                evals_asc = es.eigenvalues();
-                evecs_asc = es.eigenvectors();
-                eigensystem_ok = 1;
+    if (st.nprocs() > 1 &&
+        gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
+        eigensystem_ok = 1;
+    }
+    if (eigensystem_ok == 0) {
+        if (st.is_root()) {
+            eigensystem_ok =
+                fastAllEigenpairs(sym, evals_asc, evecs_asc) ? 1 : 0;
+            if (eigensystem_ok == 0) {
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+                if (es.info() == Eigen::Success &&
+                    es.eigenvalues().size() > 0) {
+                    evals_asc = es.eigenvalues();
+                    evecs_asc = es.eigenvectors();
+                    eigensystem_ok = 1;
+                }
             }
         }
-    }
-    MPI_Bcast(&eigensystem_ok, 1, MPI_INT, 0, st.world_comm());
-    const int n_int = static_cast<int>(kernel.rows());
-    if (eigensystem_ok != 0) {
-        if (!st.is_root()) {
-            evals_asc.resize(n_int);
-            evecs_asc.resize(n_int, n_int);
+        MPI_Bcast(&eigensystem_ok, 1, MPI_INT, 0, st.world_comm());
+        const int n_int = static_cast<int>(kernel.rows());
+        if (eigensystem_ok != 0) {
+            if (!st.is_root()) {
+                evals_asc.resize(n_int);
+                evecs_asc.resize(n_int, n_int);
+            }
+            MPI_Bcast(evals_asc.data(), n_int, MPI_DOUBLE, 0, st.world_comm());
+            MPI_Bcast(evecs_asc.data(), n_int * n_int, MPI_DOUBLE, 0,
+                      st.world_comm());
         }
-        MPI_Bcast(evals_asc.data(), n_int, MPI_DOUBLE, 0, st.world_comm());
-        MPI_Bcast(evecs_asc.data(), n_int * n_int, MPI_DOUBLE, 0,
-                  st.world_comm());
     }
     if (eigensystem_ok == 0 || evals_asc.size() == 0 ||
         evecs_asc.rows() != kernel.rows()) {
