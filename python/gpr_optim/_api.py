@@ -243,6 +243,32 @@ def default_gpr_parameters():
     }
 
 
+def from_rgpot(pot):
+    """Wrap an rgpot-style PES as a :class:`~gpr_optim.PotentialWrapper`.
+
+    ``pot`` is a callable matching rgpot ``operator()``::
+
+        pot(positions, atomic_numbers, cell) -> (energy, forces)
+        # or (energy, forces, energy_noise_rms)
+        # or (energy, forces, energy_noise_rms, force_noise_rms)
+
+    This is the Python hook for ``PotentialWrapper::from_rgpot``. rgpot
+    C++ types are not bound; pass the object or callable that implements
+    that signature. The returned wrapper is the same type-erased PES the
+    CLI attaches.
+
+    Parameters
+    ----------
+    pot : callable
+        rgpot-style potential.
+
+    Returns
+    -------
+    PotentialWrapper
+    """
+    return PotentialWrapper.from_rgpot(pot)
+
+
 def run_dimer(
     params, initial_obs, mid_point_obs, orientation, atoms_config, potential_fn
 ):
@@ -281,10 +307,10 @@ def run_dimer(
         ``(1, 3*N_atoms)``), ``is_frozen`` (shape ``(1, N_atoms)``,
         dtype uint8), ``id`` (shape ``(1, N_atoms)``, dtype uint32),
         and ``atomic_nrs`` (shape ``(1, N_atoms)``, dtype int32).
-    potential_fn : callable
-        A potential energy callback.  Use :func:`ase_potential` to
-        create one from an ASE calculator, or provide a function with
-        signature ``fn(positions, atomic_numbers, forces, box) -> energy``.
+    potential_fn : callable or PotentialWrapper
+        An EON-style callback ``fn(positions, atomic_numbers, forces,
+        box) -> energy``, or a :class:`~gpr_optim.PotentialWrapper`
+        (including one from :func:`from_rgpot`).
 
     Returns
     -------
@@ -298,7 +324,11 @@ def run_dimer(
         - ``dimer.get_total_force_calls()``
         - ``dimer.get_iterations()``
     """
-    pot = PotentialWrapper(potential_fn)
+    pot = (
+        potential_fn
+        if isinstance(potential_fn, PotentialWrapper)
+        else PotentialWrapper(potential_fn)
+    )
     dimer = AtomicDimer()
     dimer.initialize(params, initial_obs, mid_point_obs, orientation, atoms_config)
     dimer.execute(pot)
