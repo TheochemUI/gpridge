@@ -3,4 +3,3 @@ url = https://github.com/OmniPotentRPC/rgpot.git
 # 473033d: native engine ABI stamps and canonical Cap'n Proto compatibility
 # metadata shared by the rgpot/eindir consumers.
 revision = 473033de21a26dc25adb73df3b3640eed0dc0074
-diff_files = rgpot/rpc-server-variance-tuple.patch
