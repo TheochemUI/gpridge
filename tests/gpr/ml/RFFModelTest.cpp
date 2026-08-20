@@ -53,6 +53,41 @@ static AtomsConfiguration makeConfigWithFrozen()
     return conf;
 }
 
+// Two moving atoms of one type whose only pairtype is EMPTY.
+static AtomsConfiguration makeLoneEmptyMovingPair()
+{
+    AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setConstant(0);
+    conf.atoms_froz_active.positions.resize(0, 0);
+    conf.atoms_froz_active.type.resize(0, 0);
+    conf.pairtype.resize(1, 1);
+    conf.pairtype(0, 0) = EMPTY;
+    conf.n_pt = 1;
+    return conf;
+}
+
+// Three moving atoms: the type-0 pair is EMPTY; cross-type pairs stay active.
+static AtomsConfiguration makeMixedEmptyMovingPairs()
+{
+    AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 9);
+    conf.atoms_mov.type.resize(1, 3);
+    conf.atoms_mov.type(0, 0) = 0;
+    conf.atoms_mov.type(0, 1) = 0;
+    conf.atoms_mov.type(0, 2) = 1;
+    conf.atoms_froz_active.positions.resize(0, 0);
+    conf.atoms_froz_active.type.resize(0, 0);
+    conf.pairtype.resize(2, 2);
+    conf.pairtype(0, 0) = EMPTY;
+    conf.pairtype(0, 1) = 0;
+    conf.pairtype(1, 0) = 0;
+    conf.pairtype(1, 1) = EMPTY;
+    conf.n_pt = 1;
+    return conf;
+}
+
 TEST(InverseDistanceDescriptor, Dimension)
 {
     auto conf = makeSimpleConfig3();
@@ -197,6 +232,38 @@ TEST(InverseDistanceDescriptor, Pairtypes)
     EXPECT_EQ(pt[0], 0);  // mov-mov
     EXPECT_EQ(pt[1], 1);  // mov0-fro0
     EXPECT_EQ(pt[2], 1);  // mov1-fro0
+}
+
+TEST(InverseDistanceDescriptor, LoneEmptyMovingPairHasDimensionZero)
+{
+    auto conf = makeLoneEmptyMovingPair();
+    EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf), 0);
+    EXPECT_TRUE(InverseDistanceDescriptor::featurePairtypes(conf).empty());
+
+    Coord x(1, 6);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    Eigen::VectorXd phi;
+    InverseDistanceDescriptor::compute(x, conf, phi);
+    EXPECT_EQ(phi.size(), 0);
+}
+
+TEST(InverseDistanceDescriptor, MixedConfigDropsOnlyEmptyPairs)
+{
+    auto conf = makeMixedEmptyMovingPairs();
+    EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf), 2);
+
+    const auto pt = InverseDistanceDescriptor::featurePairtypes(conf);
+    ASSERT_EQ(pt.size(), 2u);
+    EXPECT_EQ(pt[0], 0);
+    EXPECT_EQ(pt[1], 0);
+
+    Coord x(1, 9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0;
+    Eigen::VectorXd phi;
+    InverseDistanceDescriptor::compute(x, conf, phi);
+    ASSERT_EQ(phi.size(), 2);
+    EXPECT_NEAR(phi(0), 0.5, 1e-12);
+    EXPECT_NEAR(phi(1), 1.0 / std::sqrt(5.0), 1e-12);
 }
 
 TEST(RFFModel, Build)

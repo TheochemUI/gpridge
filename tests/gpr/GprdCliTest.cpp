@@ -109,6 +109,17 @@ TEST(GprdCliTest, NwchemScfTheoryWithXcPromotesToDft)
     EXPECT_EQ(recipe.dft_input_block.find("odft"), std::string::npos);
 }
 
+TEST(GprdCliTest, PotentialWithoutPosReturnsError)
+{
+    std::array<char*, 3> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+    };
+
+    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()), argv.data()), 1);
+}
+
 TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
 {
     CliArgs cli;

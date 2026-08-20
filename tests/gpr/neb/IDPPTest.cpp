@@ -287,4 +287,59 @@ TEST(IDPPTest, DirectGeodesicSidppIsSmootherThanOversampleDecimate)
     EXPECT_LE(jump_direct, jump_decimated);
 }
 
+namespace {
+double pathL1(const std::vector<Eigen::VectorXd>& a,
+              const std::vector<Eigen::VectorXd>& b)
+{
+    double s = 0.0;
+    const std::size_t n = a.size() < b.size() ? a.size() : b.size();
+    for (std::size_t i = 0; i < n; ++i)
+        s += (a[i] - b[i]).norm();
+    return s;
+}
+}  // namespace
+
+TEST(IDPPTest, SidppHugeForceTolStopsImmediately)
+{
+    Eigen::VectorXd initial(9);
+    initial << 0.0, 5.0, 0.0, 4.0, 0.0, 0.0, 2.0, 0.1, 0.0;
+    Eigen::VectorXd final_state(9);
+    final_state << 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 2.0, -0.1, 0.0;
+
+    const int n_images = 3;
+    const int n_atoms = 3;
+    const double spring_constant = 0.1;
+    const double alpha = 0.33;
+    const int relax_steps = 0;
+    const int max_iter_long = 200;
+    const double huge_tol = 1e30;
+    const double tiny_tol = 1e-12;
+    const double step_size = 0.05;
+
+    const std::vector<Eigen::VectorXd> huge =
+        gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
+                                     spring_constant, alpha, relax_steps,
+                                     max_iter_long, huge_tol, step_size);
+    const std::vector<Eigen::VectorXd> first_step =
+        gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
+                                     spring_constant, alpha, relax_steps, 1,
+                                     tiny_tol, step_size);
+    const std::vector<Eigen::VectorXd> long_run =
+        gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
+                                     spring_constant, alpha, relax_steps,
+                                     max_iter_long, tiny_tol, step_size);
+
+    ASSERT_EQ(huge.size(), static_cast<std::size_t>(n_images));
+    ASSERT_EQ(first_step.size(), static_cast<std::size_t>(n_images));
+    ASSERT_EQ(long_run.size(), static_cast<std::size_t>(n_images));
+
+    const double huge_vs_first = pathL1(huge, first_step);
+    const double huge_vs_long = pathL1(huge, long_run);
+    const double long_vs_first = pathL1(long_run, first_step);
+
+    EXPECT_NEAR(huge_vs_first, 0.0, 1e-12);
+    EXPECT_GT(long_vs_first, 1e-6);
+    EXPECT_LT(huge_vs_first, huge_vs_long);
+}
+
 }  // namespace
