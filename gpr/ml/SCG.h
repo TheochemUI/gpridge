@@ -33,6 +33,11 @@ class SCG {
 public:
     SCG();
     bool failedOptim;
+    /// True when the loop stopped because iter == max_iter, not because
+    /// of a numerical failure (lambda limit, non-finite, vanishing
+    /// curvature). A warm-start cap uses this as a completed bounded
+    /// step rather than a reason to retry the full budget.
+    bool exhaustedIterationBudget;
     virtual ~SCG();
 
     /**

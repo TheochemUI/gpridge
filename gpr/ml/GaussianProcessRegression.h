@@ -1199,6 +1199,10 @@ public:
     {
         scg_opt_settings.common.max_iter = max_iter;
     }
+    [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
+    {
+        return last_scg_exhausted_iteration_budget_;
+    }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
@@ -2243,13 +2247,14 @@ private:
     // Once the first SCG fit succeeds we cap subsequent fits at
     // warm_start_max_iter_ NLML evaluations (typical 2-3); this is the
     // INLA-style bounded predictor step that exploits theta_*(t+1) ~
-    // theta_*(t) on slowly-evolving training sets. If SCG returns
-    // failedOptimizer with the cap active we drop the cap once and
-    // retry with the full max_iter budget; persistent failure flows to
-    // the existing FPS-history retry loop.
+    // theta_*(t) on slowly-evolving training sets. A numerical failure
+    // (lambda limit, non-finite) with the cap active drops the cap once
+    // and retries the full budget. Hitting the iteration cap is a
+    // completed bounded step, not a retry.
     int warm_start_max_iter_ = 3;
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
+    bool last_scg_exhausted_iteration_budget_ = false;
 
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +

@@ -262,8 +262,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
     // Bounded INLA-style trust update via SCG cap. Accepted warm-start
     // parameters seed SCG with a small NLML budget, so each outer dimer
-    // iteration does only a few NLML evaluations. If SCG returns
-    // failedOptimizer, the retry uses the full budget and raises
+    // iteration does only a few NLML evaluations. A numerical failure
+    // (not an iteration-budget stop) retries the full budget and raises
     // warm_start_recently_failed_ so the capped path stays disabled for one
     // call.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
@@ -294,20 +294,28 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
 
-        // Warm-start retry: if the cap was active and SCG failed,
-        // drop the cap once and rerun with the full max_iter budget
-        // before falling through to the FPS-history retry below.
+        // Warm-start: hitting the iteration cap is the bounded INLA
+        // step. Retry the full budget only on a numerical failure.
         if (failedOptimizer && warm_start_capped) {
-            warm_start_capped = false;
-            warm_start_recently_failed_ = true;
-            scg_opt_settings.common.max_iter = saved_max_iter;
-            failedOptimizer = false;
-            if (report_level >= 1) {
-                log_man << "Warm-start trust step failed; retrying SCG with "
-                           "full max_iter = "
-                        << saved_max_iter << ".\n";
+            if (last_scg_exhausted_iteration_budget_) {
+                failedOptimizer = false;
+                warm_start_capped = false;
+                if (report_level >= 1) {
+                    log_man << "Warm-start trust update accepted at SCG "
+                               "iteration budget.\n";
+                }
+            } else {
+                warm_start_capped = false;
+                warm_start_recently_failed_ = true;
+                scg_opt_settings.common.max_iter = saved_max_iter;
+                failedOptimizer = false;
+                if (report_level >= 1) {
+                    log_man << "Warm-start trust step failed; retrying SCG "
+                               "with full max_iter = "
+                            << saved_max_iter << ".\n";
+                }
+                continue;  // do not increment retry_count
             }
-            continue;  // do not increment retry_count
         }
 
         // If the numerical optimization itself fails, retrying with more data
@@ -1003,6 +1011,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             },
             popt);
     }
+
+    last_scg_exhausted_iteration_budget_ = false;
+    std::visit(
+        [&](auto& _popt) {
+            using OptType = std::decay_t<decltype(_popt)>;
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                last_scg_exhausted_iteration_budget_ =
+                    _popt.exhaustedIterationBudget;
+            }
+        },
+        popt);
 
     project_lengthscales_to_domain(parameters_cf);
 
