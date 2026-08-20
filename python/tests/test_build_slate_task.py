@@ -37,3 +37,4 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "ninja -C build-scalapack-real" in command
     assert "gprd gprn" in command
     assert "SLURM_CPUS_PER_TASK" in command
+    assert "${HOME}/.cargo/bin" in command
