@@ -221,6 +221,31 @@ def test_generated_baker_systems_attach_baseline_call_and_wall_parity(tmp_path):
     }
 
 
+def test_generated_baker_systems_null_time_column_omits_wall_parity(tmp_path):
+    history = _load_benchmark_history()
+    baseline = tmp_path / "baker_bench.csv"
+    baseline.write_text(
+        "System,Calls_MMF,Time_MMF\n01_hcn,177,5.66434\n"
+    )
+    cfg = {
+        "systems": {},
+        "generated_baker_systems": {
+            "baseline_csv": str(baseline),
+            "baseline_calls_column": "Calls_MMF",
+            "baseline_time_column": None,
+            "labels": ["01_hcn"],
+            "restrict_systems": True,
+        },
+    }
+
+    history.materialize_generated_baker_systems(cfg)
+
+    assert cfg["systems"]["baker_01_hcn"]["parity"] == {
+        "max_evals": 176,
+        "max_accurate_calls": 176,
+    }
+
+
 def test_generated_hermes_systems_attach_gprd_or_idimer_call_and_wall_parity(
     tmp_path,
 ):
