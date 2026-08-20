@@ -286,6 +286,7 @@ cmd = '''bash -c '
 cmd = '''bash -c '
   set -eu
   export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export PATH="${HOME}/.cargo/bin:${PATH}"
   export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"
   mkdir -p "$CARGO_HOME"
   export CARGO_ENCODED_RUSTFLAGS=
