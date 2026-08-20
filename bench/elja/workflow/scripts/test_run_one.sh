@@ -22,6 +22,13 @@ mkdir -p "$REPO/build"
     printf '#!/usr/bin/env bash\n'
     printf 'set -euo pipefail\n'
     printf 'case "${FAKE_RUN_MODE:-success}" in\n'
+    printf '  dimerpaper)\n'
+    printf '    printf "Final convergence obtained after 37 relaxation phases (total number of image evaluations: 40).\\n"\n'
+    printf '    printf "Elapsed time: 2777.33s\\n"\n'
+    printf '    printf "Saddle energy (eV): -6232.319769\\n"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    printf "Outer relaxation iteration: 36\\n"\n'
+    printf '    ;;\n'
     printf '  success)\n'
     printf '    printf "PWD:%%s\\n" "$PWD"\n'
     printf '    printf "LD_LIBRARY_PATH:%%s\\n" "$LD_LIBRARY_PATH"\n'
@@ -173,6 +180,27 @@ grep -q "metatomic/torch/torch-2.8/lib" "$SUCCESS_LOG"
 ! grep -q "torch-2.10/lib" "$SUCCESS_LOG"
 [[ -f "$TMP/success/work/gpr_optim_out.h5" ]]
 [[ ! -f "$REPO/gpr_optim_out.h5" ]]
+
+DIMER_PAPER_LOG="$TMP/dimer-paper/run.log"
+DIMER_PAPER_JSON="$TMP/dimer-paper/run.json"
+FAKE_RUN_MODE=dimerpaper MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprd \
+    --ranks 1 \
+    --system hermes_doublet_163 \
+    --cfg map_scg_hssvd_nonorm \
+    --trial 1 \
+    --log "$DIMER_PAPER_LOG" \
+    --json "$DIMER_PAPER_JSON" \
+    --sys-args "--init i --mode dimer" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg"
+grep -q '"rc":0' "$DIMER_PAPER_JSON"
+grep -q '"evals":40' "$DIMER_PAPER_JSON"
+grep -q '"endpoint_eV":-6232.319769' "$DIMER_PAPER_JSON"
+grep -q '"converged":"yes"' "$DIMER_PAPER_JSON"
+grep -q '"outer_iters":36' "$DIMER_PAPER_JSON"
 
 DIMER_REFINED_LOG="$TMP/dimer-refined/run.log"
 DIMER_REFINED_JSON="$TMP/dimer-refined/run.json"
