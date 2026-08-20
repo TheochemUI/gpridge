@@ -37,6 +37,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     gpr::Index_t iter_counter = 0;
     bool success = true;
     this->failedOptim = false;
+    this->exhaustedIterationBudget = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -358,12 +359,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // Exhausting the iteration budget is an optimizer failure independently
-    // of logging verbosity. The caller uses this state to replace a capped
-    // warm-start attempt with a full-budget fit.
+    // Hitting max_iter is a budget stop. failedOptim stays true so
+    // unconstrained fits still report Success: 0; exhaustedIterationBudget
+    // lets a warm-start cap accept the bounded step instead of retrying
+    // the full max_iter.
     if (iter_counter == settings.common.max_iter) {
         exit_code = 0;
         this->failedOptim = true;
+        this->exhaustedIterationBudget = true;
         if (settings.common.report_level >= 1) {
             log_man << " Maximum number of iterations has been exceeded."
                     << "\n";
