@@ -278,6 +278,7 @@ def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
     assert cfg["restrict_systems"] == generated
     for system in generated:
         assert cfg["systems"][system]["convergence_force_norm"] == "max_force_on_atom"
+        assert cfg["systems"][system]["pos"].startswith("bench_data/hermes/")
         assert "sidpp_geodesic" not in cfg["systems"][system]
         assert "reparam_period" not in cfg["systems"][system]
 
