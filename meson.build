@@ -508,24 +508,12 @@ rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
 if get_option('use_rgpot_metatomic')
-    # MetatomicPot.a calls vesin_neighbors/vesin_free. rgpot_dep does
-    # not propagate the C vesin from the pixi wheel, and --as-needed
-    # drops a bare -Lvesin/lib from the native file.
-    vesin_dirs = []
-    vesin_probe = run_command(
-        'python3',
-        '-c',
-        'import vesin, pathlib; print(pathlib.Path(vesin.__file__).resolve().parent / "lib")',
-        check: false,
-    )
-    if vesin_probe.returncode() == 0
-        vesin_dirs += [vesin_probe.stdout().strip()]
+    # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
+    # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
+    # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
+    if rgpot_proj.has_variable('vesin_dep')
+        gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
     endif
-    gpr_optim_deps += meson.get_compiler('cpp').find_library(
-        'vesin',
-        dirs: vesin_dirs,
-        required: true,
-    )
 endif
 
 libgpr_optim = library(
