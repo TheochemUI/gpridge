@@ -95,6 +95,7 @@ from gpr_optim._core import (
 from gpr_optim._api import (
     default_parameters,
     default_gpr_parameters,
+    from_rgpot,
     preset_parameters,
     run_dimer,
 )
@@ -182,6 +183,7 @@ __all__ = [
     "make_atoms_configuration",
     "default_gpr_parameters",
     "default_parameters",
+    "from_rgpot",
     "initialize_atoms_config",
     "observation_from_ase",
     "preset_parameters",

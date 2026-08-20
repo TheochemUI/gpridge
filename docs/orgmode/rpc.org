@@ -93,7 +93,32 @@ auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
 The factory handles array layout conversion between the legacy flat-array
 interface and rgpot's ~AtomMatrix~ format.
 
-*** From Python callables
+*** From Python rgpot-style callables
+
+rgpot C++ types are not bound in the Python module. Pass a callable
+with the same ~operator()~ signature ~from_rgpot~ uses on C++:
+
+#+begin_src python
+from gpr_optim import PotentialWrapper, from_rgpot
+
+def rgpot_style(positions, atomic_numbers, cell):
+    forces = -0.1 * positions
+    return float(0.05 * np.sum(positions**2)), forces
+
+pot = PotentialWrapper.from_rgpot(rgpot_style)
+# or: pot = from_rgpot(rgpot_style)
+#+end_src
+
+The callable may also return ~(energy, forces, energy_noise_rms)~ or
+~(energy, forces, energy_noise_rms, force_noise_rms)~.
+
+C callers cannot name rgpot C++ types either. Use
+~gpr_potential_from_force_with_uncertainty~ with a
+~gpr_force_with_uncertainty_fn~ callback; that factory is the C ABI
+for ~PotentialWrapper::from_force_with_uncertainty~, which is what
+~from_rgpot~ uses after layout conversion.
+
+*** From Python write-in-place callables
 
 #+begin_src python
 from gpr_optim import PotentialWrapper

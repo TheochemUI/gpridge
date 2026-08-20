@@ -114,6 +114,7 @@ typedef enum {
 typedef struct gpr_model_s* gpr_model_t;
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
+typedef struct gpr_potential_s* gpr_potential_t;
 
 /* ======================================================================
  * Section 3: Callback Types
@@ -135,6 +136,31 @@ typedef void (*gpr_force_fn)(long n_atoms, const double* R,
                              const int* atomic_nrs, double* F, double* energy,
                              double* variance, const double* box,
                              void* user_data);
+
+/**
+ * Force callback with separate energy and force uncertainty channels.
+ *
+ * This is the C ABI for `pot::PotentialWrapper::from_force_with_uncertainty`.
+ * rgpot C++ types cannot be named from C; a caller that already has an
+ * rgpot object in C++ should wrap it with `PotentialWrapper::from_rgpot`
+ * and then expose this callback (or use the C++ API directly). A C caller
+ * implements the same contract rgpot uses after layout conversion:
+ * energy, forces, energy-noise RMS, and force-noise RMS.
+ *
+ * @param n_atoms           Number of atoms
+ * @param R                 Positions, flat [x1,y1,z1,x2,...], length 3*n_atoms
+ * @param atomic_nrs        Atomic numbers, length n_atoms
+ * @param F                 Output forces, length 3*n_atoms (caller-allocated)
+ * @param energy            Output energy scalar (caller-allocated)
+ * @param energy_noise_rms  Output energy-noise RMS (may be NULL)
+ * @param force_noise_rms   Output force-noise RMS (may be NULL)
+ * @param box               Cell vectors, 3x3 row-major (9 doubles, may be NULL)
+ * @param user_data         Opaque pointer passed through from caller
+ */
+typedef void (*gpr_force_with_uncertainty_fn)(
+    long n_atoms, const double* R, const int* atomic_nrs, double* F,
+    double* energy, double* energy_noise_rms, double* force_noise_rms,
+    const double* box, void* user_data);
 
 /**
  * Simple oracle callback (used by NEB and minimizer).
@@ -630,6 +656,44 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n);
 int gpr_model_tp_prefactor(gpr_model_t model, double* out);
 
 /* ======================================================================
+ * Section 7b: Potential Wrapper (rgpot / C callback)
+ * ====================================================================== */
+
+/**
+ * Wrap a C force-with-uncertainty callback as a PotentialWrapper.
+ *
+ * This is the C ABI for `pot::PotentialWrapper::from_force_with_uncertainty`,
+ * which is the factory `from_rgpot` uses after converting rgpot layouts.
+ * rgpot C++ types cannot be named here; pass a callback that evaluates the
+ * same PES. Returns NULL on failure (check gpr_last_error()).
+ */
+gpr_potential_t gpr_potential_from_force_with_uncertainty(
+    gpr_force_with_uncertainty_fn fn, void* user_data);
+
+/** Destroy a potential handle. Safe to call with NULL. */
+void gpr_potential_destroy(gpr_potential_t pot);
+
+/**
+ * Evaluate energy and forces. variance may be NULL.
+ * When non-NULL, variance receives the energy-noise RMS channel.
+ */
+int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
+                        const int* atomic_nrs, double* F, double* energy,
+                        double* variance, const double* box);
+
+/**
+ * Evaluate energy, forces, and both uncertainty channels.
+ * energy_noise_rms and force_noise_rms may be NULL.
+ */
+int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
+                                         const double* R,
+                                         const int* atomic_nrs, double* F,
+                                         double* energy,
+                                         double* energy_noise_rms,
+                                         double* force_noise_rms,
+                                         const double* box);
+
+/* ======================================================================
  * Section 8: Tier 1 -- Dimer Search
  * ====================================================================== */
 
@@ -661,6 +725,22 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      const double* E_obs, const double* G_obs, int n_init_obs,
                      double* R_saddle, double* E_saddle, double* orient_out,
                      double* curvature, int* n_force_calls, int* n_gp_calls);
+
+/**
+ * Same as gpr_dimer_search, but takes a PotentialWrapper handle.
+ *
+ * Use this to attach an rgpot-backed PES wrapped with
+ * gpr_potential_from_force_with_uncertainty (the C path for
+ * PotentialWrapper::from_rgpot).
+ */
+int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                               const double* R_init, const double* orient_init,
+                               const gpr_dimer_config_t* config,
+                               const double* R_obs, const double* E_obs,
+                               const double* G_obs, int n_init_obs,
+                               double* R_saddle, double* E_saddle,
+                               double* orient_out, double* curvature,
+                               int* n_force_calls, int* n_gp_calls);
 
 /* ======================================================================
  * Section 9: Tier 1 -- NEB Search

@@ -96,6 +96,10 @@ struct gpr_neb_s {
     gpr::neb::GPNEBResult result;
 };
 
+struct gpr_potential_s {
+    pot::PotentialWrapper wrapper;
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -917,22 +921,79 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out)
 }
 
 // ======================================================================
+// Section 7b: Potential Wrapper
+// ======================================================================
+
+gpr_potential_t gpr_potential_from_force_with_uncertainty(
+    gpr_force_with_uncertainty_fn fn, void* user_data)
+{
+    GPR_TRY
+    if (!fn) {
+        set_error("null force-with-uncertainty callback");
+        return nullptr;
+    }
+    return new gpr_potential_s{pot::PotentialWrapper::from_force_with_uncertainty(
+        [fn, user_data](long N, const double* R, const int* aNrs, double* F,
+                        double* U, double* energy_noise_rms,
+                        double* force_noise_rms, const double* box) {
+            fn(N, R, aNrs, F, U, energy_noise_rms, force_noise_rms, box,
+               user_data);
+        })};
+    GPR_CATCH_NULL
+}
+
+void gpr_potential_destroy(gpr_potential_t pot)
+{
+    delete pot;
+}
+
+int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
+                        const int* atomic_nrs, double* F, double* energy,
+                        double* variance, const double* box)
+{
+    GPR_TRY
+    if (!pot) return GPR_ERR_NULL_HANDLE;
+    if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, variance, box);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
+                                         const double* R,
+                                         const int* atomic_nrs, double* F,
+                                         double* energy,
+                                         double* energy_noise_rms,
+                                         double* force_noise_rms,
+                                         const double* box)
+{
+    GPR_TRY
+    if (!pot) return GPR_ERR_NULL_HANDLE;
+    if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    pot->wrapper.forceWithUncertainty(n_atoms, R, atomic_nrs, F, energy,
+                                      energy_noise_rms, force_noise_rms, box);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+// ======================================================================
 // Section 8: Dimer Search
 // ======================================================================
 
-int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
-                     const double* R_init, const double* orient_init,
-                     const gpr_dimer_config_t* config, const double* R_obs,
-                     const double* E_obs, const double* G_obs, int n_init_obs,
-                     double* R_saddle, double* E_saddle, double* orient_out,
-                     double* curvature, int* n_force_calls, int* n_gp_calls)
+static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
+                                 gpr_atoms_t atoms, const double* R_init,
+                                 const double* orient_init,
+                                 const gpr_dimer_config_t* config,
+                                 const double* R_obs, const double* E_obs,
+                                 const double* G_obs, int n_init_obs,
+                                 double* R_saddle, double* E_saddle,
+                                 double* orient_out, double* curvature,
+                                 int* n_force_calls, int* n_gp_calls)
 {
-    GPR_TRY
-    if (!force_fn || !atoms || !R_init || !orient_init || !config) {
-        return GPR_ERR_INVALID_ARG;
-    }
-    if (!R_saddle || !E_saddle) return GPR_ERR_INVALID_ARG;
-
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
     int n_coords_mov = 3 * n_moving;
@@ -1046,14 +1107,6 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
         init_obs = mid_obs;
     }
 
-    // Build PotentialWrapper from C callback
-    auto wrapper = pot::PotentialWrapper(
-        [force_fn, user_data](long N, const double* R, const int* aNrs,
-                              double* F, double* U, double* var,
-                              const double* box) {
-            force_fn(N, R, aNrs, F, U, var, box, user_data);
-        });
-
     // Create and run dimer
     atmd::AtomicDimer dimer;
     dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms->config);
@@ -1161,6 +1214,53 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
         *n_gp_calls = static_cast<int>(dimer.getTotalGPRForceCalls());
 
     return GPR_SUCCESS;
+}
+
+int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
+                     const double* R_init, const double* orient_init,
+                     const gpr_dimer_config_t* config, const double* R_obs,
+                     const double* E_obs, const double* G_obs, int n_init_obs,
+                     double* R_saddle, double* E_saddle, double* orient_out,
+                     double* curvature, int* n_force_calls, int* n_gp_calls)
+{
+    GPR_TRY
+    if (!force_fn || !atoms || !R_init || !orient_init || !config) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    if (!R_saddle || !E_saddle) return GPR_ERR_INVALID_ARG;
+
+    auto wrapper = pot::PotentialWrapper(
+        [force_fn, user_data](long N, const double* R, const int* aNrs,
+                              double* F, double* U, double* var,
+                              const double* box) {
+            force_fn(N, R, aNrs, F, U, var, box, user_data);
+        });
+    return gpr_dimer_search_impl(std::move(wrapper), atoms, R_init, orient_init,
+                                 config, R_obs, E_obs, G_obs, n_init_obs,
+                                 R_saddle, E_saddle, orient_out, curvature,
+                                 n_force_calls, n_gp_calls);
+    GPR_CATCH
+}
+
+int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                               const double* R_init, const double* orient_init,
+                               const gpr_dimer_config_t* config,
+                               const double* R_obs, const double* E_obs,
+                               const double* G_obs, int n_init_obs,
+                               double* R_saddle, double* E_saddle,
+                               double* orient_out, double* curvature,
+                               int* n_force_calls, int* n_gp_calls)
+{
+    GPR_TRY
+    if (!pot || !atoms || !R_init || !orient_init || !config) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    if (!R_saddle || !E_saddle) return GPR_ERR_INVALID_ARG;
+
+    return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
+                                 config, R_obs, E_obs, G_obs, n_init_obs,
+                                 R_saddle, E_saddle, orient_out, curvature,
+                                 n_force_calls, n_gp_calls);
     GPR_CATCH
 }
 
