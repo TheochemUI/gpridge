@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * GPR.h
+ * AtomicDimer.h
  *
  *  Created on: 23 Oct 2020
  *      Author: Maxim Masterov
