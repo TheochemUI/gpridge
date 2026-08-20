@@ -786,21 +786,18 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const auto& q = geometry.distance[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = std::exp(-2.0 * theta(1));
-        const FieldMatrixd kernel =
-            (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                .matrix();
+        out = (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                  .matrix();
         switch (geometry.derivative_options) {
             case 0:
-                out = kernel;
                 return true;
             case OptionsForGradCalculation::D1:
                 if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out = (-0.5 * inv_length_sq * kernel.array() *
-                       geometry.d1[0].array())
-                          .matrix();
+                out.array() *=
+                    -0.5 * inv_length_sq * geometry.d1[0].array();
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -813,20 +810,29 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                     geometry.d12[0].cols() != cols) {
                     return false;
                 }
-                out = (kernel.array() *
-                       (-0.5 * inv_length_sq * geometry.d12[0].array() +
-                        0.25 * inv_length_sq * inv_length_sq *
-                            geometry.d1[0].array() * geometry.d2[0].array()))
-                          .matrix();
+                out.array() *=
+                    (-0.5 * inv_length_sq * geometry.d12[0].array() +
+                     0.25 * inv_length_sq * inv_length_sq *
+                         geometry.d1[0].array() * geometry.d2[0].array());
                 return true;
         }
         return false;
     }
 
     FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d1;
+    FieldMatrixd d2;
+    FieldMatrixd d12;
+    const bool need_d1 = geometry.derivative_options != 0;
+    const bool need_d2d12 =
+        geometry.derivative_options ==
+        (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+         OptionsForGradCalculation::D12);
+    if (need_d1) d1 = FieldMatrixd::Zero(rows, cols);
+    if (need_d2d12) {
+        d2 = FieldMatrixd::Zero(rows, cols);
+        d12 = FieldMatrixd::Zero(rows, cols);
+    }
 
     auto add_scaled_fields = [&](const std::vector<FieldMatrixd>& fields,
                                  FieldMatrixd& target, Eigen::Index pt,
@@ -850,22 +856,24 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const double inv_length_sq = std::exp(-2.0 * log_length);
         q.noalias() +=
             inv_length_sq * geometry.distance[static_cast<std::size_t>(pt)];
-        if (!add_scaled_fields(geometry.d1, d1, pt, inv_length_sq) ||
-            !add_scaled_fields(geometry.d2, d2, pt, inv_length_sq) ||
-            !add_scaled_fields(geometry.d12, d12, pt, inv_length_sq)) {
+        if (need_d1 &&
+            !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
+            return false;
+        }
+        if (need_d2d12 &&
+            (!add_scaled_fields(geometry.d2, d2, pt, inv_length_sq) ||
+             !add_scaled_fields(geometry.d12, d12, pt, inv_length_sq))) {
             return false;
         }
     }
 
-    const FieldMatrixd kernel =
-        (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    out = (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
-            out = kernel;
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
-            out = (-0.5 * kernel.array() * d1.array()).matrix();
+            out.array() *= -0.5 * d1.array();
             return true;
         case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
             OptionsForGradCalculation::D12:
@@ -873,9 +881,8 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
                 geometry.d12.empty()) {
                 return false;
             }
-            out = (kernel.array() *
-                   (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
-                      .matrix();
+            out.array() *=
+                (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
             return true;
     }
     return false;
@@ -905,21 +912,18 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const auto& q = shared_distance_neg_per_pt[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = std::exp(-2.0 * theta(1));
-        const FieldMatrixd kernel =
-            (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                .matrix();
+        out = (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                  .matrix();
         switch (geometry.derivative_options) {
             case 0:
-                out = kernel;
                 return true;
             case OptionsForGradCalculation::D1:
                 if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
                     geometry.d1[0].cols() != cols) {
                     return false;
                 }
-                out = (-0.5 * inv_length_sq * kernel.array() *
-                       geometry.d1[0].array())
-                          .matrix();
+                out.array() *=
+                    -0.5 * inv_length_sq * geometry.d1[0].array();
                 return true;
             case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
                 OptionsForGradCalculation::D12:
@@ -932,20 +936,29 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                     geometry.d12[0].cols() != cols) {
                     return false;
                 }
-                out = (kernel.array() *
-                       (-0.5 * inv_length_sq * geometry.d12[0].array() +
-                        0.25 * inv_length_sq * inv_length_sq *
-                            geometry.d1[0].array() * geometry.d2[0].array()))
-                          .matrix();
+                out.array() *=
+                    (-0.5 * inv_length_sq * geometry.d12[0].array() +
+                     0.25 * inv_length_sq * inv_length_sq *
+                         geometry.d1[0].array() * geometry.d2[0].array());
                 return true;
         }
         return false;
     }
 
     FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
-    FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d1;
+    FieldMatrixd d2;
+    FieldMatrixd d12;
+    const bool need_d1 = geometry.derivative_options != 0;
+    const bool need_d2d12 =
+        geometry.derivative_options ==
+        (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+         OptionsForGradCalculation::D12);
+    if (need_d1) d1 = FieldMatrixd::Zero(rows, cols);
+    if (need_d2d12) {
+        d2 = FieldMatrixd::Zero(rows, cols);
+        d12 = FieldMatrixd::Zero(rows, cols);
+    }
 
     auto add_scaled_fields = [&](const std::vector<FieldMatrixd>& fields,
                                  FieldMatrixd& target, Eigen::Index pt,
@@ -971,22 +984,24 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const double inv_length_sq = std::exp(-2.0 * log_length);
         q.noalias() += inv_length_sq *
                        shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
-        if (!add_scaled_fields(geometry.d1, d1, pt, inv_length_sq) ||
-            !add_scaled_fields(geometry.d2, d2, pt, inv_length_sq) ||
-            !add_scaled_fields(geometry.d12, d12, pt, inv_length_sq)) {
+        if (need_d1 &&
+            !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
+            return false;
+        }
+        if (need_d2d12 &&
+            (!add_scaled_fields(geometry.d2, d2, pt, inv_length_sq) ||
+             !add_scaled_fields(geometry.d12, d12, pt, inv_length_sq))) {
             return false;
         }
     }
 
-    const FieldMatrixd kernel =
-        (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    out = (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
-            out = kernel;
             return true;
         case OptionsForGradCalculation::D1:
             if (geometry.d1.empty()) return false;
-            out = (-0.5 * kernel.array() * d1.array()).matrix();
+            out.array() *= -0.5 * d1.array();
             return true;
         case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
             OptionsForGradCalculation::D12:
@@ -994,9 +1009,8 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
                 geometry.d12.empty()) {
                 return false;
             }
-            out = (kernel.array() *
-                   (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
-                      .matrix();
+            out.array() *=
+                (-0.5 * d12.array() + 0.25 * d1.array() * d2.array());
             return true;
     }
     return false;
