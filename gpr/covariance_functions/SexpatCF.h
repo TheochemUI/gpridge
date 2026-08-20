@@ -695,7 +695,6 @@ public:
     }
 
 private:
-    void truncateValue(double& value);
     [[nodiscard]] FieldMatrixd manifoldCovarianceBlock(
         const Coord& x1, const Coord& x2, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
