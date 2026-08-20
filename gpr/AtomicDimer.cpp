@@ -3,7 +3,7 @@
 // See LICENSE for details.
 
 /*
- * GPR.cpp
+ * AtomicDimer.cpp
  *
  *  Created on: 23 Oct 2020
  *      Author: Maxim Masterov
@@ -305,7 +305,7 @@ AtomicDimer::AtomicDimer()
 {
     clear();
 
-    // Assume cubic cell
+    // Planted CuH2 fixture cell: orthorhombic 15.35 x 21.70 x 100.
     cell_dimensions[0] = {15.3455999999999992, 0., 0.};
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
