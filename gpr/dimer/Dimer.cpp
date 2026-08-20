@@ -13,6 +13,7 @@
 #include "Dimer.h"
 
 #include <cmath>
+#include <limits>
 
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
@@ -166,13 +167,12 @@ void Dimer::translateDimerForPosCurv(
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
     const double f_norm = F_trans.norm();
-    if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
-    orient_search = F_trans / f_norm;
-    R = R + orient_search * param_trans.step_length;
-
     transinfo.F_old.setZero();
     transinfo.deltaOrient.resize(0, 0);
     transinfo.deltaF.resize(0, 0);
+    if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
+    orient_search = F_trans / f_norm;
+    R = R + orient_search * param_trans.step_length;
 }
 
 void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -390,6 +390,11 @@ void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
 double Dimer::calculateCurvature(const gpr::Coord& G01,
                                  const gpr::Coord& orient)
 {
+    if (G01.rows() < 2 || G01.cols() != orient.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
     double C = 0.;
 
     for (gpr::Index_t n = 0; n < G01.cols(); ++n) {
