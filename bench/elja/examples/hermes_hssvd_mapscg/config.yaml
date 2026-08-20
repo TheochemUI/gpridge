@@ -1,5 +1,6 @@
-# Hermes (Sella-SI) full 500-system dimer sweep on the
-# HS-SVD/no-output-normalization solver path.
+# Hermes full 500-system dimer sweep on the HS-SVD/no-output-
+# normalization solver path. Geometries are the JCTC 2025 SI zip,
+# not ChemPhysChem prune-paper xyz and not an eOn displacement tree.
 #
 # Run:
 #   pixi run -- snakemake prep_hermes_all \

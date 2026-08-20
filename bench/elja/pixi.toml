@@ -28,10 +28,11 @@ elja-baker-mapscg = "snakemake all --configfile examples/baker_mapscg/config.yam
 # One-shot Baker XYZ -> .con prep; runs locally (no slurm). Must run
 # once before `elja-baker` on a fresh checkout.
 prep-baker   = "snakemake prep_baker_all --configfile config/config.yaml --cores 4"
-# One-shot Hermes (Sella-SI) prep for the smoke subset (10 systems).
-# Extracts XYZ + writes pos.con + direction.dat + params.bin per
-# (spin, id) pair. Requires the sella_si_data.zip sibling at
-# /users/home/rog32/gprd_zbl/data/sella_si_data.zip.
+# One-shot Hermes prep for the smoke subset (10 systems) from the
+# JCTC 2025 SI zip (sella_si/{spin}s/{idx}.xyz). Writes pos.con +
+# direction.dat + params.bin per (spin, id). Default zip sibling:
+# /users/home/rog32/gprd_zbl/data/sella_si_data.zip. No eOn
+# displacement root.
 prep-hermes-smoke = "snakemake prep_hermes_all --configfile examples/hermes_smoke/config.yaml --cores 4"
 elja-hermes-smoke = "snakemake all --configfile examples/hermes_smoke/config.yaml --executor slurm --jobs 30 --latency-wait 60 --max-jobs-per-second 10 --slurm-init-seconds-before-status 5 --slurm-status-attempts 3 --restart-times 1 --rerun-incomplete --keep-going --keep-incomplete --printshellcmds --default-resources slurm_partition=any_cpu mem_mb=120000 runtime=90 tasks=1 cpus_per_task=1"
 # NWChem DFT oracle smoke (libnwchemc). Needs NWCHEMC_LIBRARY and a gprd
@@ -46,7 +47,14 @@ lint         = "yamllint config/config.yaml examples/*/config.yaml profile/elja/
 flux-baker-smoke = "bash scripts/sbatch_flux_in_slurm.sh examples/baker_flux_smoke/config.yaml"
 flux-baker = "bash scripts/sbatch_flux_in_slurm.sh examples/baker/config.yaml"
 flux-baker-full = "bash scripts/sbatch_flux_in_slurm.sh examples/baker_flux_full/config.yaml"
+# Paper 548-cell campaign: same launcher, paper science stays in
+# ../repro/config/paper_campaign.yaml. Flux overlay converts runtime
+# to seconds. Not `pixi run elja` (that is --executor slurm).
+flux-paper = "env FLUX_RESULTS_DIR=../repro/results/paper_hssvd_full_oie_np16 bash scripts/sbatch_flux_in_slurm.sh ../repro/config/paper_campaign.yaml --configfile ../repro/config/flux_in_slurm.yaml"
+flux-paper-scaling = "env FLUX_RESULTS_DIR=../repro/results/paper_hssvd_scaling_reps bash scripts/sbatch_flux_in_slurm.sh ../repro/config/scaling_representatives.yaml --configfile ../repro/config/flux_in_slurm.yaml"
+flux-hermes-nwchem = "bash scripts/sbatch_flux_in_slurm.sh examples/hermes_nwchem/config.yaml"
 validate-flux-baker-smoke = "snakemake -n --configfile examples/baker_flux_smoke/config.yaml --printshellcmds"
+validate-flux-paper = "snakemake -n --configfile ../repro/config/paper_campaign.yaml --configfile ../repro/config/flux_in_slurm.yaml --printshellcmds"
 
 [dependencies]
 python = ">=3.11,<3.13"

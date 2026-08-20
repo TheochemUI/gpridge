@@ -28,8 +28,10 @@ stay identical between local dry-runs and Slurm runs.
 | =pixi run archive= | Package the full-campaign outputs and reproducer files. |
 | =pixi run archive-scaling= | Package the scaling outputs and reproducer files. |
 | =pixi run archive-baker05= | Package the Baker05 smoke outputs and reproducer files. |
-| =pixi run elja= | Submit the full campaign through Snakemake's Slurm executor. |
-| =pixi run elja-scaling= | Submit the representative strong-scaling campaign. |
+| =pixi run elja= | Per-cell Slurm executor (one sbatch per tuple). Not Flux. |
+| =pixi run elja-scaling= | Per-cell Slurm executor for the scaling campaign. |
+| =pixi run flux= | Flux-in-Slurm via =../elja/scripts/sbatch_flux_in_slurm.sh=. |
+| =pixi run flux-scaling= | Flux-in-Slurm for the representative scaling campaign. |
 
 The full campaign fans out 548 cells at =np=16=:
 
@@ -56,17 +58,57 @@ Stage Baker endpoints from the =nebmmf_repro= icFSM output:
 pixi run prep-baker
 #+end_src
 
-Stage Hermes dimer fixtures from the Sella-SI archive and the eOn displacement
-root:
+Stage Hermes dimer fixtures from the JCTC 2025 SI zip
+(=sella_si/{singlet,doublet}s/{idx}.xyz=, named by
+=../elja/baselines/sella_gprd_jctc.csv=; doi:10.1021/acs.jctc.5c00866).
+ChemPhysChem 10.1002/cphc.202500730 is the FPS-EMD prune paper, not
+this 500-xyz archive. Prep does not use eOn as a PES or displacement
+driver: =paper_campaign.yaml= sets =hermes_displacement_root= to empty
+so =make_hermes_inputs.py= writes =pos.con= and a seeded
+=direction.dat= from the zip.
 
 #+begin_src bash
 pixi run prep-hermes
 #+end_src
 
 The campaign configs inherit the shared base paths in =../elja/config/config.yaml=.
-Override =paths.repo=, =nebmmf_repro_root=, =hermes_zip=, or
-=hermes_displacement_root= on the Snakemake command line when running outside
-the cluster checkout.
+Override =paths.repo=, =nebmmf_repro_root=, or =hermes_zip= on the
+Snakemake command line when running outside the cluster checkout. Do
+not set =hermes_displacement_root= for the paper 500.
+
+* Elja / Flux submit
+
+The production cluster entry is Flux inside one outer Slurm
+allocation: =../elja/scripts/sbatch_flux_in_slurm.sh=. That script
+runs =flux start --test-size=...= and =snakemake --executor flux=.
+=pixi run elja= is the older per-cell Slurm executor; it is not Flux.
+
+From =bench/elja= (Snakemake workdir), after =pixi install -e flux=:
+
+#+begin_src bash
+FLUX_RESULTS_DIR=../repro/results/paper_hssvd_full_oie_np16 \
+FLUX_SBATCH_CPUS=32 FLUX_SBATCH_TIME=2-00:00:00 \
+FLUX_SNAKE_JOBS=8 FLUX_SBATCH_PARTITION=long \
+sbatch scripts/sbatch_flux_in_slurm.sh \
+  ../repro/config/paper_campaign.yaml \
+  --configfile ../repro/config/flux_in_slurm.yaml
+#+end_src
+
+Or from this directory: =pixi run flux= / =pixi run flux-scaling=.
+The overlay =config/flux_in_slurm.yaml= converts wall time to Flux
+seconds and does not change Baker nimages, PET-MAD, or tolerances.
+
+* Optional NWChem DFT arm
+
+Paper PES stays PET-MAD. The optional DFT smoke is the existing
+=../elja/examples/hermes_nwchem/= recipe (=meson -Duse_rgpot_nwchem=true=,
+runtime =NWCHEMC_LIBRARY=). Snippet: =config/hermes_nwchem_arm.yaml=.
+Submit with the same Flux launcher, not a second FireWorks LaunchPad:
+
+#+begin_src bash
+cd ../elja
+sbatch scripts/sbatch_flux_in_slurm.sh examples/hermes_nwchem/config.yaml
+#+end_src
 
 * Outputs
 

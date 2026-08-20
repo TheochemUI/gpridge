@@ -5,6 +5,11 @@
 #   - 24 Baker GP-OCI-OIE NEB cells, use_mmf=true.
 #   - 500 Sella/Hermes dimer cells.
 #   - production campaign at np=16.
+#
+# Paper PES is PET-MAD via rgpot metatomic (model below). Elja/Flux
+# submit is bench/elja/scripts/sbatch_flux_in_slurm.sh, not
+# `pixi run elja` (that task is the per-cell Slurm executor).
+# Hermes 500 xyz is the JCTC 2025 SI (doi:10.1021/acs.jctc.5c00866).
 ---
 
 repro_config_file: ../repro/config/paper_campaign.yaml
@@ -81,10 +86,17 @@ generated_baker_systems:
       prefix: baker_gp_oci_oie
       use_mmf: true
 
+# Empty so Snakemake deep-merge cannot inherit an eOn displacement
+# tree. Prep reads sella_si/{spin}s/{idx}.xyz from hermes_zip.
+hermes_displacement_root: ""
+
 generated_hermes_systems:
-  baseline_csv: baselines/sella_gprd_jctc.csv
-  fallback_baseline_csv: baselines/sella_idimer_cgrot_lbfgs.csv
-  baseline_time_column: tot_time
+  # Geometry set is the JCTC 2025 molecular-reactions SI named by
+  # bench/elja/baselines/sella_gprd_jctc.csv (265 singlets + 235
+  # doublets). That CSV is identity only: do not attach it as a
+  # parity ceiling (pes_calls-1 emits rc=125; 20/500 rows are
+  # already success=false). ChemPhysChem 10.1002/cphc.202500730 is
+  # the FPS-EMD prune paper, not this 500-xyz archive.
   spin_counts:
     singlet: 265
     doublet: 235
