@@ -15,6 +15,8 @@
 #include "DistanceHwy.h"
 #endif
 
+#include "../../backend/Macros.h"
+
 #include <cfloat>
 #include <cmath>
 #include <limits>
@@ -492,9 +494,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-                double s2_val =
-                    s2(0, conf_info.pairtype(conf_info.atoms_mov.type(0, i),
-                                             conf_info.atoms_mov.type(0, j)));
+                const gpr::Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
                 const Eigen::Index x2_off_i = 3 * i;
@@ -553,10 +557,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 const double fx = froz_pos[0];
                 const double fy = froz_pos[1];
                 const double fz = froz_pos[2];
-                double s2_val = s2(
-                    0,
+                const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
-                                       conf_info.atoms_mov.type(0, j)));
+                                       conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
                 for (Eigen::Index m = 0; m < n2; ++m) {
@@ -646,6 +651,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -705,6 +711,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -897,6 +904,9 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 ||
+                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                    continue;
                 cache_.pair_types.push_back(pt);
 
                 std::vector<double> ir1(n1), ir2(n2);
@@ -925,6 +935,9 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
+                if (pt == EMPTY || pt < 0 ||
+                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                    continue;
                 cache_.pair_types.push_back(pt);
 
                 std::vector<double> ir1(n1), ir2(n2);
