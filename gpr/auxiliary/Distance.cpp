@@ -318,10 +318,10 @@ double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
     Eigen::Matrix3d V = svd.matrixV();
     Eigen::Matrix3d U = svd.matrixU();
 
-    // 4. Calculate the optimal rotation matrix R
+    // 4. Umeyama proper rotation: S = diag(1, 1, sign(det(V U^T))).
     double d = (V * U.transpose()).determinant();
     Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
-    D(2, 2) = d;
+    D(2, 2) = (d < 0.0) ? -1.0 : 1.0;
     Eigen::Matrix3d R = V * D * U.transpose();
 
     // 5. Apply rotation to P and calculate RMSD
