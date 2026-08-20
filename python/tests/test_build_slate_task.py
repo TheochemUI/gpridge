@@ -38,3 +38,6 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "gprd gprn" in command
     assert "SLURM_CPUS_PER_TASK" in command
     assert "${HOME}/.cargo/bin" in command
+    assert "VESIN_LIB" in command
+    meson = (repo / "meson.build").read_text()
+    assert "find_library(\n        'vesin'" in meson or "find_library('vesin'" in meson
