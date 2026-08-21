@@ -5,7 +5,7 @@ n_records 2
 ---
 outer_idx 0
 oracle_target_image -1
-barrier_estimate -1.74451858235357804e-01
+barrier_estimate -1.74451858235530111e-01
 ci_index -1
 max_oracle_force 6.28825877026137523e-15
 n_uneval 3
@@ -41,6 +41,6 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 1
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 4.10150247718281680e-01
+theta_0 4.11406165148503478e-01
 theta_1 1.00000000000000008e-05
-theta_2 9.96410932722064241e-02
+theta_2 1.11949065431096714e-01
