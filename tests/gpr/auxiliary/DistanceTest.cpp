@@ -939,6 +939,51 @@ TEST_F(DistanceTest, CachedSqMatchesSquaredDist)
     }
 }
 
+// A live cache must not answer for a geometry it was not built from. Row
+// counts alone do not establish that: moving the atoms while keeping the shape
+// leaves the cache "valid" by any count-based test, and the cached paths would
+// then return distances for the previous positions with no diagnostic.
+TEST_F(DistanceTest, CacheIsBypassedWhenCoordinatesChange)
+{
+    gpr::Coord x1, x2, x1_moved;
+    gpr::FieldMatrixd lengthscale, cached, direct;
+
+    x1.resize(3, 2 * 3);
+    lengthscale.resize(1, 1);
+    lengthscale(0, 0) = 0.5;
+
+    gpr::coord::set(x1, 0, 0, {8.982373, 9.937231, 7.894416});
+    gpr::coord::set(x1, 1, 0, {8.978563, 9.932116, 7.898828});
+    gpr::coord::set(x1, 2, 0, {8.976993, 9.935874, 7.894534});
+    gpr::coord::set(x1, 0, 1, {7.652483, 9.955905, 7.877880});
+    gpr::coord::set(x1, 1, 1, {7.648887, 9.955171, 7.872742});
+    gpr::coord::set(x1, 2, 1, {7.644177, 9.955573, 7.878194});
+    x2 = x1;
+
+    distance.cacheInverseDistances(x1, x2, conf_info);
+    ASSERT_TRUE(distance.hasCachedDistances());
+
+    // Same shape, different positions: displace one atom in one configuration.
+    x1_moved = x1;
+    gpr::coord::set(x1_moved, 0, 0, {8.482373, 9.437231, 7.394416});
+
+    distance.dist_at_cached(x1_moved, x2, conf_info, lengthscale, cached);
+
+    // The uncached routine is the reference for this geometry.
+    aux::Distance fresh;
+    fresh.dist_at(x1_moved, x2, conf_info, lengthscale, direct);
+
+    ASSERT_EQ(cached.rows(), direct.rows());
+    ASSERT_EQ(cached.cols(), direct.cols());
+    for (Eigen::Index n = 0; n < direct.rows(); ++n) {
+        for (Eigen::Index m = 0; m < direct.cols(); ++m) {
+            EXPECT_DOUBLE_EQ(cached(n, m), direct(n, m))
+                << "stale cache answered for the moved geometry at (" << n
+                << ", " << m << ")";
+        }
+    }
+}
+
 TEST_F(DistanceTest, CacheWithDifferentLengthscales)
 {
     gpr::Coord x1, x2;
