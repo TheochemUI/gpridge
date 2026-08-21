@@ -2769,10 +2769,10 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(gradient1(j), gradient2(j));
 }
 
-// The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
-// converge to the exact dense-inverse gradient as m grows, and the
-// energy must be untouched (only the trace term of the gradient changes).
-// The estimator seed is fixed, so each m is deterministic and reproducible.
+// The Hutchinson stochastic-trace estimator must converge to the exact
+// dense-inverse gradient as the probe count grows, and the energy must be
+// untouched (only the trace term of the gradient changes). The estimator seed
+// is fixed, so each probe count is deterministic and reproducible.
 // Guarded to the Eigen backend: the ScaLAPACK build leaves the dense inverse
 // empty on this path, so the estimator is intentionally inert there.
 #ifndef GPR_LINALG_SCALAPACK
@@ -2781,11 +2781,10 @@ TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
 
-    auto eval = [&](const char* probes) {
-        if (probes != nullptr)
-            setenv("GPR_HUTCH_PROBES", probes, 1);
-        else
-            unsetenv("GPR_HUTCH_PROBES");
+    // The probe count is a model setting, not an environment variable; zero
+    // disables the estimator and takes the exact dense-inverse path.
+    auto eval = [&](int probes) {
+        setHutchinsonProbes(probes);
         double energy = 0.0;
         Eigen::VectorXd gradient;
         gpr::EnergyAndGradient eg(energy, gradient);
@@ -2794,11 +2793,17 @@ TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
     };
 
     // Exact reference (estimator disabled).
-    const auto exact = eval(nullptr);
+    const auto exact = eval(0);
     // Few probes -> coarse; many probes -> fine.
-    const auto coarse = eval("64");
-    const auto fine = eval("16384");
-    unsetenv("GPR_HUTCH_PROBES");
+    const auto coarse = eval(64);
+    const auto fine = eval(16384);
+    setHutchinsonProbes(0);
+
+    // The estimator must actually have been engaged; if it silently no-ops,
+    // all three gradients coincide and the convergence check below compares
+    // zero against zero.
+    ASSERT_GT((coarse.second - exact.second).norm(), 0.0)
+        << "Hutchinson estimator did not engage at 64 probes";
 
     ASSERT_EQ(exact.second.rows(), fine.second.rows());
 
