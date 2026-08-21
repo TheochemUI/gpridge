@@ -331,6 +331,16 @@ public:
 
 private:
     /**
+     * @brief In-place r2[i] <- 1/sqrt(r2[i]) over a contiguous batch.
+     *
+     * Routes to the Highway kernel when built with it, and to the scalar loop
+     * otherwise. Both forms are the same arithmetic: IEEE-754 requires sqrt
+     * and divide to be correctly rounded, so the vector and scalar results
+     * agree exactly and do not depend on the batch length.
+     */
+    static void reciprocalSqrtInPlace(double* r2, Eigen::Index count);
+
+    /**
      * @brief Build the per-pairtype inverse squared lengthscales.
      *
      * ARD passes one lengthscale per pairtype; the scalar case passes one and
@@ -368,6 +378,10 @@ private:
         const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
 
     InverseDistanceCache cache_;
+    // Scratch for the x1 inverse distances, batched the same way as x2 so the
+    // reciprocal square root is evaluated SIMD-wide instead of once per
+    // configuration inside the accumulation loop.
+    std::vector<double> scratch_invr1_;
     // Per-instance scratch buffer for x2 inverse distances. Hoisted out of
     // dist_at / dist_at_vec / dist_at_cached_sq inner loops so the n_pair
     // resize per call reuses capacity instead of round-tripping through

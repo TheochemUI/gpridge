@@ -176,22 +176,19 @@ void Gradient::calculateGradientBetweenMovingAtoms(
             invr1_arr[static_cast<size_t>(n)] = dx * dx + dy * dy + dz * dz;
             deriv_x1_arr[static_cast<size_t>(n)] = p1i[dx1] - p1j[dx1];
         }
+        // Both branches need invr1 = 1/sqrt(r2) and num*invr1^3 over the same
+        // array; the pairtype branch was doing it scalar while the branch
+        // below called the vectorised kernel for the identical computation.
+        gpr::hwy_kernels::recip_sqrt_cube(
+            invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
+            deriv_x1_arr.data(), static_cast<int64_t>(n1));
         if (hwy_pairtype) {
-            for (Eigen::Index n = 0; n < n1; ++n) {
-                const size_t idx = static_cast<size_t>(n);
-                const double invr1 = 1.0 / std::sqrt(invr1_arr[idx]);
-                invr1_arr[idx] = invr1;
-                deriv_x1_arr[idx] = deriv_x1_arr[idx] * invr1 * invr1 * invr1;
-            }
             gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
                 d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
                 static_cast<int64_t>(d_cols), static_cast<int64_t>(n1),
                 invr1_arr.data(), deriv_x1_arr.data(), invr2.data(),
                 deriv2.data(), hwy_c, static_cast<int64_t>(n2));
         } else {
-            gpr::hwy_kernels::recip_sqrt_cube(
-                invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
-                deriv_x1_arr.data(), static_cast<int64_t>(n1));
             gpr::hwy_kernels::accumulate_gradient_blocks_batched(
                 d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
                 static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
@@ -240,6 +237,12 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
     std::vector<double>& invr2, std::vector<double>& deriv2)
 {
+    // x1-side scratch, mirroring the caller-supplied invr2/deriv2 pair.
+    // thread_local so the capacity survives across calls instead of being
+    // reallocated per moving-frozen atom pair.
+    thread_local std::vector<double> invr1_scratch;
+    thread_local std::vector<double> deriv1_scratch;
+
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
 
@@ -276,6 +279,12 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
 
     // Pre-compute x2-dependent quantities outside the n-loop
+    // r^2 and the numerator in a cheap strided pass, then the reciprocal
+    // square root and cube SIMD-wide, exactly as the moving-moving path above
+    // already does. This block was the only remaining place evaluating that
+    // transcendental one element at a time. Bit-identical: sqrt and divide are
+    // correctly rounded under IEEE-754, and the cube keeps the same
+    // left-to-right association.
     invr2.resize(n2);
     deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
@@ -283,21 +292,49 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         const double dx = p2[0] - fx;
         const double dy = p2[1] - fy;
         const double dz = p2[2] - fz;
-        const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const double r_ij_2_rec = 1.0 / r_ij_2;
-        invr2[m] = r_ij_2_rec;
-        deriv2[m] = (p2[dx2] - coord_x2) * r_ij_2_rec * r_ij_2_rec * r_ij_2_rec;
+        invr2[m] = dx * dx + dy * dy + dz * dz;  // r^2
+        deriv2[m] = p2[dx2] - coord_x2;          // numerator
     }
+#ifdef USE_HIGHWAY
+    gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
+                                      deriv2.data(), static_cast<int64_t>(n2));
+#else
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        const double invr = 1.0 / std::sqrt(invr2[m]);
+        invr2[m] = invr;
+        deriv2[m] = deriv2[m] * invr * invr * invr;
+    }
+#endif
 
+    // Same batching for the x1 side: r^2 and numerator first, then one
+    // vectorised reciprocal-sqrt-and-cube pass, so the (n, m) loop below only
+    // reads precomputed values.
+    invr1_scratch.resize(static_cast<std::size_t>(n1));
+    deriv1_scratch.resize(static_cast<std::size_t>(n1));
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1 = x1_data + n * x1_cols + x1_off_i;
         const double dx = p1[0] - fx;
         const double dy = p1[1] - fy;
         const double dz = p1[2] - fz;
-        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const double r_ij_1_rec = 1.0 / r_ij_1;
-        const double deriv_x1 =
-            (p1[dx1] - coord_x1) * r_ij_1_rec * r_ij_1_rec * r_ij_1_rec;
+        invr1_scratch[static_cast<std::size_t>(n)] =
+            dx * dx + dy * dy + dz * dz;
+        deriv1_scratch[static_cast<std::size_t>(n)] = p1[dx1] - coord_x1;
+    }
+#ifdef USE_HIGHWAY
+    gpr::hwy_kernels::recip_sqrt_cube(
+        invr1_scratch.data(), deriv1_scratch.data(), invr1_scratch.data(),
+        deriv1_scratch.data(), static_cast<int64_t>(n1));
+#else
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        const double invr = 1.0 / std::sqrt(invr1_scratch[n]);
+        invr1_scratch[n] = invr;
+        deriv1_scratch[n] = deriv1_scratch[n] * invr * invr * invr;
+    }
+#endif
+
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        const double r_ij_1_rec = invr1_scratch[static_cast<std::size_t>(n)];
+        const double deriv_x1 = deriv1_scratch[static_cast<std::size_t>(n)];
 
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = r_ij_1_rec - invr2[m];

@@ -28,6 +28,14 @@ HWY_ATTR void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
                                       double broadcast_val, double scale,
                                       int64_t count);
 
+// In-place inverse square root over a contiguous batch: r2[i] <- 1/sqrt(r2[i]).
+// dist_at computes one of these per (atom pair, configuration) and did it
+// scalar, which is the expensive part of the distance assembly. Bit-identical
+// to 1.0/std::sqrt: IEEE-754 requires both sqrt and divide to be correctly
+// rounded, so vsqrtpd/vdivpd and the scalar forms agree exactly, and the
+// result does not depend on how many elements are in the batch.
+HWY_ATTR void recip_sqrt_inplace(double* HWY_RESTRICT r2, int64_t count);
+
 }  // namespace hwy_kernels
 }  // namespace gpr
 
