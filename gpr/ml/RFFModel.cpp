@@ -130,8 +130,10 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
     // sizes (~200 obs * 15 dim * 256 features vs 257^2).
     int mpi_nprocs = 1;
     int mpi_rank = 0;
+#ifdef GPR_HAVE_CUTLASS
     int mpi_local_nprocs = 1;
     int mpi_local_rank = 0;
+#endif
 #ifdef GPR_HAVE_MPI
     {
         int mpi_up = 0;
@@ -140,6 +142,13 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
             MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
             MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
 
+#ifdef GPR_HAVE_CUTLASS
+            // The node-local rank is only consulted by
+            // linalg::cutlass::availableForLocalRank below, which is compiled
+            // out without CUTLASS. MPI_Comm_split_type is a collective over
+            // MPI_COMM_WORLD, so leaving it unguarded made every non-CUTLASS
+            // MPI build split and free a communicator per RFF build to
+            // produce two values nothing reads.
             MPI_Comm local_comm = MPI_COMM_NULL;
             MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, mpi_rank,
                                 MPI_INFO_NULL, &local_comm);
@@ -148,6 +157,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                 MPI_Comm_rank(local_comm, &mpi_local_rank);
                 MPI_Comm_free(&local_comm);
             }
+#endif
         }
     }
 #endif
