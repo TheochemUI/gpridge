@@ -100,6 +100,14 @@ struct InverseDistanceCache {
     std::vector<std::vector<double>> invr_x1;  // [pair][n]
     std::vector<std::vector<double>> invr_x2;  // [pair][m]
     std::vector<gpr::Index_t> pair_types;
+    // The coordinates the inverse distances were built from. Matching row
+    // counts alone does not establish that a cached entry describes the
+    // geometry being asked about: a call with different positions of the same
+    // shape would silently receive distances for the cached geometry. Keeping
+    // the coordinates makes the check exact, and costs O(n * 3 * N_atoms)
+    // against the O(n_pairs * n1 * n2) accumulation it guards.
+    gpr::Coord x1_cached;
+    gpr::Coord x2_cached;
     Eigen::Index n1 = 0, n2 = 0;
     Eigen::Index n_mov = 0, n_fro = 0;
     bool valid = false;
@@ -109,8 +117,19 @@ struct InverseDistanceCache {
         invr_x1.clear();
         invr_x2.clear();
         pair_types.clear();
+        x1_cached.resize(0, 0);
+        x2_cached.resize(0, 0);
         n1 = n2 = n_mov = n_fro = 0;
         valid = false;
+    }
+
+    /// Whether the cache describes exactly this pair of coordinate sets.
+    [[nodiscard]] bool matches(const gpr::Coord& x1, const gpr::Coord& x2) const
+    {
+        return valid && x1_cached.rows() == x1.rows() &&
+               x1_cached.cols() == x1.cols() && x2_cached.rows() == x2.rows() &&
+               x2_cached.cols() == x2.cols() && x1_cached == x1 &&
+               x2_cached == x2;
     }
 };
 

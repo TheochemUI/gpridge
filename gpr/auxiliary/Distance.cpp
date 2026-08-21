@@ -878,6 +878,8 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
     cache_.clear();
+    cache_.x1_cached = x1;
+    cache_.x2_cached = x2;
     cache_.n1 = x1.rows();
     cache_.n2 = x2.rows();
     cache_.n_mov = conf_info.atoms_mov.type.size();
@@ -997,7 +999,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::FieldMatrixd& lengthscale,
                               gpr::FieldMatrixd& dist)
 {
-    if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
+    if (!cache_.matches(x1, x2)) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
         return;
     }
@@ -1012,7 +1014,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  const gpr::FieldMatrixd& lengthscale,
                                  gpr::FieldMatrixd& dist_sq)
 {
-    if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
+    if (!cache_.matches(x1, x2)) {
         dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;
     }
