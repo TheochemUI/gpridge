@@ -488,12 +488,7 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
     // Equal-arc-length reparameterization. The alternating growth
     // typically leaves the chain spaced unevenly (frontier images
     // cluster near endpoints); reparameterizing redistributes them.
-    if (static_cast<int>(path.size()) - 2 > n_images ||
-        static_cast<int>(path.size()) - 2 < n_images) {
-        path = reparamArcLength(path, n_images, moving_atoms);
-    } else {
-        path = reparamArcLength(path, n_images, moving_atoms);
-    }
+    path = reparamArcLength(path, n_images, moving_atoms);
 
     // Final collective relax.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,

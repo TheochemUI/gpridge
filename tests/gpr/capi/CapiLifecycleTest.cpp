@@ -83,6 +83,28 @@ TEST(CapiLifecycle, ModelInitThenDestroy)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiLifecycle, ModelInitRejectsUnimplementedOptimizer)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+
+    // The default selects the one optimizer the C API exposes.
+    EXPECT_EQ(config.optim_alg, GPR_OPT_SCG);
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    // GPR_OPT_FACTORIZED names no optimizer the library implements. It has to
+    // be refused rather than quietly resolved to SCG.
+    config.optim_alg = GPR_OPT_FACTORIZED;
+    EXPECT_EQ(gpr_model_init(model, &config, atoms), GPR_ERR_INVALID_ARG);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiLifecycle, RepeatedCreateDestroyNoCrash)
 {
     for (int i = 0; i < 32; ++i) {
