@@ -6417,6 +6417,15 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
 // waits on, the band positions it proposes, the interior signature of the path
 // that produced them, and which proposal produced them. Every site that reads
 // one reads the others, and all four are discarded together, so they travel as
+// One trial geometry handed to the oracle: whether the measurement happened and
+// what it returned. An unmeasured trial keeps a NaN energy, so reading it
+// without first checking measured does not quietly pass for zero.
+struct TrialMeasurement {
+    bool measured = false;
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;
+    Eigen::VectorXd positions;
+};
 // a single value rather than as four parallel locals.
 enum class FixedPointProposalKind {
     None,
@@ -10323,15 +10332,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
             std::numeric_limits<double>::infinity();
         Eigen::VectorXd current_ci_oracle_force_vector;
         Eigen::VectorXd current_ci_oracle_position;
-        bool adjacent_mep_trial_measured = false;
-        double adjacent_mep_trial_energy =
-            std::numeric_limits<double>::quiet_NaN();
-        Eigen::VectorXd adjacent_mep_trial_gradient;
-        bool recovery_growth_trial_measured = false;
-        double recovery_growth_trial_energy =
-            std::numeric_limits<double>::quiet_NaN();
-        Eigen::VectorXd recovery_growth_trial_gradient;
-        Eigen::VectorXd recovery_growth_trial_positions;
+        TrialMeasurement adjacent_mep_trial;
+        TrialMeasurement recovery_growth_trial;
         std::vector<int> oracle_indices;
         std::vector<Eigen::VectorXd> oracle_positions_batch;
         std::vector<char> oracle_off_path_position;
@@ -10568,9 +10570,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                     detail::positionsCoincide(
                         oracle_positions,
                         adjacent_mep_recovery.pendingTrialPosition())) {
-                    adjacent_mep_trial_measured = true;
-                    adjacent_mep_trial_energy = e_oracle;
-                    adjacent_mep_trial_gradient = g_oracle;
+                    adjacent_mep_trial.measured = true;
+                    adjacent_mep_trial.energy = e_oracle;
+                    adjacent_mep_trial.gradient = g_oracle;
                 }
                 if (oracle_uses_recovery_growth_proposal &&
                     recovery_model_growth_target &&
@@ -10578,10 +10580,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                     detail::positionsCoincide(
                         oracle_positions,
                         recovery_model_growth_target.positions)) {
-                    recovery_growth_trial_measured = true;
-                    recovery_growth_trial_energy = e_oracle;
-                    recovery_growth_trial_gradient = g_oracle;
-                    recovery_growth_trial_positions = oracle_positions;
+                    recovery_growth_trial.measured = true;
+                    recovery_growth_trial.energy = e_oracle;
+                    recovery_growth_trial.gradient = g_oracle;
+                    recovery_growth_trial.positions = oracle_positions;
                 }
                 if (updates_current_path) {
                     path.image(image_idx).energy = e_oracle;
@@ -10641,11 +10643,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                 config.oracle_session_restart_requested);
         }
 
-        if (recovery_growth_trial_measured) {
+        if (recovery_growth_trial.measured) {
             const auto trial = detail::makeOieRecoveryGrowthTrial(
-                path, fixed_image, recovery_growth_trial_positions,
-                recovery_growth_trial_energy,
-                recovery_growth_trial_gradient);
+                path, fixed_image, recovery_growth_trial.positions,
+                recovery_growth_trial.energy,
+                recovery_growth_trial.gradient);
             detail::MeasuredResidualStepAssessment assessment;
             if (trial) {
                 assessment = detail::assessMeasuredResidualStep(
@@ -10663,9 +10665,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                 recovery_growth_backtrack_target.clear();
                 if (session) {
                     session->appendCurrentChainObservation(
-                        fixed_image, recovery_growth_trial_positions,
-                        recovery_growth_trial_energy,
-                        recovery_growth_trial_gradient);
+                        fixed_image, recovery_growth_trial.positions,
+                        recovery_growth_trial.energy,
+                        recovery_growth_trial.gradient);
                 }
                 (void)recovery_stencil_anchor.reanchor(path,
                                                        fixed_image_lease);
@@ -10722,11 +10724,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
             }
         }
 
-        if (adjacent_mep_trial_measured) {
+        if (adjacent_mep_trial.measured) {
             const detail::AdjacentMepTrialAssessment assessment =
                 adjacent_mep_recovery.observePendingTrial(
-                    path, adjacent_mep_trial_energy,
-                    adjacent_mep_trial_gradient, config.conv_tol);
+                    path, adjacent_mep_trial.energy,
+                    adjacent_mep_trial.gradient, config.conv_tol);
             auto applied_action = assessment.step.action;
             const double backtrack_fraction =
                 assessment.step.backtrack_fraction.value_or(
@@ -10734,8 +10736,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
             if (applied_action ==
                 detail::MeasuredResidualStepAction::Accept) {
                 if (adjacent_mep_recovery.commitPendingTrial(
-                        path, adjacent_mep_trial_energy,
-                        adjacent_mep_trial_gradient)) {
+                        path, adjacent_mep_trial.energy,
+                        adjacent_mep_trial.gradient)) {
                     adjacent_mep_recovery.clearPendingTrial();
                     oracle_updates_current_path = true;
                     any_oracle_path_update = true;
