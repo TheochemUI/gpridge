@@ -116,6 +116,10 @@ struct MMFRunResult {
     /// certificate. The outer band must refresh path topology before another
     /// local MMF lease can consume the geometry.
     bool requires_outer_path_refresh = false;
+    /// A true-PES sample was taken along the rejected min-mode after the
+    /// recovery portfolio scored only the seed. The next lease may re-fire
+    /// on this climbing image with the updated posterior.
+    bool mode_probe_acquired = false;
     /// The accepted recovery strictly lowers a certified true-PES saddle
     /// energy, independently of its instantaneous force change.
     bool certified_lower_saddle_advanced = false;
@@ -401,6 +405,25 @@ struct MmfPosteriorActionFingerprint {
 /// when scoring those modes selects no phase and accepts no candidate.
 [[nodiscard]] bool isMmfRecoveryPortfolioExhausted(
     bool found_saddle_mode, int selected_phase, int accepted_candidates);
+
+/// Seed-only exhausted portfolio: a negative mode exists, nothing improved
+/// the residual, and no phase was accepted. The informative next action is
+/// one true-PES sample along that mode, not a far-band drift.
+[[nodiscard]] bool shouldAcquireMmfMinModeProbe(
+    bool found_saddle_mode, int selected_phase, int accepted_candidates,
+    int negative_curvature_candidates, int force_improving_candidates);
+
+/// Step length for the min-mode true-PES probe. Prefers half the recovery
+/// trust, at least twice the dimer seed kick, and never beyond the burst
+/// displacement cap.
+[[nodiscard]] double mmfMinModeProbeStep(double recovery_disp_cap,
+                                         double seed_kick,
+                                         double max_burst_displacement);
+
+/// Unit-mode offset of the climbing-image seed. Empty when the mode is
+/// unusable or the step is not positive.
+[[nodiscard]] Eigen::VectorXd minModeProbePosition(
+    const Eigen::VectorXd& seed, const Eigen::VectorXd& mode, double step);
 
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
@@ -1246,6 +1269,7 @@ private:
     bool trusted_recovery_active_ = false;
     int recovery_owner_image_ = -1;
     bool exhausted_recovery_reject_active_ = false;
+    bool pending_min_mode_probe_lease_ = false;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =
