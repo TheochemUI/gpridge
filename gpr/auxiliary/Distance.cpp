@@ -249,9 +249,15 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix)
     highs.passModel(model);
     HighsStatus status = highs.run();
 
-    if (status != HighsStatus::kOk) {
-        // Handle error
-        return std::numeric_limits<double>::max();
+    // kOk only says the run did not error; an iteration or time limit also
+    // reports kOk while leaving a non-optimal objective behind. Require an
+    // optimal model status before trusting the value.
+    if (status != HighsStatus::kOk ||
+        highs.getModelStatus() != HighsModelStatus::kOptimal) {
+        // Infinity, matching solve_assignment_problem's failure value.
+        // Returning DBL_MAX instead made an unsolved assignment arrive at
+        // dist_emd as a huge but finite distance, which propagates as data.
+        return std::numeric_limits<double>::infinity();
     }
 
     // 7. Return the optimal objective value
