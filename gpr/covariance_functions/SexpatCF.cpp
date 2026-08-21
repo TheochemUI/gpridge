@@ -1881,7 +1881,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 {
     std::vector<FieldMatrixd> Cdm;
     aux::Gradient grad_calculator;
-    FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
     std::vector<FieldMatrixd> DK_pt;
     Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -1897,22 +1896,22 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 
     if (x2.size() == 0) x2 = x1;
 
+    // ginput2/ginput3 already evaluate exp(-0.5 * d^2) over exactly these
+    // distances; take theirs instead of recomputing the transcendental, which
+    // also makes the dist_at_cached_sq that only fed it unnecessary here.
+    ExpDistArray expdist;
     if (dims1(0, 0) == dims2(0, 0))
-        ginput2(x1, x2, dims1, DKdd);
+        ginput2(x1, x2, dims1, DKdd, &expdist);
     else
-        ginput3(x1, x2, dims1, dims2, DKdd);
+        ginput3(x1, x2, dims1, dims2, DKdd, &expdist);
 
     DKff.push_back(std::move(DKdd[0]));
 
-    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesDiffDim(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::x, derivatives, derivatives_pt);
-
-    // dist already stores squared distances here.
-    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
@@ -2152,7 +2151,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 }
 
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
-                       std::vector<FieldMatrixd>& DKff)
+                       std::vector<FieldMatrixd>& DKff,
+                       ExpDistArray* out_expdist)
 {
     if (usesManifoldChart()) {
         if (x2.size() == 0) x2 = x1;
@@ -2201,6 +2201,9 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                               Eigen::RowMajor>
         expdist;
     expdist = (-0.5 * dist.array()).exp();
+    // Hand the factor to a caller that needs the same exp over the same
+    // distances, so it is evaluated once per call rather than twice.
+    if (out_expdist != nullptr) *out_expdist = expdist;
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (magnSigma2 * expdist *
@@ -2216,7 +2219,8 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 }
 
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
-                       FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff)
+                       FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff,
+                       ExpDistArray* out_expdist)
 {
     if (usesManifoldChart()) {
         if (x2.size() == 0) x2 = x1;
@@ -2262,6 +2266,9 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                               Eigen::RowMajor>
         expdist;
     expdist = (-0.5 * dist.array()).exp();
+    // Hand the factor to a caller that needs the same exp over the same
+    // distances, so it is evaluated once per call rather than twice.
+    if (out_expdist != nullptr) *out_expdist = expdist;
 
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
