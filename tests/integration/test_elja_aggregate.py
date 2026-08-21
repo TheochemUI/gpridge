@@ -194,6 +194,64 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
     assert "reparam_period" not in cfg["systems"]["baker_gp_oie_01_hcn"]
 
 
+def test_baker_hssvd_np1_points_at_uma_aoti_omol_packages():
+    yaml_text = (ROOT / "bench/repro/config/baker_hssvd_np1.yaml").read_text()
+    baker_cfg = yaml.safe_load(yaml_text)
+    baker = baker_cfg["generated_baker_systems"]
+    assert baker["nimages"] == 18
+    assert baker["converged_force"] == 0.0514221
+    assert baker["idpp"] is True
+    assert baker["sidpp"] is True
+    assert baker["sidpp_geodesic"] is True
+    assert baker["potential"] == "uma"
+    assert baker["task_name"] == "omol"
+    assert baker["model"] == "bench_data/uma/uma-s-1p1-omol-<label>.pt2"
+    assert baker["variants"]["gp_oie"]["use_mmf"] is False
+    assert baker["variants"]["gp_oci_oie"]["use_mmf"] is True
+    assert "pet-mad" not in yaml_text.lower()
+    assert "omat" not in baker["model"]
+    assert "omat" not in baker["task_name"]
+
+    history = _load_benchmark_history()
+    spec = dict(baker)
+    spec.pop("baseline_csv", None)
+    cfg = {"systems": {}, "generated_baker_systems": spec}
+    generated = history.materialize_generated_baker_systems(cfg)
+    assert "baker_gp_oie_01_hcn" in generated
+    hcn = cfg["systems"]["baker_gp_oie_01_hcn"]
+    assert hcn["model"] == "bench_data/uma/uma-s-1p1-omol-hcn.pt2"
+    assert hcn["task_name"] == "omol"
+    assert hcn["potential"] == "uma"
+    assert hcn["nimages"] == 18
+    assert hcn["converged_force"] == 0.0514221
+    assert hcn["sidpp"] is True
+    assert hcn["sidpp_geodesic"] is True
+    assert hcn["uma_charge"] == 0
+    assert hcn["uma_spin"] == 1
+    assert (
+        cfg["systems"]["baker_gp_oie_10_tetrazine"]["model"]
+        == "bench_data/uma/uma-s-1p1-omol-hcn.pt2"
+    )
+    assert (
+        cfg["systems"]["baker_gp_oie_05_cyclopropyl"]["model"]
+        == "bench_data/uma/uma-s-1p1-omol-02_hcch.pt2"
+    )
+    assert (
+        cfg["systems"]["baker_gp_oie_08_formyloxyethyl"]["model"]
+        == "bench_data/uma/uma-s-1p1-omol-04_ch3o.pt2"
+    )
+    anion = cfg["systems"]["baker_gp_oie_16_h2po4_anion"]
+    assert anion["model"] == "bench_data/uma/uma-s-1p1-omol-16_h2po4_anion.pt2"
+    assert anion["uma_charge"] == -1
+    assert anion["uma_spin"] == 1
+    cation = cfg["systems"]["baker_gp_oie_20_hconh3_cation"]
+    assert cation["uma_charge"] == 1
+    assert cation["uma_spin"] == 1
+    ch3o = cfg["systems"]["baker_gp_oie_04_ch3o"]
+    assert ch3o["uma_charge"] == 0
+    assert ch3o["uma_spin"] == 2
+
+
 def test_generated_baker_systems_attach_baseline_call_and_wall_parity(tmp_path):
     history = _load_benchmark_history()
     baseline = tmp_path / "baker_bench.csv"
