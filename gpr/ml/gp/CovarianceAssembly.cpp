@@ -1006,12 +1006,17 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                                              EigenMatrix& matrix)
 {
-    Index_t num_rows = (Index_t)matrix.rows();
-    Index_t num_cols = (Index_t)matrix.cols() - 1;
+    // Index_t is unsigned, so cols() - 1 on an empty matrix wraps to
+    // 4294967295 and feeds that to block() and conservativeResize().
+    if (matrix.cols() == 0) return;
+    const Eigen::Index num_rows = matrix.rows();
+    const Eigen::Index num_cols = matrix.cols() - 1;
+    const Eigen::Index ind = static_cast<Eigen::Index>(column_ind);
+    if (ind > num_cols) return;
 
-    if (column_ind < num_cols)
-        matrix.block(0, column_ind, num_rows, num_cols - column_ind) =
-            matrix.block(0, column_ind + 1, num_rows, num_cols - column_ind);
+    if (ind < num_cols)
+        matrix.block(0, ind, num_rows, num_cols - ind) =
+            matrix.block(0, ind + 1, num_rows, num_cols - ind);
 
     matrix.conservativeResize(num_rows, num_cols);
 }

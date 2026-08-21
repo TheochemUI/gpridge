@@ -2663,41 +2663,55 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
-    evaluateTrainingCovarianceMatrix(x, x_ind, C);
-    if (hasTrainingPermutation())
-        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-    if (jitter_sigma2 > 0.) {
-        C.diagonal().array() += jitter_sigma2;
-    }
 
-    // Catlearn-style corrected noise regularization
-    if (use_correction_) {
-        double K_sum = C.diagonal().sum();
-        Eigen::Index n = C.rows();
-        double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
-        if (std::abs(denom) > 1e-30) {
-            double corr = K_sum * K_sum / denom;
-            C.diagonal().array() += corr;
+    // Assemble C and apply every configured diagonal regularisation. Factored
+    // out so the rescue path below rebuilds the same operator: rebuilding with
+    // only the escalating jitter would drop the conditioning bound the
+    // principled nugget exists to enforce, on exactly the matrices that just
+    // failed to factorise.
+    const auto assemble_regularized_C = [&](double extra_jitter) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        if (jitter_sigma2 > 0.) {
+            C.diagonal().array() += jitter_sigma2;
         }
-    }
 
-    // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
-    // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
-    // onto C so the existing forward/back solve yields the un-preconditioned
-    // weights. Off unless principled_nugget_ is configured
-    // (GPRSetup / applyConfigToGP), no default regression.
-    if (principled_nugget_) {
-        const Eigen::Index d_desc = x.cols() - 1;
-        const Eigen::Index repeat = d_desc + 1;
-        const Eigen::Index n_obs = C.rows();
-        const bool grad_enh = repeat > 1 && n_obs % repeat == 0;
-        const Eigen::Index n_x = grad_enh ? n_obs / repeat : n_obs;
-        const double kappa = (kappa_max_ > 1.0)
-                                 ? kappa_max_
-                                 : gpr::detail::principledKappaMaxDefault();
-        (void)gpr::detail::applyPrincipledDiagonalNugget(C, n_x, d_desc, kappa,
-                                                         grad_enh);
-    }
+        // Catlearn-style corrected noise regularization
+        if (use_correction_) {
+            double K_sum = C.diagonal().sum();
+            Eigen::Index n = C.rows();
+            double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
+            if (std::abs(denom) > 1e-30) {
+                double corr = K_sum * K_sum / denom;
+                C.diagonal().array() += corr;
+            }
+        }
+
+        // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
+        // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
+        // onto C so the existing forward/back solve yields the un-preconditioned
+        // weights. Off unless principled_nugget_ is configured
+        // (GPRSetup / applyConfigToGP), no default regression.
+        if (principled_nugget_) {
+            const Eigen::Index d_desc = x.cols() - 1;
+            const Eigen::Index repeat = d_desc + 1;
+            const Eigen::Index n_obs = C.rows();
+            const bool grad_enh = repeat > 1 && n_obs % repeat == 0;
+            const Eigen::Index n_x = grad_enh ? n_obs / repeat : n_obs;
+            const double kappa = (kappa_max_ > 1.0)
+                                     ? kappa_max_
+                                     : gpr::detail::principledKappaMaxDefault();
+            (void)gpr::detail::applyPrincipledDiagonalNugget(C, n_x, d_desc,
+                                                             kappa, grad_enh);
+        }
+
+        if (extra_jitter > 0.) {
+            C.diagonal().array() += extra_jitter;
+        }
+    };
+
+    assemble_regularized_C(0.);
 
     if (linalg::cholesky(C, L)) {
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
@@ -2710,10 +2724,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // progressively larger jitter as a numerical safeguard.
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, C);
-        if (hasTrainingPermutation())
-            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-        C.diagonal().array() += rescue_jitter;
+        assemble_regularized_C(rescue_jitter);
         if (linalg::cholesky(C, L)) {
             incremental_cholesky_cache_valid_ = false;
             return true;

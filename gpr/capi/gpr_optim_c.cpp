@@ -496,7 +496,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
         return nullptr;
     }
 
-    auto* atoms = new gpr_atoms_s;
+    auto atoms = std::make_unique<gpr_atoms_s>();
     atoms->config = make_atoms_config(config);
     atoms->n_total = config->n_atoms_total;
 
@@ -507,7 +507,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
     }
     atoms->n_pairtypes = atoms->config.n_pt;
 
-    return atoms;
+    return atoms.release();
     GPR_CATCH_NULL
 }
 
@@ -666,6 +666,10 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!R_query || !E_out || !G_out) return GPR_ERR_INVALID_ARG;
+    if (n_coords != model->n_coords) {
+        set_error("n_coords mismatch with training");
+        return GPR_ERR_INVALID_ARG;
+    }
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
@@ -686,6 +690,10 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!R_query || !var_E_out || !var_G_out) return GPR_ERR_INVALID_ARG;
+    if (n_coords != model->n_coords) {
+        set_error("n_coords mismatch with training");
+        return GPR_ERR_INVALID_ARG;
+    }
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
@@ -705,6 +713,11 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
+    if (!R_query) return GPR_ERR_INVALID_ARG;
+    if (n_coords != model->n_coords) {
+        set_error("n_coords mismatch with training");
+        return GPR_ERR_INVALID_ARG;
+    }
 
     // Predict mean
     gpr::Observation query;
@@ -735,6 +748,10 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!R_queries || !E_out || !G_out || n_queries <= 0) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    if (n_coords != model->n_coords) {
+        set_error("n_coords mismatch with training");
         return GPR_ERR_INVALID_ARG;
     }
 

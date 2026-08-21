@@ -216,19 +216,41 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 sigma = sigma0 / sqrt(kappa);
                 x_plus = w + sigma * p;
                 evaluate_penalized(x_plus, tmp, r_new);
+                // Enlarge only the finite-difference probe step; kappa is
+                // |p|^2 and feeds the Levenberg-Marquardt damping (delta =
+                // gamma + lambda * kappa, lambda -= gamma / kappa). Scaling
+                // kappa 1/4 per retry corrupts that scale (Netlab scg.m /
+                // Moller 1993 never touch it); sigma is consumed directly in
+                // gamma = p.(r_new-r) / sigma, so doubling it needs no
+                // compensation.
+                //
+                // The retry is bounded: an objective that is non-finite along
+                // p for every probe step doubles sigma to infinity, which
+                // makes x_plus NaN and the evaluation non-finite forever.
+                // Doubling from sigma0/sqrt(kappa), 2000 steps overshoots
+                // DBL_MAX, so the cap is unreachable while any finite probe
+                // exists.
+                int probe_retries = 0;
                 while ((!std::isfinite(tmp) || isInfCoeff(r_new) ||
                         isNanCoeff(r_new)) &&
-                       !std::isnan(f_old)) {
-                    // Enlarge only the finite-difference probe step; kappa
-                    // is |p|^2 and feeds the Levenberg-Marquardt damping
-                    // (delta = gamma + lambda * kappa, lambda -= gamma /
-                    // kappa). Scaling kappa 1/4 per retry corrupts that
-                    // scale (Netlab scg.m / Moller 1993 never touch it);
-                    // sigma is consumed directly in gamma = p.(r_new-r) /
-                    // sigma, so doubling it needs no compensation.
+                       !std::isnan(f_old) && std::isfinite(sigma) &&
+                       probe_retries < 2000) {
                     sigma = 2. * sigma;
                     x_plus = w + sigma * p;
                     evaluate_penalized(x_plus, tmp, r_new);
+                    ++probe_retries;
+                }
+                if (!std::isfinite(tmp) || isInfCoeff(r_new) ||
+                    isNanCoeff(r_new)) {
+                    // No finite curvature probe exists along p. Report the
+                    // failure rather than folding a NaN gamma into delta.
+                    if (settings.common.report_level >= 1) {
+                        log_man << " Critical! No finite curvature probe along "
+                                   "the search direction\n";
+                    }
+                    this->failedOptim = true;
+                    exit_code = 1;
+                    break;
                 }
                 gamma = (p.dot(r_new - r)) / sigma;
             }
@@ -380,10 +402,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     if (settings.common.report_level >= 2) {
         std::fprintf(stderr,
-                     "[GPR_TRACE_SCG] iter=%lld max_iter=%d failed=%d "
+                     "[GPR_TRACE_SCG] iter=%lld max_iter=%llu failed=%d "
                      "exit=%u f=%.17g grad_inf=%.17g\n",
                      static_cast<long long>(iter_counter),
-                     settings.common.max_iter, this->failedOptim ? 1 : 0,
+                     static_cast<unsigned long long>(
+                         settings.common.max_iter),
+                     this->failedOptim ? 1 : 0,
                      static_cast<unsigned>(exit_code), f_new,
                      r.size() > 0 ? r.lpNorm<Eigen::Infinity>() : 0.0);
     }

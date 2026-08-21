@@ -27,8 +27,14 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     Eigen::LLT<EigenMatrix> llt;
     llt.compute(C);
+    // Only Success means a usable factor. Testing != NumericalIssue also
+    // accepted NoConvergence and InvalidInput, and the other backends all
+    // test their LAPACK/cuSOLVER info against 0. Leave L untouched on
+    // failure so a caller that ignores the result cannot pick up a partial
+    // factor.
+    if (llt.info() != Eigen::Success) return false;
     L = llt.matrixL();
-    return llt.info() != Eigen::NumericalIssue;
+    return true;
 }
 
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
