@@ -1633,12 +1633,6 @@ Eigen::VectorXd coordToFlat(const gpr::Coord& c)
     return v;
 }
 
-struct StagedDimerObservation {
-    Eigen::VectorXd positions;
-    double energy = 0.0;
-    Eigen::VectorXd gradient;
-};
-
 struct OciMmfHandoffTrapState {
     int outer_iter = -1;
     int ci_image_idx = -1;
@@ -2614,6 +2608,221 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     // the exact model lease MMF would consume.
 }
 
+void OCINEBController::runBurstUnderSessionModelLease(
+    int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
+    ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
+    const gpr::Observation& middle_point, MMFRunResult& result,
+    std::vector<StagedDimerObservation>& staged_dimer_observations)
+{
+    ActiveLearningSession::ModelLease model = [&]() {
+        if (per_image_ready) {
+            return session.acquireImageModel(ci_image_idx);
+        }
+        return session.acquireGlobalModel();
+    }();
+    auto restore_model = model.scopedParameterRestore();
+
+    gpr::Observation init_observations = model.observations();
+    const gpr::Index_t pre_burst_count =
+        static_cast<gpr::Index_t>(init_observations.E.rows());
+    gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
+
+    gpr::AtomsConfiguration tmp;
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
+        model.gp().hasReusableHssvdPosterior();
+    gpr::InputParameters parameters = detail::buildDimerParameters(
+        neb_config, cfg_, tmp, use_analytic_hssvd);
+
+    // The lease owns the attached GP handle for the full dimer
+    // execution. AtomicDimer may refit theta against its burst
+    // observations; the scoped restorer reinstalls the entry theta
+    // and refactorizes over the harvested training rows.
+    dimer.attachExternalGP(&model.gp());
+    dimer.initialize(parameters, init_observations, middle_point,
+                     init_orient_coord, session.atoms_config);
+    dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    ++mmf_bursts_fired_;
+    mmf_attempted_ = true;
+    // OCI-NEB uses certificate-governed termination. The dimer axis stays
+    // aligned with the tangent that seeds the burst; a positive explicit
+    // phase budget remains an operator override.
+    dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+    dimer.setPreserveInitialAlignmentReference(true);
+    // Posterior-variance acceptance gate + IMSPE soft-skip. The
+    // variance gate is the primary control on dimer oracle traffic:
+    // a dimer outer phase only queries the true potential where the
+    // GP posterior variance exceeds dimer_variance_tau_rel *
+    // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
+    // Without it every dimer outer phase fires an oracle call up to
+    // the phase budget. The IMSPE soft-skip is an optional second
+    // filter: candidates that pass the variance gate are scored over
+    // the dimer's EMD-filtered recent-query ring buffer and low
+    // scores suppress the call. EMD dedup remains the safety net for
+    // genuinely redundant samples.
+    {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.accept_tau = cfg_.dimer_variance_tau_abs;
+        vg.accept_tau_relative =
+            detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
+        vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+        vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+        dimer.setVarianceGateConfig(vg);
+    }
+    pot::PotentialWrapper potential =
+        makePotentialWrapperFromOracle(oracle);
+    dimer.execute(potential);
+
+    result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+    mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+    // Stage the dimer's new accurate observations.
+    //
+    // The dimer's ~all_obs~ began as a copy of the leased
+    // observation set (rows ~[0, pre_burst_count)~), then grew by
+    // the seed row plus every dimer-driven oracle evaluation.
+    // Rejected bursts do not become part of the NEB active set, so
+    // rows are committed after the controller accepts the handback.
+    // Energies in ~all_obs.E~ are relative to ~E_zero_level~; add
+    // it back to recover absolute PES energies.
+    {
+        gpr::Coord& dimer_R =
+            dimer.getMidPointCoordForAllObservationPointsRef();
+        gpr::FieldMatrixd& dimer_E =
+            dimer.getEnergyForAllObservationPointsRef();
+        gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
+        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(dimer_E.rows());
+        for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
+            StagedDimerObservation staged;
+            staged.positions.resize(dimer_R.cols());
+            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                staged.positions(j) = dimer_R(k, j);
+            staged.gradient.resize(dimer_G.cols());
+            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                staged.gradient(j) = dimer_G(k, j);
+            staged.energy = dimer_E(k, 0) + e0;
+            staged_dimer_observations.push_back(std::move(staged));
+        }
+    }
+
+    restore_model.restore();
+}
+
+void OCINEBController::runBurstOnTruePotential(
+    NEBOracle& oracle, const GPNEBConfig& neb_config,
+    ActiveLearningSession& session, bool trap_detected,
+    const Eigen::VectorXd& initialMode,
+    const gpr::Observation& middle_point, MMFRunResult& result,
+    std::vector<StagedDimerObservation>& staged_dimer_observations)
+{
+    // No GP surrogate (Standard / AIE): run a standalone dimer directly
+    // on the true potential, as gprd does -- no session model lease, no
+    // external GP attach, no observation staging. AtomicDimer builds its
+    // own internal surrogate from the oracle evaluations it makes around
+    // the climbing image, and the result handling below reads the dimer
+    // trajectory exactly as in the GP path.
+    gpr::Observation empty_obs;
+    gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
+    gpr::AtomsConfiguration tmp;
+    gpr::InputParameters parameters =
+        detail::buildDimerParameters(neb_config, cfg_, tmp);
+    // The fresh dimer's own likelihood must carry the same model-noise
+    // floor the session GP uses: its rows come from the same oracle,
+    // whose reported energy uncertainty (running median) IS the data
+    // noise. A default 1e-5 likelihood against near-duplicate dimer
+    // steps makes the local fit near-singular and its min-mode
+    // curvature garbage (observed -253 to -1.2e11 on the rejected
+    // bursts of 01/03/25), so every recovery phase rejects.
+    const double* energy_noise_rms =
+        detail::oracleEnergyNoiseRmsPtr(neb_config);
+    if (energy_noise_rms != nullptr) {
+        const double rms = *energy_noise_rms;
+        if (std::isfinite(rms) && rms > 0.0) {
+            parameters.gp_sigma2.value =
+                std::max(parameters.gp_sigma2.value, rms * rms);
+        }
+    }
+    dimer.setSelfOwnedModelProfile(neb_config.model_profile);
+    dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
+    dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
+                     session.atoms_config);
+    if (energy_noise_rms != nullptr) {
+        const double rms = *energy_noise_rms;
+        if (std::isfinite(rms) && rms > 0.0) {
+            dimer.setLikelihoodNoiseFloorSigma2(rms * rms);
+        }
+    }
+    dimer.setUseHssvdAnalyticCurvature(
+        detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    ++mmf_bursts_fired_;
+    mmf_attempted_ = true;
+    dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+    dimer.setPreserveInitialAlignmentReference(true);
+    // Relax the band-tangent leash near the saddle ONLY where the chain
+    // tangent is an unreliable saddle-mode seed: the GP is over-confident-
+    // but-inaccurate at the CI (trap_detected), or the CI has reached the
+    // adaptive acceptance threshold. Far from the saddle, or on a confident
+    // band, the leash stays in force so the burst cannot wander onto a
+    // wrong saddle (the failure mode if the leash is relaxed
+    // unconditionally).
+    const bool near_threshold =
+        std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+        pre_neb_force > 0.0 && pre_neb_force <= current_threshold_;
+    dimer.setLeashRelaxWhenClose(trap_detected || near_threshold);
+    {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.accept_tau = cfg_.dimer_variance_tau_abs;
+        vg.accept_tau_relative =
+            detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
+        vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+        vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+        dimer.setVarianceGateConfig(vg);
+    }
+    pot::PotentialWrapper potential =
+        makePotentialWrapperFromOracle(oracle);
+    dimer.execute(potential);
+    result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+    mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+    // When a session GP exists (the trapped-CI route), stage EVERY fresh
+    // dimer row (the burst started from empty_obs, so all rows are new
+    // oracle evaluations) back into the active set so the global band GP
+    // sharpens around the saddle the fresh local fit just located. In the
+    // genuine no-GP modes (Standard/AIE) has_gp is false, nothing is staged
+    // and the commit loop below is a no-op.
+    if (has_gp) {
+        gpr::Coord& dimer_R =
+            dimer.getMidPointCoordForAllObservationPointsRef();
+        gpr::FieldMatrixd& dimer_E =
+            dimer.getEnergyForAllObservationPointsRef();
+        gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
+        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(dimer_E.rows());
+        for (gpr::Index_t k = 0; k < n_total; ++k) {
+            StagedDimerObservation staged;
+            staged.positions.resize(dimer_R.cols());
+            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                staged.positions(j) = dimer_R(k, j);
+            staged.gradient.resize(dimer_G.cols());
+            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                staged.gradient(j) = dimer_G(k, j);
+            staged.energy = dimer_E(k, 0) + e0;
+            staged_dimer_observations.push_back(std::move(staged));
+        }
+    }
+}
+
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    NEBOracle& oracle,
                                    const GPNEBConfig& neb_config,
@@ -2759,205 +2968,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
     if (lease_session_gp) {
-        ActiveLearningSession::ModelLease model = [&]() {
-            if (per_image_ready) {
-                return session.acquireImageModel(ci_image_idx);
-            }
-            return session.acquireGlobalModel();
-        }();
-        auto restore_model = model.scopedParameterRestore();
-
-        gpr::Observation init_observations = model.observations();
-        const gpr::Index_t pre_burst_count =
-            static_cast<gpr::Index_t>(init_observations.E.rows());
-        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
-
-        gpr::AtomsConfiguration tmp;
-        const bool use_analytic_hssvd =
-            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config) &&
-            model.gp().hasReusableHssvdPosterior();
-        gpr::InputParameters parameters = detail::buildDimerParameters(
-            neb_config, cfg_, tmp, use_analytic_hssvd);
-
-        // The lease owns the attached GP handle for the full dimer
-        // execution. AtomicDimer may refit theta against its burst
-        // observations; the scoped restorer reinstalls the entry theta
-        // and refactorizes over the harvested training rows.
-        dimer.attachExternalGP(&model.gp());
-        dimer.initialize(parameters, init_observations, middle_point,
-                         init_orient_coord, session.atoms_config);
-        dimer.setUseHssvdAnalyticCurvature(use_analytic_hssvd);
-        dimer.setHssvdModeSelectionPolicy(
-            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
-        ++mmf_bursts_fired_;
-        mmf_attempted_ = true;
-        // OCI-NEB uses certificate-governed termination. The dimer axis stays
-        // aligned with the tangent that seeds the burst; a positive explicit
-        // phase budget remains an operator override.
-        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
-        dimer.setPreserveInitialAlignmentReference(true);
-        // Posterior-variance acceptance gate + IMSPE soft-skip. The
-        // variance gate is the primary control on dimer oracle traffic:
-        // a dimer outer phase only queries the true potential where the
-        // GP posterior variance exceeds dimer_variance_tau_rel *
-        // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
-        // Without it every dimer outer phase fires an oracle call up to
-        // the phase budget. The IMSPE soft-skip is an optional second
-        // filter: candidates that pass the variance gate are scored over
-        // the dimer's EMD-filtered recent-query ring buffer and low
-        // scores suppress the call. EMD dedup remains the safety net for
-        // genuinely redundant samples.
-        {
-            atmd::AtomicDimer::VarianceGateConfig vg =
-                dimer.getVarianceGateConfig();
-            vg.accept_tau = cfg_.dimer_variance_tau_abs;
-            vg.accept_tau_relative =
-                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
-            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
-            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
-            dimer.setVarianceGateConfig(vg);
-        }
-        pot::PotentialWrapper potential =
-            makePotentialWrapperFromOracle(oracle);
-        dimer.execute(potential);
-
-        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
-        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
-
-        // Stage the dimer's new accurate observations.
-        //
-        // The dimer's ~all_obs~ began as a copy of the leased
-        // observation set (rows ~[0, pre_burst_count)~), then grew by
-        // the seed row plus every dimer-driven oracle evaluation.
-        // Rejected bursts do not become part of the NEB active set, so
-        // rows are committed after the controller accepts the handback.
-        // Energies in ~all_obs.E~ are relative to ~E_zero_level~; add
-        // it back to recover absolute PES energies.
-        {
-            gpr::Coord& dimer_R =
-                dimer.getMidPointCoordForAllObservationPointsRef();
-            gpr::FieldMatrixd& dimer_E =
-                dimer.getEnergyForAllObservationPointsRef();
-            gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            const gpr::Index_t n_total =
-                static_cast<gpr::Index_t>(dimer_E.rows());
-            for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
-                StagedDimerObservation staged;
-                staged.positions.resize(dimer_R.cols());
-                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                    staged.positions(j) = dimer_R(k, j);
-                staged.gradient.resize(dimer_G.cols());
-                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                    staged.gradient(j) = dimer_G(k, j);
-                staged.energy = dimer_E(k, 0) + e0;
-                staged_dimer_observations.push_back(std::move(staged));
-            }
-        }
-
-        restore_model.restore();
+        runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
+                                       session, initialMode, middle_point,
+                                       result, staged_dimer_observations);
     } else {
-        // No GP surrogate (Standard / AIE): run a standalone dimer directly
-        // on the true potential, as gprd does -- no session model lease, no
-        // external GP attach, no observation staging. AtomicDimer builds its
-        // own internal surrogate from the oracle evaluations it makes around
-        // the climbing image, and the result handling below reads the dimer
-        // trajectory exactly as in the GP path.
-        gpr::Observation empty_obs;
-        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
-        gpr::AtomsConfiguration tmp;
-        gpr::InputParameters parameters =
-            detail::buildDimerParameters(neb_config, cfg_, tmp);
-        // The fresh dimer's own likelihood must carry the same model-noise
-        // floor the session GP uses: its rows come from the same oracle,
-        // whose reported energy uncertainty (running median) IS the data
-        // noise. A default 1e-5 likelihood against near-duplicate dimer
-        // steps makes the local fit near-singular and its min-mode
-        // curvature garbage (observed -253 to -1.2e11 on the rejected
-        // bursts of 01/03/25), so every recovery phase rejects.
-        const double* energy_noise_rms =
-            detail::oracleEnergyNoiseRmsPtr(neb_config);
-        if (energy_noise_rms != nullptr) {
-            const double rms = *energy_noise_rms;
-            if (std::isfinite(rms) && rms > 0.0) {
-                parameters.gp_sigma2.value =
-                    std::max(parameters.gp_sigma2.value, rms * rms);
-            }
-        }
-        dimer.setSelfOwnedModelProfile(neb_config.model_profile);
-        dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
-        dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
-                         session.atoms_config);
-        if (energy_noise_rms != nullptr) {
-            const double rms = *energy_noise_rms;
-            if (std::isfinite(rms) && rms > 0.0) {
-                dimer.setLikelihoodNoiseFloorSigma2(rms * rms);
-            }
-        }
-        dimer.setUseHssvdAnalyticCurvature(
-            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
-        dimer.setHssvdModeSelectionPolicy(
-            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
-        ++mmf_bursts_fired_;
-        mmf_attempted_ = true;
-        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
-        dimer.setPreserveInitialAlignmentReference(true);
-        // Relax the band-tangent leash near the saddle ONLY where the chain
-        // tangent is an unreliable saddle-mode seed: the GP is over-confident-
-        // but-inaccurate at the CI (trap_detected), or the CI has reached the
-        // adaptive acceptance threshold. Far from the saddle, or on a confident
-        // band, the leash stays in force so the burst cannot wander onto a
-        // wrong saddle (the failure mode if the leash is relaxed
-        // unconditionally).
-        const bool near_threshold =
-            std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
-            pre_neb_force > 0.0 && pre_neb_force <= current_threshold_;
-        dimer.setLeashRelaxWhenClose(trap_detected || near_threshold);
-        {
-            atmd::AtomicDimer::VarianceGateConfig vg =
-                dimer.getVarianceGateConfig();
-            vg.accept_tau = cfg_.dimer_variance_tau_abs;
-            vg.accept_tau_relative =
-                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
-            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
-            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
-            dimer.setVarianceGateConfig(vg);
-        }
-        pot::PotentialWrapper potential =
-            makePotentialWrapperFromOracle(oracle);
-        dimer.execute(potential);
-        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
-        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
-
-        // When a session GP exists (the trapped-CI route), stage EVERY fresh
-        // dimer row (the burst started from empty_obs, so all rows are new
-        // oracle evaluations) back into the active set so the global band GP
-        // sharpens around the saddle the fresh local fit just located. In the
-        // genuine no-GP modes (Standard/AIE) has_gp is false, nothing is staged
-        // and the commit loop below is a no-op.
-        if (has_gp) {
-            gpr::Coord& dimer_R =
-                dimer.getMidPointCoordForAllObservationPointsRef();
-            gpr::FieldMatrixd& dimer_E =
-                dimer.getEnergyForAllObservationPointsRef();
-            gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            const gpr::Index_t n_total =
-                static_cast<gpr::Index_t>(dimer_E.rows());
-            for (gpr::Index_t k = 0; k < n_total; ++k) {
-                StagedDimerObservation staged;
-                staged.positions.resize(dimer_R.cols());
-                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                    staged.positions(j) = dimer_R(k, j);
-                staged.gradient.resize(dimer_G.cols());
-                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                    staged.gradient(j) = dimer_G(k, j);
-                staged.energy = dimer_E(k, 0) + e0;
-                staged_dimer_observations.push_back(std::move(staged));
-            }
-        }
+        runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
+                                initialMode, middle_point, result,
+                                staged_dimer_observations);
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
