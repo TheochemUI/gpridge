@@ -306,9 +306,14 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
     bool first = true;
     Eigen::VectorXd weighted_mean;
     Eigen::VectorXd weighted_sq;  // E[mu^2 + var] under the mixture
+    // Dropping negligible components renormalises the mixture, so the law of
+    // total variance below is applied to weights that no longer sum to one.
+    // Track the retained mass and divide it back out.
+    double retained_weight = 0.0;
 
     for (size_t k = 0; k < theta_k_.size(); ++k) {
         if (w_final_(k) < 1e-15) continue;
+        retained_weight += w_final_(k);
         const Eigen::VectorXd& theta_k = theta_k_[k];
         auto [K_XX, K_cross, k_diag] = kb(theta_k);
         // Contract: last element of theta is always log-noise (natural log).
@@ -339,6 +344,18 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
             weighted_sq += w_final_(k) * (var + mu.array().square().matrix());
         }
     }
+
+    if (first || !(retained_weight > 0.0)) {
+        // Every component fell below the inclusion threshold, so there is no
+        // posterior to report. Returning the default-constructed empty vectors
+        // would look like a valid zero-length prediction.
+        throw std::runtime_error(
+            "LaplaceINLA::predict: every mixture component has negligible "
+            "weight");
+    }
+
+    weighted_mean /= retained_weight;
+    weighted_sq /= retained_weight;
 
     out.mean = weighted_mean;
     // Law of total variance: Var = E[var] + Var[mu] = weighted_sq - mean^2.

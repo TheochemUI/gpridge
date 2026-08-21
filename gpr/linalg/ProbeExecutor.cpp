@@ -4,9 +4,9 @@
 
 #include "ProbeExecutor.h"
 
-#include <cassert>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -64,7 +64,25 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
     // the operator's collective solve already produced the same answer
     // on every rank.
     if (kind == KernelInverse::Kind::Distributed) {
-        return run_sequential(n_probes, probe_fn);
+        // run_sequential stops at the first NaN. probe_fn here is an MPI
+        // collective, so a rank that stops early leaves the others waiting in
+        // the next solve. Run every probe on every rank, then agree on the
+        // failure afterwards.
+        Eigen::VectorXd out = Eigen::VectorXd::Zero(n_probes);
+        bool local_failed = false;
+        for (int idx = 0; idx < n_probes; ++idx) {
+            const double v = probe_fn(idx);
+            if (std::isnan(v)) {
+                local_failed = true;
+                continue;
+            }
+            out(idx) = v;
+        }
+        bool global_failed = false;
+        MPI_Allreduce(&local_failed, &global_failed, 1, MPI_C_BOOL, MPI_LOR,
+                      ctx.comm);
+        if (global_failed) return Eigen::VectorXd::Constant(n_probes, kNaN);
+        return out;
     }
 
     // RankLocal kind: round-robin partition. Rank r evaluates probe idx
@@ -121,9 +139,13 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
     // The non-MPI build only supports MpiContext::local() (nprocs == 1).
     // A user who hand-constructs `MpiContext{0, 4, 0}` would get silently
     // partitioned probes without a reduce, returning per-rank-incorrect
-    // results. Fail loudly in that case.
-    assert(ctx.nprocs == 1 &&
-           "ProbeExecutor: nprocs > 1 requires the SCALAPACK build");
+    // results. assert() is compiled out under -Db_ndebug=true, which is
+    // exactly the configuration that would ship the silent wrong answer, so
+    // throw instead.
+    if (ctx.nprocs != 1) {
+        throw std::logic_error(
+            "ProbeExecutor: nprocs > 1 requires the SCALAPACK build");
+    }
     (void)kind;
     return run_sequential(n_probes, probe_fn);
 #endif
