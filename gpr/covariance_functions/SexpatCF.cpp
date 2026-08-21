@@ -1828,12 +1828,13 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local FieldMatrixd DK;
+    // derivatives.* are reserve+push_back'd per dimension, so they must start
+    // empty. derivatives_pt.* are sized and zeroed in full by
+    // resizeDerivativeFields, so clearing them here only throws away storage
+    // that the next call reallocates.
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
 
@@ -1904,12 +1905,13 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local std::vector<FieldMatrixd> DKdd;
     thread_local FieldMatrixd DK;
+    // derivatives.* are reserve+push_back'd per dimension, so they must start
+    // empty. derivatives_pt.* are sized and zeroed in full by
+    // resizeDerivativeFields, so clearing them here only throws away storage
+    // that the next call reallocates.
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
@@ -2212,12 +2214,13 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local FieldMatrixd DK;
+    // derivatives.* are reserve+push_back'd per dimension, so they must start
+    // empty. derivatives_pt.* are sized and zeroed in full by
+    // resizeDerivativeFields, so clearing them here only throws away storage
+    // that the next call reallocates.
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -2276,12 +2279,13 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local FieldMatrixd DK;
+    // derivatives.* are reserve+push_back'd per dimension, so they must start
+    // empty. derivatives_pt.* are sized and zeroed in full by
+    // resizeDerivativeFields, so clearing them here only throws away storage
+    // that the next call reallocates.
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -2344,12 +2348,13 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     thread_local FieldMatrixd DK;
+    // derivatives.* are reserve+push_back'd per dimension, so they must start
+    // empty. derivatives_pt.* are sized and zeroed in full by
+    // resizeDerivativeFields, so clearing them here only throws away storage
+    // that the next call reallocates.
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1;
 
     DKff.clear();
