@@ -55,6 +55,43 @@ void expect_near_vectors(const std::vector<double>& actual,
 
 }  // namespace
 
+// RecipSqrtCube splits into a vectorised body and a scalar tail that writes
+// 1.0 / std::sqrt. Unlike exp, IEEE-754 requires both sqrt and divide to be
+// correctly rounded, so hardware vsqrtpd/vdivpd and the scalar forms agree
+// exactly and the split is safe. That is a property of the operations chosen,
+// not of this code, so it is worth pinning: swapping in an approximate
+// reciprocal-sqrt, or an FMA-based refinement step, would silently make an
+// element's value depend on count % Lanes.
+TEST(GradientHwy, RecipSqrtCubeIsIndependentOfElementCount)
+{
+    const int64_t kMax = 96;
+    std::vector<double> r2(kMax), num(kMax);
+    for (int64_t i = 0; i < kMax; ++i) {
+        r2[static_cast<size_t>(i)] =
+            0.37 + 1.0 / (2.0 + static_cast<double>(i % 23));
+        num[static_cast<size_t>(i)] =
+            0.11 + 1.0 / (5.0 + static_cast<double>(i % 19));
+    }
+
+    std::vector<double> full_invr(kMax, 0.0), full_deriv(kMax, 0.0);
+    gpr::hwy_kernels::recip_sqrt_cube(full_invr.data(), full_deriv.data(),
+                                      r2.data(), num.data(), kMax);
+
+    for (int64_t count = 1; count <= kMax; ++count) {
+        std::vector<double> invr(static_cast<size_t>(count), 0.0);
+        std::vector<double> deriv(static_cast<size_t>(count), 0.0);
+        gpr::hwy_kernels::recip_sqrt_cube(invr.data(), deriv.data(), r2.data(),
+                                          num.data(), count);
+        for (int64_t i = 0; i < count; ++i) {
+            const size_t k = static_cast<size_t>(i);
+            EXPECT_EQ(invr[k], full_invr[k])
+                << "count=" << count << " index=" << i;
+            EXPECT_EQ(deriv[k], full_deriv[k])
+                << "count=" << count << " index=" << i;
+        }
+    }
+}
+
 TEST(GradientHwy, BatchedPairtypeMatchesScalarReference)
 {
     const int64_t n1 = 3;
