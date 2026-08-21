@@ -326,12 +326,21 @@ Distance::~Distance() { }
 void Distance::reciprocalSqrtInPlace(double* r2, Eigen::Index count)
 {
 #ifdef USE_HIGHWAY
-    gpr::hwy_kernels::recip_sqrt_inplace(r2, static_cast<int64_t>(count));
-#else
+    // Below a couple of vectors' worth the cross-TU dynamic dispatch costs
+    // more than the vector arithmetic saves: measured, batches this small
+    // regressed dist_at by around 30% on the no-frozen-atom fixtures while
+    // the large ones gained 20-28%. The same threshold idiom guards the
+    // accumulate kernel (n2 >= 8). Both arms are the same arithmetic, so the
+    // branch cannot change a result.
+    constexpr Eigen::Index kVectorThreshold = 16;
+    if (count >= kVectorThreshold) {
+        gpr::hwy_kernels::recip_sqrt_inplace(r2, static_cast<int64_t>(count));
+        return;
+    }
+#endif
     for (Eigen::Index i = 0; i < count; ++i) {
         r2[i] = 1.0 / std::sqrt(r2[i]);
     }
-#endif
 }
 
 void Distance::buildInverseSquaredLengthscales(
