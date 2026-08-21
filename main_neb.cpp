@@ -74,6 +74,9 @@
 
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
+#ifdef RGPOT_HAS_UMA
+#include "rgpot/UmaPot/UmaPot.hpp"
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -332,7 +335,10 @@ struct CliArgs {
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
-    std::string device = "cpu";              // --device cpu|cuda  (metatomic)
+    std::string device = "cpu";              // --device cpu|cuda  (metatomic / uma)
+    std::string task_name = "omol";          // --task-name (UMA task head)
+    int uma_charge = 0;                      // --uma-charge
+    int uma_spin = 1;                        // --uma-spin (multiplicity)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
     bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
     bool metatomic_deterministic = false;  // --metatomic-deterministic bool
@@ -891,12 +897,19 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, depending on "
-     "build options. Default lj."},
+     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, uma, omol, "
+     "depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt>",
-     "Model checkpoint path; required when --potential metatomic."},
+     "Model checkpoint path; required when --potential metatomic. "
+     "UMA checkpoint name (uma-s-1p1)."},
     {"Oracle / potential", "--device <dev>",
-     "Metatomic execution device, cpu or cuda. Default cpu."},
+     "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
+    {"Oracle / potential", "--task-name <name>",
+     "UMA task head. Default omol."},
+    {"Oracle / potential", "--uma-charge N",
+     "UMA total charge. Default 0."},
+    {"Oracle / potential", "--uma-spin N",
+     "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
     {"Oracle / potential", "--metatomic-rotations N",
      "SO(3) rotational averaging count for metatomic predictions. "
      "Default 0."},
@@ -1243,6 +1256,9 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--potential", a.potential);
     cstrOpt("--model", a.model_path);
     strOpt("--device", a.device);
+    strOpt("--task-name", a.task_name);
+    intOpt("--uma-charge", a.uma_charge);
+    intOpt("--uma-spin", a.uma_spin);
     longOpt("--metatomic-rotations", a.metatomic_rotations);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -1394,6 +1410,9 @@ void dumpCliArgs(const CliArgs& a)
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
     add("device", a.device);
+    add("task_name", a.task_name);
+    add("uma_charge", std::to_string(a.uma_charge));
+    add("uma_spin", std::to_string(a.uma_spin));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
     add("metatomic_so3_probe", bstr(a.metatomic_so3_probe));
     add("metatomic_deterministic", bstr(a.metatomic_deterministic));
@@ -2228,6 +2247,15 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
+#ifdef RGPOT_HAS_UMA
+    potential_available = potential_available || cli.potential == "uma" ||
+                          cli.potential == "omol";
+    if ((cli.potential == "uma" || cli.potential == "omol") &&
+        !cli.model_path) {
+        std::cerr << "--model required for uma/omol\n";
+        std::exit(1);
+    }
+#endif
 #ifdef GPRN_HAS_RGPOT_NWCHEM
     potential_available = potential_available || cli.potential == "nwchem";
 #endif
@@ -2240,6 +2268,9 @@ int main(int argc, char** argv)
     const std::string potential_name = cli.potential;
     const char* model_path = cli.model_path;
     const std::string device = cli.device;
+    const std::string task_name = cli.task_name;
+    const int uma_charge = cli.uma_charge;
+    const int uma_spin = cli.uma_spin;
     const long metatomic_rotations = cli.metatomic_rotations;
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
@@ -2266,7 +2297,8 @@ int main(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto potential_factory = [potential_name, model_path, device,
+    auto potential_factory = [potential_name, model_path, device, task_name,
+                              uma_charge, uma_spin,
                               metatomic_rotations, metatomic_so3_policy,
                               metatomic_so3_probe,
                               metatomic_uncertainty, metatomic_deterministic,
@@ -2302,6 +2334,19 @@ int main(int argc, char** argv)
             populateNwchemParams(params, nwchem_config);
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::NWChemPot>(params.asReader()));
+        }
+#endif
+#ifdef RGPOT_HAS_UMA
+        if (potential_name == "uma" || potential_name == "omol") {
+            configureMetatomicTorchThreads();
+            rgpot::UmaConfig ucfg;
+            ucfg.model_path = model_path;
+            ucfg.device = device;
+            ucfg.task_name = task_name;
+            ucfg.charge = uma_charge;
+            ucfg.spin = uma_spin;
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::UmaPot>(ucfg));
         }
 #endif
 #ifdef RGPOT_HAS_METATOMIC
