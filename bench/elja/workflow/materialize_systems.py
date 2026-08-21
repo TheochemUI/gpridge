@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +75,63 @@ def _strict_call_ceiling(raw: Any) -> int | None:
     if calls <= 0:
         return None
     return calls - 1
+
+
+# rgpot export_baker_uma_aoti.py writes one Uma AOTI .pt2 per unique
+# (Z, Q, S). Several Baker labels share that package. HCN's file is
+# uma-s-1p1-omol-hcn.pt2 rather than uma-s-1p1-omol-01_hcn.pt2.
+BAKER_UMA_AOTI_PACKAGE_LABEL = {
+    "01_hcn": "hcn",
+    "02_hcch": "02_hcch",
+    "03_h2co": "03_h2co",
+    "04_ch3o": "04_ch3o",
+    "05_cyclopropyl": "02_hcch",
+    "06_bicyclobutane": "02_hcch",
+    "08_formyloxyethyl": "04_ch3o",
+    "09_parentdielsalder": "02_hcch",
+    "10_tetrazine": "hcn",
+    "11_trans_butadiene": "02_hcch",
+    "12_ethane_h2_abstraction": "02_hcch",
+    "13_hf_abstraction": "13_hf_abstraction",
+    "14_vinyl_alcohol": "03_h2co",
+    "15_hocl": "15_hocl",
+    "16_h2po4_anion": "16_h2po4_anion",
+    "17_claisen": "03_h2co",
+    "18_silylene_insertion": "18_silylene_insertion",
+    "19_hnccs": "19_hnccs",
+    "20_hconh3_cation": "20_hconh3_cation",
+    "21_acrolein_rot": "03_h2co",
+    "22_hconhoh": "22_hconhoh",
+    "23_hcn_h2": "hcn",
+    "24_h2cnh": "hcn",
+    "25_hcnh2": "hcn",
+}
+DEFAULT_UMA_AOTI_MODEL = "bench_data/uma/uma-s-1p1-omol-<label>.pt2"
+
+
+def baker_uma_aoti_package_label(label: str) -> str:
+    """Return the export_baker_uma_aoti package label for a Baker cell."""
+    key = str(label)
+    return BAKER_UMA_AOTI_PACKAGE_LABEL.get(key, key)
+
+
+def _resolve_baker_model(
+    spec: MutableMapping[str, Any],
+    variant: Mapping[str, Any],
+    label: str,
+) -> str:
+    """Pick a per-cell Uma AOTI .pt2, or leave a concrete model path alone."""
+    models = spec.get("models")
+    if isinstance(models, MutableMapping) and str(label) in models:
+        return str(models[str(label)])
+    template = variant.get("model", spec.get("model", DEFAULT_UMA_AOTI_MODEL))
+    package = baker_uma_aoti_package_label(label)
+    text = str(template)
+    if "<label>" in text:
+        return text.replace("<label>", package)
+    if "{label}" in text:
+        return text.replace("{label}", package)
+    return text
 
 
 def _baseline_parity_from_row(
@@ -171,7 +228,6 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
 
     systems = cfg.setdefault("systems", {})
     potential = spec.get("potential", "uma")
-    model = spec.get("model", "bench_data/uma/uma-s-1p1-omol.pt")
     task_name = spec.get("task_name", "omol")
     baker_charge_spin = {
         "04_ch3o": (0, 2),
@@ -209,7 +265,7 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 ),
                 "use_mmf": bool(variant.get("use_mmf", spec.get("use_mmf", True))),
                 "potential": variant.get("potential", potential),
-                "model": variant.get("model", model),
+                "model": _resolve_baker_model(spec, variant, str(label)),
                 "task_name": variant.get("task_name", task_name),
             }
             charge, spin = baker_charge_spin.get(str(label), (0, 1))
