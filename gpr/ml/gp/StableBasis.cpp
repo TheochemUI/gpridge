@@ -827,6 +827,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                                double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    last_kernel_factorize_driver_ = "serial_floor";
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -859,10 +860,12 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int eigensystem_ok = 0;
+    last_kernel_factorize_driver_ = "serial_floor";
     if (st.nprocs() > 1 &&
         kernel.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
         eigensystem_ok = 1;
+        last_kernel_factorize_driver_ = "pdsyev";
     }
     if (eigensystem_ok == 0) {
         if (st.is_root()) {

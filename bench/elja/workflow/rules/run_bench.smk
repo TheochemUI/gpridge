@@ -18,6 +18,9 @@ def _cfg_flags(wc):
         "--hyperparameter-mode", c["hyperparameter_mode"],
     ]
     parts.extend(c.get("flags", []))
+    kind = config.get("systems", {}).get(wc.system, {}).get("kind", "dimer")
+    if kind != "neb" and "--profile-dimer-times" not in [str(p) for p in parts]:
+        parts.extend(["--profile-dimer-times", "true"])
     for p in parts:
         if any(ch in str(p) for ch in (" ", "'", '"', "\\")):
             raise ValueError(f"unsafe shell char in flag {p!r}")
