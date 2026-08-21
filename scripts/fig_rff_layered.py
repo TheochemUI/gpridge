@@ -30,6 +30,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 matplotlib.use("Agg")
+plt.rcParams.update({"pdf.fonttype": 42, "ps.fonttype": 42})
 
 # project graphviz palette (Jost font, teal/coral)
 COLOR = {
