@@ -8,6 +8,7 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -125,10 +126,30 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
             frozen[i] = (cfg->is_frozen[i] != 0);
     }
 
-    // Count distinct atom types for pairtype matrix
+    // Count distinct atom types for pairtype matrix. atom_types is documented
+    // as a dense index (0, 1, ...), and the pairtype enumeration below is
+    // dense over [0, max_type], so a caller who passes atomic numbers here
+    // instead of type indices gets a (Z+1)^2 pairtype matrix -- 3160 pairtypes
+    // for a system containing platinum. An ARD lengthscale sized for the real
+    // number of pairtypes then fails the bound in dist_at for every pair, the
+    // distances come back all zero, and the kernel silently degenerates to a
+    // constant. With n atoms there are at most n distinct types, so a dense
+    // index cannot exceed n - 1; reject anything else rather than compute a
+    // wrong answer quietly.
     int max_type = 0;
     for (int i = 0; i < n; ++i) {
+        if (types[i] < 0) {
+            throw std::invalid_argument(
+                "atom_types must be non-negative dense type indices "
+                "(0, 1, ...)");
+        }
         if (types[i] > max_type) max_type = types[i];
+    }
+    if (max_type >= n) {
+        throw std::invalid_argument(
+            "atom_types must be dense type indices (0, 1, ...), so the "
+            "largest index must be below n_atoms_total; atomic numbers "
+            "belong in the atomic_nrs field");
     }
     int n_types = max_type + 1;
 
