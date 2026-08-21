@@ -606,8 +606,10 @@ NB_MODULE(_core, m) {
         "    Number of unique atom types.\n");
 
   // --- rgpot::PotentialBase (C++ type holder, not a second PES API) ---
-  nb::class_<rgpot::PotentialBase, PyPotentialBase,
-             std::shared_ptr<rgpot::PotentialBase>>(
+  // No holder template argument: that is a pybind11 spelling. nanobind takes
+  // shared_ptr support from nanobind/stl/shared_ptr.h and rejects the extra
+  // argument outright.
+  nb::class_<rgpot::PotentialBase, PyPotentialBase>(
       m, "_RgPotPotentialBase",
       "Internal holder for a virtual rgpot::PotentialBase.\n"
       "Not a second PES API; pass instances to from_rgpot.");
