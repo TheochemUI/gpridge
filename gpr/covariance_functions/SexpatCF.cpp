@@ -1933,6 +1933,17 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
             "derivative dimension per side; dims1 and dims2 must be 1x1");
     }
 
+    // Compute the derivative fields first. ginput3 needs D1/D2/D12 over these
+    // same inputs and this call already asks for them plus the _pt fields, so
+    // handing them over means the pair is built once instead of twice. The
+    // direction argument that appears to distinguish the two requests is
+    // never read (Gradient.cpp), so the shared fields are the same values.
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+
+    grad_calculator.calculateDerivativesDiffDim(
+        x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
+        Directions::x, derivatives, derivatives_pt);
+
     // ginput2/ginput3 already evaluate exp(-0.5 * d^2) over exactly these
     // distances; take theirs instead of recomputing the transcendental, which
     // also makes the dist_at_cached_sq that only fed it unnecessary here.
@@ -1940,15 +1951,9 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     if (dims1(0, 0) == dims2(0, 0))
         ginput2(x1, x2, dims1, DKdd, &expdist);
     else
-        ginput3(x1, x2, dims1, dims2, DKdd, &expdist);
+        ginput3(x1, x2, dims1, dims2, DKdd, &expdist, &derivatives);
 
     DKff.push_back(std::move(DKdd[0]));
-
-    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
-
-    grad_calculator.calculateDerivativesDiffDim(
-        x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
-        Directions::x, derivatives, derivatives_pt);
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
@@ -2258,7 +2263,8 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                        FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff,
-                       ExpDistArray* out_expdist)
+                       ExpDistArray* out_expdist,
+                       const SharedDerivatives* precomputed)
 {
     if (usesManifoldChart()) {
         if (x2.size() == 0) x2 = x1;
@@ -2294,9 +2300,17 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
-    grad_calculator.calculateDerivativesDiffDim(
-        x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
-        Directions::y, derivatives, derivatives_pt);
+    // The caller may already hold these: it asks for D1|D2|D12 plus the _pt
+    // fields over the same inputs, and Gradient.cpp never reads the direction
+    // argument that appears to distinguish the two requests, so the D1/D2/D12
+    // it gets back are the same values this call would produce.
+    const SharedDerivatives* active = precomputed;
+    if (active == nullptr) {
+        grad_calculator.calculateDerivativesDiffDim(
+            x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
+            Directions::y, derivatives, derivatives_pt);
+        active = &derivatives;
+    }
 
     // dist already stores squared distances here. thread_local exp buffer
     // reused across calls instead of a fresh per-call eval() temporary;
@@ -2314,8 +2328,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         for (Eigen::Index j = 0; j < dims2.size(); ++j) {
             DK =
                 (magnSigma2 * expdist *
-                 (-0.5 * derivatives.D12[n].array() +
-                  0.25 * derivatives.D1[n].array() * derivatives.D2[n].array()))
+                 (-0.5 * active->D12[n].array() +
+                  0.25 * active->D1[n].array() * active->D2[n].array()))
                     .matrix();
             if (usesGeodesicHeatKernel()) {
                 DK += geodesicHeatCovarianceBlock(
