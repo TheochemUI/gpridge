@@ -18,7 +18,7 @@ configs:
   map_scg_hssvd_nonorm:
     uncertainty_mode: map
     hyperparameter_mode: scg
-    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true", --profile-dimer-times, "true"]
+    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true"]
     notes: "MAP+SCG on HS-SVD stable basis without output normalization."
     history:
       decision: "record"
