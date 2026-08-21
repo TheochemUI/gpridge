@@ -6514,9 +6514,9 @@ void resolvePendingFixedPointCampaign(
             bool candidate_followup_scheduled = false;
             if (pending_fixed_point.kind ==
                 FixedPointProposalKind::MeasuredChainSweep) {
-    detail::restoreOiePathPositions(
-        path, pending_fixed_point.candidate_positions,
-                /*preserve_climbing_marker=*/ci_active);
+                (void)detail::restoreOiePathPositions(
+                    path, pending_fixed_point.candidate_positions,
+                    /*preserve_climbing_marker=*/ci_active);
                 fixed_point_applied_kind =
                     FixedPointProposalKind::MeasuredChainSweep;
             } else {
@@ -6675,8 +6675,7 @@ void resolvePendingFixedPointCampaign(
 // the standard and AIE branches beyond the initial path and the values threaded
 // in here, and it always returns rather than falling through to them, so it is
 // a separate function rather than the first two thirds of gpNEB's body.
-GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
-                        const GPNEBConfig& config,
+GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         ActiveLearningSession* session,
                         std::unique_ptr<NEBPath>& path_ptr, NEBPath& path,
                         GPNEBResult& result,
@@ -13035,7 +13034,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (isGpOieMode(config.mode) && config.gp_setup) {
-        return runGpOieNeb(oracle, initial, config, session, path_ptr, path,
+        return runGpOieNeb(oracle, config, session, path_ptr, path,
                            result, oracle_force_progress, anchor_positions,
                            anchor_true_force_profile,
                            anchor_true_max_force, ceiling_witness_positions,
