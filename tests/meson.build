@@ -361,6 +361,7 @@ endforeach
 if get_option('use_highway').allowed() and hwy_dep.found()
     foreach hwy_test : [
         ['test_gradient_hwy', files('gpr/auxiliary/GradientHwyTest.cpp')],
+        ['test_distance_hwy', files('gpr/auxiliary/DistanceHwyTest.cpp')],
         [
             'test_sexpatcf_hwy',
             files('gpr/covariance_functions/SexpatCFHwyTest.cpp'),

@@ -348,7 +348,30 @@ private:
         const gpr::AtomsConfiguration& conf_info,
         const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
 
+    /**
+     * @brief Pack one atom's coordinates out of a Coord into three contiguous
+     *        arrays.
+     *
+     * gpr::Coord stores configurations row-major with the atoms packed 3-wide,
+     * so reading atom @p atom across configurations walks with stride
+     * mat.cols(). That is a gather: it blocks vectorisation of the distance
+     * loops and, in the moving-to-frozen block, is repeated once per frozen
+     * atom even though it depends only on the moving atom. Packing to
+     * structure-of-arrays once per atom makes the loops contiguous and leaves
+     * the arithmetic per element untouched.
+     */
+    static void packAtomCoordinates(const gpr::Coord& mat, Eigen::Index atom,
+                                    std::vector<double>& xs,
+                                    std::vector<double>& ys,
+                                    std::vector<double>& zs);
+
     InverseDistanceCache cache_;
+    // Scratch for the structure-of-arrays coordinate packing. Members so the
+    // capacity is reused across calls rather than reallocated per atom.
+    std::vector<double> pack_x1_x_, pack_x1_y_, pack_x1_z_;
+    std::vector<double> pack_x2_x_, pack_x2_y_, pack_x2_z_;
+    std::vector<double> pack_x2i_x_, pack_x2i_y_, pack_x2i_z_;
+    std::vector<double> pack_x1i_x_, pack_x1i_y_, pack_x1i_z_;
     // Per-instance scratch buffer for x2 inverse distances. Hoisted out of
     // dist_at / dist_at_vec / dist_at_cached_sq inner loops so the n_pair
     // resize per call reuses capacity instead of round-tripping through
