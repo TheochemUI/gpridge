@@ -9,6 +9,7 @@
 
 #include <Eigen/Dense>
 #include <random>
+#include <string>
 
 #include "../backend/Macros.h"
 #include "../gpr/auxiliary/Distance.h"
@@ -99,6 +100,55 @@ void BM_dist_at(benchmark::State& state)
 }
 
 // Typical CuH2 system: 2 moving H, varying frozen Cu atoms
+// The cached path, which is what the hyperparameter loop actually runs.
+// Optimize.cpp and INLA.cpp wrap that loop in cacheDistances /
+// clearDistanceCache: the geometry is fixed while the lengthscales move, so
+// every iteration takes dist_at_cached_sq against a warm cache. BM_dist_at
+// above measures the cache-miss path instead, so the loop that dominates a
+// real fit had no coverage at all.
+void BM_dist_at_cached(benchmark::State& state)
+{
+    int n_obs = state.range(0);
+    int n_mov = state.range(1);
+    int n_fro = state.range(2);
+
+    auto cfg = make_config(n_mov, n_fro);
+    auto x1 = make_coords(n_obs, n_mov, 42);
+    auto x2 = make_coords(n_obs, n_mov, 99);
+
+    gpr::FieldMatrixd lengthscale(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    gpr::FieldMatrixd dist_out;
+    aux::Distance dist_calc;
+    // Warm the cache once, as the optimiser does before its loop.
+    dist_calc.cacheInverseDistances(x1, x2, cfg);
+
+    double ls = 1.0;
+    for (auto _: state) {
+        // Move the lengthscale each iteration, as the optimiser does; the
+        // geometry is unchanged so the cache stays valid.
+        ls = (ls > 1.5) ? 0.75 : ls + 0.01;
+        lengthscale(0, 0) = ls;
+        dist_calc.dist_at_cached_sq(x1, x2, cfg, lengthscale, dist_out);
+        benchmark::DoNotOptimize(dist_out.data());
+    }
+
+    state.SetLabel("n_obs=" + std::to_string(n_obs) +
+                   " n_mov=" + std::to_string(n_mov) +
+                   " n_fro=" + std::to_string(n_fro) + " cached");
+}
+
+BENCHMARK(BM_dist_at_cached)
+    ->Args({20, 2, 0})
+    ->Args({40, 2, 0})
+    ->Args({20, 2, 10})
+    ->Args({40, 2, 10})
+    ->Args({20, 2, 50})
+    ->Args({40, 2, 50})
+    ->Args({20, 2, 200})
+    ->Unit(benchmark::kMicrosecond);
+
 BENCHMARK(BM_dist_at)
     ->Args({5, 2, 0})  // 5 obs, 2 moving, 0 frozen
     ->Args({10, 2, 0})
