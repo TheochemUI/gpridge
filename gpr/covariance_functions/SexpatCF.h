@@ -456,9 +456,18 @@ public:
      * @param dims2
      * @param DKff
      */
+    /// Optional precomputed D1/D2/D12 for ginput3. Its caller
+    /// calculateGradOfCovMatrixWithDerivatives2 asks
+    /// calculateDerivativesDiffDim for a superset of the same fields over the
+    /// same inputs, and the direction argument that appears to distinguish the
+    /// two calls is unread (Gradient.cpp), so the shared part is identical.
+    /// Passing it in lets the pair be computed once.
+    using SharedDerivatives = Derivatives<std::vector<FieldMatrixd>>;
+
     void ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                  FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff,
-                 ExpDistArray* out_expdist = nullptr);
+                 ExpDistArray* out_expdist = nullptr,
+                 const SharedDerivatives* precomputed = nullptr);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to x.
