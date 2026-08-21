@@ -6476,7 +6476,9 @@ Eigen::VectorXd interiorPositionSignature(const NEBPath& path)
 // discarded without being applied.
 void resolvePendingFixedPointCampaign(
     NEBPath& path, const GPNEBConfig& config, gpr::Observation& training_obs,
-    bool ci_active, int log_rank,
+    bool ci_active, int log_rank, int outer,
+    const std::vector<double>& anchor_true_force_profile,
+    double anchor_true_max_force,
     PendingFixedPointCampaign& pending_fixed_point,
     FixedPointProposalKind& fixed_point_applied_kind,
     detail::MeasuredBandRecoveryState& measured_band_recovery)
@@ -7527,7 +7529,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
             (void)adjacent_mep_recovery.restoreSource(path);
         }
         resolvePendingFixedPointCampaign(
-            path, config, training_obs, ci_active, log_rank,
+            path, config, training_obs, ci_active, log_rank, outer,
+            anchor_true_force_profile, anchor_true_max_force,
             pending_fixed_point, fixed_point_applied_kind,
             measured_band_recovery);
         const bool transition_focal_handoff =
