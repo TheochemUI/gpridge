@@ -14,6 +14,10 @@
 #include <sstream>
 #include <utility>
 
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
+
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
@@ -4608,6 +4612,25 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                            neb_config, oci_config, refined_session);
     }
     return result;
+}
+
+int reduceOracleProviderCalls(int local_calls)
+{
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs > 1) {
+            int global_calls = 0;
+            MPI_Allreduce(&local_calls, &global_calls, 1, MPI_INT, MPI_SUM,
+                          MPI_COMM_WORLD);
+            return global_calls;
+        }
+    }
+#endif
+    return local_calls;
 }
 
 }  // namespace neb

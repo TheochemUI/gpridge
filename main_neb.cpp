@@ -2858,7 +2858,12 @@ int main(int argc, char** argv)
     // convergence PES validation pass, which only exists so the
     // reported barrier matches a classical-NEB number on the same
     // fixture (GP-predicted barriers drift by O(GP fit error)).
-    const auto oracle_summary = oracle_call_ledger.reconcile(oracle_calls);
+    //
+    // parallelEvaluate shards the PES across ranks. The ledger stores
+    // the global batch sizes; the provider counter is rank-local until
+    // this reduction.
+    const auto oracle_summary = oracle_call_ledger.reconcile(
+        gpr::neb::reduceOracleProviderCalls(oracle_calls));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
     const bool overall_converged =

@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -5281,6 +5282,37 @@ TEST(OCINEBControllerTest, OracleCallLedgerAggregatesWallRetries)
     EXPECT_EQ(summary.outer_iterations, 70);
     EXPECT_EQ(summary.hyperparameter_refits, 11);
     EXPECT_EQ(summary.fixed_theta_refreshes, 44);
+}
+
+// parallelEvaluate assigns point i to rank i % nprocs. The rank-local
+// provider counter is then a slice of the ledger, which is the harvest
+// abort when gprn reconciles without an Allreduce.
+TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
+{
+    gpr::neb::OCINEBResult attempt;
+    attempt.neb_result.oracle_calls_endpoints = 2;
+    attempt.neb_result.oracle_calls_initial = 19;
+    attempt.neb_result.oracle_calls_outer = 255;
+    attempt.neb_result.oracle_calls_validation = 1;
+    attempt.neb_result.oracle_calls = 277;
+
+    gpr::neb::OCINEBOracleCallLedger ledger;
+    ledger.record(attempt);
+
+    EXPECT_THROW(ledger.reconcile(/*rank_local_slice=*/18), std::logic_error);
+    try {
+        ledger.reconcile(18);
+        FAIL() << "expected provider < completed to throw";
+    } catch (const std::logic_error& err) {
+        const std::string msg = err.what();
+        EXPECT_NE(msg.find("18 < 277"), std::string::npos);
+    }
+
+    const auto summary = ledger.reconcile(
+        gpr::neb::reduceOracleProviderCalls(/*local_calls=*/277));
+    EXPECT_EQ(summary.total, 277);
+    EXPECT_EQ(summary.to_convergence, 276);
+    EXPECT_EQ(summary.transition, 0);
 }
 
 // Cap fitted magnSigma2 by robust training energy variance so a runaway
