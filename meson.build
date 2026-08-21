@@ -496,6 +496,14 @@ endif
 # + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
 # public switch until rgpot exposes a lighter client-only recipe that still
 # links the full potential library.
+if get_option('use_rgpot_skala')
+    _rgpot_opts += ['with_skala=true', 'with_rpc=true']
+    if not get_option('use_capnp')
+        warning(
+            'use_rgpot_skala=true but use_capnp=false: SkalaPot needs Cap\'n Proto NWChemParams; enable -Duse_capnp=true',
+        )
+    endif
+endif
 if get_option('use_rgpot_nwchem')
     _rgpot_opts += ['with_rpc=true']
     if not get_option('use_capnp')
