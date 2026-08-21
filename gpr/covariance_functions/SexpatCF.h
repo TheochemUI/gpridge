@@ -475,7 +475,8 @@ public:
      */
     // NOTE: x1==x2 for training covariance; x1!=x2 for cross-covariance
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
-                 std::vector<FieldMatrixd>& DKff);
+                 std::vector<FieldMatrixd>& DKff,
+                 ExpDistArray* out_expdist = nullptr);
 
     /**
      * @brief Per-test-point predict mean (energy + gradient) via the
