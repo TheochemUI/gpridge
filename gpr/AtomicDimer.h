@@ -50,7 +50,7 @@ namespace atmd {
 /// One-line paper-campaign fields. Independent of debug_level so
 /// run_one.sh can parse saddle energy and convergence on every cell.
 void writeDimerCampaignSummary(std::ostream& os, double energy,
-                               bool converged);
+                               bool converged, double energy_zero = 0.0);
 
 enum class HssvdModeSelectionPolicy : std::uint8_t {
     LowestCurvature = 0,

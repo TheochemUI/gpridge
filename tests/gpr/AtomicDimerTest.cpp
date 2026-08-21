@@ -715,6 +715,7 @@ TEST(DimerCampaignSummaryTest, AlwaysEmitsSaddleEnergyAndConverged)
     atmd::writeDimerCampaignSummary(os, -6232.319769, true);
     const std::string yes = os.str();
     EXPECT_NE(yes.find("Saddle energy (eV): -6232"), std::string::npos);
+    EXPECT_NE(yes.find("Saddle energy zero-level (eV): 0"), std::string::npos);
     EXPECT_NE(yes.find("Converged: yes\n"), std::string::npos);
     os.str("");
     os.clear();
