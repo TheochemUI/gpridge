@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/HaoZeke/potlib.git
 # feat/uma-omol: UmaPot on the metatomic C++ stack (charge/spin extras).
-revision = 2f3d5039a02fdb7047c31f42bee3b80355c756e4
+revision = 1c076209e007161f610f7ebccc803deef98503f5
