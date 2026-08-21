@@ -80,6 +80,9 @@
 #endif
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
+#ifdef RGPOT_HAS_SKALA
+#include "rgpot/SkalaPot/SkalaPot.hpp"
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -900,7 +903,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, uma, omol, "
+     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
      "depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 UmaPot). "
@@ -2263,6 +2266,9 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
+#ifdef RGPOT_HAS_SKALA
+    potential_available = potential_available || cli.potential == "skala";
+#endif
 #ifdef GPRN_HAS_RGPOT_NWCHEM
     potential_available = potential_available || cli.potential == "nwchem";
 #endif
@@ -2332,6 +2338,19 @@ int main(int argc, char** argv)
             cfg.method = rgpot::GFNMethod::GFNFF;
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::XTBPot>(cfg));
+        }
+#endif
+#ifdef RGPOT_HAS_SKALA
+        if (potential_name == "skala") {
+            rgpot::SkalaConfig scfg;
+            if (!nwchem_config.basis.empty())
+                scfg.basis = nwchem_config.basis;
+            if (!nwchem_config.dft_xc.empty())
+                scfg.xc = nwchem_config.dft_xc;
+            scfg.charge = nwchem_config.charge;
+            scfg.multiplicity = nwchem_config.multiplicity;
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::SkalaPot>(scfg));
         }
 #endif
 #ifdef GPRN_HAS_RGPOT_NWCHEM
