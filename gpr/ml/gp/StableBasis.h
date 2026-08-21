@@ -466,6 +466,10 @@ public:
     {
         return lapack_rrr_value_range_used_;
     }
+    [[nodiscard]] const char* lastKernelFactorizeDriver() const noexcept
+    {
+        return last_kernel_factorize_driver_;
+    }
     bool usedLapackRrrValueRangeForTesting() const noexcept
     {
         return usedLapackRrrValueRange();
@@ -608,6 +612,7 @@ private:
     double overall_scale_ = 1.0;
     bool lapack_rrr_value_range_used_ = false;
     bool fast_kernel_eigensolver_used_ = false;
+    const char* last_kernel_factorize_driver_ = "unset";
     double condition_number_ = 0.0;
 };
 
