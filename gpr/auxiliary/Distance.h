@@ -311,6 +311,43 @@ public:
     }
 
 private:
+    /**
+     * @brief Build the per-pairtype inverse squared lengthscales.
+     *
+     * ARD passes one lengthscale per pairtype; the scalar case passes one and
+     * is broadcast across @p n_pt entries. Every distance kernel indexes the
+     * result by pairtype, so the returned column count is the single authority
+     * on which pairtypes are active -- see isActivePairtype.
+     */
+    static void buildInverseSquaredLengthscales(
+        const gpr::FieldMatrixd& lengthscale, gpr::Index_t n_pt,
+        gpr::FieldMatrixd& s2);
+
+    /**
+     * @brief Whether a pairtype indexes a valid lengthscale.
+     *
+     * pairtype() stores EMPTY (-1) for unregistered type pairs; Index_t is
+     * unsigned, so that arrives here as UINT32_MAX and fails the upper bound
+     * on its own. Both tests are kept so the intent survives a signedness
+     * change.
+     */
+    static bool isActivePairtype(gpr::Index_t pt, Eigen::Index n_lengthscales)
+    {
+        return pt != static_cast<gpr::Index_t>(EMPTY) &&
+               static_cast<Eigen::Index>(pt) < n_lengthscales;
+    }
+
+    /**
+     * @brief Shared accumulation for dist_at_cached and dist_at_cached_sq.
+     *
+     * Fills @p dist with the squared configuration distances built from the
+     * cached inverse interatomic distances. dist_at_cached takes the sqrt
+     * afterwards; keeping one accumulation body stops the two from drifting.
+     */
+    void accumulateCachedSquaredDistances(
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
+
     InverseDistanceCache cache_;
     // Per-instance scratch buffer for x2 inverse distances. Hoisted out of
     // dist_at / dist_at_vec / dist_at_cached_sq inner loops so the n_pair
