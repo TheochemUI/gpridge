@@ -187,6 +187,35 @@ TEST(GprnCliTest, NwchemDftBenchmarkOptionsAreParsed)
     EXPECT_EQ(cli.nwchem_multiplicity, 2);
 }
 
+TEST(GprnCliTest, UmaOmolOptionsAreParsed)
+{
+    std::array<char*, 15> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("uma"),
+        const_cast<char*>("--model"),
+        const_cast<char*>("bench_data/uma/uma-s-1p1-omol.pt"),
+        const_cast<char*>("--task-name"),
+        const_cast<char*>("omol"),
+        const_cast<char*>("--uma-charge"),
+        const_cast<char*>("-1"),
+        const_cast<char*>("--uma-spin"),
+        const_cast<char*>("2"),
+    };
+
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+
+    EXPECT_EQ(cli.potential, "uma");
+    EXPECT_STREQ(cli.model_path, "bench_data/uma/uma-s-1p1-omol.pt");
+    EXPECT_EQ(cli.task_name, "omol");
+    EXPECT_EQ(cli.uma_charge, -1);
+    EXPECT_EQ(cli.uma_spin, 2);
+}
+
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 TEST(GprnCliTest, NwchemDftBenchmarkParamsRoundTripThroughSchema)
 {
