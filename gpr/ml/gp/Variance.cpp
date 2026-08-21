@@ -95,12 +95,9 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     KK = permuteTrainingRows(KK);
 #endif
 
-    // Cov = gp_trcov(gp,R2);
-#ifdef GPR_LINALG_SCALAPACK
+    // Cov = gp_trcov(gp,R2). The assembly is the same under every linalg
+    // backend; only the diagonal extraction below differs for ScaLAPACK.
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
-#else
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
-#endif
 
     // V = diag(Cov); only the diagonal is used downstream in the variance
     // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.

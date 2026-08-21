@@ -55,10 +55,18 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
             double r_ij =
                 (gpr::coord::at(x_in, 0, i) - gpr::coord::at(x_in, 0, j))
                     .norm();
-            // Avoid division by zero, though unlikely in real systems
-            if (r_ij > 1e-9) {
-                atom_signatures[i].signature_vec.push_back(1.0 / r_ij);
-            }
+            // Coincident atoms would divide by zero. Record infinity rather
+            // than dropping the entry: dropping made the signature shorter for
+            // exactly those atoms, and operator< compares the vectors
+            // lexicographically, so an atom's rank depended on how many
+            // near-coincident neighbours it had rather than on its geometry.
+            // Every atom now contributes num_atoms - 1 entries, so the
+            // canonical order is well defined for degenerate input too. No
+            // physically valid configuration reaches this branch -- nuclei do
+            // not sit 1e-9 apart -- so the ordering is unchanged in practice.
+            atom_signatures[i].signature_vec.push_back(
+                r_ij > 1e-9 ? 1.0 / r_ij
+                            : std::numeric_limits<double>::infinity());
         }
         // Sort the signature vector itself to make it invariant to the ordering
         // of other atoms
