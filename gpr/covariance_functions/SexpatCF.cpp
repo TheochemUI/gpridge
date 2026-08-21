@@ -1822,7 +1822,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 {
     std::vector<FieldMatrixd> Cdm;
     aux::Gradient grad_calculator;
-    FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
     std::vector<FieldMatrixd> DK_pt;
     Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -1835,20 +1834,20 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     if (x2.size() == 0) x2 = x1;
 
-    ginput4(x1, x2, dims, Cdm);
+    // ginput4 evaluates exp(-0.5 * d^2) over exactly these distances; take
+    // its factor rather than repeating the transcendental, which also makes
+    // the dist_at_cached_sq that only fed it unnecessary here.
+    ExpDistArray expdist;
+    ginput4(x1, x2, dims, Cdm, &expdist);
 
     for (Index_t n = 0; n < Cdm.size(); ++n)
         DKff.push_back(std::move(Cdm[n]));
 
-    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
-
-    // dist already stores squared distances here.
-    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     // Pre-allocate for thread-safe parallel access
     const auto n_dims = static_cast<Index_t>(dims.size());
@@ -2295,7 +2294,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 }
 
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
-                       std::vector<FieldMatrixd>& DKff)
+                       std::vector<FieldMatrixd>& DKff,
+                       ExpDistArray* out_expdist)
 {
     if (usesManifoldChart()) {
         if (x2.size() == 0) x2 = x1;
@@ -2337,7 +2337,16 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
         exp_factor;
-    exp_factor = -0.5 * magnSigma2 * (-0.5 * dist.array()).exp();
+    // Materialise the bare exp first so a caller can take it instead of
+    // evaluating the same transcendental again. `-0.5 * magnSigma2` is a
+    // scalar product folded before the elementwise multiply either way, so
+    // scaling from the materialised factor gives the same values.
+    thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+        expdist;
+    expdist = (-0.5 * dist.array()).exp();
+    if (out_expdist != nullptr) *out_expdist = expdist;
+    exp_factor = -0.5 * magnSigma2 * expdist;
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (exp_factor * derivatives.D1[n].array()).matrix();
