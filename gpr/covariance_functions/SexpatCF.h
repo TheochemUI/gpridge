@@ -428,8 +428,16 @@ public:
      * @param dims
      * @param DKff Covariances between the derivatives
      */
+    /// Row-major array of exp(-0.5 * d^2), the shared squared-exponential
+    /// factor. ginput2 and ginput3 both build one; the out-parameter below
+    /// hands it to a caller that would otherwise recompute the same
+    /// transcendental over the same distances.
+    using ExpDistArray =
+        Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
     void ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
-                 std::vector<FieldMatrixd>& DKff);
+                 std::vector<FieldMatrixd>& DKff,
+                 ExpDistArray* out_expdist = nullptr);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to both
@@ -449,7 +457,8 @@ public:
      * @param DKff
      */
     void ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
-                 FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff);
+                 FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff,
+                 ExpDistArray* out_expdist = nullptr);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to x.
