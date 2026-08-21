@@ -233,13 +233,10 @@ public:
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
 #ifdef GPR_LINALG_SCALAPACK
-    // Distributed exact dual-kernel factorization via
-    // linalg::distributed_symmetric_eigen (PDSYEV/PDSYEVR, or SLATE heev
-    // when that backend is compiled). The kernel is SPSD, so one
-    // eigensystem of K defines the kernel eigenbasis and singular values
-    // lambda_i. HS-SVD signal singulars are sqrt(lambda_i); Psi stays
-    // orthonormal (cond(Psi)=1). Falls back to a rank-0 dense eigensolve
-    // plus broadcast only if the distributed kernel returns false.
+    // Distributed exact dual-kernel factorization. Orders at or above
+    // kMinDistributedSymmetricEigenOrder use PDSYEV/PDSYEVR (or SLATE
+    // heev). Smaller dual kernels stay on a rank-0 LAPACK eigensolve plus
+    // broadcast: pdsyev of n~200 on 16 ranks is slower than serial.
     bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                     double sv_rtol = 1e-13,
                                     double sv_abs_tol = 0.0,
