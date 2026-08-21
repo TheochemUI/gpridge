@@ -337,7 +337,8 @@ struct PyRgPotAdapter {
 // so from_rgpot can accept a real PotentialBase without a second PES API.
 class PyPotentialBase : public rgpot::PotentialBase {
 public:
-  using rgpot::PotentialBase::PotentialBase;
+  // NB_TRAMPOLINE already emits `using NBBase::NBBase;`, so naming the
+  // inheriting constructors here as well redeclares them.
   NB_TRAMPOLINE(rgpot::PotentialBase, 1);
 
   std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
