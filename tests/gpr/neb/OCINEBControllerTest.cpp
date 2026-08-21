@@ -1693,6 +1693,53 @@ TEST(OCINEBControllerTest,
 }
 
 
+TEST(OCINEBControllerTest, SeedOnlyExhaustedPortfolioRequestsMinModeProbe)
+{
+    using gpr::neb::detail::minModeProbePosition;
+    using gpr::neb::detail::mmfMinModeProbeStep;
+    using gpr::neb::detail::shouldAcquireMmfMinModeProbe;
+
+    EXPECT_TRUE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/false, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/0,
+        /*force_improving_candidates=*/0));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/2,
+        /*accepted_candidates=*/1, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/1));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/1));
+
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(0.4, 0.05, 1.0), 0.2);
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(
+                         std::numeric_limits<double>::infinity(), 0.05, 1.0),
+                     0.1);
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(
+                         std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::quiet_NaN()),
+                     0.1);
+
+    Eigen::VectorXd seed(2);
+    seed << 1.0, 0.0;
+    Eigen::VectorXd mode(2);
+    mode << 0.0, 4.0;
+    const Eigen::VectorXd probe = minModeProbePosition(seed, mode, 0.2);
+    ASSERT_EQ(probe.size(), 2);
+    EXPECT_NEAR(probe(0), 1.0, 1e-12);
+    EXPECT_NEAR(probe(1), 0.2, 1e-12);
+    EXPECT_EQ(minModeProbePosition(seed, mode, 0.0).size(), 0);
+    EXPECT_EQ(minModeProbePosition(seed, Eigen::VectorXd::Zero(2), 0.2).size(),
+              0);
+}
+
+
 TEST(OCINEBControllerTest, MmfLeaseIgnoresModelNoiseRaisedTolerance)
 {
     using gpr::neb::detail::mmfLeaseForceTolerance;

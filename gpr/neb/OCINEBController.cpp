@@ -827,6 +827,49 @@ bool isMmfRecoveryPortfolioExhausted(bool found_saddle_mode,
            (selected_phase < 0 && accepted_candidates == 0);
 }
 
+bool shouldAcquireMmfMinModeProbe(bool found_saddle_mode, int selected_phase,
+                                  int accepted_candidates,
+                                  int negative_curvature_candidates,
+                                  int force_improving_candidates)
+{
+    return found_saddle_mode && selected_phase < 0 &&
+           accepted_candidates == 0 && negative_curvature_candidates > 0 &&
+           force_improving_candidates == 0;
+}
+
+double mmfMinModeProbeStep(double recovery_disp_cap, double seed_kick,
+                           double max_burst_displacement)
+{
+    double step = std::numeric_limits<double>::quiet_NaN();
+    if (std::isfinite(recovery_disp_cap) && recovery_disp_cap > 0.0) {
+        step = 0.5 * recovery_disp_cap;
+    }
+    if (std::isfinite(seed_kick) && seed_kick > 0.0) {
+        const double floor = 2.0 * seed_kick;
+        step = std::isfinite(step) ? std::max(step, floor) : floor;
+    }
+    if (std::isfinite(max_burst_displacement) &&
+        max_burst_displacement > 0.0) {
+        step = std::isfinite(step) ? std::min(step, max_burst_displacement)
+                                   : max_burst_displacement;
+    }
+    return (std::isfinite(step) && step > 0.0) ? step : 0.1;
+}
+
+Eigen::VectorXd minModeProbePosition(const Eigen::VectorXd& seed,
+                                     const Eigen::VectorXd& mode, double step)
+{
+    if (seed.size() == 0 || mode.size() != seed.size() || !seed.allFinite() ||
+        !mode.allFinite() || !std::isfinite(step) || !(step > 0.0)) {
+        return {};
+    }
+    const double norm = mode.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm)) {
+        return {};
+    }
+    return seed + (step / norm) * mode;
+}
+
 bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
                                             double reactant_energy,
                                             double product_energy)
@@ -2272,7 +2315,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         pure_reject_residual_progress && ci_posterior_confident;
     const bool certified_or_exhausted_stall =
         certified_handoff || exhausted_quiet_stall_lease ||
-        pure_reject_residual_handoff;
+        pure_reject_residual_handoff || pending_min_mode_probe_lease_;
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident,
@@ -2956,6 +2999,15 @@ void OCINEBController::recordBurstOutcome(
         // Only a changed first dimer action reopens the information gate.
         noteMmfRejectActionSnapshot(
             previewMmfAction(session, path, ci_image_idx, neb_config));
+        if (result.mode_probe_acquired) {
+            // The probe is a new CI-local true-PES row. Re-open the
+            // information gate on this seed; waiting for the dimer
+            // preview to look different is the Uma HCN deadlock.
+            mmf_info_gate_ = detail::MmfInformationGate::Open;
+            trap_surface_updated_ = true;
+            uncertified_hook_reject_active_ = false;
+            pending_min_mode_probe_lease_ = true;
+        }
     }
 }
 
@@ -2966,6 +3018,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    bool trap_detected)
 {
     MMFRunResult result;
+    pending_min_mode_probe_lease_ = false;
     trap_surface_updated_ = false;
     std::vector<StagedDimerObservation> staged_dimer_observations;
 
@@ -3479,16 +3532,131 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             savedCiEnergyValid ? savedCiEnergy
                                : std::numeric_limits<double>::quiet_NaN();
         detail::MmfRecoverySelectionStats recovery_selection_stats;
-        const int recovery_phase = detail::chooseMmfRecoveryPhase(
+        int recovery_phase = detail::chooseMmfRecoveryPhase(
             recovery_candidates, recovery_baseline, recovery_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst,
             recovery_reference_energy, reactant_E, product_E,
             &recovery_selection_stats,
             /*allow_directional_out_of_trust_recovery=*/true);
+        if (detail::shouldAcquireMmfMinModeProbe(
+                /*found_saddle_mode=*/true, recovery_phase,
+                recovery_selection_stats.accepted_candidates,
+                recovery_selection_stats.negative_curvature_candidates,
+                recovery_selection_stats.force_improving_candidates)) {
+            const Eigen::VectorXd& probe_mode =
+                (finalMode.size() == savedPositions.size() &&
+                 finalMode.allFinite())
+                    ? finalMode
+                    : initialMode;
+            const double probe_step = detail::mmfMinModeProbeStep(
+                recovery_disp_cap, seed_displacement,
+                cfg_.max_burst_displacement);
+            const Eigen::VectorXd probe_pos = detail::minModeProbePosition(
+                savedPositions, probe_mode, probe_step);
+            if (probe_pos.size() == savedPositions.size() &&
+                !detail::hasPosition(session.training_obs, probe_pos)) {
+                try {
+                    const auto true_eval = oracle(probe_pos);
+                    const double probe_E = true_eval.first;
+                    const Eigen::VectorXd& probe_G = true_eval.second;
+                    ++result.oracle_calls;
+                    if (std::isfinite(probe_E) &&
+                        probe_G.size() == probe_pos.size() &&
+                        probe_G.allFinite()) {
+                        session.appendCurrentChainObservation(
+                            ci_image_idx, probe_pos, probe_E, probe_G);
+                        result.mode_probe_acquired = true;
+                        const double probe_disp = emdDistance(
+                            probe_pos, savedPositions, session.atoms_config);
+                        const double probe_neb_force = [&]() {
+                            detail::ScopedImageState restore(path,
+                                                             ci_image_idx);
+                            path.image(ci_image_idx).positions = probe_pos;
+                            path.image(ci_image_idx).energy = probe_E;
+                            path.image(ci_image_idx).gradient = probe_G;
+                            path.image(ci_image_idx).evaluated = true;
+                            path.computeNEBForces();
+                            return path.nebForce(ci_image_idx).norm();
+                        }();
+                        const double probe_raw =
+                            probe_G.norm() > 0.0
+                                ? probe_G.norm()
+                                : std::numeric_limits<double>::infinity();
+                        double probe_recovery_force =
+                            std::numeric_limits<double>::infinity();
+                        if (std::isfinite(probe_neb_force) &&
+                            probe_neb_force > 0.0) {
+                            probe_recovery_force = probe_neb_force;
+                        }
+                        if (std::isfinite(probe_raw) && probe_raw > 0.0) {
+                            probe_recovery_force =
+                                std::isfinite(probe_recovery_force)
+                                    ? std::min(probe_recovery_force,
+                                               probe_raw)
+                                    : probe_raw;
+                        }
+                        const bool probe_saddle_certified =
+                            detail::isTruePesRecoverySaddleCertified(
+                                probe_E, probe_raw, forceTolerance(),
+                                reactant_E, product_E);
+                        const bool accept_probe =
+                            detail::shouldAcceptMmfRecovery(
+                                recovery_baseline, probe_recovery_force,
+                                probe_disp, recovery_disp_cap,
+                                current_threshold_,
+                                cfg_.keep_force_improving_burst,
+                                recovery_reference_energy, probe_E,
+                                reactant_E, product_E,
+                                probe_saddle_certified,
+                                /*candidate_path_mode_certified=*/false,
+                                /*candidate_measured_descent_certified=*/
+                                true);
+                        if (isRank0()) {
+                            std::cout
+                                << "[ocineb] burst @ outer hook: "
+                                   "min-mode true-PES probe "
+                                << "step=" << probe_step
+                                << " disp=" << probe_disp
+                                << " force=" << probe_recovery_force
+                                << " accepted=" << (accept_probe ? 1 : 0)
+                                << std::endl;
+                        }
+                        if (accept_probe) {
+                            path.image(ci_image_idx).positions = probe_pos;
+                            path.image(ci_image_idx).energy = probe_E;
+                            path.image(ci_image_idx).gradient = probe_G;
+                            path.image(ci_image_idx).evaluated = true;
+                            path.computeNEBForces();
+                            result.newForce =
+                                std::isfinite(probe_recovery_force)
+                                    ? probe_recovery_force
+                                    : pre_force;
+                            result.trusted_recovery_advanced = true;
+                            result.force_improving_recovery_advanced =
+                                probe_recovery_force < recovery_baseline;
+                            result.recovery_saddle_certified =
+                                probe_saddle_certified;
+                            result.requires_outer_path_refresh = true;
+                            result.recovery_selection_exhausted = false;
+                            result.reject_kind = MMFRejectKind::None;
+                        }
+                    }
+                } catch (...) {
+                }
+            }
+        }
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
-        if (recovery_phase < 0) {
+        if (recovery_phase < 0 && result.trusted_recovery_advanced &&
+            result.mode_probe_acquired) {
+            if (isRank0()) {
+                std::cout
+                    << "[ocineb] burst @ outer hook: min-mode probe "
+                       "advanced CI (force "
+                    << pre_force << " -> " << result.newForce << ")\n";
+            }
+        } else if (recovery_phase < 0) {
             result.recovery_selection_exhausted =
                 detail::isMmfRecoveryPortfolioExhausted(
                     /*found_saddle_mode=*/true, recovery_phase,
