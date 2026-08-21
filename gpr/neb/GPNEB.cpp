@@ -6412,6 +6412,42 @@ void runChannelSurvey(gpr::GaussianProcessRegression& gp,
     }
 }
 
+
+// A fixed-point proposal parked across outer iterations: the acquisition it
+// waits on, the band positions it proposes, the interior signature of the path
+// that produced them, and which proposal produced them. Every site that reads
+// one reads the others, and all four are discarded together, so they travel as
+// a single value rather than as four parallel locals.
+enum class FixedPointProposalKind {
+    None,
+    MeasuredChainSweep,
+    MeasuredNebStep,
+    MeasuredNebStepRejected,
+    Reparameterization,
+    ReparameterizationRejected,
+};
+
+struct PendingFixedPointCampaign {
+    detail::ProposalAcquisitionTarget acquisition;
+    Eigen::VectorXd source_signature;
+    std::vector<Eigen::VectorXd> candidate_positions;
+    FixedPointProposalKind kind = FixedPointProposalKind::None;
+
+    // A campaign is live exactly while it still names positions to observe.
+    [[nodiscard]] bool active() const noexcept
+    {
+        return !candidate_positions.empty();
+    }
+
+    void clear() noexcept
+    {
+        acquisition.clear();
+        source_signature.resize(0);
+        candidate_positions.clear();
+        kind = FixedPointProposalKind::None;
+    }
+};
+
 }  // namespace
 
 
@@ -7221,32 +7257,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return detail::restoreOiePathPositions(
                     path, positions, /*preserve_climbing_marker=*/ci_active);
             };
-        enum class FixedPointProposalKind {
-            None,
-            MeasuredChainSweep,
-            MeasuredNebStep,
-            MeasuredNebStepRejected,
-            Reparameterization,
-            ReparameterizationRejected,
-        };
-        detail::ProposalAcquisitionTarget pending_fixed_point_acquisition;
-        Eigen::VectorXd pending_fixed_point_source_signature;
-        std::vector<Eigen::VectorXd> pending_fixed_point_candidate_positions;
-        FixedPointProposalKind pending_fixed_point_kind =
-            FixedPointProposalKind::None;
+        PendingFixedPointCampaign pending_fixed_point;
         detail::OiePendingBandAction pending_band_action;
         detail::ProposalAcquisitionTarget pending_band_action_acquisition;
         detail::MeasuredBandRecoveryState measured_band_recovery(
             path.numImages());
-        auto clearPendingFixedPointTarget = [&]() {
-            pending_fixed_point_acquisition.clear();
-        };
-        auto clearPendingFixedPointCampaign = [&]() {
-            clearPendingFixedPointTarget();
-            pending_fixed_point_source_signature.resize(0);
-            pending_fixed_point_candidate_positions.clear();
-            pending_fixed_point_kind = FixedPointProposalKind::None;
-        };
         // Interior-position signatures of fixed points seen since the
         // training set last changed. A recurring signature after a completed
         // acquisition or redistribution attempt means the outer map remains
@@ -7463,7 +7478,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          detail::positionsCoincide(
                              current_signature, hook_reparam_source_signature));
                     if (source_matches &&
-                        pending_fixed_point_candidate_positions.empty()) {
+                        !pending_fixed_point.active()) {
                         std::vector<Eigen::VectorXd> proposed_positions =
                             detail::proposeReparametrizedBand(
                                 path, config, hook_reparam_anchor_idx);
@@ -7486,11 +7501,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (detail::shouldQueueOieHookReparamCandidate(
                                 proposal_moves_band,
                                 all_candidate_images_observed)) {
-                            pending_fixed_point_source_signature =
+                            pending_fixed_point.source_signature =
                                 current_signature;
-                            pending_fixed_point_candidate_positions =
+                            pending_fixed_point.candidate_positions =
                                 std::move(proposed_positions);
-                            pending_fixed_point_kind =
+                            pending_fixed_point.kind =
                                 FixedPointProposalKind::Reparameterization;
                         }
                     }
@@ -7502,30 +7517,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (adjacent_mep_recovery.targetImage() > 0) {
                 (void)adjacent_mep_recovery.restoreSource(path);
             }
-            if (!pending_fixed_point_candidate_positions.empty()) {
+            if (pending_fixed_point.active()) {
                 const Eigen::VectorXd current_signature =
                     interiorPositionSignature();
                 if (!detail::positionsCoincide(
                         current_signature,
-                        pending_fixed_point_source_signature)) {
-                    clearPendingFixedPointCampaign();
+                        pending_fixed_point.source_signature)) {
+                    pending_fixed_point.clear();
                 } else {
                     bool all_candidates_observed = true;
                     for (std::size_t i = 1;
-                         i + 1 < pending_fixed_point_candidate_positions.size();
+                         i + 1 < pending_fixed_point.candidate_positions.size();
                          ++i) {
                         all_candidates_observed =
                             all_candidates_observed &&
                             detail::hasPosition(
                                 training_obs,
-                                pending_fixed_point_candidate_positions[i]);
+                                pending_fixed_point.candidate_positions[i]);
                     }
                     if (all_candidates_observed) {
                         bool candidate_followup_scheduled = false;
-                        if (pending_fixed_point_kind ==
+                        if (pending_fixed_point.kind ==
                             FixedPointProposalKind::MeasuredChainSweep) {
                             restorePathPositions(
-                                pending_fixed_point_candidate_positions);
+                                pending_fixed_point.candidate_positions);
                             fixed_point_applied_kind =
                                 FixedPointProposalKind::MeasuredChainSweep;
                         } else {
@@ -7534,7 +7549,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             for (int i = 1;
                                  i < measured_candidate.numImages() - 1; ++i) {
                                 measured_candidate.image(i).positions =
-                                    pending_fixed_point_candidate_positions
+                                    pending_fixed_point.candidate_positions
                                         [static_cast<std::size_t>(i)];
                                 measured_candidate.image(i).evaluated = false;
                                 candidate_observations_restored =
@@ -7553,12 +7568,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     ? std::numeric_limits<double>::infinity()
                                     : candidate_force_profile.front();
                             int moved_image = -1;
-                            if (pending_fixed_point_kind ==
+                            if (pending_fixed_point.kind ==
                                 FixedPointProposalKind::MeasuredNebStep) {
                                 for (int i = 1; i < path.numImages() - 1; ++i) {
                                     if (detail::positionsCoincide(
                                             path.image(i).positions,
-                                            pending_fixed_point_candidate_positions
+                                            pending_fixed_point.candidate_positions
                                                 [static_cast<std::size_t>(
                                                     i)])) {
                                         continue;
@@ -7598,7 +7613,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 if (detail::commitMeasuredBandCandidate(
                                         path, measured_candidate)) {
                                     fixed_point_applied_kind =
-                                        pending_fixed_point_kind;
+                                        pending_fixed_point.kind;
                                 }
                             } else {
                                 if (moved_image > 0) {
@@ -7622,12 +7637,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         if (backtracked.allFinite() &&
                                             !detail::hasPosition(training_obs,
                                                                  backtracked)) {
-                                            pending_fixed_point_candidate_positions
+                                            pending_fixed_point.candidate_positions
                                                 [static_cast<std::size_t>(
                                                     moved_image)] = backtracked;
-                                            pending_fixed_point_acquisition
+                                            pending_fixed_point.acquisition
                                                 .image_index = moved_image;
-                                            pending_fixed_point_acquisition
+                                            pending_fixed_point.acquisition
                                                 .positions = backtracked;
                                             candidate_followup_scheduled = true;
                                             if (config.verbose &&
@@ -7647,7 +7662,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 }
                                 if (!candidate_followup_scheduled) {
                                     fixed_point_applied_kind =
-                                        pending_fixed_point_kind ==
+                                        pending_fixed_point.kind ==
                                                 FixedPointProposalKind::
                                                     MeasuredNebStep
                                             ? FixedPointProposalKind::
@@ -7656,7 +7671,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                   ReparameterizationRejected;
                                     if (config.verbose && log_rank == 0) {
                                         const char* candidate_name =
-                                            pending_fixed_point_kind ==
+                                            pending_fixed_point.kind ==
                                                     FixedPointProposalKind::
                                                         MeasuredNebStep
                                                 ? "measured NEB step"
@@ -7674,7 +7689,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             }
                         }
                         if (!candidate_followup_scheduled) {
-                            clearPendingFixedPointCampaign();
+                            pending_fixed_point.clear();
                         }
                     }
                 }
@@ -8194,21 +8209,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // band geometry. Leaving it set forces skip_inner forever
             // (exit=pending_acquisition) while residual force stays open
             // and CI never activates (Baker 01: ~99% empty outers).
-            if (pending_fixed_point_acquisition) {
-                const int pidx = pending_fixed_point_acquisition.image_index;
+            if (pending_fixed_point.acquisition) {
+                const int pidx = pending_fixed_point.acquisition.image_index;
                 const bool already_trained = detail::hasPosition(
-                    training_obs, pending_fixed_point_acquisition.positions);
+                    training_obs, pending_fixed_point.acquisition.positions);
                 const bool live_geometry =
                     pidx > 0 && pidx < path.numImages() &&
                     detail::positionsCoincide(
-                        pending_fixed_point_acquisition.positions,
+                        pending_fixed_point.acquisition.positions,
                         path.image(pidx).positions);
                 if (already_trained || !live_geometry) {
-                    clearPendingFixedPointCampaign();
+                    pending_fixed_point.clear();
                 }
             }
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition =
-                pending_fixed_point_acquisition;
+                pending_fixed_point.acquisition;
             bool pending_band_action_waiting = false;
             bool pending_band_action_applied = false;
             if (pending_band_action.active()) {
@@ -8300,7 +8315,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                      pre_inner_current_observed, pre_inner_current_observed,
                      /*posterior_energy_variance=*/{})
                      .empty();
-            if (!classic_oie_relaxation && !pending_fixed_point_acquisition &&
+            if (!classic_oie_relaxation && !pending_fixed_point.acquisition &&
                 !pending_band_action.active() &&
                 fixed_point_applied_kind == FixedPointProposalKind::None &&
                 !adjacent_mep_trial_pending && !frozen_sweep &&
@@ -8460,7 +8475,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     force_posterior_resolved, current_band_acquisition_image);
             const bool skip_inner_for_pending_acquisition =
                 detail::shouldSkipOieInnerForPendingAcquisition(
-                    pending_fixed_point_acquisition,
+                    pending_fixed_point.acquisition,
                     fixed_point_applied_kind != FixedPointProposalKind::None,
                     residual_force_open_pre_inner
                         ? -1
@@ -9422,12 +9437,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                            outer + 1 + config.acquisition_seed_offset)
                     .image_index;
             };
-            if (!pending_fixed_point_candidate_positions.empty()) {
-                pending_fixed_point_acquisition =
+            if (pending_fixed_point.active()) {
+                pending_fixed_point.acquisition =
                     selectFixedPointProposalTarget(
-                        pending_fixed_point_candidate_positions,
+                        pending_fixed_point.candidate_positions,
                         fixedPointTpePreferredImage());
-                rejected_proposal_acquisition = pending_fixed_point_acquisition;
+                rejected_proposal_acquisition = pending_fixed_point.acquisition;
             }
             const bool variance_exceeded =
                 classic_oie_relaxation
@@ -12562,16 +12577,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // Empty reselect (all current geometries already in the
                     // training set) must fall through to re-schedule or clear;
                     // otherwise the campaign spins forever with no oracle.
-                    if (pending_fixed_point_acquisition &&
-                        !pending_fixed_point_candidate_positions.empty() &&
+                    if (pending_fixed_point.acquisition &&
+                        pending_fixed_point.active() &&
                         detail::positionsCoincide(
-                            signature, pending_fixed_point_source_signature)) {
+                            signature, pending_fixed_point.source_signature)) {
                         if (config.verbose && log_rank == 0) {
                             const char* proposal_name =
-                                pending_fixed_point_kind ==
+                                pending_fixed_point.kind ==
                                         FixedPointProposalKind::MeasuredNebStep
                                     ? "measured NEB step"
-                                : pending_fixed_point_kind ==
+                                : pending_fixed_point.kind ==
                                         FixedPointProposalKind::
                                             MeasuredChainSweep
                                     ? "measured chain"
@@ -12580,7 +12595,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 << "[gp_oie] outer=" << outer
                                 << " fixed-point: awaiting " << proposal_name
                                 << " acquisition at image "
-                                << pending_fixed_point_acquisition.image_index
+                                << pending_fixed_point.acquisition.image_index
                                 << std::endl;
                         }
                         continue;
@@ -12618,13 +12633,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         current_positions,
                                         uncertainty_preferred_image);
                                 if (target) {
-                                    pending_fixed_point_acquisition =
+                                    pending_fixed_point.acquisition =
                                         std::move(target);
-                                    pending_fixed_point_source_signature =
+                                    pending_fixed_point.source_signature =
                                         signature;
-                                    pending_fixed_point_candidate_positions =
+                                    pending_fixed_point.candidate_positions =
                                         std::move(current_positions);
-                                    pending_fixed_point_kind =
+                                    pending_fixed_point.kind =
                                         FixedPointProposalKind::
                                             MeasuredChainSweep;
                                     recovery_scheduled = true;
@@ -12633,7 +12648,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             << "[gp_oie] outer=" << outer
                                             << " fixed-point: acquiring true "
                                                "force for current image "
-                                            << pending_fixed_point_acquisition
+                                            << pending_fixed_point.acquisition
                                                    .image_index
                                             << std::endl;
                                     }
@@ -12706,13 +12721,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                         proposed_positions,
                                                         target.image_index);
                                             if (!candidate.empty()) {
-                                                pending_fixed_point_acquisition =
+                                                pending_fixed_point.acquisition =
                                                     std::move(target);
-                                                pending_fixed_point_source_signature =
+                                                pending_fixed_point.source_signature =
                                                     signature;
-                                                pending_fixed_point_candidate_positions =
+                                                pending_fixed_point.candidate_positions =
                                                     std::move(candidate);
-                                                pending_fixed_point_kind =
+                                                pending_fixed_point.kind =
                                                     FixedPointProposalKind::
                                                         MeasuredNebStep;
                                                 recovery_scheduled = true;
@@ -12725,7 +12740,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                            "acquiring "
                                                            "measured NEB step "
                                                            "at image "
-                                                        << pending_fixed_point_acquisition
+                                                        << pending_fixed_point.acquisition
                                                                .image_index
                                                         << std::endl;
                                                 }
@@ -12746,12 +12761,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                             .positions);
                                             }
                                             if (proposal_moves_band) {
-                                                pending_fixed_point_source_signature =
+                                                pending_fixed_point.source_signature =
                                                     signature;
-                                                pending_fixed_point_candidate_positions =
+                                                pending_fixed_point.candidate_positions =
                                                     std::move(
                                                         proposed_positions);
-                                                pending_fixed_point_kind =
+                                                pending_fixed_point.kind =
                                                     FixedPointProposalKind::
                                                         MeasuredNebStep;
                                                 recovery_scheduled = true;
@@ -12834,27 +12849,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                                positions);
                                 });
                         if (unobserved_target) {
-                            pending_fixed_point_acquisition =
+                            pending_fixed_point.acquisition =
                                 std::move(unobserved_target);
-                            pending_fixed_point_source_signature = signature;
-                            pending_fixed_point_candidate_positions =
+                            pending_fixed_point.source_signature = signature;
+                            pending_fixed_point.candidate_positions =
                                 proposed_positions;
-                            pending_fixed_point_kind =
+                            pending_fixed_point.kind =
                                 FixedPointProposalKind::Reparameterization;
                             if (config.verbose && log_rank == 0) {
                                 neb_log()
                                     << "[gp_oie] outer=" << outer
                                     << " fixed-point: acquiring unobserved "
                                        "reparametrization image "
-                                    << pending_fixed_point_acquisition
+                                    << pending_fixed_point.acquisition
                                            .image_index
                                     << std::endl;
                             }
                         } else {
-                            pending_fixed_point_source_signature = signature;
-                            pending_fixed_point_candidate_positions =
+                            pending_fixed_point.source_signature = signature;
+                            pending_fixed_point.candidate_positions =
                                 std::move(proposed_positions);
-                            pending_fixed_point_kind =
+                            pending_fixed_point.kind =
                                 FixedPointProposalKind::Reparameterization;
                             if (config.verbose && log_rank == 0) {
                                 neb_log() << "[gp_oie] outer=" << outer
