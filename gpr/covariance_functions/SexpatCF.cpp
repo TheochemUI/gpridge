@@ -780,7 +780,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
     }
     const bool scalar_length = n_length_scales == 1;
     if (!scalar_length && n_length_scales != n_pairtypes) {
-        return false;
+        return fail();
     }
 
     const Eigen::Index rows = geometry.distance[0].rows();
