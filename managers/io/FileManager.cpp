@@ -40,7 +40,11 @@ void FileManager::readInputFile(const std::string file_name,
 
     is.open(file_name.c_str(), std::ios::in);
 
-    assert(((void)("Input file cannot be opened"), is.is_open()));
+    if (!is.is_open()) {
+        io::ErrorManager err;
+        err << "Input file '" << file_name << "' cannot be opened.\n";
+        return;
+    }
 
     // Read the file line-by-line
     while (std::getline(is, line)) {
@@ -74,9 +78,13 @@ void FileManager::readInputFile(const std::string file_name,
             // with no assignment char -- a stray token, or binary bytes from a
             // file handed to the text reader by mistake -- splits into fewer
             // than two fields; skip it instead of indexing split_line[1] out of
-            // range (which aborts the process). The size()==2 assert below then
-            // only guards the genuine too-many-fields case.
+            // range. The size()==2 check below handles the too-many-fields
+            // case.
             if (split_line.size() < 2) continue;
+
+            // "key=" leaves an empty value. size() - 1 below would wrap to
+            // SIZE_MAX, so drop the line before indexing into it.
+            if (split_line[1].empty()) continue;
 
             // Check if the value is a valid array. It should have both opening
             // and closing brackets
@@ -85,9 +93,10 @@ void FileManager::readInputFile(const std::string file_name,
                 if (split_line[1][0] != open_array_char ||
                     split_line[1][split_line[1].size() - 1] !=
                         close_array_char) {
-                    assert(((void)("The input file contains wrong format for "
-                                   "the array"),
-                            false));
+                    io::ErrorManager err;
+                    err << "Malformed array value for key '" << split_line[0]
+                        << "' (unbalanced brackets); line skipped.\n";
+                    continue;
                 } else {
                     split_line[1].erase(
                         std::remove(split_line[1].begin(), split_line[1].end(),
@@ -101,10 +110,17 @@ void FileManager::readInputFile(const std::string file_name,
                 }
             }
 
-            // The resulting string should contain exactly two elements,
-            // otherwise something went wrong
-            assert(((void)("Something went wrong when parsing the input file"),
-                    split_line.size() == 2));
+            // A well-formed entry is exactly "key = value". More fields means
+            // a second assignment character on the line, and silently keeping
+            // split_line[1] would drop the rest.
+            if (split_line.size() != 2) {
+                io::ErrorManager err;
+                err << "Key '" << split_line[0] << "' has "
+                    << split_line.size()
+                    << " assignment-separated fields, expected 2; line "
+                       "skipped.\n";
+                continue;
+            }
 
             // Add the result to the map
             if (!array_as_value) {

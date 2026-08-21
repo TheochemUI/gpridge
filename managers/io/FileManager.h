@@ -13,12 +13,14 @@
 #ifndef MANAGERS_IO_FILEMANAGER_H_
 #define MANAGERS_IO_FILEMANAGER_H_
 
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <regex>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "../../data_types/Field.h"
