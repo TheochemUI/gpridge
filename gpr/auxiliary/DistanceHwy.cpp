@@ -59,6 +59,28 @@ void AccumulateInvrDiffSq(double* HWY_RESTRICT dist,
     }
 }
 
+void RecipSqrtInplace(double* HWY_RESTRICT r2, int64_t count)
+{
+    const hn::ScalableTag<double> d;
+    const size_t N = hn::Lanes(d);
+    const auto one = hn::Set(d, 1.0);
+
+    size_t i = 0;
+    for (; i + N <= static_cast<size_t>(count); i += N) {
+        const auto v = hn::LoadU(d, r2 + i);
+        hn::StoreU(hn::Div(one, hn::Sqrt(v)), d, r2 + i);
+    }
+    // Tail through the same operations. Div and Sqrt are correctly rounded
+    // under IEEE-754, so unlike the exp kernels the scalar form would agree
+    // here anyway; keeping one path makes that independent of the reader
+    // knowing which operations carry that guarantee.
+    if (i < static_cast<size_t>(count)) {
+        const size_t rem = static_cast<size_t>(count) - i;
+        const auto v = hn::LoadN(d, r2 + i, rem);
+        hn::StoreN(hn::Div(one, hn::Sqrt(v)), d, r2 + i, rem);
+    }
+}
+
 }  // namespace HWY_NAMESPACE
 }  // namespace hwy_kernels
 }  // namespace gpr
@@ -69,6 +91,12 @@ namespace gpr {
 namespace hwy_kernels {
 
 HWY_EXPORT(AccumulateInvrDiffSq);
+HWY_EXPORT(RecipSqrtInplace);
+
+void recip_sqrt_inplace(double* HWY_RESTRICT r2, int64_t count)
+{
+    HWY_DYNAMIC_DISPATCH(RecipSqrtInplace)(r2, count);
+}
 
 void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
                              const double* HWY_RESTRICT src,

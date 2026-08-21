@@ -323,6 +323,17 @@ Distance::Distance() { }
 
 Distance::~Distance() { }
 
+void Distance::reciprocalSqrtInPlace(double* r2, Eigen::Index count)
+{
+#ifdef USE_HIGHWAY
+    gpr::hwy_kernels::recip_sqrt_inplace(r2, static_cast<int64_t>(count));
+#else
+    for (Eigen::Index i = 0; i < count; ++i) {
+        r2[i] = 1.0 / std::sqrt(r2[i]);
+    }
+#endif
+}
+
 void Distance::buildInverseSquaredLengthscales(
     const gpr::FieldMatrixd& lengthscale, gpr::Index_t n_pt,
     gpr::FieldMatrixd& s2)
@@ -515,27 +526,43 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
                 const Eigen::Index x2_off_i = 3 * i;
+                // Accumulate r^2 first, then invert the whole batch in one
+                // vectorised pass. The reciprocal square root is the expensive
+                // part of this assembly and was being evaluated one element at
+                // a time; the r^2 arithmetic is cheap and tolerates the
+                // strided loads. Bit-identical: sqrt and divide are correctly
+                // rounded under IEEE-754.
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     const double* p2j = x2_data + m * x2_cols + x2_off_j;
                     const double* p2i = x2_data + m * x2_cols + x2_off_i;
                     const double dx = p2j[0] - p2i[0];
                     const double dy = p2j[1] - p2i[1];
                     const double dz = p2j[2] - p2i[2];
-                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    invr2[m] = dx * dx + dy * dy + dz * dz;
                 }
+                reciprocalSqrtInPlace(invr2.data(), n2);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
+                // Same batching for x1: r^2 in a cheap strided pass, then one
+                // vectorised reciprocal-sqrt, so the accumulation loop below
+                // only reads a value.
+                scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double* p1j = x1_data + n * x1_cols + x1_off_j;
                     const double* p1i = x1_data + n * x1_cols + x1_off_i;
                     const double dx = p1j[0] - p1i[0];
                     const double dy = p1j[1] - p1i[1];
                     const double dz = p1j[2] - p1i[2];
-                    const double invr_ij_1 =
-                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    scratch_invr1_[static_cast<std::size_t>(n)] =
+                        dx * dx + dy * dy + dz * dz;
+                }
+                reciprocalSqrtInPlace(scratch_invr1_.data(), n1);
+                const double* const invr1 = scratch_invr1_.data();
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    const double invr_ij_1 = invr1[n];
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -577,24 +604,34 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
+                // r^2 first, then one vectorised reciprocal-sqrt pass; see
+                // the moving-moving block above.
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     const double* p2j = x2_data + m * x2_cols + x2_off_j;
                     const double dx = p2j[0] - fx;
                     const double dy = p2j[1] - fy;
                     const double dz = p2j[2] - fz;
-                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    invr2[m] = dx * dx + dy * dy + dz * dz;
                 }
+                reciprocalSqrtInPlace(invr2.data(), n2);
                 const Eigen::Index x1_off_j = 3 * j;
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
+                // r^2 then one vectorised pass; see the moving-moving block.
+                scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double* p1j = x1_data + n * x1_cols + x1_off_j;
                     const double dx = p1j[0] - fx;
                     const double dy = p1j[1] - fy;
                     const double dz = p1j[2] - fz;
-                    const double invr_ij_1 =
-                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    scratch_invr1_[static_cast<std::size_t>(n)] =
+                        dx * dx + dy * dy + dz * dz;
+                }
+                reciprocalSqrtInPlace(scratch_invr1_.data(), n1);
+                const double* const invr1 = scratch_invr1_.data();
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    const double invr_ij_1 = invr1[n];
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -661,27 +698,43 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
                 const Eigen::Index x2_off_i = 3 * i;
+                // Accumulate r^2 first, then invert the whole batch in one
+                // vectorised pass. The reciprocal square root is the expensive
+                // part of this assembly and was being evaluated one element at
+                // a time; the r^2 arithmetic is cheap and tolerates the
+                // strided loads. Bit-identical: sqrt and divide are correctly
+                // rounded under IEEE-754.
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     const double* p2j = x2_data + m * x2_cols + x2_off_j;
                     const double* p2i = x2_data + m * x2_cols + x2_off_i;
                     const double dx = p2j[0] - p2i[0];
                     const double dy = p2j[1] - p2i[1];
                     const double dz = p2j[2] - p2i[2];
-                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    invr2[m] = dx * dx + dy * dy + dz * dz;
                 }
+                reciprocalSqrtInPlace(invr2.data(), n2);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
+                // Same batching for x1: r^2 in a cheap strided pass, then one
+                // vectorised reciprocal-sqrt, so the accumulation loop below
+                // only reads a value.
+                scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double* p1j = x1_data + n * x1_cols + x1_off_j;
                     const double* p1i = x1_data + n * x1_cols + x1_off_i;
                     const double dx = p1j[0] - p1i[0];
                     const double dy = p1j[1] - p1i[1];
                     const double dz = p1j[2] - p1i[2];
-                    const double invr_ij_1 =
-                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    scratch_invr1_[static_cast<std::size_t>(n)] =
+                        dx * dx + dy * dy + dz * dz;
+                }
+                reciprocalSqrtInPlace(scratch_invr1_.data(), n1);
+                const double* const invr1 = scratch_invr1_.data();
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    const double invr_ij_1 = invr1[n];
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
@@ -720,24 +773,34 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
+                // r^2 first, then one vectorised reciprocal-sqrt pass; see
+                // the moving-moving block above.
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     const double* p2j = x2_data + m * x2_cols + x2_off_j;
                     const double dx = p2j[0] - fx;
                     const double dy = p2j[1] - fy;
                     const double dz = p2j[2] - fz;
-                    invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    invr2[m] = dx * dx + dy * dy + dz * dz;
                 }
+                reciprocalSqrtInPlace(invr2.data(), n2);
                 const Eigen::Index x1_off_j = 3 * j;
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
+                // r^2 then one vectorised pass; see the moving-moving block.
+                scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double* p1j = x1_data + n * x1_cols + x1_off_j;
                     const double dx = p1j[0] - fx;
                     const double dy = p1j[1] - fy;
                     const double dz = p1j[2] - fz;
-                    double invr_ij_1 =
-                        1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+                    scratch_invr1_[static_cast<std::size_t>(n)] =
+                        dx * dx + dy * dy + dz * dz;
+                }
+                reciprocalSqrtInPlace(scratch_invr1_.data(), n1);
+                const double* const invr1 = scratch_invr1_.data();
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    const double invr_ij_1 = invr1[n];
 #ifdef USE_HIGHWAY
                     if (n2 >= 8) {
                         gpr::hwy_kernels::accumulate_invr_diff_sq(
