@@ -36,6 +36,8 @@ precedence rules and the exact field list.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--help` / `-h` | flag | n/a | Print the grouped flag listing and exit 0. |
+| `--verbose` | flag | on | Verbose run logging (`GPNEBConfig::verbose = true`). Cancels a preceding `--quiet`. |
+| `--quiet` | flag | off | Suppress verbose run logging (`GPNEBConfig::verbose = false`). Cancels a preceding `--verbose`; whichever appears last on the command line wins. |
 | `--dump-cli-args` | flag | n/a | Print every `CliArgs` field as a sorted `key=value` line and exit 0. Used as the equivalence harness for the CLI parser; does not require the run to actually start. |
 
 ## NEB core
@@ -168,6 +170,14 @@ surrogate is built, trained, and trusted.
 | `--ls-prior <bool>` | bool | true | Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen). |
 | `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
 | `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix; 0 disables the cap. |
+| `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |
+| `--gp-virtual-obs-noise <s>` | double | 0.04 | Noise assigned to virtual observations (`virtual_obs_noise`); only consulted when `--gp-virtual-obs` is on. |
+| `--gp-drift-budget <bool>` | bool | true | Budget the hyperparameter drift permitted between refits (`use_drift_budget`). |
+| `--gp-channel-survey <bool>` | bool | false | Survey reaction channels before committing the band (`channel_survey`). |
+| `--gp-geodesic-prior <bool>` | bool | false | Enable the geodesic heat-kernel prior term (`use_geodesic_prior`). See also `--gp-geodesic-image-prior`. |
+| `--gp-chem-hyper <bool>` | bool | false | Chemistry-factorized hyperparameter parameterization (`use_chem_factorized_hyper`). |
+| `--gp-adaptive-prune <bool>` | bool | false | Prune the training set adaptively as it grows (`use_adaptive_prune`). |
+| `--gp-adaptive-prune-growth N` | int | 5 | Growth factor governing how fast the pruned set is allowed to expand (`adaptive_prune_growth`); only consulted when `--gp-adaptive-prune` is on. |
 | `--scalapack-block-size N` | int | 0 | ScaLAPACK block size; 0 uses the backend default. |
 | `--scalapack-nprow N` | int | 0 | ScaLAPACK process-grid row count; 0 uses the backend default. |
 
@@ -199,6 +209,9 @@ surrogate is built, trained, and trusted.
 | `--variance-accept-tau <tau>` | double | 0.0 | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <tau>` | double | -1.0 | Relative variance-acceptance threshold; negative keeps the `OCINEBConfig` default. |
 | `--imspe-refit-skip-relative-tol <tol>` | double | 0.0 | Skip an IMSPE-triggered refit below this relative tolerance. |
+| `--band-certificate-force-scale <s>` | double | 1.0 | Scales the force threshold the band certificate is checked against (`GPNEBConfig::band_certificate_force_scale`). |
+| `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
+| `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
 
 ## Oracle / potential
 

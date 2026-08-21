@@ -1901,6 +1901,18 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 
     if (x2.size() == 0) x2 = x1;
 
+    // The per-pairtype loop below assigns DK once per derivative dimension and
+    // pushes a single block afterwards, so with more than one dimension every
+    // block but the last is computed and dropped. Every call site passes a
+    // 1x1 dims (GaussianProcessRegression.inl, StudentTProcessRegression.cpp),
+    // which is the only shape the body is correct for. Refuse anything else
+    // rather than return a silently truncated result.
+    if (dims1.size() != 1 || dims2.size() != 1) {
+        throw std::invalid_argument(
+            "SexpatCF::calculateGradOfCovMatrixWithDerivatives2 handles one "
+            "derivative dimension per side; dims1 and dims2 must be 1x1");
+    }
+
     // ginput2/ginput3 already evaluate exp(-0.5 * d^2) over exactly these
     // distances; take theirs instead of recomputing the transcendental, which
     // also makes the dist_at_cached_sq that only fed it unnecessary here.
