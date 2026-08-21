@@ -771,49 +771,107 @@ if get_option('do_install')
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
     # relative includes (../gpr/AtomicDimer.h) from forwarding headers resolve.
+    # Every header reachable from include/gpr_optim/*.h, so an installed
+    # <gpr_optim/X.h> resolves against the install tree. Regenerate with
+    # scripts/check_install_closure.py, which the test suite also runs as a
+    # gate -- the previous hand-maintained list was missing twenty headers.
     _impl_headers = {
-        'backend': ['Macros.h', 'MatrixProperties.h', 'DistributionFunctions.h'],
-        'data_types': ['Coord.h', 'Field.h', 'Vector3_reg.h', 'EigenHelpers.h'],
-        'structures': ['Structures.h'],
-        'gpr': ['AtomicDimer.h', 'AtomicDimer.inl', 'Enums.h'],
+        'backend': [
+            'DistributionFunctions.h',
+            'Macros.h',
+            'MatrixProperties.h',
+        ],
+        'data_types': [
+            'Coord.h',
+            'EigenHelpers.h',
+            'Field.h',
+            'Vector3_reg.h',
+        ],
+        'gpr': [
+            'AtomicDimer.h',
+            'AtomicDimer.inl',
+            'Enums.h',
+        ],
         'gpr/auxiliary': [
             'AdditionalFunctionality.h',
             'AdditionalFunctionality.inl',
             'Distance.h',
             'Gradient.h',
+            'InternalCoordinates.h',
             'ProblemSetUp.h',
             'ProblemSetUp.inl',
+        ],
+        'gpr/capi': [
+            'gpr_optim_c.h',
         ],
         'gpr/covariance_functions': [
             'ConstantCF.h',
             'ConstantCF.inl',
+            'GeodesicHeatEnergyForceKernel.h',
+            'ManifoldEnergyForceKernel.h',
             'SexpatCF.h',
             'SexpatCF.inl',
         ],
-        'gpr/dimer': ['Dimer.h'],
+        'gpr/dimer': [
+            'Dimer.h',
+        ],
         'gpr/linalg': [
             'Backend.h',
-            'EigenBackend.h',
-            'StdParBackend.h',
-            'KokkosBackend.h',
             'CusolverBackend.h',
-            'KernelInverse.h',
             'DenseLLTInverse.h',
+            'DistributedState.h',
+            'EigenBackend.h',
+            'KernelInverse.h',
+            'KokkosBackend.h',
             'MpiContext.h',
             'ProbeExecutor.h',
+            'ScalapackBackend.h',
+            'ScalapackLib.h',
+            'SlateBackend.h',
+            'SlateKernels.h',
+            'StdParBackend.h',
         ],
         'gpr/ml': [
+            'BayesianModelAveraging.h',
+            'BlockOwnership.h',
             'Ceres.h',
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
+            'MapLBFGS.h',
+            'MapLBFGS.inl',
+            'MapObjective.h',
+            'MapPriorBarrier.h',
             'ParamOpt.h',
+            'PermutationUtils.h',
+            'RFFModel.h',
             'SCG.h',
             'SCG.inl',
+            'StudentTProcessRegression.h',
         ],
-        'gpr/observation_models': ['LikGaussian.h', 'LikGaussian.inl'],
-        'gpr/optimization': ['LBFGS.h'],
-        'gpr/potentials': ['PotentialWrapper.h'],
+        'gpr/ml/gp': [
+            'StableBasis.h',
+        ],
+        'gpr/ml/laplace': [
+            'PsisLaplace.h',
+            'SliceSampler.h',
+            'SteinVariational.h',
+        ],
+        'gpr/neb': [
+            'NEBPath.h',
+        ],
+        'gpr/observation_models': [
+            'LikGaussian.h',
+            'LikGaussian.inl',
+        ],
+        'gpr/optimization': [
+            'GPMinimizer.h',
+            'LBFGS.h',
+        ],
+        'gpr/potentials': [
+            'AnalyticalPotentials.h',
+            'PotentialWrapper.h',
+        ],
         'gpr/prior': [
             'PriorBase.h',
             'PriorGaussian.h',
@@ -830,7 +888,9 @@ if get_option('do_install')
             'FileManager.inl',
             'LogManager.h',
         ],
-        'gpr/capi': ['gpr_optim_c.h'],
+        'structures': [
+            'Structures.h',
+        ],
     }
     foreach subdir, hdrs : _impl_headers
         _paths = []

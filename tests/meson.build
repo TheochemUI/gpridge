@@ -519,3 +519,18 @@ if get_option('use_capnp')
         env: test_env,
     )
 endif
+
+# The public forwarding headers under include/gpr_optim are never compiled by
+# this build, so a header missing from meson.build's install list only shows up
+# when a downstream consumer includes the installed package. Gate it here.
+python_for_checks = import('python').find_installation('python3', required: false)
+if python_for_checks.found()
+    test(
+        'test_install_closure',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_install_closure.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+endif
