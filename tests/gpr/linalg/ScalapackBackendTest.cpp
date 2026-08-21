@@ -753,6 +753,12 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
     EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
 }
 
+TEST(ScalapackBackendTest, DistributedSymmetricEigenHasSerialFloorAboveHermes187)
+{
+    EXPECT_GT(gpr::linalg::kMinDistributedSymmetricEigenOrder, 237);
+    EXPECT_LE(gpr::linalg::kMinDistributedSymmetricEigenOrder, 1024);
+}
+
 TEST(ScalapackBackendTest,
      DistributedDualKernelFactorizationMatchesSerialPosteriorAction)
 {
