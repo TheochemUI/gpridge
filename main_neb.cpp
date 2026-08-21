@@ -899,9 +899,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--potential <name>",
      "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, uma, omol, "
      "depending on build options. Default lj."},
-    {"Oracle / potential", "--model <path.pt>",
-     "Model checkpoint path; required when --potential metatomic. "
-     "UMA checkpoint name (uma-s-1p1)."},
+    {"Oracle / potential", "--model <path.pt2>",
+     "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 UmaPot). "
+     "UMA/OMol use an exported AOTI package, not a metatomic TorchScript .pt."},
     {"Oracle / potential", "--device <dev>",
      "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
     {"Oracle / potential", "--task-name <name>",
@@ -1302,7 +1302,7 @@ CliArgs parseCli(int argc, char** argv)
     if (!a.reactant_file || !a.product_file) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
-               "[--nimages N] --potential <name> [--model path.pt] "
+               "[--nimages N] --potential <name> [--model path.pt2] "
                "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "

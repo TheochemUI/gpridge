@@ -334,7 +334,7 @@ struct CliArgs {
     std::string pos_file;     // --pos pos.con
     std::string config_file;  // --config params.bin
     std::string orient_file;  // --orient direction.dat
-    std::string model_path;   // --model path/to/model.pt
+    std::string model_path;   // --model path/to/model.pt2
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
@@ -500,7 +500,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--model")
             .argName("PATH")
-            .help("metatomic / UMA TorchScript model path")
+            .help("metatomic .pt or UMA/OMol AOTI .pt2 model path")
             .handler([&](std::string_view value) { args.model_path = value; }));
 
     parser.add(

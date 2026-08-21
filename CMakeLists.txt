@@ -23,8 +23,9 @@ option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
 set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
+# HaoZeke/potlib feat/uma-omol: AOTI .pt2 UmaPot, not metatomic TorchScript.
 set(GPR_OPTIM_RGPOT_REVISION
-    "7c2752343731818c7ac5b2d386e38c68304b5062"
+    "5a9e47b351fc5849572d9eedf082fa223f5afe60"
     CACHE STRING "Immutable rgpot revision used by FetchContent")
 set(GPR_OPTIM_READCON_REVISION
     "48421bbd3d1e4fc0f3446872b7b7fa16f1eeb216"
@@ -74,7 +75,7 @@ if(NOT rgpot_FOUND)
     else()
         include(FetchContent)
         FetchContent_Declare(rgpot
-            GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
+            GIT_REPOSITORY https://github.com/HaoZeke/potlib.git
             GIT_TAG ${GPR_OPTIM_RGPOT_REVISION}
             GIT_SHALLOW TRUE
         )

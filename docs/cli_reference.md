@@ -218,7 +218,7 @@ surrogate is built, trained, and trusted.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
-| `--model <path.pt>` | path | none | Model checkpoint path; required when `--potential metatomic`. |
+| `--model <path.pt2>` | path | none | Model path; required for `--potential metatomic` (TorchScript `.pt`) and `--potential uma`/`omol` (AOTI `.pt2` UmaPot). |
 | `--device <dev>` | string | `cpu` | Metatomic execution device, `cpu` or `cuda`. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
 | `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |
