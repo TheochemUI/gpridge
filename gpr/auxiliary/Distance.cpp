@@ -17,10 +17,12 @@
 
 #include "../../backend/Macros.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <vector>
 
 #ifdef USE_OPENMP
 #include <omp.h>
@@ -81,17 +83,27 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
     return {x_canonical, types_canonical};
 }
 
-double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
-{
-    const int n = cost_matrix.rows();
-    if (n == 0) return 0.0;
-    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
-        return std::numeric_limits<double>::infinity();
-    }
+namespace {
 
-    // We want to find a maximum weight matching, so we use max costs.
-    // EMD is a minimum cost problem, so we negate the distances later.
+// Kuhn-Munkres maximum-weight matching on the negated costs, i.e. the
+// minimum-cost assignment. Returns xy[i] = column matched to row i, or an
+// empty vector when the input is not a finite square matrix or no perfect
+// matching was reached.
+//
+// Tightness is tested against a tolerance scaled by the largest magnitude in
+// the matrix. An absolute tolerance silently misses tight edges once the costs
+// are large, and a missed tight edge makes the slack `delta` come out at zero,
+// which leaves the augmenting loop spinning without ever changing the
+// potentials.
+std::vector<int> hungarian_assignment(const Eigen::MatrixXd& cost_matrix)
+{
+    const int n = static_cast<int>(cost_matrix.rows());
+    if (n == 0) return {};
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) return {};
+
     const Eigen::MatrixXd costs = -cost_matrix;
+    const double scale = std::max(1.0, cost_matrix.cwiseAbs().maxCoeff());
+    const double tight_tol = scale * 1e-9;
 
     Eigen::VectorXd lx = costs.rowwise().maxCoeff();
     Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
@@ -102,7 +114,7 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
     auto match = [&](int u, auto& self) -> bool {
         S[u] = true;
         for (int v = 0; v < n; ++v) {
-            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < 1e-9) {
+            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < tight_tol) {
                 T[v] = true;
                 if (yx[v] == -1 || self(yx[v], self)) {
                     yx[v] = u;
@@ -115,21 +127,26 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
     };
 
     for (int i = 0; i < n; ++i) {
-        while (true) {
+        // Each pass either augments or relaxes the potentials by delta > 0,
+        // which admits at least one new tight edge, so n rounds suffice. The
+        // bound guards against a non-positive delta arising from rounding; it
+        // is not part of the algorithm.
+        for (int pass = 0; pass <= n; ++pass) {
             std::fill(S.begin(), S.end(), false);
             std::fill(T.begin(), T.end(), false);
             if (match(i, match)) break;
 
             double delta = std::numeric_limits<double>::max();
             for (int u = 0; u < n; ++u) {
-                if (S[u]) {
-                    for (int v = 0; v < n; ++v) {
-                        if (!T[v]) {
-                            delta =
-                                std::min(delta, lx(u) + ly(v) - costs(u, v));
-                        }
-                    }
+                if (!S[u]) continue;
+                for (int v = 0; v < n; ++v) {
+                    if (!T[v])
+                        delta = std::min(delta, lx(u) + ly(v) - costs(u, v));
                 }
+            }
+            if (!(delta > 0.0) ||
+                delta == std::numeric_limits<double>::max()) {
+                return {};
             }
 
             for (int j = 0; j < n; ++j) {
@@ -137,75 +154,30 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
                 if (T[j]) ly(j) += delta;
             }
         }
+        if (xy[i] == -1) return {};
     }
 
+    return xy;
+}
+
+}  // namespace
+
+double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
+{
+    const int n = static_cast<int>(cost_matrix.rows());
+    if (n == 0) return 0.0;
+
+    const std::vector<int> xy = hungarian_assignment(cost_matrix);
+    if (xy.empty()) return std::numeric_limits<double>::infinity();
+
     double min_cost = 0.0;
-    for (int i = 0; i < n; ++i) {
-        min_cost += cost_matrix(i, xy[i]);
-    }
+    for (int i = 0; i < n; ++i) min_cost += cost_matrix(i, xy[i]);
     return min_cost;
 }
 
 std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix)
 {
-    const int n = cost_matrix.rows();
-    if (n == 0) return {};
-    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
-        return {};
-    }
-
-    // Maximum-weight matching on the negated costs (= minimum-cost
-    // assignment), the same core as solve_assignment_problem but returning
-    // the assignment xy[i] = column matched to row i rather than the cost.
-    const Eigen::MatrixXd costs = -cost_matrix;
-
-    Eigen::VectorXd lx = costs.rowwise().maxCoeff();
-    Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
-    std::vector<int> xy(n, -1);
-    std::vector<int> yx(n, -1);
-    std::vector<bool> S(n), T(n);
-
-    auto match = [&](int u, auto& self) -> bool {
-        S[u] = true;
-        for (int v = 0; v < n; ++v) {
-            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < 1e-9) {
-                T[v] = true;
-                if (yx[v] == -1 || self(yx[v], self)) {
-                    yx[v] = u;
-                    xy[u] = v;
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-
-    for (int i = 0; i < n; ++i) {
-        while (true) {
-            std::fill(S.begin(), S.end(), false);
-            std::fill(T.begin(), T.end(), false);
-            if (match(i, match)) break;
-
-            double delta = std::numeric_limits<double>::max();
-            for (int u = 0; u < n; ++u) {
-                if (S[u]) {
-                    for (int v = 0; v < n; ++v) {
-                        if (!T[v]) {
-                            delta =
-                                std::min(delta, lx(u) + ly(v) - costs(u, v));
-                        }
-                    }
-                }
-            }
-
-            for (int j = 0; j < n; ++j) {
-                if (S[j]) lx(j) -= delta;
-                if (T[j]) ly(j) += delta;
-            }
-        }
-    }
-
-    return xy;
+    return hungarian_assignment(cost_matrix);
 }
 
 #ifdef USE_HIGHS
@@ -337,6 +309,28 @@ Distance::Distance() { }
 
 Distance::~Distance() { }
 
+void Distance::buildInverseSquaredLengthscales(
+    const gpr::FieldMatrixd& lengthscale, gpr::Index_t n_pt,
+    gpr::FieldMatrixd& s2)
+{
+    const Eigen::Index n_given = lengthscale.size();
+    if (n_given == 1) {
+        // Scalar (non-ARD) lengthscale: one value shared by every registered
+        // pairtype. Read through the flat pointer so a row- or column-vector
+        // lengthscale behaves the same.
+        const double l = *lengthscale.data();
+        const double inv_sq = 1. / (l * l);
+        s2.resize(1, static_cast<Eigen::Index>(n_pt));
+        s2.setConstant(inv_sq);
+        return;
+    }
+    s2.resize(1, n_given);
+    for (Eigen::Index n = 0; n < n_given; ++n) {
+        const double l = *(lengthscale.data() + n);
+        *(s2.data() + n) = 1. / (l * l);
+    }
+}
+
 /**
  * @brief Calculates the aligned Root Mean Square Deviation (RMSD) between
  * sets of configurations.
@@ -359,6 +353,20 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
     dist.resize(n1, n2);
     const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
 
+    // The canonical form of each x2 row does not depend on n; canonicalising
+    // inside the n loop repeated the whole O(N^2 log N) signature sort n1
+    // times.
+    std::vector<gpr::Coord> x2_canonical(static_cast<std::size_t>(n2));
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        gpr::Coord q;
+        q.resize(1, num_cols);
+        for (Eigen::Index k = 0; k < num_cols; ++k) {
+            q(0, k) = x2(m, k);
+        }
+        x2_canonical[static_cast<std::size_t>(m)] =
+            get_canonical_configuration(q, types).first;
+    }
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         // Manually extract the n-th configuration (row) from x1 into a new
         // single-row Coord object 'p'.
@@ -371,18 +379,9 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
         auto p_canonical_pair = get_canonical_configuration(p, types);
 
         for (Eigen::Index m = 0; m < n2; ++m) {
-            // Manually extract the m-th configuration (row) from x2 into 'q'.
-            gpr::Coord q;
-            q.resize(1, num_cols);
-            for (Eigen::Index k = 0; k < num_cols; ++k) {
-                q(0, k) = x2(m, k);
-            }
-
-            auto q_canonical_pair = get_canonical_configuration(q, types);
-
             // Calculate the aligned RMSD and store it in the distance matrix.
-            dist(n, m) = calculate_aligned_rmsd(p_canonical_pair.first,
-                                                q_canonical_pair.first);
+            dist(n, m) = calculate_aligned_rmsd(
+                p_canonical_pair.first, x2_canonical[static_cast<std::size_t>(m)]);
         }
     }
 }
@@ -411,7 +410,14 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                         double r_ij_2 = (gpr::coord::at(x2, m, j) -
                                          gpr::coord::at(x2, m, i))
                                             .norm();
-                        double tmp = fabs(log(r_ij_2 / r_ij_1));
+                        // Coincident atoms make the ratio 0/0 or x/0. The
+                        // resulting NaN loses the `tmp > dist` comparison
+                        // silently and a wrong finite distance is kept, so
+                        // saturate to infinity instead.
+                        const double tmp =
+                            (r_ij_1 > 0. && r_ij_2 > 0.)
+                                ? std::fabs(std::log(r_ij_2 / r_ij_1))
+                                : std::numeric_limits<double>::infinity();
                         if (tmp > dist(n, m)) dist(n, m) = tmp;
                     }
                 }
@@ -431,7 +437,14 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                     for (Eigen::Index m = 0; m < n2; ++m) {
                         double r_ij_2 =
                             (gpr::coord::at(x2, m, j) - froz_pos).norm();
-                        double tmp = fabs(log(r_ij_2 / r_ij_1));
+                        // Coincident atoms make the ratio 0/0 or x/0. The
+                        // resulting NaN loses the `tmp > dist` comparison
+                        // silently and a wrong finite distance is kept, so
+                        // saturate to infinity instead.
+                        const double tmp =
+                            (r_ij_1 > 0. && r_ij_2 > 0.)
+                                ? std::fabs(std::log(r_ij_2 / r_ij_1))
+                                : std::numeric_limits<double>::infinity();
                         if (tmp > dist(n, m)) dist(n, m) = tmp;
                     }
                 }
@@ -450,25 +463,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     gpr::FieldMatrixd s2;
-    Eigen::Index size_s2 = lengthscale.size();
 
     dist.resize(n1, n2);
     dist.setZero();
 
-    s2.resize(1, size_s2);
-    for (Eigen::Index n = 0; n < s2.size(); ++n)
-        *(s2.data() + n) =
-            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
-
-    // If ARD is not used make s a vector of equal elements
-    if (size_s2 == 1) {
-        double ref_s2 = s2(0, 0);
-        size_s2 = conf_info.n_pt;
-        s2.resize(1, size_s2);
-        for (Eigen::Index n = 0; n < size_s2; ++n) {
-            s2(0, n) = ref_s2;
-        }
-    }
+    buildInverseSquaredLengthscales(lengthscale, conf_info.n_pt, s2);
 
     // Replace gpr::coord::at(x, row, col) chains -- which return
     // Eigen::Vector3d by value and run through Eigen's expression
@@ -497,7 +496,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -560,7 +559,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -617,26 +616,16 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     gpr::FieldMatrixd s2;
-    Eigen::Index size_s2 = lengthscale.size();
 
-    dist.resize(conf_info.n_pt);
-    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(dist.size()); ++n) {
+    buildInverseSquaredLengthscales(lengthscale, conf_info.n_pt, s2);
+
+    // One output block per lengthscale. Sizing by s2 rather than by n_pt keeps
+    // dist[pt] in range when an ARD lengthscale disagrees with conf_info.n_pt;
+    // the isActivePairtype bound below indexes both.
+    dist.resize(static_cast<std::size_t>(s2.cols()));
+    for (std::size_t n = 0; n < dist.size(); ++n) {
         dist[n].resize(n1, n2);
         dist[n].setZero();
-    }
-
-    s2.resize(1, size_s2);
-    for (Eigen::Index n = 0; n < size_s2; ++n)
-        s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
-
-    // If ARD is not used make s a vector of equal elements
-    if (size_s2 == 1) {
-        double ref_s2 = s2(0, 0);
-        size_s2 = conf_info.n_pt;
-        s2.resize(1, size_s2);
-        for (Eigen::Index n = 0; n < size_s2; ++n) {
-            s2(0, n) = ref_s2;
-        }
     }
 
     const double* const x1_data = x1.data();
@@ -653,7 +642,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -713,7 +702,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 || pt >= s2.cols()) continue;
+                if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
                 const Eigen::Index x2_off_j = 3 * j;
@@ -906,8 +895,8 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 ||
-                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                if (!isActivePairtype(
+                        pt, static_cast<Eigen::Index>(conf_info.n_pt)))
                     continue;
                 cache_.pair_types.push_back(pt);
 
@@ -937,8 +926,8 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                if (pt == EMPTY || pt < 0 ||
-                    (conf_info.n_pt > 0 && pt >= conf_info.n_pt))
+                if (!isActivePairtype(
+                        pt, static_cast<Eigen::Index>(conf_info.n_pt)))
                     continue;
                 cache_.pair_types.push_back(pt);
 
@@ -958,6 +947,51 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
     cache_.valid = true;
 }
 
+void Distance::accumulateCachedSquaredDistances(
+    const gpr::AtomsConfiguration& conf_info,
+    const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist)
+{
+    const Eigen::Index n1 = cache_.n1;
+    const Eigen::Index n2 = cache_.n2;
+
+    dist.resize(n1, n2);
+    dist.setZero();
+
+    gpr::FieldMatrixd s2;
+    buildInverseSquaredLengthscales(lengthscale, conf_info.n_pt, s2);
+
+    // Accumulate from cached inverse distances. The cache was filled against
+    // conf_info.n_pt; an ARD lengthscale can be shorter, so bound against s2
+    // here too rather than indexing it blind.
+    for (std::size_t p = 0; p < cache_.pair_types.size(); ++p) {
+        const gpr::Index_t pt = cache_.pair_types[p];
+        if (!isActivePairtype(pt, s2.cols())) continue;
+        const double two_s2 = 2.0 * s2(0, pt);
+        const double* ir1 = cache_.invr_x1[p].data();
+        const double* ir2 = cache_.invr_x2[p].data();
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index n = 0; n < n1; ++n) {
+            const double invr_ij_1 = ir1[n];
+#ifdef USE_HIGHWAY
+            if (n2 >= 8) {
+                gpr::hwy_kernels::accumulate_invr_diff_sq(
+                    dist.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
+            } else {
+#endif
+                for (Eigen::Index m = 0; m < n2; ++m) {
+                    const double invr_diff = invr_ij_1 - ir2[m];
+                    dist(n, m) += two_s2 * invr_diff * invr_diff;
+                }
+#ifdef USE_HIGHWAY
+            }
+#endif
+        }
+    }
+}
+
 void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::AtomsConfiguration& conf_info,
                               const gpr::FieldMatrixd& lengthscale,
@@ -968,56 +1002,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
         return;
     }
 
-    Eigen::Index n1 = cache_.n1;
-    Eigen::Index n2 = cache_.n2;
-    Eigen::Index size_s2 = lengthscale.size();
-
-    dist.resize(n1, n2);
-    dist.setZero();
-
-    gpr::FieldMatrixd s2;
-    s2.resize(1, size_s2);
-    for (Eigen::Index n = 0; n < s2.size(); ++n)
-        *(s2.data() + n) =
-            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
-
-    if (size_s2 == 1) {
-        double ref_s2 = s2(0, 0);
-        size_s2 = conf_info.n_pt;
-        s2.resize(1, size_s2);
-        for (Eigen::Index n = 0; n < size_s2; ++n) {
-            s2(0, n) = ref_s2;
-        }
-    }
-
-    // Accumulate from cached inverse distances
-    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
-        gpr::Index_t pt = cache_.pair_types[p];
-        double two_s2 = 2.0 * s2(0, pt);
-        const double* ir1 = cache_.invr_x1[p].data();
-        const double* ir2 = cache_.invr_x2[p].data();
-
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-        for (Eigen::Index n = 0; n < n1; ++n) {
-            double invr_ij_1 = ir1[n];
-#ifdef USE_HIGHWAY
-            if (n2 >= 8) {
-                gpr::hwy_kernels::accumulate_invr_diff_sq(
-                    dist.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
-            } else {
-#endif
-                for (Eigen::Index m = 0; m < n2; ++m) {
-                    double invr_diff = invr_ij_1 - ir2[m];
-                    dist(n, m) += two_s2 * invr_diff * invr_diff;
-                }
-#ifdef USE_HIGHWAY
-            }
-#endif
-        }
-    }
-
+    accumulateCachedSquaredDistances(conf_info, lengthscale, dist);
     Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()) =
         Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()).sqrt();
 }
@@ -1032,55 +1017,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
         return;
     }
 
-    Eigen::Index n1 = cache_.n1;
-    Eigen::Index n2 = cache_.n2;
-    Eigen::Index size_s2 = lengthscale.size();
-
-    dist_sq.resize(n1, n2);
-    dist_sq.setZero();
-
-    gpr::FieldMatrixd s2;
-    s2.resize(1, size_s2);
-    for (Eigen::Index n = 0; n < s2.size(); ++n)
-        *(s2.data() + n) =
-            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
-
-    if (size_s2 == 1) {
-        double ref_s2 = s2(0, 0);
-        size_s2 = conf_info.n_pt;
-        s2.resize(1, size_s2);
-        for (Eigen::Index n = 0; n < size_s2; ++n) {
-            s2(0, n) = ref_s2;
-        }
-    }
-
-    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
-        gpr::Index_t pt = cache_.pair_types[p];
-        double two_s2 = 2.0 * s2(0, pt);
-        const double* ir1 = cache_.invr_x1[p].data();
-        const double* ir2 = cache_.invr_x2[p].data();
-
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-        for (Eigen::Index n = 0; n < n1; ++n) {
-            double invr_ij_1 = ir1[n];
-#ifdef USE_HIGHWAY
-            if (n2 >= 8) {
-                gpr::hwy_kernels::accumulate_invr_diff_sq(
-                    dist_sq.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
-            } else {
-#endif
-                for (Eigen::Index m = 0; m < n2; ++m) {
-                    double invr_diff = invr_ij_1 - ir2[m];
-                    dist_sq(n, m) += two_s2 * invr_diff * invr_diff;
-                }
-#ifdef USE_HIGHWAY
-            }
-#endif
-        }
-    }
     // No sqrt -- returns squared distances
+    accumulateCachedSquaredDistances(conf_info, lengthscale, dist_sq);
 }
-
 } /* namespace aux */
