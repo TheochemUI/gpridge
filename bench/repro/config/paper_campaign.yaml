@@ -1,15 +1,19 @@
-# Full paper benchmark campaign.
+# JCIM Baker GP-OIE / GP-OCI-OIE flux matrix on PET-MAD-S at np=16.
 #
-# Matrix:
+# This file is not the ChemPhysChem Hermes 500. That campaign is
+# NWChem HF/3-21G, one process, eight OpenMP threads, sixteen
+# concurrent cells on partition 128cpu_256mem, pinned by
+# bench/elja/campaigns/chemphyschem_final5_classic-exact.json
+# and launched by bench/elja/scripts/submit_hermes500_shards.sh.
+# Baseline: bench/elja/baselines/otgp_cpc.csv (469/500, ~31 calls,
+# ~600 s median on Elja).
+#
+# Matrix here:
 #   - 24 Baker GP-OIE NEB cells, use_mmf=false.
 #   - 24 Baker GP-OCI-OIE NEB cells, use_mmf=true.
-#   - 500 Sella/Hermes dimer cells.
-#   - production campaign at np=16.
+#   - optional Hermes dimer cells on PET-MAD-S, not the CPC 500.
 #
-# Paper PES is PET-MAD via rgpot metatomic (model below). Elja/Flux
-# submit is bench/elja/scripts/sbatch_flux_in_slurm.sh, not
-# `pixi run elja` (that task is the per-cell Slurm executor).
-# Hermes 500 xyz is the JCTC 2025 SI (doi:10.1021/acs.jctc.5c00866).
+# Elja/Flux submit is bench/elja/scripts/sbatch_flux_in_slurm.sh.
 ---
 
 repro_config_file: ../repro/config/paper_campaign.yaml
@@ -101,7 +105,8 @@ generated_hermes_systems:
   # doublets). That CSV is identity only: do not attach it as a
   # parity ceiling (pes_calls-1 emits rc=125; 20/500 rows are
   # already success=false). ChemPhysChem 10.1002/cphc.202500730 is
-  # the FPS-EMD prune paper, not this 500-xyz archive.
+  # the Elja NWChem HF/3-21G 500 (see bench/elja/campaigns/), not
+  # this PET-MAD-S flux arm.
   spin_counts:
     singlet: 265
     doublet: 235
