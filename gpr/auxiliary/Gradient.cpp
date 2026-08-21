@@ -35,8 +35,19 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
     D.resize(x1.rows(), x2.rows());
     D.setZero();
     if (calc_options & field_type) {
-        for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt)
-            D_pt.push_back(D);
+        // Size the per-pairtype fields in place. push_back(D) copied the whole
+        // freshly-zeroed n1 x n2 aggregate once per pairtype -- a memcpy of
+        // zeros where an allocate-and-zero does the same job -- and reallocated
+        // on every growth step. resize + per-element resize reuses whatever
+        // storage the vector already holds, so a repeat call with unchanged
+        // dimensions does no allocation at all.
+        D_pt.resize(static_cast<std::size_t>(conf_info.n_pt));
+        for (auto& field: D_pt) {
+            field.resize(x1.rows(), x2.rows());
+            field.setZero();
+        }
+    } else {
+        D_pt.clear();
     }
 }
 
