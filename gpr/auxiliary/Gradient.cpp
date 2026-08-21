@@ -73,7 +73,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
-    if (pt == EMPTY || pt < 0) return;
+    // Index_t is unsigned, so a `pt < 0` test here is dead: EMPTY (-1)
+    // arrives as UINT32_MAX and the equality catches it. The bound on the
+    // next line is what keeps the lengthScale index in range.
+    if (pt == static_cast<Index_t>(EMPTY)) return;
     if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
 
     const double length_scale = lengthScale.size() == 1
@@ -265,7 +268,10 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     gpr::Index_t pt =
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
-    if (pt == EMPTY || pt < 0) return;
+    // Index_t is unsigned, so a `pt < 0` test here is dead: EMPTY (-1)
+    // arrives as UINT32_MAX and the equality catches it. The bound on the
+    // next line is what keeps the lengthScale index in range.
+    if (pt == static_cast<Index_t>(EMPTY)) return;
     if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
 
     const double length_scale = lengthScale.size() == 1
