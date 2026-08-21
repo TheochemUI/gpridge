@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "gpr/capi/gpr_optim_c.h"
 
 TEST(CapiLifecycle, AtomsCreateDestroySimple)
@@ -16,6 +18,48 @@ TEST(CapiLifecycle, AtomsCreateDestroySimple)
     ASSERT_NE(atoms, nullptr);
     gpr_atoms_destroy(atoms);
     gpr_atoms_destroy(nullptr);
+}
+
+// atom_types is a dense index (0, 1, ...); the pairtype enumeration is dense
+// over [0, max_type]. Atomic numbers there would build a (Z+1)^2 pairtype
+// matrix and silently degenerate the kernel to a constant, so they must be
+// refused rather than accepted.
+TEST(CapiLifecycle, AtomsRejectAtomicNumbersAsTypes)
+{
+    const int atomic_numbers[3] = {1, 1, 78};  // H, H, Pt
+    gpr_atoms_config_t cfg = gpr_atoms_config_defaults();
+    cfg.n_atoms_total = 3;
+    cfg.atom_types = atomic_numbers;
+
+    EXPECT_EQ(gpr_atoms_create(&cfg), nullptr);
+    EXPECT_NE(std::string(gpr_last_error()).find("atomic_nrs"),
+              std::string::npos)
+        << "error should point the caller at the atomic_nrs field, got: "
+        << gpr_last_error();
+}
+
+TEST(CapiLifecycle, AtomsRejectNegativeTypes)
+{
+    const int bad_types[2] = {0, -1};
+    gpr_atoms_config_t cfg = gpr_atoms_config_defaults();
+    cfg.n_atoms_total = 2;
+    cfg.atom_types = bad_types;
+
+    EXPECT_EQ(gpr_atoms_create(&cfg), nullptr);
+}
+
+// The documented dense form still works: n atoms may carry indices 0..n-1.
+TEST(CapiLifecycle, AtomsAcceptDenseTypeIndices)
+{
+    const int dense_types[3] = {0, 1, 1};
+    gpr_atoms_config_t cfg = gpr_atoms_config_defaults();
+    cfg.n_atoms_total = 3;
+    cfg.atom_types = dense_types;
+
+    gpr_atoms_t atoms = gpr_atoms_create(&cfg);
+    ASSERT_NE(atoms, nullptr);
+    EXPECT_EQ(gpr_atoms_n_pairtypes(atoms), 3);  // (0,0) (0,1) (1,1)
+    gpr_atoms_destroy(atoms);
 }
 
 TEST(CapiLifecycle, ModelCreateDestroyUninitialized)
