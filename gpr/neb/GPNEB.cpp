@@ -6459,6 +6459,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                         ActiveLearningSession* session,
                         std::unique_ptr<NEBPath>& path_ptr, NEBPath& path,
                         GPNEBResult& result,
+                        OracleForceProgressTracker& oracle_force_progress,
                         std::vector<Eigen::VectorXd>& anchor_positions,
                         std::vector<double>& anchor_true_force_profile,
                         double anchor_true_max_force,
@@ -7908,7 +7909,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
                     result.max_gradient_trace = {gradient_trace, i};
                 }
             }
-            return result;
+            return std::move(result);
         };
         auto currentBandObservationMask = [&]() {
             std::vector<char> observed(path.numImages(), 0);
@@ -12798,7 +12799,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const Eigen::VectorXd& initial,
     }
     result.path = std::move(path_ptr);
     gp.logProfileSplitSummary();
-    return result;
+    return std::move(result);
 }
 
 }  // namespace
@@ -13008,7 +13009,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // ------------------------------------------------------------------
     if (isGpOieMode(config.mode) && config.gp_setup) {
         return runGpOieNeb(oracle, initial, config, session, path_ptr, path,
-                           result, anchor_positions, anchor_true_force_profile,
+                           result, oracle_force_progress, anchor_positions,
+                           anchor_true_force_profile,
                            anchor_true_max_force, ceiling_witness_positions,
                            ci_active, connecting_path_energy_ceiling);
     }
