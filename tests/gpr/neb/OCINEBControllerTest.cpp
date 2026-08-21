@@ -5299,9 +5299,10 @@ TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
     gpr::neb::OCINEBOracleCallLedger ledger;
     ledger.record(attempt);
 
-    EXPECT_THROW(ledger.reconcile(/*rank_local_slice=*/18), std::logic_error);
+    EXPECT_THROW((void)ledger.reconcile(/*rank_local_slice=*/18),
+                 std::logic_error);
     try {
-        ledger.reconcile(18);
+        (void)ledger.reconcile(18);
         FAIL() << "expected provider < completed to throw";
     } catch (const std::logic_error& err) {
         const std::string msg = err.what();

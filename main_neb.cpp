@@ -75,6 +75,9 @@
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 #ifdef RGPOT_HAS_UMA
+#if !defined(RGPOT_HAS_METATOMIC)
+#include <ATen/Parallel.h>
+#endif
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
 
@@ -195,7 +198,7 @@ bool installOracleSessionPathCheckpoint(
     return true;
 }
 
-#ifdef RGPOT_HAS_METATOMIC
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
 void configureMetatomicTorchThreads()
 {
     // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
@@ -1596,7 +1599,11 @@ LoadedFrame loadCon(const char* path)
 // Compared against the end-to-end Elapsed time, this splits the run into
 // oracle vs GP/host work so the actual wall bottleneck is measured, not
 // assumed. Printed at the end of a writer-rank-0 run.
+// Only the gprn driver reads this, and that driver is compiled only with
+// readcon; without the guard the definition is dead in every other build.
+#ifdef USE_READCON
 double g_oracle_seconds = 0.0;
+#endif
 
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {

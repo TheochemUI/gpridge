@@ -357,7 +357,8 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
     int nprocs = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
     if (nprocs > 1 && local_oracle_calls < result_oracle_calls) {
-        EXPECT_THROW(ledger.reconcile(local_oracle_calls), std::logic_error);
+        EXPECT_THROW((void)ledger.reconcile(local_oracle_calls),
+                     std::logic_error);
     }
 }
 #endif
