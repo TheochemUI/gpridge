@@ -2095,6 +2095,8 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
 
 // ---- main -----------------------------------------------------------
 
+// Called only from the readcon branch of main, so it shares that guard.
+#ifdef USE_READCON
 // Copy the parsed command line onto the NEB configuration. This is the bulk
 // of main(): 127 lines of field-for-field assignment, sentinel-guarded
 // overrides and the moving-atom union of the two endpoints.
@@ -2230,6 +2232,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.principled_nugget = cli.principled_nugget;
     config.kappa_max = cli.kappa_max;
 }
+#endif
 
 int main(int argc, char** argv)
 {
