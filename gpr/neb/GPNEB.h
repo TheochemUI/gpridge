@@ -1588,6 +1588,24 @@ class GlobalLBFGSObjective;
     const std::vector<Eigen::VectorXd>& positions,
     const gpr::Observation& training_obs, int current_idx);
 
+/// Jones / Rasmussen-Williams 5.4.1 expected improvement for a maximizer.
+/// EI = (mu - mu_best) Phi(z) + sigma phi(z), z = (mu - mu_best) / sigma.
+/// Zero when sigma is not positive.
+[[nodiscard]] double expectedImprovementScore(double mu, double mu_best,
+                                              double sigma);
+
+/// Eligible interior maximizer of EI. Images with non-positive EI or
+/// non-positive predictive standard deviation are ignored.
+[[nodiscard]] int selectExpectedImprovementImage(
+    const std::vector<double>& energies,
+    const std::vector<double>& energy_variances,
+    const std::vector<char>& eligible);
+
+/// After a certified inner step, a positive EI at an unobserved current
+/// geometry is a cheaper information gain than walking to the drift cap.
+[[nodiscard]] bool shouldStopOieInnerForExpectedImprovement(
+    int accepted_inner_steps, int ei_image, double ei_score);
+
 struct ProposalAcquisitionTarget {
     int image_index = -1;
     Eigen::VectorXd positions;
@@ -1754,6 +1772,7 @@ enum class OieOracleSelectionArm {
     RecoveryModelGrowth,
     TPE,
     PSBAX,
+    ExpectedImprovement,
 };
 
 enum class OieAcceptedDriftKind {
@@ -1838,6 +1857,12 @@ public:
         const OieOracleTargetDecision& fallback, int image_index) const;
 
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
+
+    /// Replace idle, variance, and ordinary accepted-drift arms with a
+    /// positive-EI unobserved image. Certificate, rejected-proposal, and
+    /// prediction-kernel-boundary arms stay in front.
+    [[nodiscard]] OieOracleTargetDecision selectExpectedImprovementTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
 
     /// When true path force still exceeds problem tolerance, re-measure the

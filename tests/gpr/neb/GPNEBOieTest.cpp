@@ -4516,6 +4516,64 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
         gpr::neb::detail::oieOracleSelectionArmName(
             gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth),
         "recovery_growth");
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement),
+                 "ei");
+}
+
+
+TEST(GPNEBTest, ExpectedImprovementScoreIsJonesFormula)
+{
+    const double sigma = 2.0;
+    const double ei_at_incumbent =
+        gpr::neb::detail::expectedImprovementScore(1.0, 1.0, sigma);
+    EXPECT_NEAR(ei_at_incumbent, sigma / std::sqrt(2.0 * std::acos(-1.0)),
+                1e-12);
+    EXPECT_GT(gpr::neb::detail::expectedImprovementScore(3.0, 1.0, sigma),
+              ei_at_incumbent);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::expectedImprovementScore(1.0, 1.0, 0.0),
+                     0.0);
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/0, /*ei_image=*/3, /*ei_score=*/1.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/1, /*ei_image=*/3, /*ei_score=*/0.1));
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/2, /*ei_image=*/-1, /*ei_score=*/1.0));
+
+    std::vector<double> energies = {0.0, 1.0, 2.0, 0.5, 0.0};
+    std::vector<double> variances = {0.0, 0.01, 4.0, 1.0, 0.0};
+    std::vector<char> eligible = {0, 1, 1, 1, 0};
+    EXPECT_EQ(gpr::neb::detail::selectExpectedImprovementImage(
+                  energies, variances, eligible),
+              2);
+}
+
+
+TEST(GPNEBTest, ExpectedImprovementReplacesAcceptedDrift)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1,
+        /*current_chain_priority_idx=*/-1,
+        /*accepted_drift=*/{3});
+    ASSERT_EQ(fallback.image_index, 3);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
+
+    const auto decision = planner.selectExpectedImprovementTarget(
+        fallback, /*image_index=*/1);
+    EXPECT_EQ(decision.image_index, 1);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement);
 }
 
 

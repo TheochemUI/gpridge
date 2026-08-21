@@ -1515,7 +1515,8 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
     if (!std::isfinite(relaxed_gp_force)) return false;
     return std::strcmp(inner_exit, "trust_cert") == 0 ||
            std::strcmp(inner_exit, "drift") == 0 ||
-           std::strcmp(inner_exit, "itercap") == 0;
+           std::strcmp(inner_exit, "itercap") == 0 ||
+           std::strcmp(inner_exit, "ei") == 0;
 }
 
 bool shouldProtectMeasuredProposalRestart(bool candidate_applied,
@@ -3422,6 +3423,54 @@ int selectUnobservedAcquisitionIndex(
     return best_idx > 0 ? best_idx : current_idx;
 }
 
+double expectedImprovementScore(double mu, double mu_best, double sigma)
+{
+    if (!(sigma > 0.0) || !std::isfinite(sigma) || !std::isfinite(mu) ||
+        !std::isfinite(mu_best)) {
+        return 0.0;
+    }
+    const double z = (mu - mu_best) / sigma;
+    const double Phi = 0.5 * std::erfc(-z / std::sqrt(2.0));
+    const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
+    const double ei = (mu - mu_best) * Phi + sigma * phi;
+    return (std::isfinite(ei) && ei > 0.0) ? ei : 0.0;
+}
+
+int selectExpectedImprovementImage(const std::vector<double>& energies,
+                                   const std::vector<double>& energy_variances,
+                                   const std::vector<char>& eligible)
+{
+    const int n = static_cast<int>(
+        std::min({energies.size(), energy_variances.size(), eligible.size()}));
+    double mu_best = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < n; ++i) {
+        if (std::isfinite(energies[i]) && energies[i] > mu_best) {
+            mu_best = energies[i];
+        }
+    }
+    int best_idx = -1;
+    double best_score = 0.0;
+    for (int i = 1; i < n; ++i) {
+        if (!eligible[i]) continue;
+        const double sigma =
+            std::sqrt(std::max(0.0, energy_variances[i]));
+        const double score =
+            expectedImprovementScore(energies[i], mu_best, sigma);
+        if (score > best_score) {
+            best_score = score;
+            best_idx = i;
+        }
+    }
+    return best_idx;
+}
+
+bool shouldStopOieInnerForExpectedImprovement(int accepted_inner_steps,
+                                              int ei_image, double ei_score)
+{
+    return accepted_inner_steps > 0 && ei_image > 0 &&
+           std::isfinite(ei_score) && ei_score > 0.0;
+}
+
 ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
     const std::vector<double>& scores, const std::vector<char>& eligible,
@@ -4103,6 +4152,8 @@ const char* oieOracleSelectionArmName(OieOracleSelectionArm arm) noexcept
             return "tpe";
         case OieOracleSelectionArm::PSBAX:
             return "psbax";
+        case OieOracleSelectionArm::ExpectedImprovement:
+            return "ei";
     }
     return "unknown";
 }
@@ -4114,6 +4165,7 @@ bool oieSelectionArmUsesPosteriorAcquisition(OieOracleSelectionArm arm) noexcept
         case OieOracleSelectionArm::FirstUnobserved:
         case OieOracleSelectionArm::TPE:
         case OieOracleSelectionArm::PSBAX:
+        case OieOracleSelectionArm::ExpectedImprovement:
             return true;
         case OieOracleSelectionArm::None:
         case OieOracleSelectionArm::ActivationPriority:
@@ -4146,6 +4198,7 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
         case OieOracleSelectionArm::RecoveryModelGrowth:
         case OieOracleSelectionArm::TPE:
         case OieOracleSelectionArm::PSBAX:
+        case OieOracleSelectionArm::ExpectedImprovement:
             return true;
         case OieOracleSelectionArm::None:
         case OieOracleSelectionArm::Variance:
@@ -4158,7 +4211,8 @@ bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
 bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
 {
     return arm == OieOracleSelectionArm::TPE ||
-           arm == OieOracleSelectionArm::PSBAX;
+           arm == OieOracleSelectionArm::PSBAX ||
+           arm == OieOracleSelectionArm::ExpectedImprovement;
 }
 
 bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
@@ -4489,6 +4543,22 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
 {
     if (!isInterior(image_index)) return fallback;
     return decision(image_index, OieOracleSelectionArm::CurrentChainPriority);
+}
+
+OieOracleTargetDecision OieOracleTargetPlanner::selectExpectedImprovementTarget(
+    const OieOracleTargetDecision& fallback, int image_index) const
+{
+    if (!isInterior(image_index) || hasTrueCurrentOracleData(image_index)) {
+        return fallback;
+    }
+    const bool replaceable =
+        fallback.arm == OieOracleSelectionArm::None ||
+        isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
+        fallback.arm == OieOracleSelectionArm::AcceptedDrift;
+    if (frozen_sweep_ || !replaceable) {
+        return fallback;
+    }
+    return decision(image_index, OieOracleSelectionArm::ExpectedImprovement);
 }
 
 OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
@@ -8451,6 +8521,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             config.max_inner_iter_gp > 0 ? "itercap" : "condition";
         int accepted_inner_steps = pending_band_action_applied ? 1 : 0;
         int accepted_drift_priority_idx = -1;
+        int ei_acquisition_image = -1;
         detail::OieAcceptedDriftKind accepted_drift_kind =
             detail::OieAcceptedDriftKind::GeometricTrustBoundary;
         int drift_diagnostic_image = -1;
@@ -9099,6 +9170,47 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 break;
             }
             ++accepted_inner_steps;
+            {
+                const auto ei_probe =
+                    probeChainObservationVariance(/*force_global_only=*/true);
+                std::vector<double> ei_energy(path.numImages(),
+                                              std::numeric_limits<double>::
+                                                  quiet_NaN());
+                std::vector<double> ei_var(path.numImages(), 0.0);
+                std::vector<char> ei_eligible(path.numImages(), 0);
+                const double ei_noise = std::max(0.0, gp.getSigma2());
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    ei_energy[i] = path.image(i).energy;
+                    ei_var[i] = ei_probe.per_image[i].energy;
+                    ei_eligible[i] =
+                        !detail::hasPosition(training_obs,
+                                             path.image(i).positions) &&
+                        detail::sanitizePosteriorVariance(ei_var[i]) >
+                            ei_noise;
+                }
+                const int ei_img = detail::selectExpectedImprovementImage(
+                    ei_energy, ei_var, ei_eligible);
+                double ei_score = 0.0;
+                if (ei_img > 0 && ei_img < path.numImages() - 1) {
+                    double mu_best =
+                        -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (std::isfinite(ei_energy[i]) &&
+                            ei_energy[i] > mu_best) {
+                            mu_best = ei_energy[i];
+                        }
+                    }
+                    ei_score = detail::expectedImprovementScore(
+                        ei_energy[ei_img], mu_best,
+                        std::sqrt(std::max(0.0, ei_var[ei_img])));
+                }
+                if (detail::shouldStopOieInnerForExpectedImprovement(
+                        accepted_inner_steps, ei_img, ei_score)) {
+                    ei_acquisition_image = ei_img;
+                    inner_exit = "ei";
+                    break;
+                }
+            }
         }
         if (adjacent_mep_recovery_active &&
             !adjacent_mep_recovery.hasPendingTrial() &&
@@ -9393,14 +9505,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const double mu = path.image(i).energy;
                     const double sigma =
                         std::sqrt(std::max(0.0, per_image_var[i]));
-                    if (!(sigma > 0.0)) continue;
-                    const double z = (mu - mu_best) / sigma;
-                    // Standard-normal cdf via erfc; pdf via the
-                    // exp(-z^2/2)/sqrt(2 pi) closed form.
-                    const double Phi = 0.5 * std::erfc(-z / std::sqrt(2.0));
-                    const double phi =
-                        std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-                    const double score = (mu - mu_best) * Phi + sigma * phi;
+                    const double score = detail::expectedImprovementScore(
+                        mu, mu_best, sigma);
                     acquisition_score[i] = score;
                     if (std::isfinite(score) && score > best_score) {
                         best_score = score;
@@ -10077,6 +10183,30 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     oracle_target_planner.selectPosteriorAcquisitionTarget(
                         local_oracle_decision, tpe.image_index,
                         detail::OieOracleSelectionArm::TPE);
+            }
+        }
+        {
+            std::vector<double> ei_energy(path.numImages(),
+                                          std::numeric_limits<double>::
+                                              quiet_NaN());
+            std::vector<char> ei_eligible(path.numImages(), 0);
+            const double ei_noise = std::max(0.0, gp.getSigma2());
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                ei_energy[i] = path.image(i).energy;
+                ei_eligible[i] =
+                    !image_observed_current[static_cast<std::size_t>(i)] &&
+                    detail::sanitizePosteriorVariance(per_image_var[i]) >
+                        ei_noise;
+            }
+            if (ei_acquisition_image <= 0) {
+                ei_acquisition_image = detail::selectExpectedImprovementImage(
+                    ei_energy, per_image_var, ei_eligible);
+            }
+            if (ei_acquisition_image > 0 &&
+                ei_acquisition_image < path.numImages() - 1) {
+                local_oracle_decision =
+                    oracle_target_planner.selectExpectedImprovementTarget(
+                        local_oracle_decision, ei_acquisition_image);
             }
         }
         // Action-level PS-BAX draws one joint posterior E/G realization,
