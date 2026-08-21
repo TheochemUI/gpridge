@@ -65,8 +65,9 @@ generated_baker_systems:
   idpp: true
   sidpp: true
   sidpp_geodesic: true
-  potential: metatomic
-  model: bench_data/petmad/pet-mad-s-v1.5.0.pt
+  potential: uma
+  model: bench_data/uma/uma-s-1p1-omol.pt
+  task_name: omol
   restrict_systems: true
   variants:
     gp_oie:

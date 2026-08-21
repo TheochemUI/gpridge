@@ -56,6 +56,25 @@ def _parity_flags(wc):
     return " ".join(parts)
 
 
+def _model_args(sysname, s, repo, potential):
+    """Model path plus UMA omol extras. Paths stay repo-relative."""
+    parts = []
+    if "model" in s and s["model"]:
+        model = s["model"]
+        if not str(model).startswith("/"):
+            model = f"{repo}/{model}"
+        parts.extend(["--model", model])
+    elif potential in ("metatomic", "uma", "omol"):
+        raise ValueError(f"system {sysname!r}: {potential} requires model path")
+    if s.get("task_name"):
+        parts.extend(["--task-name", str(s["task_name"])])
+    if "uma_charge" in s and s["uma_charge"] is not None:
+        parts.extend(["--uma-charge", str(s["uma_charge"])])
+    if "uma_spin" in s and s["uma_spin"] is not None:
+        parts.extend(["--uma-spin", str(s["uma_spin"])])
+    return parts
+
+
 def _nwchem_args(s):
     """Optional NWChem DFT/HF flags from the system dict (no model path)."""
     parts = []
@@ -89,11 +108,7 @@ def _sys_args(wc):
             "--config",    f"{repo}/{s['config_bin']}",
             "--potential", potential,
         ]
-        if "model" in s and s["model"]:
-            parts.extend(["--model", f"{repo}/{s['model']}"])
-        elif potential == "metatomic":
-            raise ValueError(
-                f"system {wc.system!r}: metatomic requires model path")
+        parts.extend(_model_args(wc.system, s, repo, potential))
         if "convergence_force_norm" in s:
             parts.extend(["--convergence-force-norm",
                           str(s["convergence_force_norm"])])
@@ -113,11 +128,7 @@ def _sys_args(wc):
             "--use-mmf",         str(s.get("use_mmf", True)).lower(),
             "--potential",       potential,
         ]
-        if "model" in s and s["model"]:
-            parts.extend(["--model", f"{repo}/{s['model']}"])
-        elif potential == "metatomic":
-            raise ValueError(
-                f"system {wc.system!r}: metatomic requires model path")
+        parts.extend(_model_args(wc.system, s, repo, potential))
         if "spring_constant" in s:
             parts.extend(["--spring-constant", str(s["spring_constant"])])
         if "spring_constant_min" in s:

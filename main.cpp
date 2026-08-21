@@ -35,6 +35,9 @@
 
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
+#ifdef RGPOT_HAS_UMA
+#include "rgpot/UmaPot/UmaPot.hpp"
+#endif
 
 #if defined(RGPOT_HAS_NWCHEM_FRONTEND) && \
     __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
@@ -333,9 +336,12 @@ struct CliArgs {
     std::string orient_file;  // --orient direction.dat
     std::string model_path;   // --model path/to/model.pt
     std::string potential =
-        "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem
+        "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
-    std::string device = "cpu";  // --device cpu|cuda  (metatomic backend)
+    std::string device = "cpu";  // --device cpu|cuda  (metatomic / uma)
+    std::string task_name = "omol";  // --task-name (UMA task head)
+    int uma_charge = 0;              // --uma-charge
+    int uma_spin = 1;                // --uma-spin (multiplicity)
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
     std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
@@ -494,13 +500,13 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--model")
             .argName("PATH")
-            .help("model path (for metatomic)")
+            .help("metatomic / UMA TorchScript model path")
             .handler([&](std::string_view value) { args.model_path = value; }));
 
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem (build-dependent)")
+            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -508,8 +514,26 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--device")
             .argName("DEV")
-            .help("metatomic device: cpu|cuda")
+            .help("metatomic/uma device: cpu|cuda")
             .handler([&](std::string_view value) { args.device = value; }));
+    parser.add(Option("--task-name")
+                   .argName("NAME")
+                   .help("UMA task head (default omol)")
+                   .handler([&](std::string_view value) {
+                       args.task_name = value;
+                   }));
+    parser.add(Option("--uma-charge")
+                   .argName("N")
+                   .help("UMA total charge (default 0)")
+                   .handler([&](std::string_view value) {
+                       args.uma_charge = parseCliInt(value);
+                   }));
+    parser.add(Option("--uma-spin")
+                   .argName("N")
+                   .help("UMA spin multiplicity (default 1)")
+                   .handler([&](std::string_view value) {
+                       args.uma_spin = parseCliInt(value);
+                   }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
                    .help("NWChem Gaussian basis (default sto-3g)")
@@ -1213,6 +1237,28 @@ int main(int argc, char** argv)
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
             atomic_dimer.execute(potential);
+#endif
+        } else if (cli.potential == "uma" || cli.potential == "omol") {
+#ifdef RGPOT_HAS_UMA
+            if (cli.model_path.empty()) {
+                std::cerr << "Error: --model required for uma/omol potential\n";
+                finalizeMpiIfNeeded();
+                return 1;
+            }
+            rgpot::UmaConfig ucfg;
+            ucfg.model_path = cli.model_path;
+            ucfg.device = cli.device;
+            ucfg.task_name = cli.task_name;
+            ucfg.charge = cli.uma_charge;
+            ucfg.spin = cli.uma_spin;
+            rgpot::UmaPot upot(ucfg);
+            auto potential = pot::PotentialWrapper::from_rgpot(upot);
+            atomic_dimer.execute(potential);
+#else
+            std::cerr << "Error: --potential uma/omol requires rgpot UmaPot "
+                         "(-DRGPOT_HAS_UMA)\n";
+            finalizeMpiIfNeeded();
+            return 1;
 #endif
 #ifdef GPRD_HAS_RGPOT_NWCHEM
         } else if (cli.potential == "nwchem") {

@@ -170,12 +170,15 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
         return []
 
     systems = cfg.setdefault("systems", {})
-    potential = spec.get("potential", "metatomic")
-    # pet-mad-s, not the distilled xs: the xs PES is too rough for the
-    # GP-OIE surrogate to relax against, so the baker NEB band drifts
-    # without converging (baker_01/02/08 timed out at xs; all converge
-    # to the eOn PET-MAD-S reference on pet-mad-s with the same config).
-    model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
+    potential = spec.get("potential", "uma")
+    model = spec.get("model", "bench_data/uma/uma-s-1p1-omol.pt")
+    task_name = spec.get("task_name", "omol")
+    baker_charge_spin = {
+        "04_ch3o": (0, 2),
+        "08_formyloxyethyl": (0, 2),
+        "16_h2po4_anion": (-1, 1),
+        "20_hconh3_cation": (1, 1),
+    }
     variants = _baker_variants(spec)
     baseline_parity = _load_baker_baseline_parity(spec)
     generated: list[str] = []
@@ -207,7 +210,15 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 "use_mmf": bool(variant.get("use_mmf", spec.get("use_mmf", True))),
                 "potential": variant.get("potential", potential),
                 "model": variant.get("model", model),
+                "task_name": variant.get("task_name", task_name),
             }
+            charge, spin = baker_charge_spin.get(str(label), (0, 1))
+            system["uma_charge"] = int(
+                variant.get("uma_charge", spec.get("uma_charge", charge))
+            )
+            system["uma_spin"] = int(
+                variant.get("uma_spin", spec.get("uma_spin", spin))
+            )
             # Optional band-tension overrides: propagate only when set so the
             # NEB sys-args carry the same spring constants the run was tuned
             # with (omitting them silently selects a different saddle).
