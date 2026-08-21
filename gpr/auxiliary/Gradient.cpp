@@ -337,6 +337,69 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     }
 #endif
 
+#ifdef USE_HIGHWAY
+    // The (n, m) body below is character-for-character the same accumulation
+    // that calculateGradientBetweenMovingAtoms performs, and that function
+    // hands the whole n1 x n2 block to one batched SIMD call rather than
+    // making three function calls per element. Use the same kernel here; the
+    // moving-frozen path had no batched route at all, which is the path that
+    // dominates once there are many active frozen atoms.
+    {
+        constexpr uint8_t kAnyD = OptionsForGradCalculation::D1 |
+                                  OptionsForGradCalculation::D2 |
+                                  OptionsForGradCalculation::D12;
+        constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
+                                   OptionsForGradCalculation::D2_pt |
+                                   OptionsForGradCalculation::D12_pt;
+        const bool hwy_fast = (calc_options & kAnyD) != 0 && n2 > 0;
+        if (hwy_fast) {
+            const bool hwy_pairtype = (calc_options & kAnyPt) != 0;
+            const bool hwy_d1 =
+                (calc_options & OptionsForGradCalculation::D1) != 0;
+            const bool hwy_d2 =
+                (calc_options & OptionsForGradCalculation::D2) != 0;
+            const bool hwy_d12 =
+                (calc_options & OptionsForGradCalculation::D12) != 0;
+            const bool hwy_d1pt =
+                hwy_d1 && (calc_options & OptionsForGradCalculation::D1_pt);
+            const bool hwy_d2pt =
+                hwy_d2 && (calc_options & OptionsForGradCalculation::D2_pt);
+            const bool hwy_d12pt =
+                hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
+            double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
+            double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
+            double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+            double* const d1pt_data =
+                hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
+            double* const d2pt_data =
+                hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
+            double* const d12pt_data =
+                hwy_d12pt ? derivatives_pt.D12[pt].data() : nullptr;
+            const Eigen::Index d_cols =
+                hwy_d1 ? derivatives.D1->cols()
+                       : (hwy_d2 ? derivatives.D2->cols()
+                                 : (hwy_d12 ? derivatives.D12->cols() : 0));
+            const double hwy_c = -4. * lengtScale2_rec;
+
+            if (hwy_pairtype) {
+                gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
+                    d1_data, d2_data, d12_data, d1pt_data, d2pt_data,
+                    d12pt_data, static_cast<int64_t>(d_cols),
+                    static_cast<int64_t>(n1), invr1_scratch.data(),
+                    deriv1_scratch.data(), invr2.data(), deriv2.data(), hwy_c,
+                    static_cast<int64_t>(n2));
+            } else {
+                gpr::hwy_kernels::accumulate_gradient_blocks_batched(
+                    d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
+                    static_cast<int64_t>(n1), invr1_scratch.data(),
+                    deriv1_scratch.data(), invr2.data(), deriv2.data(), hwy_c,
+                    static_cast<int64_t>(n2));
+            }
+            return;
+        }
+    }
+#endif
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double r_ij_1_rec = invr1_scratch[static_cast<std::size_t>(n)];
         const double deriv_x1 = deriv1_scratch[static_cast<std::size_t>(n)];
