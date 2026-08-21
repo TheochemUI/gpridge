@@ -234,12 +234,9 @@ static gpr::InputParameters make_input_params(const gpr_model_config_t* cfg)
     params.tolerance_sol.value = cfg->tol_sol;
     params.report_level.value = cfg->report_level;
 
-    if (cfg->optim_alg == GPR_OPT_SCG) {
-        params.optimization_alg.value = "SCG_opt";
-    } else {
-        params.optimization_alg.value =
-            "SCG_opt";  // factorized handled separately
-    }
+    // gpr_model_init rejects anything else, so this is the only reachable
+    // value. It was a two-branch selection whose branches were identical.
+    params.optimization_alg.value = "SCG_opt";
 
     return params;
 }
@@ -589,6 +586,10 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!config || !atoms) return GPR_ERR_INVALID_ARG;
+    // GPR_OPT_FACTORIZED names no optimizer the library implements: the
+    // accepted settings are SCG, INLA and MAP-LBFGS. Selecting it used to
+    // yield SCG without saying so.
+    if (config->optim_alg != GPR_OPT_SCG) return GPR_ERR_INVALID_ARG;
 
     gpr::InputParameters params = make_input_params(config);
     model->atoms_config = atoms->config;
