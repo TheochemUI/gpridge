@@ -1802,9 +1802,15 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
         // distances, so the leading minus restores the positive
         // derivative (untruncated K, exp form); the MATLAB reference
         // values pin the positive sign.
-        auto exp_array = (-0.5 * dist.array()).exp();
+        //
+        // K already holds magnSigma2 * exp(-0.5 * dist^2). Reuse it rather
+        // than writing the exp again: (-magnSigma2 * e) * d and (-(magnSigma2
+        // * e)) * d are the same value under IEEE-754, since negation is
+        // exact. The previous form bound the exp to `auto`, which keeps it an
+        // unevaluated Eigen expression, so the transcendental was recomputed
+        // over the whole matrix once per pairtype.
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
-            DK_l = (-magnSigma2 * exp_array * dist_pt[m].array()).matrix();
+            DK_l = (-K.array() * dist_pt[m].array()).matrix();
             DKff.push_back(std::move(DK_l));
         }
     }
