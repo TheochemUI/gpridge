@@ -18,6 +18,7 @@
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/GPNEB.h"
+#include "../../gpr/neb/OCINEBController.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "../../structures/Structures.h"
@@ -335,12 +336,25 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
 
     const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
 
-    int global_oracle_calls = 0;
-    MPI_Allreduce(&local_oracle_calls, &global_oracle_calls, 1, MPI_INT,
-                  MPI_SUM, MPI_COMM_WORLD);
+    const int global_oracle_calls =
+        gpr::neb::reduceOracleProviderCalls(local_oracle_calls);
 
     EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
     EXPECT_EQ(global_oracle_calls, result.oracle_calls);
+
+    gpr::neb::OCINEBResult attempt;
+    attempt.neb_result = result;
+    gpr::neb::OCINEBOracleCallLedger ledger;
+    ledger.record(attempt);
+    const auto summary = ledger.reconcile(global_oracle_calls);
+    EXPECT_EQ(summary.total, result.oracle_calls);
+    EXPECT_EQ(summary.transition, 0);
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs > 1 && local_oracle_calls < result.oracle_calls) {
+        EXPECT_THROW(ledger.reconcile(local_oracle_calls), std::logic_error);
+    }
 }
 #endif
 
