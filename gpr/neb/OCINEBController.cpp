@@ -2825,6 +2825,140 @@ void OCINEBController::runBurstOnTruePotential(
     }
 }
 
+void OCINEBController::recordBurstOutcome(
+    NEBPath& path, int ci_image_idx, const GPNEBConfig& neb_config,
+    ActiveLearningSession& session, const Eigen::VectorXd& savedPositions,
+    bool adaptive_threshold_seeded, bool force_improved,
+    double threshold_pre_force, double threshold_post_force,
+    MMFRunResult& result)
+{
+    if (result.status == MMFStatus::Helped) {
+        updateThresholdSuccess(threshold_pre_force, threshold_post_force);
+        pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+        trusted_retry_reject_force_ =
+            std::numeric_limits<double>::quiet_NaN();
+    } else if (force_improved || result.trusted_recovery_advanced) {
+        // Accepted recovery without Helped advances the chain but does not
+        // certify the saddle. Keep the adaptive bar fixed and avoid recording
+        // the saved CI as a restore-reject seed.
+        result.force_improving_recovery_advanced = force_improved;
+        mmf_reject_ci_position_.resize(0);
+        mmf_reject_climbing_image_ = -1;
+        exhausted_recovery_reject_active_ = false;
+        trusted_retry_reject_force_ =
+            std::numeric_limits<double>::quiet_NaN();
+        const double problem_force_tol = forceTolerance();
+        const bool residual_at_problem_tol =
+            std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
+            std::isfinite(problem_force_tol) && problem_force_tol > 0.0 &&
+            threshold_post_force <= problem_force_tol;
+        // When residual is still above problem force criterion, do not arm
+        // pure_lock / force_improving suppress / soft_quiet. Baker 02 stopped
+        // at non-descent handback F=0.056 (above force_pass 0.05) then froze
+        // MMF on pure_lock+awaiting_action_change with no recovery growth.
+        // Leave the gate open so a Helped completion can finish under tol.
+        if (residual_at_problem_tol) {
+            soft_quiet_blocked_after_reject_ = true;
+            force_improving_recovery_active_ = force_improved;
+            trusted_recovery_active_ =
+                detail::shouldKeepTrustedRecoveryGateAfterAdvance(
+                    result.trusted_recovery_advanced, force_improved);
+            recovery_owner_image_ =
+                detail::activeMmfRecoveryOwnsClimbingImage(
+                    force_improving_recovery_active_, trusted_recovery_active_)
+                    ? ci_image_idx
+                    : -1;
+            if (force_improved && adaptive_threshold_seeded) {
+                pure_reject_lock_ = true;
+                pure_reject_force_ = threshold_post_force;
+            } else {
+                pure_reject_lock_ = false;
+                pure_reject_force_ =
+                    std::numeric_limits<double>::quiet_NaN();
+            }
+        } else {
+            soft_quiet_blocked_after_reject_ = false;
+            force_improving_recovery_active_ = false;
+            trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
+            pure_reject_lock_ = false;
+            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+            mmf_info_gate_ = detail::MmfInformationGate::Open;
+        }
+        noteMmfRejectActionSnapshot(
+            previewMmfAction(session, path, ci_image_idx, neb_config));
+    } else {
+        const bool preserve_fi_recovery_gate =
+            detail::shouldPreserveFiRecoveryGateAfterRetry(
+                force_improving_recovery_active_, threshold_pre_force,
+                current_threshold_, forceTolerance(),
+                result.recovery_selection_exhausted);
+        const bool preserve_trusted_recovery_gate =
+            detail::shouldPreserveTrustedRecoveryGateAfterRetry(
+                trusted_recovery_active_, result.status, force_improved,
+                result.trusted_recovery_advanced,
+                result.rejected_helped_handback, result.reject_kind,
+                result.recovery_selection_exhausted);
+        if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
+            updateThresholdBackoff(threshold_pre_force);
+            exhausted_recovery_reject_active_ =
+                result.recovery_selection_exhausted;
+        }
+        if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
+            if (detail::shouldRecordRejectedSeedForRecoveryGate(
+                    preserve_fi_recovery_gate,
+                    preserve_trusted_recovery_gate)) {
+                noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+            } else {
+                mmf_reject_ci_position_.resize(0);
+                mmf_reject_climbing_image_ = -1;
+            }
+            soft_quiet_blocked_after_reject_ = true;
+            force_improving_recovery_active_ = preserve_fi_recovery_gate;
+            trusted_recovery_active_ = preserve_trusted_recovery_gate;
+            if (recovery_owner_image_ < 1) {
+                recovery_owner_image_ = ci_image_idx;
+            }
+            exhausted_recovery_reject_active_ = false;
+            pure_reject_lock_ = preserve_fi_recovery_gate;
+            trusted_retry_reject_force_ =
+                detail::trustedRetryRejectForceAfterRetry(
+                    preserve_trusted_recovery_gate,
+                    trusted_retry_reject_force_, threshold_pre_force);
+        } else {
+            noteMmfRejectCiPosition(savedPositions, ci_image_idx);
+            trusted_recovery_active_ = false;
+            recovery_owner_image_ = -1;
+            exhausted_recovery_reject_active_ =
+                result.recovery_selection_exhausted;
+            trusted_retry_reject_force_ =
+                std::numeric_limits<double>::quiet_NaN();
+            pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
+                result.status, force_improved, result.trusted_recovery_advanced,
+                adaptive_threshold_seeded, result.reject_kind);
+        }
+        if (pure_reject_lock_) {
+            // Pure-lock reopen needs residual strictly below the handoff
+            // force. Never raise pure_reject_force_ with the live residual:
+            // ratcheting it to the current force makes
+            // convForce < pure_reject_force_ impossible and freezes MMF
+            // forever on period-2 residual thrash (Baker 03 pure_lock).
+            if (std::isfinite(threshold_pre_force) &&
+                threshold_pre_force > 0.0 &&
+                (!std::isfinite(pure_reject_force_) ||
+                 threshold_pre_force < pure_reject_force_)) {
+                pure_reject_force_ = threshold_pre_force;
+            }
+        } else {
+            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
+        }
+        // The retry baseline includes every retained row from this burst.
+        // Only a changed first dimer action reopens the information gate.
+        noteMmfRejectActionSnapshot(
+            previewMmfAction(session, path, ci_image_idx, neb_config));
+    }
+}
+
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    NEBOracle& oracle,
                                    const GPNEBConfig& neb_config,
@@ -3582,131 +3716,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status != MMFStatus::PositiveCurvature;
     const bool adaptive_threshold_seeded =
         detail::isMmfAdaptiveThresholdSeeded(current_threshold_);
-    if (result.status == MMFStatus::Helped) {
-        updateThresholdSuccess(threshold_pre_force, threshold_post_force);
-        pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
-        trusted_retry_reject_force_ =
-            std::numeric_limits<double>::quiet_NaN();
-    } else if (force_improved || result.trusted_recovery_advanced) {
-        // Accepted recovery without Helped advances the chain but does not
-        // certify the saddle. Keep the adaptive bar fixed and avoid recording
-        // the saved CI as a restore-reject seed.
-        result.force_improving_recovery_advanced = force_improved;
-        mmf_reject_ci_position_.resize(0);
-        mmf_reject_climbing_image_ = -1;
-        exhausted_recovery_reject_active_ = false;
-        trusted_retry_reject_force_ =
-            std::numeric_limits<double>::quiet_NaN();
-        const double problem_force_tol = forceTolerance();
-        const bool residual_at_problem_tol =
-            std::isfinite(threshold_post_force) && threshold_post_force > 0.0 &&
-            std::isfinite(problem_force_tol) && problem_force_tol > 0.0 &&
-            threshold_post_force <= problem_force_tol;
-        // When residual is still above problem force criterion, do not arm
-        // pure_lock / force_improving suppress / soft_quiet. Baker 02 stopped
-        // at non-descent handback F=0.056 (above force_pass 0.05) then froze
-        // MMF on pure_lock+awaiting_action_change with no recovery growth.
-        // Leave the gate open so a Helped completion can finish under tol.
-        if (residual_at_problem_tol) {
-            soft_quiet_blocked_after_reject_ = true;
-            force_improving_recovery_active_ = force_improved;
-            trusted_recovery_active_ =
-                detail::shouldKeepTrustedRecoveryGateAfterAdvance(
-                    result.trusted_recovery_advanced, force_improved);
-            recovery_owner_image_ =
-                detail::activeMmfRecoveryOwnsClimbingImage(
-                    force_improving_recovery_active_, trusted_recovery_active_)
-                    ? ci_image_idx
-                    : -1;
-            if (force_improved && adaptive_threshold_seeded) {
-                pure_reject_lock_ = true;
-                pure_reject_force_ = threshold_post_force;
-            } else {
-                pure_reject_lock_ = false;
-                pure_reject_force_ =
-                    std::numeric_limits<double>::quiet_NaN();
-            }
-        } else {
-            soft_quiet_blocked_after_reject_ = false;
-            force_improving_recovery_active_ = false;
-            trusted_recovery_active_ = false;
-            recovery_owner_image_ = -1;
-            pure_reject_lock_ = false;
-            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
-            mmf_info_gate_ = detail::MmfInformationGate::Open;
-        }
-        noteMmfRejectActionSnapshot(
-            previewMmfAction(session, path, ci_image_idx, neb_config));
-    } else {
-        const bool preserve_fi_recovery_gate =
-            detail::shouldPreserveFiRecoveryGateAfterRetry(
-                force_improving_recovery_active_, threshold_pre_force,
-                current_threshold_, forceTolerance(),
-                result.recovery_selection_exhausted);
-        const bool preserve_trusted_recovery_gate =
-            detail::shouldPreserveTrustedRecoveryGateAfterRetry(
-                trusted_recovery_active_, result.status, force_improved,
-                result.trusted_recovery_advanced,
-                result.rejected_helped_handback, result.reject_kind,
-                result.recovery_selection_exhausted);
-        if (!preserve_fi_recovery_gate && !preserve_trusted_recovery_gate) {
-            updateThresholdBackoff(threshold_pre_force);
-            exhausted_recovery_reject_active_ =
-                result.recovery_selection_exhausted;
-        }
-        if (preserve_fi_recovery_gate || preserve_trusted_recovery_gate) {
-            if (detail::shouldRecordRejectedSeedForRecoveryGate(
-                    preserve_fi_recovery_gate,
-                    preserve_trusted_recovery_gate)) {
-                noteMmfRejectCiPosition(savedPositions, ci_image_idx);
-            } else {
-                mmf_reject_ci_position_.resize(0);
-                mmf_reject_climbing_image_ = -1;
-            }
-            soft_quiet_blocked_after_reject_ = true;
-            force_improving_recovery_active_ = preserve_fi_recovery_gate;
-            trusted_recovery_active_ = preserve_trusted_recovery_gate;
-            if (recovery_owner_image_ < 1) {
-                recovery_owner_image_ = ci_image_idx;
-            }
-            exhausted_recovery_reject_active_ = false;
-            pure_reject_lock_ = preserve_fi_recovery_gate;
-            trusted_retry_reject_force_ =
-                detail::trustedRetryRejectForceAfterRetry(
-                    preserve_trusted_recovery_gate,
-                    trusted_retry_reject_force_, threshold_pre_force);
-        } else {
-            noteMmfRejectCiPosition(savedPositions, ci_image_idx);
-            trusted_recovery_active_ = false;
-            recovery_owner_image_ = -1;
-            exhausted_recovery_reject_active_ =
-                result.recovery_selection_exhausted;
-            trusted_retry_reject_force_ =
-                std::numeric_limits<double>::quiet_NaN();
-            pure_reject_lock_ = detail::shouldPureLockAfterMmfReject(
-                result.status, force_improved, result.trusted_recovery_advanced,
-                adaptive_threshold_seeded, result.reject_kind);
-        }
-        if (pure_reject_lock_) {
-            // Pure-lock reopen needs residual strictly below the handoff
-            // force. Never raise pure_reject_force_ with the live residual:
-            // ratcheting it to the current force makes
-            // convForce < pure_reject_force_ impossible and freezes MMF
-            // forever on period-2 residual thrash (Baker 03 pure_lock).
-            if (std::isfinite(threshold_pre_force) &&
-                threshold_pre_force > 0.0 &&
-                (!std::isfinite(pure_reject_force_) ||
-                 threshold_pre_force < pure_reject_force_)) {
-                pure_reject_force_ = threshold_pre_force;
-            }
-        } else {
-            pure_reject_force_ = std::numeric_limits<double>::quiet_NaN();
-        }
-        // The retry baseline includes every retained row from this burst.
-        // Only a changed first dimer action reopens the information gate.
-        noteMmfRejectActionSnapshot(
-            previewMmfAction(session, path, ci_image_idx, neb_config));
-    }
+    recordBurstOutcome(path, ci_image_idx, neb_config, session,
+                       savedPositions, adaptive_threshold_seeded,
+                       force_improved, threshold_pre_force,
+                       threshold_post_force, result);
 
     mmf_attempted_ = detail::mmfAttemptConsumedAfterRecovery(
         mmf_attempted_, result.trusted_recovery_advanced,
