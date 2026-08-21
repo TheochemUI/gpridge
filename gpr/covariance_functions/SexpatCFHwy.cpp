@@ -50,10 +50,23 @@ void SeKernelExpTruncate(const double* HWY_RESTRICT d, double* HWY_RESTRICT C,
         hn::StoreU(v_result, tag, C + i);
     }
 
-    // Scalar tail
-    for (; i < static_cast<size_t>(count); ++i) {
-        double val = magnSigma2 * std::exp(-0.5 * d[i] * d[i]);
-        C[i] = (std::abs(val) > eps) ? val : 0.0;
+    // Tail through the same vector path. A scalar std::exp here would answer
+    // a different implementation than hn::Exp above: measured on this host
+    // they disagree in the last bit on roughly one input in sixteen, so which
+    // value an element received depended on whether it landed in the body or
+    // the tail, i.e. on count % Lanes. The GP solve amplifies a 1-ulp
+    // difference by several orders of magnitude (the composition-trace
+    // hyperparameter moves in the third digit for a 1e-12 input change), so
+    // the two paths have to be the same path.
+    if (i < static_cast<size_t>(count)) {
+        const size_t rem = static_cast<size_t>(count) - i;
+        auto v_d = hn::LoadN(tag, d + i, rem);
+        auto v_arg = hn::Mul(v_neg_half, hn::Mul(v_d, v_d));
+        auto v_exp = hn::Mul(v_sigma2, hn::Exp(tag, v_arg));
+        auto v_abs = hn::Abs(v_exp);
+        auto mask = hn::Gt(v_abs, v_eps);
+        auto v_result = hn::IfThenElseZero(mask, v_exp);
+        hn::StoreN(v_result, tag, C + i, rem);
     }
 }
 
@@ -80,9 +93,17 @@ void SeKernelExpTruncateSq(const double* HWY_RESTRICT d_sq,
         hn::StoreU(v_result, tag, C + i);
     }
 
-    for (; i < static_cast<size_t>(count); ++i) {
-        double val = magnSigma2 * std::exp(-0.5 * d_sq[i]);
-        C[i] = (std::abs(val) > eps) ? val : 0.0;
+    // Same reasoning as SeKernelExpTruncate: the tail must go through
+    // hn::Exp, not std::exp, or the result depends on count % Lanes.
+    if (i < static_cast<size_t>(count)) {
+        const size_t rem = static_cast<size_t>(count) - i;
+        auto v_dsq = hn::LoadN(tag, d_sq + i, rem);
+        auto v_arg = hn::Mul(v_neg_half, v_dsq);
+        auto v_exp = hn::Mul(v_sigma2, hn::Exp(tag, v_arg));
+        auto v_abs = hn::Abs(v_exp);
+        auto mask = hn::Gt(v_abs, v_eps);
+        auto v_result = hn::IfThenElseZero(mask, v_exp);
+        hn::StoreN(v_result, tag, C + i, rem);
     }
 }
 
