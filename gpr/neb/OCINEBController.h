@@ -1177,6 +1177,17 @@ private:
         double pre_neb_force, bool has_gp, MMFRunResult& result,
         std::vector<StagedDimerObservation>& staged_dimer_observations);
 
+    // Classify how the burst ended -- helped, a trusted advance, or neither --
+    // and apply the band writeback and adaptive-threshold bookkeeping each
+    // outcome implies.
+    void recordBurstOutcome(NEBPath& path, int ci_image_idx,
+                            const GPNEBConfig& neb_config,
+                            ActiveLearningSession& session,
+                            const Eigen::VectorXd& savedPositions,
+                            bool adaptive_threshold_seeded, bool force_improved,
+                            double threshold_pre_force,
+                            double threshold_post_force, MMFRunResult& result);
+
     struct CiAdaptiveState {
         double current_threshold = -1.0;
         double baseline_force = -1.0;
