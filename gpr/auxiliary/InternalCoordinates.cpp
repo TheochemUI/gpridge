@@ -568,6 +568,9 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             regular_rows.push_back(row);
             target_values.push_back(value + active_gradient.dot(active_step));
         } catch (const std::invalid_argument&) {
+            // A primitive that cannot be evaluated at these positions (a
+            // degenerate angle, say) contributes no row: it is left out of
+            // regular_rows and target_values rather than aborting the build.
         }
     }
 
