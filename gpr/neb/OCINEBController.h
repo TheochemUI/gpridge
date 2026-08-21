@@ -929,6 +929,14 @@ struct OCINEBDiagnostics {
 /// Stateful controller. Persistent per-climbing-image state
 /// (current_threshold, cached_mode, ...) lives across calls so the
 /// adaptive logic actually adapts.
+// One dimer-trajectory row held back for the band model: the geometry the
+// dimer visited and what the oracle returned there.
+struct StagedDimerObservation {
+    Eigen::VectorXd positions;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
 class OCINEBController {
 public:
     explicit OCINEBController(OCINEBConfig cfg);
@@ -1148,6 +1156,25 @@ public:
     }
 
 private:
+    // Run the burst against the session GP under a model lease. The lease keeps
+    // the band-warm model and its scoped restore returns the hyperparameters at
+    // exit, so the whole sequence has to live inside one scope.
+    void runBurstUnderSessionModelLease(
+        int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
+        ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
+        const gpr::Observation& middle_point, MMFRunResult& result,
+        std::vector<StagedDimerObservation>& staged_dimer_observations);
+
+    // Run the burst directly on the true potential, as gprd does: no model
+    // lease, no session GP, the dimer builds its own surrogate from the oracle
+    // calls it makes.
+    void runBurstOnTruePotential(
+        NEBOracle& oracle, const GPNEBConfig& neb_config,
+        ActiveLearningSession& session, bool trap_detected,
+        const Eigen::VectorXd& initialMode,
+        const gpr::Observation& middle_point, MMFRunResult& result,
+        std::vector<StagedDimerObservation>& staged_dimer_observations);
+
     struct CiAdaptiveState {
         double current_threshold = -1.0;
         double baseline_force = -1.0;
