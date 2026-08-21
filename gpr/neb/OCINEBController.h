@@ -1261,6 +1261,12 @@ struct OCINEBOracleCallSummary {
 
 /// Aggregates completed OCINEB attempts while the provider counter remains
 /// authoritative for calls made by aborted oracle-surface sessions.
+///
+/// provider_calls must be the communicator-wide count. parallelEvaluate
+/// shards the PES (point i on rank i % nprocs), so a rank-local
+/// increment is a slice of the ledger and fails the invariant below.
+int reduceOracleProviderCalls(int local_calls);
+
 class OCINEBOracleCallLedger {
   public:
     void record(const OCINEBResult& attempt)
@@ -1291,7 +1297,9 @@ class OCINEBOracleCallLedger {
             endpoints_ + initial_ + outer_ + validation_ + dimer_;
         if (provider_calls < completed_calls) {
             throw std::logic_error(
-                "provider oracle count is smaller than completed attempts");
+                "provider oracle count is smaller than completed attempts (" +
+                std::to_string(provider_calls) + " < " +
+                std::to_string(completed_calls) + ")");
         }
         OCINEBOracleCallSummary summary;
         summary.attempts = attempts_;
