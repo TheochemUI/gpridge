@@ -235,9 +235,11 @@ bool shouldLogDimerFinalState(const gpr::Index_t debug_level) noexcept
            debug_level == DEBUG_L3;
 }
 
-void writeDimerCampaignSummary(std::ostream& os, double energy, bool converged)
+void writeDimerCampaignSummary(std::ostream& os, double energy, bool converged,
+                               double energy_zero)
 {
     os << "Saddle energy (eV): " << energy << "\n";
+    os << "Saddle energy zero-level (eV): " << energy_zero << "\n";
     os << "Converged: " << (converged ? "yes" : "no") << "\n";
 }
 
@@ -3361,9 +3363,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         logPhaseTimingSummary(elapsed_seconds);
         if (middle_point_final.E.size() > 0) {
             std::ostringstream summary;
-            double energy = getFinalEnergy();
-            if (E_zero_level.size() > 0) energy += E_zero_level(0, 0);
-            writeDimerCampaignSummary(summary, energy, getConverged());
+            const double energy_zero =
+                (E_zero_level.size() > 0) ? E_zero_level(0, 0) : 0.0;
+            double energy = getFinalEnergy() + energy_zero;
+            writeDimerCampaignSummary(summary, energy, getConverged(),
+                                      energy_zero);
             log_man << summary.str();
         }
         return;
@@ -3409,9 +3413,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     logPhaseTimingSummary(elp_time.count());
     if (middle_point_final.E.size() > 0) {
         std::ostringstream summary;
-        double energy = getFinalEnergy();
-        if (E_zero_level.size() > 0) energy += E_zero_level(0, 0);
-        writeDimerCampaignSummary(summary, energy, getConverged());
+        const double energy_zero =
+            (E_zero_level.size() > 0) ? E_zero_level(0, 0) : 0.0;
+        double energy = getFinalEnergy() + energy_zero;
+        writeDimerCampaignSummary(summary, energy, getConverged(),
+                                  energy_zero);
         log_man << summary.str();
     }
 
