@@ -1162,7 +1162,8 @@ private:
     void runBurstUnderSessionModelLease(
         int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
         ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
-        const gpr::Observation& middle_point, MMFRunResult& result,
+        const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+        bool per_image_ready, MMFRunResult& result,
         std::vector<StagedDimerObservation>& staged_dimer_observations);
 
     // Run the burst directly on the true potential, as gprd does: no model
@@ -1172,7 +1173,8 @@ private:
         NEBOracle& oracle, const GPNEBConfig& neb_config,
         ActiveLearningSession& session, bool trap_detected,
         const Eigen::VectorXd& initialMode,
-        const gpr::Observation& middle_point, MMFRunResult& result,
+        const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+        double pre_neb_force, bool has_gp, MMFRunResult& result,
         std::vector<StagedDimerObservation>& staged_dimer_observations);
 
     struct CiAdaptiveState {

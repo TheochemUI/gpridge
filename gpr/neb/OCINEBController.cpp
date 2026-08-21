@@ -2611,7 +2611,8 @@ void OCINEBController::updateThresholdBackoff(double convForce)
 void OCINEBController::runBurstUnderSessionModelLease(
     int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
     ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
-    const gpr::Observation& middle_point, MMFRunResult& result,
+    const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+    bool per_image_ready, MMFRunResult& result,
     std::vector<StagedDimerObservation>& staged_dimer_observations)
 {
     ActiveLearningSession::ModelLease model = [&]() {
@@ -2718,7 +2719,8 @@ void OCINEBController::runBurstOnTruePotential(
     NEBOracle& oracle, const GPNEBConfig& neb_config,
     ActiveLearningSession& session, bool trap_detected,
     const Eigen::VectorXd& initialMode,
-    const gpr::Observation& middle_point, MMFRunResult& result,
+    const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+    double pre_neb_force, bool has_gp, MMFRunResult& result,
     std::vector<StagedDimerObservation>& staged_dimer_observations)
 {
     // No GP surrogate (Standard / AIE): run a standalone dimer directly
@@ -2970,11 +2972,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (lease_session_gp) {
         runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
                                        session, initialMode, middle_point,
-                                       result, staged_dimer_observations);
+                                       dimer, per_image_ready, result,
+                                       staged_dimer_observations);
     } else {
         runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
-                                initialMode, middle_point, result,
-                                staged_dimer_observations);
+                                initialMode, middle_point, dimer, pre_neb_force,
+                                has_gp, result, staged_dimer_observations);
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
