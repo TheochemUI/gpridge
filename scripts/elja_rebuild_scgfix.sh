@@ -12,5 +12,7 @@ cd "$FIX"
 pixi run -e scalapack -- ninja -C build-scalapack-real -j "${SLURM_CPUS_PER_TASK:-8}" gprd gprn
 LIB="$FIX/build-scalapack-real/libgpr_optim.so"
 grep -a -F -q "Saddle energy (eV):" "$LIB"
+grep -a -F -q "Saddle energy zero-level (eV):" "$LIB"
+grep -a -F -q "provider oracle count is smaller than completed attempts (" "$LIB"
 test -x "$FIX/build-scalapack-real/gprd"
 echo "REBUILD_OK $(git -C "$FIX" rev-parse --short HEAD)"
