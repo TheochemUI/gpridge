@@ -1820,13 +1820,20 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     std::vector<FieldMatrixd>& DKff)
 {
-    std::vector<FieldMatrixd> Cdm;
-    aux::Gradient grad_calculator;
-    std::vector<FieldMatrixd> dist_pt;
-    std::vector<FieldMatrixd> DK_pt;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    FieldMatrixd DK;
+    // thread_local scratch, as in the two-dimension sibling above.
+    thread_local std::vector<FieldMatrixd> Cdm;
+    thread_local aux::Gradient grad_calculator;
+    thread_local std::vector<FieldMatrixd> dist_pt;
+    thread_local std::vector<FieldMatrixd> DK_pt;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    thread_local FieldMatrixd DK;
+    derivatives.D1.clear();
+    derivatives.D2.clear();
+    derivatives.D12.clear();
+    derivatives_pt.D1.clear();
+    derivatives_pt.D2.clear();
+    derivatives_pt.D12.clear();
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
 
@@ -1884,14 +1891,25 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
     std::vector<FieldMatrixd>& DKff)
 {
-    std::vector<FieldMatrixd> Cdm;
-    aux::Gradient grad_calculator;
-    std::vector<FieldMatrixd> dist_pt;
-    std::vector<FieldMatrixd> DK_pt;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    std::vector<FieldMatrixd> DKdd;
-    FieldMatrixd DK;
+    // thread_local assembly scratch, the same treatment ginput2/3/4 already
+    // give their temporaries. These are vectors of Eigen matrices rebuilt on
+    // every call; as plain locals each call reallocated every block, which is
+    // where perf attributes ~11% of this path to memmove and memset. Each is
+    // cleared or fully overwritten below, so reuse is value-identical.
+    thread_local std::vector<FieldMatrixd> Cdm;
+    thread_local aux::Gradient grad_calculator;
+    thread_local std::vector<FieldMatrixd> dist_pt;
+    thread_local std::vector<FieldMatrixd> DK_pt;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    thread_local std::vector<FieldMatrixd> DKdd;
+    thread_local FieldMatrixd DK;
+    derivatives.D1.clear();
+    derivatives.D2.clear();
+    derivatives.D12.clear();
+    derivatives_pt.D1.clear();
+    derivatives_pt.D2.clear();
+    derivatives_pt.D12.clear();
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
