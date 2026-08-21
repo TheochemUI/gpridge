@@ -1921,7 +1921,6 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
     bool have_prepared_hssvd =
-        gpr_model->getHssvdLocalActiveSetSize() > 0 &&
         gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
     auto apply_hssvd_hessian = [&](const Eigen::VectorXd& q_cart,
                                    Eigen::VectorXd& hv_cart) -> bool {
@@ -3362,8 +3361,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         logPhaseTimingSummary(elapsed_seconds);
         if (middle_point_final.E.size() > 0) {
             std::ostringstream summary;
-            writeDimerCampaignSummary(summary, getFinalEnergy(),
-                                      getConverged());
+            double energy = getFinalEnergy();
+            if (E_zero_level.size() > 0) energy += E_zero_level(0, 0);
+            writeDimerCampaignSummary(summary, energy, getConverged());
             log_man << summary.str();
         }
         return;
@@ -3409,7 +3409,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     logPhaseTimingSummary(elp_time.count());
     if (middle_point_final.E.size() > 0) {
         std::ostringstream summary;
-        writeDimerCampaignSummary(summary, getFinalEnergy(), getConverged());
+        double energy = getFinalEnergy();
+        if (E_zero_level.size() > 0) energy += E_zero_level(0, 0);
+        writeDimerCampaignSummary(summary, energy, getConverged());
         log_man << summary.str();
     }
 

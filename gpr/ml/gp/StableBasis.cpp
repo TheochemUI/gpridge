@@ -860,6 +860,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     st.initialize();
     int eigensystem_ok = 0;
     if (st.nprocs() > 1 &&
+        kernel.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
         eigensystem_ok = 1;
     }
