@@ -309,26 +309,6 @@ Distance::Distance() { }
 
 Distance::~Distance() { }
 
-void Distance::packAtomCoordinates(const gpr::Coord& mat, Eigen::Index atom,
-                                   std::vector<double>& xs,
-                                   std::vector<double>& ys,
-                                   std::vector<double>& zs)
-{
-    const Eigen::Index rows = mat.rows();
-    const Eigen::Index cols = mat.cols();
-    const double* const data = mat.data();
-    const Eigen::Index off = 3 * atom;
-    xs.resize(static_cast<std::size_t>(rows));
-    ys.resize(static_cast<std::size_t>(rows));
-    zs.resize(static_cast<std::size_t>(rows));
-    for (Eigen::Index r = 0; r < rows; ++r) {
-        const double* p = data + r * cols + off;
-        xs[static_cast<std::size_t>(r)] = p[0];
-        ys[static_cast<std::size_t>(r)] = p[1];
-        zs[static_cast<std::size_t>(r)] = p[2];
-    }
-}
-
 void Distance::buildInverseSquaredLengthscales(
     const gpr::FieldMatrixd& lengthscale, gpr::Index_t n_pt,
     gpr::FieldMatrixd& s2)
@@ -512,16 +492,6 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         scratch_invr2_.assign(n2, 0.0);
         auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
-            // Atom j is the outer partner of every pair below, so pack it once
-            // rather than re-gathering it with stride mat.cols() for each i.
-            packAtomCoordinates(x1, j, pack_x1_x_, pack_x1_y_, pack_x1_z_);
-            packAtomCoordinates(x2, j, pack_x2_x_, pack_x2_y_, pack_x2_z_);
-            const double* const j1x = pack_x1_x_.data();
-            const double* const j1y = pack_x1_y_.data();
-            const double* const j1z = pack_x1_z_.data();
-            const double* const j2x = pack_x2_x_.data();
-            const double* const j2y = pack_x2_y_.data();
-            const double* const j2z = pack_x2_z_.data();
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
@@ -529,29 +499,27 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
-                packAtomCoordinates(x1, i, pack_x1i_x_, pack_x1i_y_,
-                                    pack_x1i_z_);
-                packAtomCoordinates(x2, i, pack_x2i_x_, pack_x2i_y_,
-                                    pack_x2i_z_);
-                const double* const i1x = pack_x1i_x_.data();
-                const double* const i1y = pack_x1i_y_.data();
-                const double* const i1z = pack_x1i_z_.data();
-                const double* const i2x = pack_x2i_x_.data();
-                const double* const i2y = pack_x2i_y_.data();
-                const double* const i2z = pack_x2i_z_.data();
+                const Eigen::Index x2_off_j = 3 * j;
+                const Eigen::Index x2_off_i = 3 * i;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    const double dx = j2x[m] - i2x[m];
-                    const double dy = j2y[m] - i2y[m];
-                    const double dz = j2z[m] - i2z[m];
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double* p2i = x2_data + m * x2_cols + x2_off_i;
+                    const double dx = p2j[0] - p2i[0];
+                    const double dy = p2j[1] - p2i[1];
+                    const double dz = p2j[2] - p2i[2];
                     invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
+                const Eigen::Index x1_off_i = 3 * i;
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    const double dx = j1x[n] - i1x[n];
-                    const double dy = j1y[n] - i1y[n];
-                    const double dz = j1z[n] - i1z[n];
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double* p1i = x1_data + n * x1_cols + x1_off_i;
+                    const double dx = p1j[0] - p1i[0];
+                    const double dy = p1j[1] - p1i[1];
+                    const double dz = p1j[2] - p1i[2];
                     const double invr_ij_1 =
                         1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
@@ -580,18 +548,6 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         const double* const froz_data =
             conf_info.atoms_froz_active.positions.data();
         for (Eigen::Index j = 0; j < N_mov; ++j) {
-            // The j-th moving atom's coordinates are re-read for every frozen
-            // atom below, with stride mat.cols(). Pack them once per j into
-            // contiguous arrays: the inner loops then walk unit-stride, which
-            // is what lets them vectorise. Per-element arithmetic is unchanged.
-            packAtomCoordinates(x1, j, pack_x1_x_, pack_x1_y_, pack_x1_z_);
-            packAtomCoordinates(x2, j, pack_x2_x_, pack_x2_y_, pack_x2_z_);
-            const double* const j1x = pack_x1_x_.data();
-            const double* const j1y = pack_x1_y_.data();
-            const double* const j1z = pack_x1_z_.data();
-            const double* const j2x = pack_x2_x_.data();
-            const double* const j2y = pack_x2_y_.data();
-            const double* const j2z = pack_x2_z_.data();
             for (Eigen::Index i = 0; i < N_fro; ++i) {
                 // Frozen position is taken from atoms_froz_active.positions
                 // at row 0, column i. gpr::coord::at(mat, 0, i) maps to
@@ -606,19 +562,23 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 if (!isActivePairtype(pt, s2.cols())) continue;
                 double s2_val = s2(0, pt);
                 double two_s2 = 2. * s2_val;
+                const Eigen::Index x2_off_j = 3 * j;
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    const double dx = j2x[m] - fx;
-                    const double dy = j2y[m] - fy;
-                    const double dz = j2z[m] - fz;
+                    const double* p2j = x2_data + m * x2_cols + x2_off_j;
+                    const double dx = p2j[0] - fx;
+                    const double dy = p2j[1] - fy;
+                    const double dz = p2j[2] - fz;
                     invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                const Eigen::Index x1_off_j = 3 * j;
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    const double dx = j1x[n] - fx;
-                    const double dy = j1y[n] - fy;
-                    const double dz = j1z[n] - fz;
+                    const double* p1j = x1_data + n * x1_cols + x1_off_j;
+                    const double dx = p1j[0] - fx;
+                    const double dy = p1j[1] - fy;
+                    const double dz = p1j[2] - fz;
                     const double invr_ij_1 =
                         1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
 #ifdef USE_HIGHWAY
