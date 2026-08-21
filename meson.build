@@ -541,7 +541,10 @@ if get_option('use_chemfiles')
         compile_args: true,
         includes: true,
     )
-    chemfiles_io = library(
+    # static_library, not library: the target deliberately carries no chemfiles
+    # link objects, and only a static archive may leave those symbols
+    # unresolved. Built shared, it fails at link on chemfiles::Trajectory.
+    chemfiles_io = static_library(
         'chemfiles_io',
         'managers/io/ChemfilesManager.cpp',
         dependencies: [gpr_optim_deps, chemfiles_compile_dep, gpr_optim_dep],
