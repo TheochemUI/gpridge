@@ -43,9 +43,12 @@ namespace linalg {
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     const int n = static_cast<int>(C.rows());
-    L = C;  // dpotrf works in-place
-    int info = LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'L', n, L.data(), n);
+    EigenMatrix factor = C;  // dpotrf works in-place
+    int info = LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'L', n, factor.data(), n);
+    // Leave the caller's L untouched on failure; dpotrf has already
+    // overwritten part of `factor` by the time it reports non-zero info.
     if (info != 0) return false;
+    L = std::move(factor);
     // Zero upper triangle (dpotrf leaves original values there)
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
