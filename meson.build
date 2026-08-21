@@ -3,7 +3,7 @@ project(
     'cpp',
     'c',
     version: '0.3.0',
-    default_options: ['warning_level=3', 'cpp_std=c++17'],
+    default_options: ['warning_level=3', 'cpp_std=c++20'],
 )
 
 cmake = import('cmake')
@@ -120,7 +120,7 @@ if get_option('use_cutlass')
     gpr_optim_deps += gpulite_dep
     gpr_optim_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
     add_project_arguments('-DGPR_HAVE_CUTLASS', language: 'cuda')
-    add_project_arguments('-std=c++17', language: 'cuda')
+    add_project_arguments('-std=c++20', language: 'cuda')
     add_project_arguments('--expt-relaxed-constexpr', language: 'cuda')
 
     cutlass_include_dir = get_option('cutlass_include_dir')
@@ -690,7 +690,6 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
-        override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
         install: true,
     )
