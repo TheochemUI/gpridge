@@ -840,11 +840,22 @@ bool isMmfRecoveryPortfolioExhausted(bool found_saddle_mode,
 bool shouldAcquireMmfMinModeProbe(bool found_saddle_mode, int selected_phase,
                                   int accepted_candidates,
                                   int negative_curvature_candidates,
-                                  int force_improving_candidates)
+                                  int force_improving_candidates,
+                                  int out_of_trust_candidates)
 {
+    if (out_of_trust_candidates > 0 && force_improving_candidates == 0) {
+        return false;
+    }
     return found_saddle_mode && selected_phase < 0 &&
            accepted_candidates == 0 && negative_curvature_candidates > 0 &&
            force_improving_candidates == 0;
+}
+
+bool shouldHoldMmfForExpectedImprovement(bool wait_for_true_sample,
+                                         Eigen::Index ntrain,
+                                         Eigen::Index ntrain_at_hold)
+{
+    return wait_for_true_sample && ntrain <= ntrain_at_hold;
 }
 
 double mmfMinModeProbeStep(double recovery_disp_cap, double seed_kick,
@@ -2159,7 +2170,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool rejected_seed_position_matches)
     const
 {
-    (void)ntrain_now;  // gate advances from the leased-model fingerprint
+    if (detail::shouldHoldMmfForExpectedImprovement(
+            mmf_wait_for_true_sample_,
+            static_cast<Eigen::Index>(ntrain_now), mmf_wait_ntrain_)) {
+        return false;
+    }
     if (detail::shouldSuppressMmfRecoveryRetry(
             force_improving_recovery_active_, trusted_recovery_active_,
             mmf_info_gate_)) {
@@ -3043,6 +3058,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 {
     MMFRunResult result;
     pending_min_mode_probe_lease_ = false;
+    const Eigen::Index ntrain_now = session.training_obs.R.rows();
+    if (mmf_wait_for_true_sample_ && ntrain_now > mmf_wait_ntrain_) {
+        mmf_wait_for_true_sample_ = false;
+    }
     if (!rejectedMmfSeedPositionMatches(
             path.image(ci_image_idx).positions, &session.atoms_config,
             static_cast<long>(ci_image_idx))) {
@@ -3571,7 +3590,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 /*found_saddle_mode=*/true, recovery_phase,
                 recovery_selection_stats.accepted_candidates,
                 recovery_selection_stats.negative_curvature_candidates,
-                recovery_selection_stats.force_improving_candidates)) {
+                recovery_selection_stats.force_improving_candidates,
+                recovery_selection_stats.out_of_trust_candidates)) {
             const Eigen::VectorXd& probe_mode =
                 (finalMode.size() == savedPositions.size() &&
                  finalMode.allFinite())
@@ -3686,6 +3706,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     << pre_force << " -> " << result.newForce << ")\n";
             }
         } else if (recovery_phase < 0) {
+            if (recovery_selection_stats.out_of_trust_candidates > 0 &&
+                recovery_selection_stats.accepted_candidates == 0) {
+                // Mode walk left the trust ball. Hold MMF until EI (or
+                // another true oracle) adds a row. A GP recovery trial
+                // that only moves the climbing image does not count.
+                mmf_wait_for_true_sample_ = true;
+                mmf_wait_ntrain_ = session.training_obs.R.rows();
+            }
             result.recovery_selection_exhausted =
                 detail::isMmfRecoveryPortfolioExhausted(
                     /*found_saddle_mode=*/true, recovery_phase,
