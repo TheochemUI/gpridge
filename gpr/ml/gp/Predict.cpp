@@ -278,6 +278,23 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     pcg_settings.max_iterations = static_cast<int>(2 * m);
     auto pcg_result =
         linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
+    // An unconverged Krylov solve does not give slightly wrong representer
+    // weights; it gives weights that are unconstrained in the directions the
+    // solver never explored (Wenger et al., NeurIPS 2022,
+    // DOI 10.48550/arxiv.2205.15449). Nothing downstream carries that
+    // computational uncertainty, and the posterior variance is computed from a
+    // separate path that would report the same confidence either way, so a
+    // silent non-convergence here reads as a converged fit. Fall back to the
+    // direct solve, exactly as a failed preconditioner factorization does.
+    if (!pcg_result.converged) {
+        log_man << "PCG did not converge after " << pcg_result.iterations
+                << " iterations (relative residual "
+                << pcg_result.final_residual
+                << "); falling back to the direct solve\n";
+        calculateMeanPrediction(y);
+        calculatePosteriorMeanPrediction();
+        return;
+    }
     a = permuteTrainingVector(pcg_result.x);
     b.resize(0);
 #else
