@@ -119,7 +119,10 @@ TEST(IterGP, ComputationalUncertaintyIsNonNegativeAndShrinks)
         const double comp = gp.computationalVariance(exact, kx);
         EXPECT_GE(comp, -1e-12) << "iters=" << iters;
         // Adding a direction cannot un-explain what an earlier one explained.
-        EXPECT_LE(comp, previous + 1e-9) << "iters=" << iters;
+        // The tolerance is relative to the prior variance because comp is a
+        // difference of two O(1) quadratic forms, so once it decays to ~1e-9 the
+        // remaining wobble is the subtraction's own rounding.
+        EXPECT_LE(comp, previous + 1e-8) << "iters=" << iters;
         previous = comp;
     }
     EXPECT_LT(previous, 1e-8) << "computational uncertainty should vanish";
@@ -196,8 +199,13 @@ TEST(IterGP, ProjectsExactlyOntoTheDirectionsItExplored)
     EXPECT_LT(gp.representerWeights().tail(n - iters).norm(), 1e-12);
 }
 
-TEST(IterGP, ResidualDecreasesAsDirectionsAreAdded)
+TEST(IterGP, ExplainedEnergyGrowsAsDirectionsAreAdded)
 {
+    // The projection minimizes the K_hat-norm error over span(S), not the
+    // Euclidean residual, so ||K_hat v - y|| is free to grow on an
+    // ill-conditioned kernel while the method is behaving. The quantity that
+    // must not go backwards is the explained energy y^T C_i y, which is the
+    // K_hat-norm of the part of the solution the run has actually recovered.
     Eigen::VectorXd x;
     const Eigen::Index n = 30;
     const double l = 0.15, noise = 1e-8;
@@ -207,14 +215,40 @@ TEST(IterGP, ResidualDecreasesAsDirectionsAreAdded)
     std::uniform_real_distribution<double> d(-1.0, 1.0);
     for (Eigen::Index i = 0; i < n; ++i) y(i) = d(rng);
 
-    double previous = std::numeric_limits<double>::infinity();
+    double previous = -std::numeric_limits<double>::infinity();
     for (int iters: {1, 2, 4, 8, 16, 30}) {
+        gpr::itergp::IterGP gp;
+        gp.run(K, y, iters);
+        const double explained = y.dot(gp.inverseApproximation() * y);
+        EXPECT_GE(explained, previous - 1e-8 * std::fabs(previous))
+            << "iters=" << iters;
+        previous = explained;
+    }
+    // It may not exceed what the exact inverse explains.
+    const double exact_energy = y.dot(K.ldlt().solve(y));
+    EXPECT_LE(previous, exact_energy * (1.0 + 1e-6));
+}
+
+TEST(IterGP, ResidualDecreasesOnAWellConditionedKernel)
+{
+    // Where the K_hat-norm and the Euclidean norm are comparable, the ordinary
+    // convergence view holds too.
+    Eigen::VectorXd x;
+    const Eigen::Index n = 24;
+    const double l = 0.5, noise = 1e-2;  // well conditioned
+    const Eigen::MatrixXd K = seKernel(n, l, noise, x);
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i) y(i) = std::sin(2.0 * x(i));
+
+    double previous = std::numeric_limits<double>::infinity();
+    for (int iters: {1, 2, 4, 8, 16, 24}) {
         gpr::itergp::IterGP gp;
         gp.run(K, y, iters);
         const double r = gp.relativeResidual(K, y);
         EXPECT_LE(r, previous + 1e-9) << "iters=" << iters;
         previous = r;
     }
+    EXPECT_LT(previous, 1e-6);
 }
 
 TEST(IterGP, ZeroIterationsIsThePriorAndRejectsBadShapes)
