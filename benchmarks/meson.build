@@ -58,3 +58,14 @@ executable(
     link_language: 'cpp',
     install: false,
 )
+
+# Reports how many neighbours the local conditioning needs before it tracks the
+# global solve, and how large the local systems are at that point.
+executable(
+    'bench_vecchia_accuracy',
+    'bench_vecchia_accuracy.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
