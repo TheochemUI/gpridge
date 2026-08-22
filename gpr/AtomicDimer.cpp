@@ -723,6 +723,22 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& approx_obs)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    // UA-Dimer: hand the rotation the surrogate's per-degree-of-freedom force
+    // variance at THIS geometry, so it removes the axial component in the
+    // Sigma^{-1} metric. Probed fresh rather than reusing the gate's scratch:
+    // that buffer belongs to whatever query last filled it, and a variance
+    // from the wrong geometry would steer the rotation with stale anisotropy.
+    if (uncertainty_aware_rotation_ && gpr_model != nullptr &&
+        middle_point.R.rows() == 1 && middle_point.R.cols() > 0) {
+        gpr::Observation rotation_variance;
+        rotation_variance.R = middle_point.R;
+        calculateApproximateVariance(rotation_variance);
+        if (rotation_variance.G.rows() >= 1 &&
+            rotation_variance.G.cols() == orient.cols() &&
+            rotation_variance.G.row(0).allFinite()) {
+            dimer.setForceVariance(rotation_variance.G.row(0).transpose());
+        }
+    }
     gpr::Observation observed{
         middle_point};  // observed coordinates, energy and gradient of
                         // the middle point and the image 1
