@@ -490,7 +490,10 @@ _rgpot_opts = [
 if get_option('use_rgpot_xtb')
     _rgpot_opts += ['with_xtb=true']
 endif
-if get_option('use_rgpot_metatomic')
+if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
+    # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
+    # rides on with_metatomic. Naming the UMA switch separately keeps
+    # --potential uma discoverable from the build options.
     _rgpot_opts += ['with_metatomic=true']
 endif
 # NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
@@ -516,7 +519,7 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
-if get_option('use_rgpot_metatomic')
+if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
     # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
     # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
     # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
