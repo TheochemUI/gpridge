@@ -564,9 +564,16 @@ void NEBPath::computeNEBForces()
         } else {
             // Standard NEB: perpendicular true force + parallel spring force
             double grad_parallel = grad.dot(tau);
-            Eigen::VectorXd F_perp = anisotropic
-                                         ? perpendicular(-grad)
-                                         : (-grad + grad_parallel * tau);
+            // Not a ternary: one arm is an Eigen expression template and the
+            // other a materialised vector, and the classical arm has to be the
+            // original expression assigned straight into F_perp so it stays
+            // bit-identical.
+            Eigen::VectorXd F_perp;
+            if (anisotropic) {
+                F_perp = perpendicular(-grad);
+            } else {
+                F_perp = -grad + grad_parallel * tau;
+            }
 
             const double d_plus =
                 (images_[i + 1].positions - images_[i].positions).norm();
