@@ -12,7 +12,20 @@
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
+// Same dual-generation gate as CuH2PotTest.h: legacy rgpot ships
+// rgpot::CuH2Pot, the Fortran 2018 kernel ships
+// rgpot::fortranpots::CuH2Pot under FortranPots.hpp.
+#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #include "rgpot/CuH2/CuH2Pot.hpp"
+namespace {
+using TestCuH2Pot = rgpot::CuH2Pot;
+}
+#else
+#include "rgpot/fortran/FortranPots.hpp"
+namespace {
+using TestCuH2Pot = rgpot::fortranpots::CuH2Pot;
+}
+#endif
 
 namespace gpr {
 namespace tests {
@@ -122,7 +135,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     gpr::FieldMatrixd E_R_ref;
     Eigen::Vector3d box[3];
     gpr::AtomsConfiguration atom_config;
-    rgpot::CuH2Pot cuh2;
+    TestCuH2Pot cuh2;
     auto wrapped_potential = pot::PotentialWrapper::from_rgpot(cuh2);
     gpr::Index_t num_of_potential_calls;
 
@@ -401,7 +414,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     double E_ref;
     Eigen::Vector3d G_ref[2];
     gpr::AtomsConfiguration atom_config;
-    rgpot::CuH2Pot cuh2;
+    TestCuH2Pot cuh2;
     auto wrapped_potential = pot::PotentialWrapper::from_rgpot(cuh2);
     gpr::Index_t num_atoms = 218;
     gpr::Index_t num_of_gen_potential_calls = 0;
