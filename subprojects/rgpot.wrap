@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/HaoZeke/potlib.git
 # feat/uma-omol: AOTI .pt2 UmaPot (AOTIModelPackageLoader), not metatomic TorchScript.
-revision = 5a9e47b351fc5849572d9eedf082fa223f5afe60
+revision = ba1f3f752be0ba40daae90c4fd6ebb2ff6b7dd49
