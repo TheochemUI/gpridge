@@ -604,4 +604,140 @@ TEST(NEBPathTest, MullerBrownPath)
         << "Barrier should be higher than endpoint";
 }
 
+// --- UA-NEB: anisotropic tangent projection (DOI 10.48550/arxiv.2605.24401) --
+// These go through NEBPath::computeNEBForces, so they test the band force the
+// optimizer actually uses rather than the projection helper in isolation.
+
+namespace {
+
+/// A three-image band with a definite gradient at the interior image.
+gpr::neb::NEBPath makeBandWithGradients()
+{
+    Eigen::VectorXd a(3), b(3);
+    a << 0.0, 0.0, 0.0;
+    b << 1.0, 0.5, -0.25;
+    gpr::neb::NEBPath path(a, b, 1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        Eigen::VectorXd g(3);
+        g << 0.3 * (i + 1), -0.7, 0.45 * (i + 1);
+        path.image(i).gradient = g;
+        path.image(i).energy = 0.1 * i * i;
+        path.image(i).evaluated = true;
+    }
+    return path;
+}
+
+}  // namespace
+
+TEST(NEBPathTest, ForceVarianceIsOffByDefault)
+{
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    EXPECT_FALSE(path.hasForceVariance(1));
+    path.computeNEBForces();
+    const Eigen::VectorXd baseline = path.nebForce(1);
+
+    // An empty variance must not switch anything on.
+    path.setForceVariance(1, Eigen::VectorXd());
+    EXPECT_FALSE(path.hasForceVariance(1));
+    path.computeNEBForces();
+    EXPECT_EQ(path.nebForce(1), baseline) << "default band force must not move";
+}
+
+TEST(NEBPathTest, UniformForceVarianceReproducesTheClassicalBandForce)
+{
+    // A uniform Sigma is isotropic, so the anisotropic branch must agree with
+    // the classical one; this is what makes the feature a generalisation
+    // rather than a different method.
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    path.computeNEBForces();
+    const Eigen::VectorXd classical = path.nebForce(1);
+
+    path.setForceVariance(1, Eigen::VectorXd::Constant(3, 0.037));
+    ASSERT_TRUE(path.hasForceVariance(1));
+    path.computeNEBForces();
+    EXPECT_LT((path.nebForce(1) - classical).norm() /
+                  std::max(1e-30, classical.norm()),
+              1e-12);
+}
+
+TEST(NEBPathTest, AnisotropicForceVarianceChangesTheBandForce)
+{
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    path.computeNEBForces();
+    const Eigen::VectorXd classical = path.nebForce(1);
+
+    Eigen::VectorXd variance(3);
+    variance << 1.0, 1e-3, 1e3;  // one well resolved direction, one not
+    path.setForceVariance(1, variance);
+    path.computeNEBForces();
+    const Eigen::VectorXd ua = path.nebForce(1);
+
+    EXPECT_GT((ua - classical).norm() / classical.norm(), 1e-3)
+        << "anisotropy must actually steer the band";
+
+    // The perpendicular part carries no tangent component in the Sigma^{-1}
+    // metric. The spring acts along tau, so it has to be removed in that same
+    // metric: stripping it with a Euclidean projection would also take a piece
+    // of F_perp, which is Sigma^{-1}-orthogonal rather than Euclidean-
+    // orthogonal to tau.
+    const Eigen::VectorXd tau = path.tangentAt(1);
+    Eigen::VectorXd w(3);
+    for (Eigen::Index k = 0; k < 3; ++k) w(k) = tau(k) / variance(k);
+    const Eigen::VectorXd perp = ua - tau * (w.dot(ua) / tau.dot(w));
+    EXPECT_LT(std::fabs(w.dot(perp)) / (w.norm() * perp.norm()), 1e-10);
+}
+
+TEST(NEBPathTest, ClearingForceVarianceRestoresTheClassicalForce)
+{
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    path.computeNEBForces();
+    const Eigen::VectorXd classical = path.nebForce(1);
+
+    Eigen::VectorXd variance(3);
+    variance << 1.0, 1e-4, 5.0;
+    path.setForceVariance(1, variance);
+    path.computeNEBForces();
+    ASSERT_GT((path.nebForce(1) - classical).norm(), 1e-8);
+
+    path.clearForceVariance();
+    EXPECT_FALSE(path.hasForceVariance(1));
+    path.computeNEBForces();
+    EXPECT_EQ(path.nebForce(1), classical) << "must return bit-for-bit";
+}
+
+TEST(NEBPathTest, AnisotropicProjectionAppliesToTheClimbingImage)
+{
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    path.enableClimbingImage();
+    path.computeNEBForces();
+    const Eigen::VectorXd classical = path.nebForce(1);
+
+    // Uniform variance leaves the climbing force where it was.
+    path.setForceVariance(1, Eigen::VectorXd::Constant(3, 2.0));
+    path.computeNEBForces();
+    EXPECT_LT((path.nebForce(1) - classical).norm() /
+                  std::max(1e-30, classical.norm()),
+              1e-12);
+
+    Eigen::VectorXd variance(3);
+    variance << 1.0, 1e-3, 1e2;
+    path.setForceVariance(1, variance);
+    path.computeNEBForces();
+    EXPECT_GT((path.nebForce(1) - classical).norm() / classical.norm(), 1e-3);
+}
+
+TEST(NEBPathTest, ForceVarianceIgnoresOutOfRangeAndMismatchedSizes)
+{
+    gpr::neb::NEBPath path = makeBandWithGradients();
+    path.computeNEBForces();
+    const Eigen::VectorXd classical = path.nebForce(1);
+
+    path.setForceVariance(-1, Eigen::VectorXd::Constant(3, 1.0));
+    path.setForceVariance(99, Eigen::VectorXd::Constant(3, 1.0));
+    // Wrong length for this image: the band force must not change.
+    path.setForceVariance(1, Eigen::VectorXd::Constant(7, 1.0));
+    path.computeNEBForces();
+    EXPECT_EQ(path.nebForce(1), classical);
+}
+
 }  // namespace

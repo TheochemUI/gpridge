@@ -54,6 +54,16 @@ namespace uasaddle {
 [[nodiscard]] Eigen::VectorXd projectPerpendicularIsotropic(
     const Eigen::VectorXd& force, const Eigen::VectorXd& tangent);
 
+/// The diagonal case, which is the one a GP actually hands over: a per-degree
+/// of-freedom force variance rather than a dense covariance. Sigma^{-1} tau is
+/// then elementwise, so the projection costs O(D) and needs no factorization,
+/// while still being anisotropic. Entries that are not positive fall back to
+/// the mean of the positive ones, so a single unresolved component cannot
+/// dominate the metric.
+[[nodiscard]] Eigen::VectorXd projectPerpendicularDiagonal(
+    const Eigen::VectorXd& force, const Eigen::VectorXd& tangent,
+    const Eigen::VectorXd& force_variance);
+
 /// UA-Dimer rotational force. The classical form is
 ///
 ///     Theta = -2 [ (F1 - F2) - ((F1 - F2) . n_hat) n_hat ]
