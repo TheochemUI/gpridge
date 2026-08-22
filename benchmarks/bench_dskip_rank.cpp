@@ -47,10 +47,17 @@ void report(Eigen::Index n, Eigen::Index d, double lengthscale, double tol)
                 (long long)n, (long long)d, lengthscale, tol,
                 (long long)r.exact_rank, r.relative_error);
     for (Eigen::Index k: r.rank_after_product) std::printf(" %lld", (long long)k);
-    const bool saturated =
-        !r.rank_after_product.empty() && r.rank_after_product.back() >= n;
-    std::printf("  -> %s\n", saturated ? "SATURATED (no cheaper than exact)"
-                                       : "bounded");
+    // Reporting rank >= n as the only saturation is too generous: 199 of 200
+    // is not a cheaper representation, it is the exact matrix with a rounding
+    // error. Print the ratio and let it be judged.
+    const Eigen::Index final_rank =
+        r.rank_after_product.empty() ? 0 : r.rank_after_product.back();
+    const double fraction =
+        (n > 0) ? static_cast<double>(final_rank) / static_cast<double>(n) : 0.0;
+    const char* verdict = (fraction >= 1.0)   ? "SATURATED (= exact)"
+                          : (fraction >= 0.9) ? "near-saturated"
+                                              : "bounded";
+    std::printf("  -> %s, final rank %.0f%% of n\n", verdict, 100.0 * fraction);
 }
 
 }  // namespace
