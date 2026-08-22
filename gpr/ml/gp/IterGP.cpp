@@ -3,7 +3,10 @@
 
 #include "gpr/ml/gp/IterGP.h"
 
+#include <Eigen/Eigenvalues>
+
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <stdexcept>
 
@@ -51,12 +54,30 @@ void IterGP::run(const Eigen::MatrixXd& K_hat, const Eigen::VectorXd& y,
         const Eigen::MatrixXd Sblk = S_.leftCols(taken);
         const Eigen::MatrixXd KSblk = KS_.leftCols(taken);
         const Eigen::MatrixXd SKS = Sblk.transpose() * KSblk;
-        const Eigen::LDLT<Eigen::MatrixXd> ldlt(SKS);
-        if (ldlt.info() != Eigen::Success) {
-            --taken;  // this action added nothing usable
+        // (S^T K_hat S)^{-1} through a truncated pseudo-inverse rather than a
+        // plain factorization. On an ill-conditioned kernel the CG residuals
+        // stop being independent, SKS goes numerically singular, and inverting
+        // it yields a C_i that OVER-explains: the reported variance then falls
+        // below the exact posterior and even goes negative, losing the one
+        // guarantee the method exists to provide. Dropping the small
+        // directions instead shrinks C_i, and a smaller C_i can only raise the
+        // reported variance, so the bound survives the truncation.
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(SKS);
+        if (es.info() != Eigen::Success) {
+            --taken;
             break;
         }
-        Sinv_ = ldlt.solve(Eigen::MatrixXd::Identity(taken, taken));
+        const double lam_max = es.eigenvalues().cwiseAbs().maxCoeff();
+        const double floor =
+            std::sqrt(std::numeric_limits<double>::epsilon()) * lam_max;
+        Sinv_ = Eigen::MatrixXd::Zero(taken, taken);
+        for (Eigen::Index k = 0; k < taken; ++k) {
+            const double lam = es.eigenvalues()(k);
+            if (lam <= floor) continue;
+            Sinv_ += (es.eigenvectors().col(k) *
+                      es.eigenvectors().col(k).transpose()) /
+                     lam;
+        }
         v = Sblk * (Sinv_ * (Sblk.transpose() * y));
         residual = y - K_hat * v;
     }
