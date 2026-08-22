@@ -1716,6 +1716,19 @@ TEST(OCINEBControllerTest, SeedOnlyExhaustedPortfolioRequestsMinModeProbe)
         /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
         /*force_improving_candidates=*/1));
 
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/true,
+        /*rejected_seed_position_matches=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/false,
+        /*rejected_seed_position_matches=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/false,
+        /*rejected_seed_position_matches=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/false, /*rejected_seed_replay=*/true,
+        /*rejected_seed_position_matches=*/true));
+
     EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(0.4, 0.05, 1.0), 0.2);
     EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(
                          std::numeric_limits<double>::infinity(), 0.05, 1.0),
