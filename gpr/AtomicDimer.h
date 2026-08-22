@@ -1146,6 +1146,11 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    /// UA-Dimer: remove the axial component of the rotational force in the
+    /// surrogate's Sigma^{-1} force-variance metric rather than the Euclidean
+    /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
+    /// per rotation, so it is off unless asked for.
+    bool uncertainty_aware_rotation_ = false;
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
         HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
@@ -1416,6 +1421,12 @@ public:
     void setHdf5TracePath(const std::string& path)
     {
         hdf5_trace_path_ = path;
+    }
+
+    /// Enable the UA-Dimer rotational projection (DOI 10.48550/arxiv.2605.24401).
+    void setUncertaintyAwareRotation(bool enabled) noexcept
+    {
+        uncertainty_aware_rotation_ = enabled;
     }
     [[nodiscard]] const std::string& getHdf5TracePath() const noexcept
     {
