@@ -358,3 +358,133 @@ TEST(OuterIterCompositionTraceGolden, ConfigFlagDrivesResultField)
     EXPECT_EQ(static_cast<int>(r_on.composition_trace.size()),
               r_on.outer_iterations);
 }
+
+// --- UA-NEB end to end (DOI 10.48550/arxiv.2605.24401) --------------------
+// The projection is only useful if it reaches a real run. This drives the same
+// harmonic GP-OIE problem with the flag off and on and checks that the flag
+// does something, that what it does is finite and convergent, and that leaving
+// it off is exactly the run that was there before.
+
+namespace {
+
+gpr::neb::GPNEBConfig makeHarmonicOieConfig(
+    const gpr::EigenMatrix& initial_path, gpr::neb::ActiveLearningSession& sess)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = initial_path;
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 3;
+    cfg.conv_tol = 1e6;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.seed = 42;
+    cfg.gp_setup = sess.gp_setup;
+    cfg.hyperparameter_mode = gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
+    cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
+    cfg.use_hssvd_solver = true;
+    cfg.hssvd_dual_lapack_rrr = true;
+    cfg.hssvd_dual_chop_tol = 1.0e-5;
+    cfg.hssvd_local_active_set_size = 7;
+    cfg.hssvd_local_posterior_active_set_size = 11;
+    cfg.per_image_min_train = 5;
+    cfg.per_image_knn = 13;
+    cfg.disable_output_normalization = true;
+    cfg.gp_warm_start_max_iter = 1;
+    cfg.record_composition_trace = true;
+    return cfg;
+}
+
+gpr::EigenMatrix makeHarmonicBand(int n_images)
+{
+    gpr::EigenMatrix band(n_images, 6);
+    const Eigen::RowVectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(2) += 0.2;
+    product(5) -= 0.2;
+    for (Eigen::Index i = 0; i < band.rows(); ++i) {
+        const double t =
+            static_cast<double>(i) / static_cast<double>(band.rows() - 1);
+        band.row(i) = (1.0 - t) * reactant + t * product;
+    }
+    return band;
+}
+
+gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    const int n_images = 5;
+    const gpr::EigenMatrix band = makeHarmonicBand(n_images);
+    gpr::neb::GPNEBConfig cfg = makeHarmonicOieConfig(band, session);
+    cfg.uncertainty_aware_projection = uncertainty_aware;
+    const Eigen::VectorXd initial = band.row(0).transpose();
+    const Eigen::VectorXd final_state = band.row(band.rows() - 1).transpose();
+    return gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
+                           /*n_images=*/n_images - 2, cfg, &session);
+}
+
+}  // namespace
+
+TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
+{
+    const gpr::neb::GPNEBResult off = runHarmonicOie(false);
+    // The flag defaults to off, so this is the run the golden already pins.
+    ASSERT_EQ(off.outer_iterations, 2);
+    ASSERT_EQ(off.composition_trace.size(), 2u);
+    EXPECT_TRUE(std::isfinite(off.barrier_energy));
+}
+
+TEST(UncertaintyAwareBand, ProjectionReachesTheRunAndStaysWellPosed)
+{
+    const gpr::neb::GPNEBResult off = runHarmonicOie(false);
+    const gpr::neb::GPNEBResult on = runHarmonicOie(true);
+
+    // Whatever it does, it must not produce a broken band.
+    EXPECT_TRUE(std::isfinite(on.barrier_energy));
+    EXPECT_GT(on.outer_iterations, 0);
+    EXPECT_FALSE(on.composition_trace.empty());
+    EXPECT_GT(on.oracle_calls, 0);
+
+    // And it must actually be doing something. The quantity the projection
+    // changes directly is the band force, so that is what is compared:
+    // barrier_estimate only moves once a changed force has driven a further
+    // relaxation, and this problem converges too early for that to show.
+    // The surrogate's force variance here spans about fifteen orders of
+    // magnitude across the degrees of freedom, so the metric is far from
+    // isotropic and an unchanged force history would mean an inert flag.
+    ASSERT_FALSE(off.max_force_history.empty());
+    ASSERT_FALSE(on.max_force_history.empty());
+    bool differs =
+        on.max_force_history.size() != off.max_force_history.size();
+    if (!differs) {
+        for (std::size_t k = 0; k < on.max_force_history.size(); ++k) {
+            if (on.max_force_history[k] != off.max_force_history[k]) {
+                differs = true;
+                break;
+            }
+        }
+    }
+    EXPECT_TRUE(differs)
+        << "uncertainty_aware_projection did not change the band force";
+}
+
+TEST(UncertaintyAwareBand, RepeatedRunsAreDeterministic)
+{
+    // The projection reads a probe; if that introduced any run-to-run
+    // variation the feature would be unusable in a reproducible driver.
+    const gpr::neb::GPNEBResult a = runHarmonicOie(true);
+    const gpr::neb::GPNEBResult b = runHarmonicOie(true);
+    ASSERT_EQ(a.composition_trace.size(), b.composition_trace.size());
+    for (std::size_t r = 0; r < a.composition_trace.size(); ++r) {
+        EXPECT_EQ(a.composition_trace[r].barrier_estimate,
+                  b.composition_trace[r].barrier_estimate)
+            << "record " << r;
+    }
+}

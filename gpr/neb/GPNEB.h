@@ -302,6 +302,13 @@ struct GPNEBConfig {
     // auto-softens dense chains. Lets the GP-NEB use significantly
     // more images without the small-spacing + stiff-k explosion.
     bool use_geometric_spring = false;
+    /// UA-NEB: remove the tangent component of the band force in the
+    /// Sigma^{-1} metric built from the surrogate's per-degree-of-freedom
+    /// force variance, rather than the Euclidean one (Yu and Wang,
+    /// DOI 10.48550/arxiv.2605.24401). A direction the model has not
+    /// resolved then steers the band less than one it has. Off by default:
+    /// with it off the projection arithmetic is untouched.
+    bool uncertainty_aware_projection = false;
     // Default TPE: scores accuracy deficit (force residual + force UQ) with
     // saddle energy, not IMSPE energy-variance reduction alone (see
     // oie::oieUtility). IMSPE remains available via --acquisition imspe.

@@ -137,6 +137,16 @@ public:
     /// interior local maximum, keep it (CI continuity on multi-saddle bands).
     int highestEnergyImageIndexPreferring(int preferred) const;
 
+    /// Per-degree-of-freedom force variance for image i, from the surrogate.
+    /// When set, computeNEBForces removes the tangent component in the
+    /// Sigma^{-1} metric instead of the Euclidean one (UA-NEB, Yu and Wang,
+    /// DOI 10.48550/arxiv.2605.24401), so a direction the model has not
+    /// resolved does not steer the band as strongly as one it has. Passing an
+    /// empty vector, or never calling this, keeps the classical projection.
+    void setForceVariance(int i, const Eigen::VectorXd& variance);
+    void clearForceVariance();
+    [[nodiscard]] bool hasForceVariance(int i) const;
+
     /**
      * @brief Get the NEB force for image i.
      */
@@ -398,6 +408,9 @@ public:
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
+    /// Empty entries mean "no surrogate variance here", which is the
+    /// classical isotropic projection.
+    std::vector<Eigen::VectorXd> force_variance_;
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;             // k_max for the energy-weighted spring

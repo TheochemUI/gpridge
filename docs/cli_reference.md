@@ -62,6 +62,7 @@ precedence rules and the exact field list.
 | `--neb-reparam-tol <tol>` | double | -1.0 | Reparameterization tolerance (compatibility knob). |
 | `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
 | `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
+| `--uncertainty-aware-projection <bool>` | bool | false | UA-NEB: remove the tangent component of the band force in the surrogate's Sigma^-1 force-variance metric instead of the Euclidean one (DOI 10.48550/arxiv.2605.24401), so a direction the model has not resolved steers the band less than one it has. Off leaves the projection arithmetic untouched. |
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |

@@ -324,6 +324,9 @@ struct CliArgs {
     bool use_geodesic_image_prior =
         false;  // --gp-geodesic-image-prior
     bool use_geometric_spring = false;  // --geometric-spring
+    // --uncertainty-aware-projection: remove the tangent component of the
+    // band force in the surrogate's Sigma^{-1} metric (UA-NEB).
+    bool uncertainty_aware_projection = false;
     gpr::neb::AcquisitionType acquisition =
         gpr::neb::AcquisitionType::TPE;              // --acquisition
     bool use_three_phase_picker = true;              // --no-three-phase-picker
@@ -1133,6 +1136,8 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--neb-reparam-tol", a.reparam_tol);
     boolOpt("--neb-eon-inner-mode", a.eon_inner_mode);
     boolOpt("--geometric-spring", a.use_geometric_spring);
+    boolOpt("--uncertainty-aware-projection",
+            a.uncertainty_aware_projection);
     boolOpt("--oie-fixed-point-measured-step", a.oie_fixed_point_measured_step);
     boolOpt("--oie-fixed-point-reparam", a.oie_fixed_point_reparam);
     boolOpt("--oie-hook-reparam", a.oie_hook_reparam);
@@ -1406,6 +1411,8 @@ void dumpCliArgs(const CliArgs& a)
     add("sidpp_geodesic", bstr(a.sidpp_geodesic));
     add("use_geodesic_image_prior", bstr(a.use_geodesic_image_prior));
     add("use_geometric_spring", bstr(a.use_geometric_spring));
+    add("uncertainty_aware_projection",
+        bstr(a.uncertainty_aware_projection));
     add("acquisition", std::string(magic_enum::enum_name(a.acquisition)));
     add("use_three_phase_picker", bstr(a.use_three_phase_picker));
     add("seed_full_chain", bstr(a.seed_full_chain));
@@ -2139,6 +2146,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.sidpp_geodesic = cli.sidpp_geodesic;
     config.use_geodesic_image_prior = cli.use_geodesic_image_prior;
     config.use_geometric_spring = cli.use_geometric_spring;
+    config.uncertainty_aware_projection = cli.uncertainty_aware_projection;
     config.acquisition = cli.acquisition;
     config.use_three_phase_picker = cli.use_three_phase_picker;
     config.imspe_refit_skip_relative_tol = cli.imspe_refit_skip_relative_tol;

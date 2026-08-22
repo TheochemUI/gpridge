@@ -9296,6 +9296,24 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             variance_probe = std::move(*pre_inner_variance_probe);
         } else {
             variance_probe = probeChainObservationVariance();
+            // UA-NEB: give the band the surrogate's per-degree-of-freedom
+            // force variance, so every computeNEBForces below removes the
+            // tangent component in the Sigma^{-1} metric rather than the
+            // Euclidean one. This sits on the per-outer probe rather than
+            // inside a deeper branch: hooked into the inner acquisition block
+            // the flag was reachable only when that block ran, and the run
+            // came out identical with it on.
+            if (config.uncertainty_aware_projection) {
+                for (int ua = 1; ua < path.numImages() - 1; ++ua) {
+                    const Eigen::VectorXd& gvar =
+                        variance_probe.per_image[static_cast<std::size_t>(ua)]
+                            .gradient;
+                    if (gvar.size() == path.image(ua).positions.size()) {
+                        path.setForceVariance(ua, gvar);
+                    }
+                }
+                path.computeNEBForces();
+            }
         }
         for (int i = 1; i < n_im - 1; ++i) {
             per_image_var[i] = variance_probe.per_image[i].energy;
