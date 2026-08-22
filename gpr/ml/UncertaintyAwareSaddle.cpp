@@ -76,6 +76,50 @@ Eigen::VectorXd projectPerpendicular(const Eigen::VectorXd& force,
     return force - tangent * (w.dot(force) / denom);
 }
 
+Eigen::VectorXd projectPerpendicularDiagonal(
+    const Eigen::VectorXd& force, const Eigen::VectorXd& tangent,
+    const Eigen::VectorXd& force_variance)
+{
+    const Eigen::Index n = tangent.size();
+    if (n == 0 || force.size() != n || force_variance.size() != n) {
+        throw std::invalid_argument(
+            "uncertainty-aware saddle: diagonal covariance shape mismatch");
+    }
+    if (!force.allFinite() || !tangent.allFinite() ||
+        !force_variance.allFinite()) {
+        throw std::invalid_argument(
+            "uncertainty-aware saddle: non-finite input");
+    }
+    // A component with no usable variance would otherwise divide by zero and
+    // take over the metric; give it the mean of the components that do.
+    double sum = 0.0;
+    Eigen::Index count = 0;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        if (force_variance(i) > 0.0) {
+            sum += force_variance(i);
+            ++count;
+        }
+    }
+    if (count == 0) return projectPerpendicularIsotropic(force, tangent);
+    const double fill = sum / static_cast<double>(count);
+
+    double denom = 0.0;
+    double numer = 0.0;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double v = (force_variance(i) > 0.0) ? force_variance(i) : fill;
+        const double w = tangent(i) / v;  // (Sigma^{-1} tau)_i
+        denom += tangent(i) * w;
+        numer += w * force(i);
+    }
+    if (!(denom > 0.0) || !std::isfinite(denom)) {
+        return projectPerpendicularIsotropic(force, tangent);
+    }
+    const double scale = numer / denom;
+    Eigen::VectorXd out(n);
+    for (Eigen::Index i = 0; i < n; ++i) out(i) = force(i) - tangent(i) * scale;
+    return out;
+}
+
 Eigen::VectorXd projectPerpendicularIsotropic(const Eigen::VectorXd& force,
                                               const Eigen::VectorXd& tangent)
 {

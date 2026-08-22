@@ -4,6 +4,8 @@
 
 #include "NEBPath.h"
 
+#include "gpr/ml/UncertaintyAwareSaddle.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -436,6 +438,29 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     }
 }
 
+void NEBPath::setForceVariance(int i, const Eigen::VectorXd& variance)
+{
+    if (i < 0 || i >= static_cast<int>(images_.size())) return;
+    if (force_variance_.size() != images_.size()) {
+        force_variance_.assign(images_.size(), Eigen::VectorXd());
+    }
+    force_variance_[static_cast<std::size_t>(i)] = variance;
+}
+
+void NEBPath::clearForceVariance()
+{
+    force_variance_.clear();
+}
+
+bool NEBPath::hasForceVariance(int i) const
+{
+    if (i < 0 || static_cast<std::size_t>(i) >= force_variance_.size()) {
+        return false;
+    }
+    const Eigen::VectorXd& v = force_variance_[static_cast<std::size_t>(i)];
+    return v.size() > 0 && (v.array() > 0.0).any();
+}
+
 void NEBPath::computeNEBForces()
 {
     // Energy-weighted variable spring constants. The constant-k
@@ -509,15 +534,39 @@ void NEBPath::computeNEBForces()
         Eigen::VectorXd tau = tangent(i);
         const Eigen::VectorXd& grad = images_[i].gradient;
 
+        // With a surrogate force variance the tangent component is removed in
+        // the Sigma^{-1} metric rather than the Euclidean one; the two agree
+        // exactly when the variance is uniform, so this is a strict
+        // generalisation of the classical projection above.
+        const bool anisotropic =
+            hasForceVariance(i) &&
+            force_variance_[static_cast<std::size_t>(i)].size() == grad.size();
+        // The isotropic branch keeps the original expressions verbatim.
+        // 2 P(F) - F is algebraically -grad + 2 (grad.tau) tau, but floating
+        // point addition does not associate, so routing the classical case
+        // through the general projection would move every existing trajectory
+        // in its last bits.
+        const auto perpendicular = [&](const Eigen::VectorXd& f) {
+            return uasaddle::projectPerpendicularDiagonal(
+                f, tau, force_variance_[static_cast<std::size_t>(i)]);
+        };
+
         if (images_[i].is_climbing) {
             // Climbing image: invert parallel component
             // F_CI = -grad + 2*(grad . tau)*tau
-            double grad_parallel = grad.dot(tau);
-            neb_forces_[i] = -grad + 2.0 * grad_parallel * tau;
+            if (anisotropic) {
+                const Eigen::VectorXd force = -grad;
+                neb_forces_[i] = 2.0 * perpendicular(force) - force;
+            } else {
+                double grad_parallel = grad.dot(tau);
+                neb_forces_[i] = -grad + 2.0 * grad_parallel * tau;
+            }
         } else {
             // Standard NEB: perpendicular true force + parallel spring force
             double grad_parallel = grad.dot(tau);
-            Eigen::VectorXd F_perp = -grad + grad_parallel * tau;
+            Eigen::VectorXd F_perp = anisotropic
+                                         ? perpendicular(-grad)
+                                         : (-grad + grad_parallel * tau);
 
             const double d_plus =
                 (images_[i + 1].positions - images_[i].positions).norm();
