@@ -77,34 +77,14 @@ def _strict_call_ceiling(raw: Any) -> int | None:
     return calls - 1
 
 
-# rgpot export_baker_uma_aoti.py writes one Uma AOTI .pt2 per unique
-# (Z, Q, S). Several Baker labels share that package. HCN's file is
+# One Uma AOTI .pt2 per Baker label. merge_mole bakes the MoE expert mix
+# and per-molecule buffers for one exact composition, so a package
+# compiled for a different molecule aborts inside the compiled graph
+# (index bound equals that molecule's atom count). Labels therefore
+# never share a package. Only HCN keeps its historical package name,
 # uma-s-1p1-omol-hcn.pt2 rather than uma-s-1p1-omol-01_hcn.pt2.
 BAKER_UMA_AOTI_PACKAGE_LABEL = {
     "01_hcn": "hcn",
-    "02_hcch": "02_hcch",
-    "03_h2co": "03_h2co",
-    "04_ch3o": "04_ch3o",
-    "05_cyclopropyl": "02_hcch",
-    "06_bicyclobutane": "02_hcch",
-    "08_formyloxyethyl": "04_ch3o",
-    "09_parentdielsalder": "02_hcch",
-    "10_tetrazine": "hcn",
-    "11_trans_butadiene": "02_hcch",
-    "12_ethane_h2_abstraction": "02_hcch",
-    "13_hf_abstraction": "13_hf_abstraction",
-    "14_vinyl_alcohol": "03_h2co",
-    "15_hocl": "15_hocl",
-    "16_h2po4_anion": "16_h2po4_anion",
-    "17_claisen": "03_h2co",
-    "18_silylene_insertion": "18_silylene_insertion",
-    "19_hnccs": "19_hnccs",
-    "20_hconh3_cation": "20_hconh3_cation",
-    "21_acrolein_rot": "03_h2co",
-    "22_hconhoh": "22_hconhoh",
-    "23_hcn_h2": "hcn",
-    "24_h2cnh": "hcn",
-    "25_hcnh2": "hcn",
 }
 DEFAULT_UMA_AOTI_MODEL = "bench_data/uma/uma-s-1p1-omol-<label>.pt2"
 
@@ -229,8 +209,12 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
     systems = cfg.setdefault("systems", {})
     potential = spec.get("potential", "uma")
     task_name = spec.get("task_name", "omol")
+    # Multiplicity follows electron parity of the endpoint composition:
+    # odd electron count is a doublet. 05_cyclopropyl (C3H5, 23 e-) is
+    # the third radical beside 04_ch3o and 08_formyloxyethyl.
     baker_charge_spin = {
         "04_ch3o": (0, 2),
+        "05_cyclopropyl": (0, 2),
         "08_formyloxyethyl": (0, 2),
         "16_h2po4_anion": (-1, 1),
         "20_hconh3_cation": (1, 1),
