@@ -1631,7 +1631,10 @@ bool shouldAcceptOieCiOnlyConvergence(
         !(model_noise_tol > 0.0) || !(ci_force < model_noise_tol)) {
         return false;
     }
-    if (lower_barrier_action == OieLowerBarrierAction::RestoreCertifiedBest) {
+    // CompleteCurrentCertificate still owes the adj-MEP check in the
+    // restore/stencil path. Only KeepCurrent is a finished lower-barrier
+    // decision.
+    if (lower_barrier_action != OieLowerBarrierAction::KeepCurrent) {
         return false;
     }
     return adjacent_perp_converged;

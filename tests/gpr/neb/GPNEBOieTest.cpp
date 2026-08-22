@@ -2708,15 +2708,29 @@ TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
         /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
     EXPECT_EQ(restore, OieLowerBarrierAction::RestoreCertifiedBest);
 
-    // HCCH 5223: force-quiet collapsed local max after an outer that did
-    // not oracle the CI. The early 11398 accept must stay closed.
+    evidence.true_pes_local_max = true;
+    const auto complete = selectOieLowerBarrierAction(
+        /*have_best=*/true, /*best_ci=*/7, /*best_barrier=*/0.28,
+        /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
+    EXPECT_EQ(complete, OieLowerBarrierAction::CompleteCurrentCertificate);
+
+    // Live HCCH 5223: energy-certified collapse + no this-outer CI
+    // oracle. Vacuous adj-perp must not reopen the old 11398 accept.
     EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
         /*pending_band_action_active=*/false, /*ci_active=*/true,
         /*climbing_image_converged_only=*/true,
         /*this_outer_ci_oracle=*/false, /*saddle_energy_ok=*/true,
         /*below_path_ceiling=*/true, /*ci_force=*/0.04,
-        /*model_noise_tol=*/0.0514221, restore,
-        /*adjacent_perp_converged=*/false));
+        /*model_noise_tol=*/0.0514221, complete,
+        /*adjacent_perp_converged=*/true));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, complete,
+        /*adjacent_perp_converged=*/true));
 
     EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
         /*pending_band_action_active=*/false, /*ci_active=*/true,
@@ -2725,6 +2739,14 @@ TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
         /*below_path_ceiling=*/true, /*ci_force=*/0.04,
         /*model_noise_tol=*/0.0514221, restore,
         /*adjacent_perp_converged=*/true));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
+        /*adjacent_perp_converged=*/false));
 
     EXPECT_TRUE(shouldAcceptOieCiOnlyConvergence(
         /*pending_band_action_active=*/false, /*ci_active=*/true,

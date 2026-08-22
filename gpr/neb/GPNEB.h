@@ -998,9 +998,10 @@ enum class OieLowerBarrierAction {
     const OieLowerBarrierEvidence& current_evidence);
 
 /// CI-only accept for climbing_image_converged_only. Requires a this-outer
-/// CI oracle so ci_force is true-PES, not a GP-quiet nebForce. Refuses
-/// RestoreCertifiedBest so a collapsed shoulder cannot beat a retained
-/// climb. Does not demand whole-band perp residual (neighbour springs
+/// CI oracle so ci_force is true-PES, not a GP-quiet nebForce. Only
+/// KeepCurrent is a finished lower-barrier decision; RestoreCertifiedBest
+/// and CompleteCurrentCertificate fall through to the restore/stencil
+/// path. Does not demand whole-band perp residual (neighbour springs
 /// would strand an 18-image saddle).
 [[nodiscard]] bool shouldAcceptOieCiOnlyConvergence(
     bool pending_band_action_active, bool ci_active,
