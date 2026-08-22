@@ -2695,6 +2695,46 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
 }
 
 
+TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
+{
+    using gpr::neb::detail::OieLowerBarrierAction;
+    using gpr::neb::detail::OieLowerBarrierEvidence;
+    using gpr::neb::detail::selectOieLowerBarrierAction;
+    using gpr::neb::detail::shouldAcceptOieCiOnlyConvergence;
+
+    OieLowerBarrierEvidence evidence;
+    const auto restore = selectOieLowerBarrierAction(
+        /*have_best=*/true, /*best_ci=*/7, /*best_barrier=*/0.28,
+        /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
+    EXPECT_EQ(restore, OieLowerBarrierAction::RestoreCertifiedBest);
+
+    // HCCH 5223: force-quiet collapsed local max after an outer that did
+    // not oracle the CI. The early 11398 accept must stay closed.
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/false, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, restore,
+        /*adjacent_perp_converged=*/false));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, restore,
+        /*adjacent_perp_converged=*/true));
+
+    EXPECT_TRUE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
+        /*adjacent_perp_converged=*/true));
+}
+
 TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)
 {
     using gpr::neb::detail::OieLowerBarrierAction;
