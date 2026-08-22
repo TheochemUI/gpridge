@@ -1828,6 +1828,37 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
 }
 
 
+TEST(GPNEBTest, OieMepRecoveryServicesNonAdjacentBandViolator)
+{
+    // Seven images: CI at 3, adjacents 2 and 4 quiet, image 5 above tol.
+    // The accept certificate is band-wide, so the recovery target must be
+    // the far violator, not -1.
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(3).energy = 1.0;
+    path.image(3).gradient << 0.0, 0.10;
+    path.image(2).gradient << 0.0, 0.01;
+    path.image(4).gradient << 0.0, 0.01;
+    path.image(5).gradient << 0.0, 0.40;
+
+    EXPECT_EQ(gpr::neb::detail::selectLargestFailingBandPerpendicularForce(
+                  path, /*ci_idx=*/3, /*force_tol=*/0.20),
+              5);
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/false, path,
+                  /*ci_idx=*/3,
+                  /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.20),
+              5);
+}
+
+
 TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
 {
     Eigen::VectorXd init(2), final_state(2);

@@ -1124,6 +1124,14 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 
+/// Largest failing perpendicular residual over every interior image except
+/// the climbing image: the search set of the band-wide accept certificate.
+[[nodiscard]] int selectLargestFailingBandPerpendicularForce(
+    const NEBPath& path, int ci_idx, double force_tol);
+
+/// Recovery target for the MEP trial machinery. Searches the whole interior
+/// band (the accept certificate's set), so any certificate-blocking image is
+/// serviceable, with CI-adjacent images the common case.
 [[nodiscard]] int selectOieAdjacentMepRecoveryTarget(
     bool ci_active, bool local_recovery_owner, const NEBPath& path, int ci_idx,
     double energy_force_tol, double mep_force_tol);
