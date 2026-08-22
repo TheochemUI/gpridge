@@ -101,6 +101,7 @@ test_array = [  #
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
+    ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     # test_gpminimizer registered separately below with extended timeout
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     [
