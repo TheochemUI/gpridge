@@ -98,13 +98,15 @@ def relax_one(con_in: Path, con_out: Path, model: str, task: str,
     base = uma_calculator(model, task)
     calc = counting_calculator(base)
     atoms.calc = calc
+    # The optimiser opens its log immediately, so the destination has to
+    # exist before it is constructed, not before the geometry is written.
+    con_out.parent.mkdir(parents=True, exist_ok=True)
     opt = LBFGS(atoms, logfile=str(con_out.parent / (con_out.stem + "_relax.log")))
     t0 = time.time()
     opt.run(fmax=fmax, steps=steps)
     forces = atoms.get_forces()
     # Max-component, the campaign criterion, not the per-atom norm.
     fmax_final = float(abs(forces).max())
-    con_out.parent.mkdir(parents=True, exist_ok=True)
     write(str(con_out), atoms)
     return {
         "input": str(con_in),
