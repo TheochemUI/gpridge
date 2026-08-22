@@ -56,7 +56,20 @@ def guess_force(dimer_opt_log: Path) -> float | None:
 def fsm_costs(summary_json: Path) -> dict:
     """Measured wrapper call counts for one FSM-RIC run."""
     d = json.loads(summary_json.read_text())
+    fwd = d.get("forward_barrier_eV")
+    rev = d.get("reverse_barrier_eV")
+    # A run can converge on force and still land below an endpoint. A
+    # negative barrier says the located point is not the transition
+    # state for this reaction, so its call count prices nothing and must
+    # not enter an average of the cost of finding one.
+    valid = (
+        fwd is not None and rev is not None and float(fwd) > 0.0 and float(rev) > 0.0
+    )
     return {
+        "spin": d.get("spin"),
+        "forward_barrier_eV": fwd,
+        "reverse_barrier_eV": rev,
+        "valid_barrier": bool(valid),
         "fsm_calls": int(d["fsm_wrapper_calls"]),
         "ts_calls": int(d["ts_wrapper_calls"]),
         "total_calls": int(d["total_wrapper_calls"]),
@@ -134,6 +147,10 @@ FIELDS = [
     "total_calls",
     "converged_calls",
     "fsm_converged",
+    "valid_barrier",
+    "forward_barrier_eV",
+    "reverse_barrier_eV",
+    "spin",
     "gp_converged",
     "final_fmax",
     "tolerance",
@@ -157,6 +174,9 @@ def summarize(rows: list[dict]) -> dict:
     """
     paired = [r for r in rows if r.get("reached_guess_at") is not None]
     fsm_tot = [r["total_calls"] for r in rows if r["fsm_converged"]]
+    fsm_ok = [
+        r["total_calls"] for r in rows if r["fsm_converged"] and r["valid_barrier"]
+    ]
     fsm_str = [r["fsm_calls"] for r in rows]
     gp_conv = [
         r["converged_calls"]
@@ -169,6 +189,9 @@ def summarize(rows: list[dict]) -> dict:
         "fsm_string_mean": round(st.mean(fsm_str), 1) if fsm_str else None,
         "fsm_total_mean": round(st.mean(fsm_tot), 1) if fsm_tot else None,
         "fsm_total_median": round(st.median(fsm_tot), 1) if fsm_tot else None,
+        "n_valid_barrier": len(fsm_ok),
+        "fsm_total_valid_mean": round(st.mean(fsm_ok), 1) if fsm_ok else None,
+        "fsm_total_valid_median": round(st.median(fsm_ok), 1) if fsm_ok else None,
         "gp_converged_mean": round(st.mean(gp_conv), 1) if gp_conv else None,
     }
     if paired:
