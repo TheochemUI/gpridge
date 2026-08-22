@@ -60,7 +60,7 @@ def fsm_costs(summary_json: Path) -> dict:
         "fsm_calls": int(d["fsm_wrapper_calls"]),
         "ts_calls": int(d["ts_wrapper_calls"]),
         "total_calls": int(d["total_wrapper_calls"]),
-        "converged": bool(d.get("ts_converged")),
+        "fsm_converged": bool(d.get("ts_converged")),
         "final_fmax": float(d.get("ts_fmax_eV_A", float("nan"))),
         "tolerance": float(d.get("fmax_tol_eV_A", float("nan"))),
     }
@@ -94,7 +94,7 @@ def calls_to_force(trace: Path, target_force: float) -> dict:
         "reached_guess_at": reached,
         "calls_seen": last_calls,
         "converged_calls": int(calls.group(1)) if calls else None,
-        "converged": (conv.group(1) == "yes") if conv else False,
+        "gp_converged": (conv.group(1) == "yes") if conv else False,
     }
 
 
@@ -118,7 +118,7 @@ def build_rows(fsm_root: Path, gp_root: Path) -> list[dict]:
                     "reached_guess_at": None,
                     "calls_seen": None,
                     "converged_calls": None,
-                    "converged": False,
+                    "gp_converged": False,
                 }
             )
         rows.append(row)
@@ -133,7 +133,8 @@ FIELDS = [
     "ts_calls",
     "total_calls",
     "converged_calls",
-    "converged",
+    "fsm_converged",
+    "gp_converged",
     "final_fmax",
     "tolerance",
 ]
@@ -155,10 +156,12 @@ def summarize(rows: list[dict]) -> dict:
     so the pair is drawn from the same systems.
     """
     paired = [r for r in rows if r.get("reached_guess_at") is not None]
-    fsm_tot = [r["total_calls"] for r in rows if r["converged"]]
+    fsm_tot = [r["total_calls"] for r in rows if r["fsm_converged"]]
     fsm_str = [r["fsm_calls"] for r in rows]
     gp_conv = [
-        r["converged_calls"] for r in rows if r.get("converged") and r.get("converged_calls")
+        r["converged_calls"]
+        for r in rows
+        if r.get("gp_converged") and r.get("converged_calls")
     ]
     out = {
         "n_cells": len(rows),

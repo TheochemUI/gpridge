@@ -64,7 +64,7 @@ def main() -> int:
         got = calls_to_force(gp / "gprn.out", 1.0079)
         assert got["reached_guess_at"] == 60, got
         assert got["converged_calls"] == 106, got
-        assert got["converged"] is True, got
+        assert got["gp_converged"] is True, got
 
         # A target below every traced force is never reached, and that
         # must read as None rather than as the last count.
@@ -88,7 +88,14 @@ def main() -> int:
         (root / "fsm" / "02_none" / "summary.json").write_text(json.dumps(SUMMARY))
         rows2 = build_rows(root / "fsm", root / "gp")
         assert len(rows2) == 2
-        assert summarize(rows2)["n_paired_to_guess"] == 1
+        s2 = summarize(rows2)
+        assert s2["n_paired_to_guess"] == 1
+        # The FSM total counts every FSM-converged cell, including the
+        # one with no GP trace. A GP convergence flag that overwrote the
+        # FSM one would drop that cell and report a total over the wrong
+        # predicate, or none at all.
+        assert s2["fsm_total_mean"] == 137, s2
+        assert rows2[1]["fsm_converged"] is True and rows2[1]["gp_converged"] is False
 
     print("fsm_guess self-check passed")
     return 0
