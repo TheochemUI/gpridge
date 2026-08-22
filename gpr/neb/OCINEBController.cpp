@@ -939,6 +939,14 @@ bool shouldBlockRejectedSeedReplay(bool rejected_seed_replay,
            !improved_since_pure_reject && !exhausted_quiet_stall_lease;
 }
 
+bool shouldSkipMmfAfterSpentMinModeProbe(bool min_mode_probe_spent,
+                                         bool rejected_seed_replay,
+                                         bool rejected_seed_position_matches)
+{
+    return min_mode_probe_spent &&
+           (rejected_seed_replay || rejected_seed_position_matches);
+}
+
 PureLockHopState pureLockStateAfterCiHop(PureLockHopState state)
 {
     if (!state.force_improving_recovery_active) {
@@ -2182,6 +2190,14 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // below pure_reject_force, or a trap, is the only reopen without a move.
     const bool rejected_seed_geometry_replay =
         rejected_seed_replay || rejected_seed_position_matches;
+    if (!rejected_seed_geometry_replay) {
+        min_mode_probe_spent_ = false;
+    }
+    if (detail::shouldSkipMmfAfterSpentMinModeProbe(
+            min_mode_probe_spent_, rejected_seed_replay,
+            rejected_seed_position_matches)) {
+        return false;
+    }
     if (detail::shouldBlockRejectedSeedReplay(
             rejected_seed_geometry_replay, trap_detected,
             improved_since_pure_reject, exhausted_quiet_stall_lease)) {
@@ -3000,13 +3016,14 @@ void OCINEBController::recordBurstOutcome(
         noteMmfRejectActionSnapshot(
             previewMmfAction(session, path, ci_image_idx, neb_config));
         if (result.mode_probe_acquired) {
-            // The probe is a new CI-local true-PES row. Re-open the
-            // information gate on this seed; waiting for the dimer
-            // preview to look different is the Uma HCN deadlock.
-            mmf_info_gate_ = detail::MmfInformationGate::Open;
-            trap_surface_updated_ = true;
+            // The probe is the live sample on this seed. Re-opening the
+            // information gate re-runs the dimer rotation on the same
+            // rejected geometry and burns oracle calls without a new
+            // action. Keep the seed blocked until the CI moves.
+            min_mode_probe_spent_ = true;
+            pending_min_mode_probe_lease_ = false;
+            trap_surface_updated_ = false;
             uncertified_hook_reject_active_ = false;
-            pending_min_mode_probe_lease_ = true;
         }
     }
 }

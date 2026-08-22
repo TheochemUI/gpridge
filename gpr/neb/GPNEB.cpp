@@ -4554,7 +4554,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectExpectedImprovementTarget(
     const bool replaceable =
         fallback.arm == OieOracleSelectionArm::None ||
         isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
-        fallback.arm == OieOracleSelectionArm::AcceptedDrift;
+        fallback.arm == OieOracleSelectionArm::AcceptedDrift ||
+        fallback.arm == OieOracleSelectionArm::CurrentChainPriority;
     if (frozen_sweep_ || !replaceable) {
         return fallback;
     }
@@ -9727,8 +9728,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         const bool ci_activation_needs_oracle =
             detail::shouldSampleCurrentChainForCiActivation(
                 config, ci_active, outer, current_true_activation_force,
-                f0_baseline) ||
-            ci_activation_triplet_idx > 0;
+                f0_baseline);
         const int ci_activation_priority_idx =
             ci_activation_triplet_idx > 0 ? ci_activation_triplet_idx
                                           : ci_candidate_idx;
@@ -10526,7 +10526,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         detail::OieOracleSelectionArm::FrozenSweep,
                 /*force_stencil=*/false);
         }
-        if (!ci_active) {
+        if (ci_activation_needs_oracle) {
             for (const int stencil_idx: ci_activation_triplet_targets) {
                 appendOracleTarget(stencil_idx,
                                    path.image(stencil_idx).positions,
