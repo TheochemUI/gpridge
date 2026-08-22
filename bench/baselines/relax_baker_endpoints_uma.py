@@ -70,13 +70,14 @@ def counting_calculator(base):
     return Counting()
 
 
-def uma_calculator(model: str, task: str, charge: int, spin: int):
+def uma_calculator(model: str, task: str):
+    """Charge and multiplicity ride on atoms.info, not on the calculator."""
+    import torch
     from fairchem.core import FAIRChemCalculator, pretrained_mlip
 
-    predictor = pretrained_mlip.get_predict_unit(model, device="cpu")
-    return FAIRChemCalculator(
-        predictor, task_name=task, charge=charge, spin_multiplicity=spin
-    )
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    predictor = pretrained_mlip.get_predict_unit(model, device=dev)
+    return FAIRChemCalculator(predictor, task_name=task)
 
 
 def relax_one(con_in: Path, con_out: Path, model: str, task: str,
@@ -85,7 +86,16 @@ def relax_one(con_in: Path, con_out: Path, model: str, task: str,
     from ase.optimize import LBFGS
 
     atoms = read(str(con_in))
-    base = uma_calculator(model, task, charge, spin)
+    # A wrong multiplicity is a different surface, so the parity check
+    # runs before any force is evaluated.
+    try:
+        from rgpycrumbs.uma import validate_spin
+
+        validate_spin(atoms.get_atomic_numbers(), charge=charge, spin=spin)
+    except ImportError:
+        pass
+    atoms.info.update({"charge": charge, "spin": spin})
+    base = uma_calculator(model, task)
     calc = counting_calculator(base)
     atoms.calc = calc
     opt = LBFGS(atoms, logfile=str(con_out.parent / (con_out.stem + "_relax.log")))
