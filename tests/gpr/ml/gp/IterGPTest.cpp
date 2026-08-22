@@ -240,15 +240,28 @@ TEST(IterGP, ResidualDecreasesOnAWellConditionedKernel)
     Eigen::VectorXd y(n);
     for (Eigen::Index i = 0; i < n; ++i) y(i) = std::sin(2.0 * x(i));
 
+    // Two regimes, and only one of them is a statement about the algorithm.
+    // While the residual is meaningfully above the solver's convergence floor
+    // it must decrease; once it reaches that floor the remaining movement is
+    // rounding, and an absolute tolerance there asserts something about noise.
+    // That is not academic: comparing against previous + 1e-9 passed on one
+    // machine and failed on another at 1.2e-09 against a previous of ~3e-15,
+    // both of which are converged.
+    constexpr double kConverged = 1e-8;
     double previous = std::numeric_limits<double>::infinity();
     for (int iters: {1, 2, 4, 8, 16, 24}) {
         gpr::itergp::IterGP gp;
         gp.run(K, y, iters);
         const double r = gp.relativeResidual(K, y);
-        EXPECT_LE(r, previous + 1e-9) << "iters=" << iters;
-        previous = r;
+        if (previous > kConverged) {
+            EXPECT_LE(r, previous * (1.0 + 1e-6) + 1e-12) << "iters=" << iters;
+        } else {
+            EXPECT_LT(r, kConverged)
+                << "residual must stay converged, iters=" << iters;
+        }
+        previous = std::min(previous, r);
     }
-    EXPECT_LT(previous, 1e-6);
+    EXPECT_LT(previous, kConverged);
 }
 
 TEST(IterGP, ZeroIterationsIsThePriorAndRejectsBadShapes)
