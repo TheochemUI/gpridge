@@ -38,12 +38,16 @@ gpr::Coord makeUnitAxis(gpr::Index_t d)
     return o;
 }
 
+/// rotateForce divides by the separation, so it has to be a real value;
+/// the comparisons below are all relative, so the choice only sets scale.
+constexpr double kDimerSeparation = 0.01;
+
 }  // namespace
 
 TEST(DimerUncertaintyAware, DefaultRotationIsUnchanged)
 {
     const gpr::Index_t d = 6;
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(kDimerSeparation);
     EXPECT_FALSE(dimer.hasForceVariance());
 
     const gpr::Coord g = makeGradients(d);
@@ -64,7 +68,7 @@ TEST(DimerUncertaintyAware, DefaultRotationIsUnchanged)
 TEST(DimerUncertaintyAware, UniformVarianceReproducesTheClassicalRotation)
 {
     const gpr::Index_t d = 6;
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(kDimerSeparation);
     const gpr::Coord g = makeGradients(d);
     const gpr::Coord axis = makeUnitAxis(d);
     gpr::Coord classical, uniform;
@@ -81,7 +85,7 @@ TEST(DimerUncertaintyAware, UniformVarianceReproducesTheClassicalRotation)
 TEST(DimerUncertaintyAware, AnisotropicVarianceChangesTheRotation)
 {
     const gpr::Index_t d = 6;
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(kDimerSeparation);
     const gpr::Coord g = makeGradients(d);
     const gpr::Coord axis = makeUnitAxis(d);
     gpr::Coord classical, aware;
@@ -112,7 +116,7 @@ TEST(DimerUncertaintyAware, AnisotropicVarianceChangesTheRotation)
 TEST(DimerUncertaintyAware, MismatchedVarianceLengthIsIgnored)
 {
     const gpr::Index_t d = 6;
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(kDimerSeparation);
     const gpr::Coord g = makeGradients(d);
     const gpr::Coord axis = makeUnitAxis(d);
     gpr::Coord classical, after;
