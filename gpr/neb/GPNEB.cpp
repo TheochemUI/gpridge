@@ -1616,6 +1616,27 @@ OieLowerBarrierAction selectOieLowerBarrierAction(
     return OieLowerBarrierAction::RestoreCertifiedBest;
 }
 
+bool shouldAcceptOieCiOnlyConvergence(
+    bool pending_band_action_active, bool ci_active,
+    bool climbing_image_converged_only, bool this_outer_ci_oracle,
+    bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
+    double model_noise_tol, OieLowerBarrierAction lower_barrier_action,
+    bool adjacent_perp_converged)
+{
+    if (pending_band_action_active) return false;
+    if (!ci_active || !climbing_image_converged_only) return false;
+    if (!this_outer_ci_oracle) return false;
+    if (!saddle_energy_ok || !below_path_ceiling) return false;
+    if (!std::isfinite(ci_force) || !std::isfinite(model_noise_tol) ||
+        !(model_noise_tol > 0.0) || !(ci_force < model_noise_tol)) {
+        return false;
+    }
+    if (lower_barrier_action == OieLowerBarrierAction::RestoreCertifiedBest) {
+        return false;
+    }
+    return adjacent_perp_converged;
+}
+
 const char* oieLowerBarrierActionName(OieLowerBarrierAction action) noexcept
 {
     switch (action) {
@@ -11395,11 +11416,32 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             composition_trace_pushed = true;
             result.composition_trace.push_back(composition_rec);
         };
-        if (!pending_band_action.active() && ci_active &&
-            config.climbing_image_converged_only &&
-            ci_true_saddle_energy_ok && belowPathCeiling(conv_ci_idx) &&
-            std::isfinite(ci_force_now) &&
-            ci_force_now < model_noise_tol) {
+        detail::OieLowerBarrierAction ci_only_barrier_action =
+            detail::OieLowerBarrierAction::KeepCurrent;
+        if (ci_active && have_best_climb_positions) {
+            detail::OieLowerBarrierEvidence ci_only_evidence;
+            ci_only_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
+            ci_only_barrier_action = detail::selectOieLowerBarrierAction(
+                have_best_climb_positions, best_climb_ci_idx,
+                best_climb_barrier, best_climb_oracle_force,
+                climbRestartBarrier(conv_ci_idx), ci_only_evidence);
+        }
+        const bool ci_only_adj_perp =
+            ci_active &&
+            detail::ciAdjacentPerpendicularForceConverged(
+                path, conv_ci_idx, model_noise_tol);
+        const double ci_only_true_force =
+            current_ci_oracle_updates_path &&
+                    current_ci_oracle_force_vector.size() > 0
+                ? current_ci_oracle_force_vector.cwiseAbs().maxCoeff()
+                : ci_force_now;
+        if (detail::shouldAcceptOieCiOnlyConvergence(
+                pending_band_action.active(), ci_active,
+                config.climbing_image_converged_only,
+                current_ci_oracle_updates_path, ci_true_saddle_energy_ok,
+                belowPathCeiling(conv_ci_idx), ci_only_true_force,
+                model_noise_tol, ci_only_barrier_action,
+                ci_only_adj_perp)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
@@ -11408,6 +11450,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 composition_rec.certificates.certified_ci_only_branch =
                     true;
                 composition_rec.certificates.ci_force_ok = true;
+                composition_rec.certificates.ci_adjacent_perp = true;
             }
             push_composition_trace();
             break;

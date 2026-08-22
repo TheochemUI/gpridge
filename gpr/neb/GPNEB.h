@@ -997,6 +997,18 @@ enum class OieLowerBarrierAction {
     double best_climb_barrier, double best_climb_force, double current_barrier,
     const OieLowerBarrierEvidence& current_evidence);
 
+/// CI-only accept for climbing_image_converged_only. Requires a this-outer
+/// CI oracle so ci_force is true-PES, not a GP-quiet nebForce. Refuses
+/// RestoreCertifiedBest so a collapsed shoulder cannot beat a retained
+/// climb. Does not demand whole-band perp residual (neighbour springs
+/// would strand an 18-image saddle).
+[[nodiscard]] bool shouldAcceptOieCiOnlyConvergence(
+    bool pending_band_action_active, bool ci_active,
+    bool climbing_image_converged_only, bool this_outer_ci_oracle,
+    bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
+    double model_noise_tol, OieLowerBarrierAction lower_barrier_action,
+    bool adjacent_perp_converged);
+
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest
