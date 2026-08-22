@@ -139,6 +139,26 @@ public:
     void rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                      gpr::Coord& F_rot);
 
+    /// UA-Dimer: per-degree-of-freedom force variance from the surrogate.
+    /// When set and sized to the configuration, rotateForce removes the axial
+    /// component in that Sigma^{-1} metric rather than the Euclidean one
+    /// (Yu and Wang, DOI 10.48550/arxiv.2605.24401), so the rotation follows
+    /// curvature the model resolves instead of the largest raw force
+    /// difference. Unset leaves the classical arithmetic untouched.
+    void setForceVariance(const Eigen::VectorXd& variance)
+    {
+        force_variance_ = variance;
+    }
+    void clearForceVariance()
+    {
+        force_variance_.resize(0);
+    }
+    [[nodiscard]] bool hasForceVariance() const
+    {
+        return force_variance_.size() > 0 &&
+               (force_variance_.array() > 0.0).any();
+    }
+
     /**
      * @brief Calculate translational force acting on image 1 of the dimer.
      *
@@ -329,6 +349,8 @@ private:
      * images)
      */
     double dimer_sep;
+    /// Empty means no surrogate variance: the classical projection.
+    Eigen::VectorXd force_variance_;
     /**
      * Flag for deactivating the rotation removal, since it is not robust when
      * applied to parts of a larger system
