@@ -1728,6 +1728,42 @@ TEST(OCINEBControllerTest, SeedOnlyExhaustedPortfolioRequestsMinModeProbe)
         /*found_saddle_mode=*/true, /*selected_phase=*/-1,
         /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
         /*force_improving_candidates=*/1));
+    // Out-of-trust recovery already measured that the mode walk leaves
+    // the EMD ball. Another true-PES step along the same mode is the
+    // same walk. EI owns that sample.
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0,
+        /*out_of_trust_candidates=*/1));
+    EXPECT_TRUE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0,
+        /*out_of_trust_candidates=*/0));
+}
+
+TEST(OCINEBControllerTest, OutOfTrustMmfHoldsTheLeaseForEi)
+{
+    using gpr::neb::detail::shouldHoldMmfForExpectedImprovement;
+    EXPECT_TRUE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/10,
+        /*ntrain_at_hold=*/10));
+    EXPECT_TRUE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/9,
+        /*ntrain_at_hold=*/10));
+    EXPECT_FALSE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/11,
+        /*ntrain_at_hold=*/10));
+    EXPECT_FALSE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/false, /*ntrain=*/10,
+        /*ntrain_at_hold=*/10));
+}
+
+TEST(OCINEBControllerTest, SpentMinModeProbeSkipsReplayAndSizesTheStep)
+{
+    using gpr::neb::detail::minModeProbePosition;
+    using gpr::neb::detail::mmfMinModeProbeStep;
 
     EXPECT_TRUE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
         /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/true,

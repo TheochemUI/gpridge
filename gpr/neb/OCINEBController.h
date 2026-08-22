@@ -409,9 +409,21 @@ struct MmfPosteriorActionFingerprint {
 /// Seed-only exhausted portfolio: a negative mode exists, nothing improved
 /// the residual, and no phase was accepted. The informative next action is
 /// one true-PES sample along that mode, not a far-band drift.
+///
+/// `out_of_trust_candidates` is the number of negative-mode recoveries
+/// already scored outside the EMD trust ball. A further step along that
+/// same mode is the same walk; Jones EI owns that sample.
 [[nodiscard]] bool shouldAcquireMmfMinModeProbe(
     bool found_saddle_mode, int selected_phase, int accepted_candidates,
-    int negative_curvature_candidates, int force_improving_candidates);
+    int negative_curvature_candidates, int force_improving_candidates,
+    int out_of_trust_candidates = 0);
+
+/// After an out-of-trust MMF reject, hold the dimer lease until a new
+/// true-PES row arrives (EI / OIE oracle). A GP recovery trial that
+/// only shuffles the climbing image does not count.
+[[nodiscard]] bool shouldHoldMmfForExpectedImprovement(
+    bool wait_for_true_sample, Eigen::Index ntrain,
+    Eigen::Index ntrain_at_hold);
 
 /// Step length for the min-mode true-PES probe. Prefers half the recovery
 /// trust, at least twice the dimer seed kick, and never beyond the burst
@@ -1277,6 +1289,8 @@ private:
     bool exhausted_recovery_reject_active_ = false;
     bool pending_min_mode_probe_lease_ = false;
     bool min_mode_probe_spent_ = false;
+    bool mmf_wait_for_true_sample_ = false;
+    Eigen::Index mmf_wait_ntrain_ = 0;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =
