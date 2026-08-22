@@ -117,8 +117,8 @@ struct MMFRunResult {
     /// local MMF lease can consume the geometry.
     bool requires_outer_path_refresh = false;
     /// A true-PES sample was taken along the rejected min-mode after the
-    /// recovery portfolio scored only the seed. The next lease may re-fire
-    /// on this climbing image with the updated posterior.
+    /// recovery portfolio scored only the seed. The same seed does not
+    /// re-fire; the probe is the live sample.
     bool mode_probe_acquired = false;
     /// The accepted recovery strictly lowers a certified true-PES saddle
     /// energy, independently of its instantaneous force change.
@@ -452,6 +452,12 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
 [[nodiscard]] bool shouldBlockRejectedSeedReplay(
     bool rejected_seed_replay, bool trap_detected,
     bool improved_since_pure_reject, bool exhausted_quiet_stall_lease);
+
+/// A min-mode true-PES probe already updated the local posterior. Re-running
+/// the dimer rotation on the same rejected seed is replay, not a new sample.
+[[nodiscard]] bool shouldSkipMmfAfterSpentMinModeProbe(
+    bool min_mode_probe_spent, bool rejected_seed_replay,
+    bool rejected_seed_position_matches);
 
 /// True-PES energy certificate for a recovery phase: energy is finite and
 /// strictly above both endpoints (same floor as Helped / outer acceptance).
@@ -1270,6 +1276,7 @@ private:
     int recovery_owner_image_ = -1;
     bool exhausted_recovery_reject_active_ = false;
     bool pending_min_mode_probe_lease_ = false;
+    bool min_mode_probe_spent_ = false;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =
