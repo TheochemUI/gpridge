@@ -2060,6 +2060,34 @@ int selectLargestFailingCiAdjacentPerpendicularForce(const NEBPath& path,
     return selected;
 }
 
+int selectLargestFailingBandPerpendicularForce(const NEBPath& path,
+                                               int ci_idx, double force_tol)
+{
+    // The accept certificate is band-wide (bandPerpendicularForceConverged),
+    // so the recovery target search must cover the same set: every interior
+    // image except the climbing image itself. A CI-adjacent-only search
+    // leaves a non-adjacent violator unserviced and the certified accept
+    // unreachable (02_hcch: adjacents pass after their trials commit, one
+    // far image stays above tol, and the outer loop cycles at a fixed
+    // point instead of converging).
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1 ||
+        !(std::isfinite(force_tol) && force_tol > 0.0)) {
+        return -1;
+    }
+    int selected = -1;
+    double selected_residual = force_tol;
+    for (int image_idx = 1; image_idx < path.numImages() - 1; ++image_idx) {
+        if (image_idx == ci_idx) continue;
+        const double residual = ciPerpendicularForceResidual(path, image_idx);
+        if (!std::isfinite(residual) || residual < force_tol) continue;
+        if (selected < 0 || residual > selected_residual) {
+            selected = image_idx;
+            selected_residual = residual;
+        }
+    }
+    return selected;
+}
+
 int selectOieAdjacentMepRecoveryTarget(bool ci_active,
                                        bool local_recovery_owner,
                                        const NEBPath& path, int ci_idx,
@@ -2070,7 +2098,7 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
         !hasTruePesSaddleEnergyCertificate(path, ci_idx, energy_force_tol)) {
         return -1;
     }
-    const int target = selectLargestFailingCiAdjacentPerpendicularForce(
+    const int target = selectLargestFailingBandPerpendicularForce(
         path, ci_idx, mep_force_tol);
     if (target < 0) return -1;
 
@@ -2175,6 +2203,25 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
     };
     write_residual("left_perp_linf", left);
     write_residual("right_perp_linf", right);
+    // Name the band-wide blocker: the accept demands every interior image
+    // under mep_tol, and a reject with quiet adjacents is otherwise
+    // unreadable from this line alone.
+    int worst_idx = -1;
+    double worst_residual = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == saddle_index) continue;
+        const double residual = ciPerpendicularForceResidual(path, i);
+        if (std::isfinite(residual) && residual > worst_residual) {
+            worst_idx = i;
+            worst_residual = residual;
+        }
+    }
+    os << " band_worst_idx=" << worst_idx << " band_worst_perp_linf=";
+    if (worst_idx >= 0) {
+        os << worst_residual;
+    } else {
+        os << "missing";
+    }
     return os.str();
 }
 
