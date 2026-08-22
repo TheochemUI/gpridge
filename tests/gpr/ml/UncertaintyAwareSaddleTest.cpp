@@ -208,3 +208,44 @@ TEST(UncertaintyAwareSaddle, RejectsIndefiniteCovarianceAndBadShapes)
                      nan_force, tau, Eigen::MatrixXd::Identity(n, n)),
                  std::invalid_argument);
 }
+
+TEST(UncertaintyAwareSaddle, ExtremeVarianceRatiosStayFinite)
+{
+    // The band probe produced variances spanning about fifteen orders of
+    // magnitude, and the weights are tau/sigma^2, so the arithmetic has to
+    // survive ratios far past that without emitting a NaN force.
+    const Eigen::Index n = 6;
+    Eigen::VectorXd tau(n), f(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        tau(i) = 0.3 + 0.1 * static_cast<double>(i);
+        f(i) = 1.0 - 0.2 * static_cast<double>(i);
+    }
+    for (double tiny: {1e-23, 1e-120, 1e-300, 0.0}) {
+        Eigen::VectorXd variance = Eigen::VectorXd::Constant(n, 1.0);
+        variance(2) = tiny;
+        const Eigen::VectorXd out =
+            gpr::uasaddle::projectPerpendicularDiagonal(f, tau, variance);
+        ASSERT_EQ(out.size(), n) << "tiny = " << tiny;
+        EXPECT_TRUE(out.allFinite()) << "tiny = " << tiny;
+    }
+}
+
+TEST(UncertaintyAwareSaddle, DiagonalMatchesTheDenseFormOnTheSameMetric)
+{
+    // The diagonal fast path and the general dense projection must agree when
+    // handed the same covariance; otherwise the cheap path is a different
+    // method wearing the same name.
+    const Eigen::Index n = 7;
+    Eigen::VectorXd tau(n), f(n), variance(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        tau(i) = std::sin(0.9 * static_cast<double>(i + 1));
+        f(i) = std::cos(0.4 * static_cast<double>(i + 1));
+        variance(i) = 0.05 + 0.5 * static_cast<double>(i);
+    }
+    const Eigen::MatrixXd dense = variance.asDiagonal();
+    const Eigen::VectorXd a =
+        gpr::uasaddle::projectPerpendicularDiagonal(f, tau, variance);
+    const Eigen::VectorXd b =
+        gpr::uasaddle::projectPerpendicular(f, tau, dense);
+    EXPECT_LT((a - b).norm() / b.norm(), 1e-12);
+}
