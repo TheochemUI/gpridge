@@ -230,16 +230,20 @@ def test_baker_hssvd_np1_points_at_uma_aoti_omol_packages():
     assert hcn["uma_spin"] == 1
     assert (
         cfg["systems"]["baker_gp_oie_10_tetrazine"]["model"]
-        == "bench_data/uma/uma-s-1p1-omol-hcn.pt2"
+        == "bench_data/uma/uma-s-1p1-omol-10_tetrazine.pt2"
     )
+    cyclopropyl = cfg["systems"]["baker_gp_oie_05_cyclopropyl"]
     assert (
-        cfg["systems"]["baker_gp_oie_05_cyclopropyl"]["model"]
-        == "bench_data/uma/uma-s-1p1-omol-02_hcch.pt2"
+        cyclopropyl["model"] == "bench_data/uma/uma-s-1p1-omol-05_cyclopropyl.pt2"
     )
+    assert cyclopropyl["uma_spin"] == 2
     assert (
         cfg["systems"]["baker_gp_oie_08_formyloxyethyl"]["model"]
-        == "bench_data/uma/uma-s-1p1-omol-04_ch3o.pt2"
+        == "bench_data/uma/uma-s-1p1-omol-08_formyloxyethyl.pt2"
     )
+    labels = [k for k in cfg["systems"] if k.startswith("baker_gp_oie_")]
+    models = [cfg["systems"][k]["model"] for k in labels]
+    assert len(set(models)) == len(models)
     anion = cfg["systems"]["baker_gp_oie_16_h2po4_anion"]
     assert anion["model"] == "bench_data/uma/uma-s-1p1-omol-16_h2po4_anion.pt2"
     assert anion["uma_charge"] == -1
