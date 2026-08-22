@@ -63,6 +63,7 @@ precedence rules and the exact field list.
 | `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
 | `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
 | `--uncertainty-aware-projection <bool>` | bool | false | UA-NEB: remove the tangent component of the band force in the surrogate's Sigma^-1 force-variance metric instead of the Euclidean one (DOI 10.48550/arxiv.2605.24401), so a direction the model has not resolved steers the band less than one it has. Off leaves the projection arithmetic untouched. |
+| `--uncertainty-aware-rotation <bool>` | bool | false | UA-Dimer (gprd): remove the axial component of the dimer rotational force in the surrogate's Sigma^-1 force-variance metric (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe per rotation. |
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |

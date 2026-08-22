@@ -36,6 +36,9 @@
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 #ifdef RGPOT_HAS_UMA
+#if !defined(RGPOT_HAS_METATOMIC)
+#include <ATen/Parallel.h>
+#endif
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
 
@@ -130,7 +133,7 @@ bool cliTrue(std::string_view value) noexcept
 
 }  // namespace
 
-#ifdef RGPOT_HAS_METATOMIC
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
 namespace {
 
 void configureMetatomicTorchThreads()
@@ -451,6 +454,9 @@ struct CliArgs {
     // bit-identical to main).
     int rff_features = 0;               // --rff-features <D_rff>
     bool profile_dimer_times = false;   // --profile-dimer-times [true|false]
+    // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
+    // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
+    bool uncertainty_aware_rotation = false;
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
         false;                        // --profile-gradient-split [true|false]
@@ -836,6 +842,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.profile_dimer_times = false;
                        }
                    }));
+    parser.add(Option("--uncertainty-aware-rotation")
+                   .argName("[BOOL]")
+                   .help("UA-Dimer: rotate against the surrogate's force"
+                         " variance metric [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.uncertainty_aware_rotation = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.uncertainty_aware_rotation = false;
+                       }
+                   }));
     parser.add(Option("--profile-energy-split")
                    .argName("[BOOL]")
                    .help("profile-energy-split [true|false] (bare=true)")
@@ -1042,6 +1060,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
+    // UA-Dimer: rotate against the surrogate's force-variance metric.
+    dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 
