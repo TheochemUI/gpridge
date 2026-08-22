@@ -156,7 +156,17 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
                                      candidate_saddle_energy, reactant_energy,
                                      product_energy);
         if (!decision.force_improves) {
-            decision.accepted = decision.lower_valid_saddle_energy;
+            // A dimer translation along a negative mode can raise the NEB
+            // force while staying on the ridge. That step is the dimer
+            // method. Uncertified energy descent (lower than the current
+            // saddle, not force-certified) is the off-ridge walk.
+            const bool on_ridge_min_mode =
+                !decision.uncertified_energy_descent &&
+                isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
+                                               reactant_energy,
+                                               product_energy);
+            decision.accepted = decision.lower_valid_saddle_energy ||
+                                on_ridge_min_mode;
             return decision;
         }
         if (!keep_force_improving_burst &&
