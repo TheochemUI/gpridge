@@ -41,6 +41,7 @@ include: "rules/run_bench.smk"
 include: "rules/aggregate.smk"
 include: "rules/prep_baker.smk"
 include: "rules/prep_hermes.smk"
+include: "rules/fsm_guess.smk"
 
 
 def all_bench_targets():
