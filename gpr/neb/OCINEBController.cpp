@@ -2190,9 +2190,6 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // below pure_reject_force, or a trap, is the only reopen without a move.
     const bool rejected_seed_geometry_replay =
         rejected_seed_replay || rejected_seed_position_matches;
-    if (!rejected_seed_geometry_replay) {
-        min_mode_probe_spent_ = false;
-    }
     if (detail::shouldSkipMmfAfterSpentMinModeProbe(
             min_mode_probe_spent_, rejected_seed_replay,
             rejected_seed_position_matches)) {
@@ -3036,6 +3033,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 {
     MMFRunResult result;
     pending_min_mode_probe_lease_ = false;
+    if (!rejectedMmfSeedPositionMatches(
+            path.image(ci_image_idx).positions, &session.atoms_config,
+            static_cast<long>(ci_image_idx))) {
+        min_mode_probe_spent_ = false;
+    }
     trap_surface_updated_ = false;
     std::vector<StagedDimerObservation> staged_dimer_observations;
 
