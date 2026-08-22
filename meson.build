@@ -236,6 +236,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/RFF.cpp',
     'gpr/ml/gp/StableBasis.cpp',
     'gpr/ml/gp/LowRankSolve.cpp',
+    'gpr/ml/gp/DerivativeSKI.cpp',
     'gpr/ml/gp/SVGD.cpp',
     'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
