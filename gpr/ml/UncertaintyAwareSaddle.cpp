@@ -111,12 +111,23 @@ Eigen::VectorXd projectPerpendicularDiagonal(
         denom += tangent(i) * w;
         numer += w * force(i);
     }
-    if (!(denom > 0.0) || !std::isfinite(denom)) {
+    if (!(denom > 0.0) || !std::isfinite(denom) || !std::isfinite(numer)) {
         return projectPerpendicularIsotropic(force, tangent);
     }
     const double scale = numer / denom;
+    if (!std::isfinite(scale)) {
+        return projectPerpendicularIsotropic(force, tangent);
+    }
     Eigen::VectorXd out(n);
     for (Eigen::Index i = 0; i < n; ++i) out(i) = force(i) - tangent(i) * scale;
+    // The weights are tau/sigma^2, so a variance many orders below the others
+    // is meant to dominate -- that anisotropy is the method, and clamping it
+    // away would defeat the purpose. Only a result that has actually left the
+    // representable range is rejected, and then the isotropic projection is
+    // the honest fallback rather than a NaN force.
+    if (!out.allFinite()) {
+        return projectPerpendicularIsotropic(force, tangent);
+    }
     return out;
 }
 
