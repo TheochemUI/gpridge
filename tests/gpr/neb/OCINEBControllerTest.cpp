@@ -636,6 +636,19 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*reactant_energy=*/0.0, /*product_energy=*/0.1,
         /*candidate_saddle_certified=*/true));
 
+    // Uma HCN: κ < 0 at the 2.020 eV ridge, NEB force does not drop,
+    // energy stays a valid saddle. That is a dimer translation.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.163, /*recovery_force=*/0.25,
+        /*recovery_displacement=*/0.06,
+        /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/0.0514221,
+        /*keep_force_improving_burst=*/true,
+        /*reference_saddle_energy=*/2.020,
+        /*candidate_saddle_energy=*/2.020,
+        /*reactant_energy=*/0.0, /*product_energy=*/0.537,
+        /*candidate_saddle_certified=*/false));
+
     // keep=false still requires thr when force only partially improves.
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
