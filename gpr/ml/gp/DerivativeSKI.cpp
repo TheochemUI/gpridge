@@ -85,10 +85,15 @@ InterpolationWeights interpolate(const UniformGrid& grid,
             if (j < 0 || j >= m) continue;
             const double s = t - static_cast<double>(j);
             const double w = cubicConvolutionWeight(s);
-            if (w == 0.0) continue;
+            const double dw = cubicConvolutionWeightDerivative(s);
+            // Keys' weight vanishes at |s| = 1 while its derivative there is
+            // -/+ 1/2, so a zero weight does not mean the stencil point is
+            // inert: dropping it on w == 0 zeroes the derivative row of every
+            // input that lands on a grid node.
+            if (w == 0.0 && dw == 0.0) continue;
             out.W(i, j) = w;
             // d/dx = d/ds * ds/dx, and ds/dx = 1/h.
-            out.dW(i, j) = cubicConvolutionWeightDerivative(s) * inv_h;
+            out.dW(i, j) = dw * inv_h;
             supported = true;
         }
         if (!supported) ++out.out_of_grid;
