@@ -49,6 +49,32 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def kabsch_rmsd(p_in, q_in) -> float:
+    """RMSD after optimal translation and rotation, in Angstrom.
+
+    A relaxation is only a refinement of the same structure if it stays
+    in the basin it started in. Rigid-body motion is not a change of
+    structure, so it is removed before the comparison; what survives is
+    the internal rearrangement.
+    """
+    import numpy as np
+
+    p = np.asarray(p_in, dtype=float)
+    q = np.asarray(q_in, dtype=float)
+    if p.shape != q.shape:
+        raise ValueError("geometry shape mismatch")
+    p = p - p.mean(axis=0)
+    q = q - q.mean(axis=0)
+    v, s_, w = np.linalg.svd(p.T @ q)
+    # A negative determinant would be a reflection, which is a different
+    # molecule for a chiral centre, not a rotation of the same one.
+    if (np.linalg.det(v) * np.linalg.det(w)) < 0.0:
+        v[:, -1] = -v[:, -1]
+    rot = v @ w
+    diff = p @ rot - q
+    return float(np.sqrt((diff ** 2).sum() / len(p)))
+
+
 def counting_calculator(base):
     """Wrap a calculator so the relaxation reports real PES calls."""
     from ase.calculators.calculator import Calculator, all_changes
@@ -95,26 +121,48 @@ def relax_one(con_in: Path, con_out: Path, model: str, task: str,
     except ImportError:
         pass
     atoms.info.update({"charge": charge, "spin": spin})
+    pinned_positions = atoms.get_positions().copy()
     base = uma_calculator(model, task)
     calc = counting_calculator(base)
     atoms.calc = calc
     # The optimiser opens its log immediately, so the destination has to
     # exist before it is constructed, not before the geometry is written.
     con_out.parent.mkdir(parents=True, exist_ok=True)
-    opt = LBFGS(atoms, logfile=str(con_out.parent / (con_out.stem + "_relax.log")))
+    log = str(con_out.parent / (con_out.stem + "_relax.log"))
     t0 = time.time()
+    opt = LBFGS(atoms, logfile=log)
     opt.run(fmax=fmax, steps=steps)
-    forces = atoms.get_forces()
-    # Max-component, the campaign criterion, not the per-atom norm.
-    fmax_final = float(abs(forces).max())
+    iters = int(opt.get_number_of_steps())
+    fmax_final = float(abs(atoms.get_forces()).max())
+    optimiser = "LBFGS"
+    # A minimum to this tolerance exists on a smooth surface, so a stall
+    # is the minimiser failing rather than the endpoint being
+    # unrelaxable. Escalate before concluding anything about the cell.
+    if fmax_final > fmax:
+        from ase.optimize import FIRE
+
+        fire = FIRE(atoms, logfile=log)
+        fire.run(fmax=fmax, steps=steps * 2)
+        iters += int(fire.get_number_of_steps())
+        fmax_final = float(abs(atoms.get_forces()).max())
+        optimiser = "LBFGS+FIRE"
+        if fmax_final > fmax:
+            opt2 = LBFGS(atoms, logfile=log)
+            opt2.run(fmax=fmax, steps=steps)
+            iters += int(opt2.get_number_of_steps())
+            fmax_final = float(abs(atoms.get_forces()).max())
+            optimiser = "LBFGS+FIRE+LBFGS"
+    rmsd = kabsch_rmsd(pinned_positions, atoms.get_positions())
     write(str(con_out), atoms)
     return {
         "input": str(con_in),
         "input_sha256": sha256_of(con_in),
         "output": str(con_out),
         "output_sha256": sha256_of(con_out),
-        "iterations": int(opt.get_number_of_steps()),
+        "iterations": iters,
+        "optimiser": optimiser,
         "calls": int(calc.n_calls),
+        "rmsd_from_pinned_A": rmsd,
         "fmax_final_eV_A": fmax_final,
         "converged": bool(fmax_final <= fmax),
         "energy_eV": float(atoms.get_potential_energy()),
@@ -131,6 +179,11 @@ def main(argv=None) -> int:
     ap.add_argument("--fmax", type=float, default=0.0514221)
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--only", default=None)
+    # Above this the relaxed endpoint is a different structure, not a
+    # refinement of the pinned one, and the cell is then benchmarking a
+    # different reaction than the Baker set defines. That is a chemistry
+    # decision, so it is flagged rather than resolved here.
+    ap.add_argument("--basin-rmsd", type=float, default=0.3)
     args = ap.parse_args(argv)
 
     labels = sorted(p.name for p in args.baker_dir.iterdir() if p.is_dir())
@@ -142,6 +195,7 @@ def main(argv=None) -> int:
 
     entries = {}
     failures = []
+    basin_moved = []
     for label in labels:
         charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
         rec = {"charge": charge, "spin": spin, "endpoints": {}}
@@ -162,12 +216,20 @@ def main(argv=None) -> int:
                 print(f"FAIL {label} {which}: {exc}", file=sys.stderr, flush=True)
                 continue
             got = rec["endpoints"][which]
+            got["basin_changed"] = bool(got["rmsd_from_pinned_A"] > args.basin_rmsd)
+            if got["basin_changed"]:
+                basin_moved.append(
+                    f"{label}/{which}: rmsd {got['rmsd_from_pinned_A']:.3f} A"
+                )
             if not got["converged"]:
                 failures.append(
                     f"{label}/{which}: fmax {got['fmax_final_eV_A']:.4g} > {args.fmax}"
                 )
             print(f"    fmax={got['fmax_final_eV_A']:.5f} "
-                  f"iters={got['iterations']} calls={got['calls']}", flush=True)
+                  f"iters={got['iterations']} calls={got['calls']} "
+                  f"rmsd={got['rmsd_from_pinned_A']:.3f} "
+                  f"opt={got['optimiser']}"
+                  f"{'  BASIN-CHANGED' if got['basin_changed'] else ''}", flush=True)
         entries[label] = rec
 
     manifest = {
@@ -179,8 +241,10 @@ def main(argv=None) -> int:
         "model": args.model,
         "task": args.task,
         "charge_spin_table": BAKER_CHARGE_SPIN,
+        "basin_rmsd_threshold_A": args.basin_rmsd,
         "labels": entries,
         "failures": failures,
+        "basin_changed": basin_moved,
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "manifest.json").write_text(
@@ -189,6 +253,12 @@ def main(argv=None) -> int:
     print(f"\n{len(entries)} labels, {len(failures)} failures")
     for f in failures:
         print("  ", f)
+    if basin_moved:
+        print(f"\n{len(basin_moved)} endpoints left the pinned basin; those "
+              f"cells benchmark a different reaction than the Baker set "
+              f"defines and need a decision:")
+        for b in basin_moved:
+            print("  ", b)
     return 1 if failures else 0
 
 
