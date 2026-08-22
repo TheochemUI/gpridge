@@ -39,6 +39,9 @@ Converged: yes  (dimer-refined)
 """
 
 SUMMARY = {
+    "forward_barrier_eV": 2.0,
+    "reverse_barrier_eV": 1.5,
+    "spin": 1,
     "fsm_wrapper_calls": 84,
     "ts_wrapper_calls": 51,
     "total_wrapper_calls": 137,
@@ -96,6 +99,22 @@ def main() -> int:
         # predicate, or none at all.
         assert s2["fsm_total_mean"] == 137, s2
         assert rows2[1]["fsm_converged"] is True and rows2[1]["gp_converged"] is False
+
+        # A run that converged on force but landed below an endpoint is
+        # not a located transition state; its cost must stay out of the
+        # average of what finding one costs.
+        bad = dict(SUMMARY, forward_barrier_eV=-1.4, total_wrapper_calls=1142)
+        (root / "fsm" / "03_bad").mkdir()
+        (root / "fsm" / "03_bad" / "dimer_opt.log").write_text(DIMER_OPT)
+        (root / "fsm" / "03_bad" / "summary.json").write_text(json.dumps(bad))
+        rows3 = build_rows(root / "fsm", root / "gp")
+        s3 = summarize(rows3)
+        assert len(rows3) == 3, rows3
+        assert s3["fsm_total_mean"] == round((137 + 137 + 1142) / 3, 1), s3
+        assert s3["n_valid_barrier"] == 2, s3
+        assert s3["fsm_total_valid_mean"] == 137, s3
+        bad_row = [r for r in rows3 if r["label"] == "03_bad"][0]
+        assert bad_row["valid_barrier"] is False and bad_row["fsm_converged"] is True
 
     print("fsm_guess self-check passed")
     return 0
