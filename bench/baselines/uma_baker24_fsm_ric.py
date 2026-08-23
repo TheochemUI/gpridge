@@ -10,8 +10,13 @@ state refine to the campaign force tolerance. Every calculator
 invocation is counted through a wrapping calculator so the reported
 totals are PES calls, not optimizer iterations.
 
-The cell directory must hold ``rxn/{initial.xyz,final.xyz,chg,mult}``
-(mlfsm convention). Charge and multiplicity come from those files;
+The cell directory must hold ``rxn/{initial.xyz,chg,mult}`` (mlfsm
+convention). ``initial.xyz`` is a single MULTI-FRAME file: frame 0 is
+the reactant and frame 1 the product, which is what ``load_xyz``
+indexes. There is no ``final.xyz``; staging the two geometries as
+separate single-frame files leaves mlfsm with one frame, a string of
+zero length, and a node-growth loop that never terminates while
+reporting ``DIST: 0.000``. Charge and multiplicity come from those files;
 ``--mult`` overrides the file and is validated against electron
 parity via rgpycrumbs when available.
 """
