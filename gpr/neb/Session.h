@@ -104,6 +104,18 @@ inline bool positionsCoincide(const Eigen::VectorXd& a,
     return (a - b).squaredNorm() <= 1e-12;
 }
 
+/// Index of the row in ~obs~ whose position coincides with ~pos~
+/// (see ~positionsCoincide~), or -1.
+inline int findPositionRow(const gpr::Observation& obs,
+                           const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(pos, row)) return static_cast<int>(r);
+    }
+    return -1;
+}
+
 /// True when ~obs~ already holds a row whose position coincides with
 /// ~pos~ (see ~positionsCoincide~).
 inline bool hasPosition(const gpr::Observation& obs, const Eigen::VectorXd& pos)
@@ -891,15 +903,51 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
-        if (detail::hasPosition(training_obs, positions)) return;
-        detail::appendObservationRow(training_obs, positions, energy, gradient);
 #ifdef USE_READCON_DB
+        // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_)
             (void)observation_archive_->append(positions, energy, gradient);
 #endif
+        const int existing = detail::findPositionRow(training_obs, positions);
+        if (existing >= 0) {
+            // A re-oracled configuration is a repeated observation of
+            // one point. Folding it in as a count-weighted running
+            // mean keeps the covariance full rank while using every
+            // draw: a deterministic oracle leaves the targets
+            // unchanged, a stochastic one contracts their noise as
+            // 1/n. The multiplicity rides alongside for consumers
+            // that scale per-row likelihood noise.
+            syncTrainingMultiplicity();
+            const double m = static_cast<double>(
+                training_multiplicity[static_cast<size_t>(existing)]);
+            training_obs.E(existing, 0) =
+                (m * training_obs.E(existing, 0) + energy) / (m + 1.0);
+            training_obs.G.row(existing) =
+                (m * training_obs.G.row(existing) +
+                 gradient.transpose()) /
+                (m + 1.0);
+            training_multiplicity[static_cast<size_t>(existing)] += 1;
+            recordTrainingMutation();
+            return;
+        }
+        detail::appendObservationRow(training_obs, positions, energy, gradient);
+        syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
         recordTrainingMutation();
     }
+
+    /// Keep ~training_multiplicity~ aligned with ~training_obs~: new
+    /// rows enter with multiplicity one, suffix truncation drops the
+    /// tail. Interior removals are handled at their removal site.
+    void syncTrainingMultiplicity()
+    {
+        training_multiplicity.resize(
+            static_cast<size_t>(training_obs.R.rows()), 1);
+    }
+
+    /// Repeated-observation count per training row (>= 1), aligned
+    /// with ~training_obs~ rows.
+    std::vector<int> training_multiplicity;
 
     /// Pin the posterior toward the prior at ~positions~ with a
     /// conditioning-only virtual observation (targets = prior mean and
@@ -1686,6 +1734,10 @@ struct ActiveLearningSession {
         training_obs.R.conservativeResize(row_count, training_obs.R.cols());
         training_obs.E.conservativeResize(row_count, training_obs.E.cols());
         training_obs.G.conservativeResize(row_count, training_obs.G.cols());
+        if (training_multiplicity.size() >
+            static_cast<size_t>(row_count)) {
+            training_multiplicity.resize(static_cast<size_t>(row_count));
+        }
         gp_model_ready_ = false;
         recordTrainingMutation();
         markActiveModel(-1);
@@ -1767,6 +1819,10 @@ struct ActiveLearningSession {
         }
         if (r_min >= 0 && v_min < noise_sigma) {
             detail::eraseObservationRow(training_obs, r_min);
+            if (static_cast<size_t>(r_min) < training_multiplicity.size()) {
+                training_multiplicity.erase(training_multiplicity.begin() +
+                                            r_min);
+            }
             for (auto& model: image_models) {
                 model.compactAfterRowRemoval(static_cast<int>(r_min));
             }

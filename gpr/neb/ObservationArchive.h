@@ -76,11 +76,13 @@ public:
     ObservationArchive(const ObservationArchive&) = delete;
     ObservationArchive& operator=(const ObservationArchive&) = delete;
 
-    /// Committed rows (including prior runs).
+    /// Rows accepted so far, in-flight writer rows included (prior
+    /// runs too): the refresh key. Committed rows come from
+    /// fetchAll's own flushed count.
     [[nodiscard]] uint64_t size() const noexcept
     {
         uint64_t count = 0;
-        (void)rkrdb_archive_count(id_, &count);
+        (void)rkrdb_archive_appended(id_, &count);
         return count;
     }
 

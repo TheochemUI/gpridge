@@ -509,22 +509,38 @@ TEST(GPNEBTest, GpOieUsesBaker02EndpointsForHssvdSessionInit)
 }
 
 
-TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
+TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
 {
+    // A re-oracled configuration is a repeated observation of one
+    // point: the row count stays fixed and the targets become the
+    // count-weighted running mean of every draw, with the multiplicity
+    // recorded alongside.
     gpr::neb::ActiveLearningSession session;
     Eigen::VectorXd pos(2);
     Eigen::VectorXd grad0(2);
     Eigen::VectorXd grad1(2);
+    Eigen::VectorXd grad2(2);
     pos << 0.25, -0.5;
     grad0 << 1.5, -2.0;
     grad1 << 9.0, 10.0;
+    grad2 << 3.0, 4.0;
 
     session.appendObservation(pos, 3.0, grad0);
     session.appendObservation(pos, 4.0, grad1);
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
-    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 3.0);
-    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 3.5);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(
+        ((grad0 + grad1) / 2.0).eval()));
+    ASSERT_EQ(session.training_multiplicity.size(), 1u);
+    EXPECT_EQ(session.training_multiplicity[0], 2);
+
+    session.appendObservation(pos, 5.0, grad2);
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 4.0);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(
+        ((grad0 + grad1 + grad2) / 3.0).eval()));
+    EXPECT_EQ(session.training_multiplicity[0], 3);
 }
 
 
