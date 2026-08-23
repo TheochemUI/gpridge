@@ -43,11 +43,18 @@ BAKER_LABELS = [
 PACKAGE_LABEL = {"01_hcn": "hcn"}
 
 
+# NEB and OCINEB settings follow the nebmmf_repro eOn baselines
+# (eonRuns/resources/config_nebci.ini + the Optuna-tuned ci_mmf
+# overrides in run_eon.smk): energy-weighted springs, SIDPP
+# initializer, converged-only climbing image, pinned seed. Only the
+# potential block and the force tolerance differ (rgpot/uma AOTI at
+# the campaign tolerance).
 def config_ini(job: str, charge: int, spin: int, model_path: str,
                engine_path: str, images: int, fmax: float,
-               max_iterations: int) -> str:
+               max_iterations: int, ci_mmf: bool = True) -> str:
     common = f"""[Main]
 job = {job}
+random_seed = 706253457
 [Potential]
 potential = rgpot
 [RgpotPot]
@@ -60,14 +67,40 @@ engine_path = {engine_path}
 [Optimizer]
 opt_method = lbfgs
 max_iterations = {max_iterations}
+max_move = 0.1
 converged_force = {fmax}
+[LBFGS]
+lbfgs_memory = 25
+lbfgs_inverse_curvature = 0.01
+lbfgs_auto_scale = true
 """
     if job == "nudged_elastic_band":
-        return common + f"""[Nudged Elastic Band]
+        neb = f"""[Nudged Elastic Band]
 images = {images}
+energy_weighted = true
+ew_ksp_min = 0.972
+ew_ksp_max = 9.72
+ew_trigger = 0.5
+initializer = sidpp
+sidpp_growth_alpha = 0.33
+minimize_endpoints = false
 climbing_image_method = true
+climbing_image_converged_only = true
+ci_after = 0.5
+ci_after_rel = 0.8
 converged_force = {fmax}
 """
+        if ci_mmf:
+            neb += """ci_mmf = true
+ci_mmf_after = 0.1
+ci_mmf_after_rel = 0.53
+ci_mmf_penalty_strength = 0.55
+ci_mmf_penalty_base = 0.65
+ci_mmf_angle = 0.65
+ci_mmf_nsteps = 1000
+ci_mmf_ci_stability_count = 5
+"""
+        return common + neb
     return common + f"""[Saddle Search]
 min_mode_method = dimer
 client_displace_type = load
@@ -155,7 +188,7 @@ def main() -> None:
     ap.add_argument("--engine-path", required=True,
                     help="absolute path to libuma_engine.so")
     ap.add_argument("--labels", nargs="*", default=None)
-    ap.add_argument("--images", type=int, default=18)
+    ap.add_argument("--images", type=int, default=8)
     ap.add_argument("--converged-force", type=float, default=0.0514221)
     ap.add_argument("--max-iterations", type=int, default=1000)
     mint(ap.parse_args())
