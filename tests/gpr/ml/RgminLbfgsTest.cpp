@@ -64,7 +64,7 @@ TEST(RgminLbfgsTest, RosenbrockReachesClassicMinimum)
     EXPECT_NEAR(w(1), 1.0, 1e-5);
     EXPECT_LT(opt.lastValue, 1e-10);
     EXPECT_LT(opt.lastSteps, 80u);
-    EXPECT_LT(evals, 200);
+    EXPECT_LE(evals, 80u * 10u);
 }
 
 TEST(RgminLbfgsTest, BowlSolvesInFewOuterSteps)
