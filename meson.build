@@ -505,6 +505,15 @@ if not readcon_db_opt.disabled()
     endif
 endif
 
+rgmin_opt = get_option('use_rgmin')
+if not rgmin_opt.disabled()
+    rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
+    if rgmin_dep.found()
+        gpr_optim_args += ['-DUSE_RGMIN']
+        gpr_optim_deps += rgmin_dep
+    endif
+endif
+
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',
