@@ -1907,10 +1907,19 @@ void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
                 << ") tree=" << tree.visits[i].w(n)
                 << " rgmin=" << ffi.visits[i].w(n);
         }
-        EXPECT_NEAR(ffi.visits[i].energy, tree.visits[i].energy,
-                    kRgminNlmlParityTol)
-            << label << " visit " << i << " energy tree="
-            << tree.visits[i].energy << " rgmin=" << ffi.visits[i].energy;
+        const bool tree_nan = !std::isfinite(tree.visits[i].energy);
+        const bool ffi_nan = !std::isfinite(ffi.visits[i].energy);
+        if (tree_nan || ffi_nan) {
+            EXPECT_EQ(tree_nan, ffi_nan)
+                << label << " visit " << i << " energy tree="
+                << tree.visits[i].energy << " rgmin=" << ffi.visits[i].energy;
+        } else {
+            EXPECT_NEAR(ffi.visits[i].energy, tree.visits[i].energy,
+                        kRgminNlmlParityTol)
+                << label << " visit " << i << " energy tree="
+                << tree.visits[i].energy
+                << " rgmin=" << ffi.visits[i].energy;
+        }
     }
 }
 
