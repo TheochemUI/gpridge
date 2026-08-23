@@ -86,7 +86,7 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
     gpr::GaussianProcessRegression model;
     const gpr::Observation train = twoPoint();
     fitCholesky(model, train);
-    ASSERT_TRUE(model.is_decomposed_succesfully);
+    ASSERT_GE(model.factorEpoch(), 1u);
 
     gpr::Observation probe;
     probe.R = train.R.row(0);
