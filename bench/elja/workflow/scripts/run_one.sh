@@ -132,6 +132,16 @@ for pkg in metatensor metatomic; do
     fi
     LIB_PATHS+=("$pkg_torch_lib")
 done
+# Subproject shared libraries built inside the build tree (readcon-core,
+# readcon-db, ...) are not installed anywhere; RUNPATH entries minted with
+# --enable-new-dtags do not propagate to dlopen'd dependents, so the
+# loader needs the build-tree lib dirs explicitly.
+if [[ -d "$REPO/$BUILD_DIR/subprojects" ]]; then
+    while IFS= read -r so_dir; do
+        LIB_PATHS+=("$so_dir")
+    done < <(find "$REPO/$BUILD_DIR/subprojects" -name 'lib*.so*' \
+                 -printf '%h\n' 2>/dev/null | sort -u)
+fi
 # Conda env's own libstdc++ must precede /lib64 so torch's _C loads.
 LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
 LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
