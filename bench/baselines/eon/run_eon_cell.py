@@ -49,14 +49,16 @@ def main() -> None:
     env.setdefault("OMP_NUM_THREADS", "1")
 
     start = time.monotonic()
-    try:
-        proc = subprocess.run(
-            [args.eonclient], cwd=run_dir, env=env,
-            capture_output=True, text=True, timeout=args.timeout)
-        rc = proc.returncode
-        timed_out = False
-    except subprocess.TimeoutExpired:
-        rc, timed_out = -1, True
+    out_path = run_dir / "eon.out"
+    with open(out_path, "w") as log:
+        try:
+            proc = subprocess.run(
+                [args.eonclient], cwd=run_dir, env=env,
+                stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
+            rc = proc.returncode
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            rc, timed_out = -1, True
     wall = time.monotonic() - start
 
     results = parse_results(run_dir / "results.dat")
