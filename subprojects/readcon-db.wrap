@@ -1,9 +1,9 @@
 [wrap-git]
 directory = readcon-db
 url = https://github.com/lode-org/readcon-db.git
-# main at 2db2a34: Corpus + rkrdb_archive_* (archive landed from
-# compat/readcon-0.14.7). Headers shipped, no cbindgen at build time.
-revision = 2db2a349797ed95c4546e6124580303f8a64e884
+# main at c865a19: Corpus + archive + rkrdb_extend_trajectory.
+# Headers shipped, no cbindgen at build time.
+revision = c865a19bd490dee648e0e3d10ddf55018b81aba8
 depth = 1
 
 [provide]

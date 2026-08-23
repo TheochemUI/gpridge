@@ -969,6 +969,11 @@ private:
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 #ifdef USE_READCON_DB
     gpr::neb::ObservationArchive* observation_archive_ = nullptr;
+    std::unique_ptr<readcon_db::Corpus> trace_corpus_;
+    std::string trace_corpus_path_;
+    std::vector<std::string> trace_con_outer_;
+    std::vector<std::string> trace_con_inner_;
+    std::vector<std::string> trace_con_initrot_;
 #endif
 
     /**
@@ -1265,7 +1270,18 @@ public:
     {
         observation_archive_ = archive;
     }
+
+    /// Open a readcon-db Corpus at \p db_path for the dimer trace.
+    /// Distinct from ~observation_archive_~ (training ledger).
+    void setTraceCorpus(const std::string& db_path);
 #endif
+
+    /// Record one dimer-trace frame. With a corpus attached, writes a
+    /// one-frame CON (energy, frame_index, phase in prebox1) onto the
+    /// phase trajectory (1=outer_loop, 2=inner_loop, 3=initial_rotations).
+    /// With no corpus, falls through to writeHDF5 when WITH_HDF5.
+    void writeTraceFrame(const gpr::Observation& obs, const std::string& phase,
+                         size_t idx);
 
     /// Persist every row of \p obs to the observation archive when one
     /// is attached; a no-op otherwise. Never gates the science path.
