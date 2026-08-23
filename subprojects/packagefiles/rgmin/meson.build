@@ -41,6 +41,8 @@ rgmin_cargo = custom_target(
         'src/session.rs',
         'src/lbfgs.rs',
         'src/accept.rs',
+        'src/minimize.rs',
+        'src/step.rs',
         'src/nlcg/mod.rs',
     ),
     output: [_cargo_shared, _cargo_static],
