@@ -12,6 +12,9 @@
 #include <limits>
 
 #include "../../../gpr/ml/MapLBFGS.h"
+#ifdef USE_RGMIN
+#include "../../../gpr/ml/RgminScg.h"
+#endif
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
 namespace gpr {
@@ -1816,6 +1819,89 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
     expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(data.model, data.y,
                                                            data.x, data.x_ind);
 }
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
+{
+    ScgFixtureData tree;
+    ScgFixtureData ffi;
+    setupScgFixture(tree);
+    setupScgFixture(ffi);
+    tree.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    ffi.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    tree.settings.common.tolerance_func = 1e-8;
+    tree.settings.common.tolerance_sol = 1e-8;
+    ffi.settings.common.tolerance_func = 1e-8;
+    ffi.settings.common.tolerance_sol = 1e-8;
+    scg.setAlgorithmSettings(tree.settings);
+    funcmin::RgminScg rgmin_scg;
+    rgmin_scg.setAlgorithmSettings(ffi.settings);
+
+    scg.optimize(tree.x, tree.x_ind, tree.y, tree.w,
+                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                 tree.model, 0);
+    rgmin_scg.optimize(ffi.x, ffi.x_ind, ffi.y, ffi.w,
+                       &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                       ffi.model, 0);
+
+    ASSERT_FALSE(scg.failedOptim);
+    ASSERT_FALSE(rgmin_scg.failedOptim);
+    ASSERT_EQ(tree.w.size(), ffi.w.size());
+    for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
+        EXPECT_NEAR(ffi.w(n), tree.w(n), 1e-4)
+            << "component " << n << " tree=" << tree.w(n)
+            << " rgmin=" << ffi.w(n);
+    }
+    for (gpr::Index_t n = 0; n < ffi.w_ref.size(); ++n) {
+        EXPECT_NEAR(ffi.w(n), ffi.w_ref(n), 1e-4)
+            << "rgmin component " << n << " missed the fixture pin";
+    }
+}
+
+TEST_F(SCGTest, RgminScgQuadraticBowlExactCurvature)
+{
+    struct Bowl {
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                       const gpr::EigenMatrix&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       gpr::EnergyAndGradient& eg)
+        {
+            eg.energy = w.squaredNorm();
+            eg.gradient = 2.0 * w;
+        }
+        bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                          const gpr::EigenMatrix&,
+                                          const Eigen::VectorXd&,
+                                          const Eigen::VectorXd& d,
+                                          double& curvature)
+        {
+            curvature = 2.0 * d.squaredNorm();
+            return true;
+        }
+    } bowl;
+    Eigen::VectorXd w(2);
+    w << 3.0, -4.0;
+    gpr::EigenMatrix x(1, 1);
+    x.setZero();
+    Eigen::VectorXd x_ind(1);
+    x_ind.setZero();
+    Eigen::VectorXd y(1);
+    y.setZero();
+    gpr::ScgOptimizationSettings settings;
+    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+    settings.common.max_iter = 50;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    funcmin::RgminScg rgmin_scg;
+    rgmin_scg.setAlgorithmSettings(settings);
+    rgmin_scg.optimize(x, x_ind, y, w, &Bowl::evaluateEnergyAndGradient, bowl,
+                       0);
+    EXPECT_FALSE(rgmin_scg.failedOptim);
+    EXPECT_NEAR(w(0), 0.0, 1e-4);
+    EXPECT_NEAR(w(1), 0.0, 1e-4);
+}
+#endif /* USE_RGMIN */
 
 } /* namespace tests */
 } /* namespace gpr */
