@@ -22,7 +22,9 @@ eon_baselines:
   images: 8
   converged_force: 0.0514221
   max_iterations: 1000
-  arms: [eon_ocineb, eon_idimer]
+  # Baker is the NEB comparison set (GP-OIE-OCINEB vs FSM-RIC vs eOn
+  # OCINEB); the improved-dimer arm belongs to the Hermes dimer set.
+  arms: [eon_ocineb]
   labels:
     - 01_hcn
     - 02_hcch
