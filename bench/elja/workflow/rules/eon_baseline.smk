@@ -122,7 +122,7 @@ rule eon_baseline_summary:
     input:
         eon_baseline_targets(),
     output:
-        csv=_eon_results() + "/summary.csv",
+        csv=_eon_results() + "/eon_summary.csv",
     run:
         import csv
         import json as _json
@@ -145,4 +145,4 @@ rule eon_baseline_summary:
 rule all_eon:
     input:
         eon_baseline_targets(),
-        (_eon_results() + "/summary.csv") if _eon_spec() else [],
+        (_eon_results() + "/eon_summary.csv") if _eon_spec() else [],
