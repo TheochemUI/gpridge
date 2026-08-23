@@ -7803,7 +7803,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                     const std::vector<int> neigh = trust.kNearestIndices(
                         path.image(i).positions, session->per_image_knn);
-                    session->setImageNeighborhood(i, neigh);
+                    session->setImageNeighborhood(i, neigh,
+                                                  &path.image(i).positions);
                 }
             }
         }
