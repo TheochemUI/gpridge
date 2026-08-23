@@ -1,1 +1,1 @@
-Baker endpoint relaxer defaults to dest rgmin L-BFGS (`--minimizer dest`). ASE is an explicit fallback. DestLbfgsEngine is tested against in-tree twoLoopRecursion / InternalLbfgsEngine, not ASE. In-tree SCG.inl and InternalLbfgsEngine stay the production band/NLML defaults.
+Dest rgmin L-BFGS is the Baker endpoint default and the GP-NEB band engine when USE_RGMIN. ASE and InternalLbfgsEngine are fallbacks / parity harnesses. Tests compare dest to gpmin twoLoopRecursion, an eOn-like two-loop, and InternalLbfgsEngine. SCG.inl stays the NLML default.

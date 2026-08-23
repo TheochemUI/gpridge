@@ -25,12 +25,13 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-/// BandRelaxationEngine over dest rgmin_solver_step (XTS_LBFGS).
-/// Accept is NONE: the in-tree band force has no energy, so dest takes
-/// the clipped step. Default production engine stays InternalLbfgsEngine.
+/// BandRelaxationEngine over dest rgmin_solver_step_fg (XTS_LBFGS).
+/// Accept is NONE: the band force has no energy, so dest takes the
+/// clipped step. Production gpNEB uses this when USE_RGMIN.
+/// InternalLbfgsEngine remains the parity harness.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
-    DestLbfgsEngine() = default;
+    explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
     ~DestLbfgsEngine() override { release(); }
 
     DestLbfgsEngine(const DestLbfgsEngine&) = delete;
@@ -132,7 +133,7 @@ private:
         ctrl.maxiter = 1;
         ctrl.gtol = 0.0;
         ctrl.istep = 1.0;
-        ctrl.memory = 20;
+        ctrl.memory = memory_ == 0 ? 20 : memory_;
         ctrl.maxmove = 0.0;
         solver_ = xts_solver_create(XTS_LBFGS, &ctrl, dim);
         dim_ = dim;
@@ -140,6 +141,7 @@ private:
 
     xts_solver_t* solver_ = nullptr;
     std::size_t dim_ = 0;
+    std::size_t memory_ = 20;
     int iteration_ = 0;
 };
 

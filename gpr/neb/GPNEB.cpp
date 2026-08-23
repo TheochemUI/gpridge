@@ -3,6 +3,9 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#ifdef USE_RGMIN
+#include "DestLbfgsEngine.h"
+#endif
 
 #include "IDPP.h"
 #include "OCINEBController.h"
@@ -7220,7 +7223,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
+#ifdef USE_RGMIN
+    detail::DestLbfgsEngine band_optimizer(static_cast<std::size_t>(
+        config.lbfgs_memory > 0 ? config.lbfgs_memory : 20));
+#else
     detail::InternalLbfgsEngine band_optimizer(band_options);
+#endif
     int active_oie_fixed_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
@@ -8804,8 +8812,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 break;
             }
             const Eigen::Index travel_image_dof = band_objective.imageDof();
-            auto imageStepTravel = [&](const Eigen::VectorXd& from,
-                                       const Eigen::VectorXd& to) {
+            auto imageStepTravelRaw = [&](const Eigen::VectorXd& from,
+                                          const Eigen::VectorXd& to) {
                 std::vector<double> travel(path.numImages(), 0.0);
                 if (travel_image_dof <= 0 || from.size() != to.size() ||
                     from.size() % travel_image_dof != 0) {
@@ -8828,6 +8836,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 return travel;
             };
+            auto imageStepTravel = [&](const Eigen::VectorXd& from,
+                                       const Eigen::VectorXd& to) {
+                const auto drift_t0 = std::chrono::steady_clock::now();
+                auto travel = imageStepTravelRaw(from, to);
+                phase_drift_seconds +=
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - drift_t0)
+                        .count();
+                return travel;
+            };
             const std::vector<double> proposed_step_travel =
                 imageStepTravel(accepted_positions, proposal_positions);
             const bool cumulative_travel_break =
@@ -8836,6 +8854,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     trust_threshold);
             double max_cumulative_drift = 0.0;
             int max_drift_image = -1;
+            const auto drift_loop_t0 = std::chrono::steady_clock::now();
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 EigenMatrix R_anchor(1,
                                      outer_start_image_positions[i].size());
@@ -8849,6 +8868,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     max_drift_image = i;
                 }
             }
+            phase_drift_seconds +=
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - drift_loop_t0)
+                    .count();
             if (cumulative_travel_break) {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double travel = cumulative_inner_travel[i] +
