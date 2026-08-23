@@ -366,8 +366,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             break;
         }
 
-        // Update search direction using Polak-Ribiere formula, or re-start
-        // in direction of negative gradient after nparams steps.
+        // Update search direction using Liu-Storey beta
+        // ((r_old - r).dot(r) / mu), or restart along -r after nparams
+        // successful steps.
         if (nsuccess == nparams) {
             p = -r;
             nsuccess = 0;
