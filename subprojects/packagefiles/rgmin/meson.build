@@ -9,7 +9,7 @@ project(
 
 fs = import('fs')
 _msproot = meson.project_source_root()
-_incdir = include_directories('include')
+_incdir = include_directories('include', 'dlpack-include')
 if not fs.is_file(_msproot / 'include' / 'xts.h')
     error('missing shipped header include/xts.h')
 endif
