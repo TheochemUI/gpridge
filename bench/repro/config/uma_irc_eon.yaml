@@ -14,7 +14,7 @@ restrict_systems: [none]
 
 eon_baselines:
   endpoints_dir: bench_data/baker/endpoints-irc
-  model_template: bench_data/uma/uma-s-1p1-omol-<label>.elja.pt2
+  model_template: bench_data/uma-md/uma-s-1p1-omol-<label>.elja.pt2
   eonclient: /users/home/rog32/eon-uma/bbdir-uma/client/eonclient
   engine_path: /users/home/rog32/wt/gpr_optim/elja-final/build-uma-tip/subprojects/rgpot/CppCore/rgpot/UmaPot/libuma_engine.so
   eon_lib_dirs: /users/home/rog32/eon-uma/bbdir-uma/client:/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack/lib:/users/home/rog32/wt/gpr_optim/uma-ua/.pixi/envs/scalapack/lib/python3.12/site-packages/torch/lib
