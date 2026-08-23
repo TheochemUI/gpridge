@@ -1,14 +1,14 @@
 /-
-  Fixed-point MMF grant bookkeeping: liveness without livelock. A
-  stalled fixed point may grant one dimer burst per interior-position
-  signature per information state (GPNEB.cpp fixed_point_mmf_grants);
-  new training information resets the spent set. The theorems bound
-  the mechanism: within one information state the spent set only
-  grows, each successful grant grows it strictly, and therefore the
-  number of grants an epoch can fire is at most the number of distinct
-  signatures the epoch can present. Termination of the outer loop is
-  untouched; the grant adds at most that bounded amount of extra work
-  before the honest non-convergence exit fires.
+  MODEL, not a whole-algorithm proof: this file formalizes only the
+  grant BOOKKEEPING of GPNEB.cpp's fixed_point_mmf_grants (spent-set
+  monotonicity within an information state, strict growth per grant,
+  and the resulting bound: at most one grant per distinct signature
+  per information state before the honest exit is the only move). The
+  claims it does NOT establish -- that the C++ outer loop's grant
+  sites implement these transitions, and that a granted burst's
+  committed row actually resets the signature epoch -- are code
+  properties owed to a loop-level gtest against the real fixed-point
+  paths, tracked in the vissue trail, not to this model.
 -/
 import Mathlib.Data.Finset.Card
 
