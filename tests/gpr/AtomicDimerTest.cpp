@@ -19,6 +19,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -3714,7 +3715,7 @@ std::string uniqueTraceDir(const std::string& tag)
 {
     static int serial = 0;
     return (::testing::TempDir() + "dimer-trace-" + tag + "-" +
-            std::to_string(++serial));
+            std::to_string(::getpid()) + "-" + std::to_string(++serial));
 }
 
 std::set<std::pair<uint64_t, uint32_t>> uniqueResultKeys(
