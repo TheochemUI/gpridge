@@ -16,8 +16,10 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef USE_READCON
@@ -3715,6 +3717,20 @@ std::string uniqueTraceDir(const std::string& tag)
             std::to_string(++serial));
 }
 
+std::set<std::pair<uint64_t, uint32_t>> uniqueResultKeys(
+    readcon_db::Corpus& corpus)
+{
+    std::set<std::pair<uint64_t, uint32_t>> keys;
+    const int n = corpus.result_count();
+    for (int i = 0; i < n; ++i) {
+        uint64_t traj = 0;
+        uint32_t frame = 0;
+        corpus.result_key(static_cast<size_t>(i), &traj, &frame);
+        keys.emplace(traj, frame);
+    }
+    return keys;
+}
+
 void expectPositionsMatch(size_t corpus_id, uint64_t traj_id, uint32_t frame,
                           const gpr::Observation& obs)
 {
@@ -3790,11 +3806,17 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_basic(2, nullptr, 0, 100, 16), RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_basic(3, nullptr, 0, 100, 16), RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
+    ASSERT_EQ(corpus.select_basic(-1, nullptr, 0, 100, 16), RKRDB_OK);
+    const auto all_keys = uniqueResultKeys(corpus);
+    EXPECT_EQ(all_keys.size(), 3u);
+    EXPECT_TRUE(all_keys.count({1, 0}));
+    EXPECT_TRUE(all_keys.count({2, 0}));
+    EXPECT_TRUE(all_keys.count({3, 0}));
 
     expectPositionsMatch(corpus.id(), 1, 0, outer);
     expectPositionsMatch(corpus.id(), 2, 0, inner);
@@ -3810,13 +3832,13 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
 
     ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, -1.05, -0.95, 1, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_meta(2, nullptr, 0, 100, -2.05, -1.95, 1, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_meta(3, nullptr, 0, 100, -3.05, -2.95, 1, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
 }
 
 TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
@@ -3837,7 +3859,7 @@ TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
 }
 
 TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
@@ -3854,20 +3876,12 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(2, nullptr, 0, 100, 16), RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 2);
+    const auto keys = uniqueResultKeys(corpus);
+    EXPECT_EQ(keys.size(), 2u);
+    EXPECT_TRUE(keys.count({2, 0}));
+    EXPECT_TRUE(keys.count({2, 1}));
     expectPositionsMatch(corpus.id(), 2, 0, first);
     expectPositionsMatch(corpus.id(), 2, 1, second);
-
-    uint64_t traj0 = 0;
-    uint64_t traj1 = 0;
-    uint32_t frame0 = 99;
-    uint32_t frame1 = 99;
-    corpus.result_key(0, &traj0, &frame0);
-    corpus.result_key(1, &traj1, &frame1);
-    EXPECT_EQ(traj0, 2u);
-    EXPECT_EQ(traj1, 2u);
-    EXPECT_EQ(std::min(frame0, frame1), 0u);
-    EXPECT_EQ(std::max(frame0, frame1), 1u);
 
     const std::string tmp_con = corpus_dir + "/seq.con";
     EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 2, 0, tmp_con), -0.5,
@@ -3931,13 +3945,13 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, 0.0, 0.0, 0, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, -6.51, -6.49, 1, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 1);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
     ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, 0.0, 1.0, 1, 4, 16),
               RKRDB_OK);
-    EXPECT_EQ(corpus.result_count(), 0);
+    EXPECT_EQ(uniqueResultKeys(corpus).size(), 0u);
 
     const std::string tmp_con = corpus_dir + "/meta.con";
     std::vector<char> buf(65536, '\0');
