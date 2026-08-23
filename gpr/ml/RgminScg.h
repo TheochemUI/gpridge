@@ -13,17 +13,6 @@
 #endif
 #endif
 #include <xts.h>
-#ifndef rgmin_status_t
-#define rgmin_status_t xts_status_t
-#endif
-#ifndef rgmin_eval_fn
-#define rgmin_eval_fn xts_eval_fn
-#define rgmin_grad_fn xts_grad_fn
-#define rgmin_control_t xts_control_t
-#define rgmin_report_t xts_report_t
-#define RGMIN_SUCCESS XTS_SUCCESS
-#define RGMIN_INVALID_PARAMETER XTS_INVALID_PARAMETER
-#endif
 
 #include <Eigen/Dense>
 #include <cstddef>
