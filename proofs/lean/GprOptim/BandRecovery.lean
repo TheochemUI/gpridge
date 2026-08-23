@@ -18,11 +18,11 @@ namespace GprOptim.BandRecovery
 abbrev Row := Nat × ℝ
 
 /-- Rows at or above the force tolerance. -/
-def violators (tol : ℝ) (rows : List Row) : List Row :=
+noncomputable def violators (tol : ℝ) (rows : List Row) : List Row :=
   rows.filter (fun r => decide (tol ≤ r.2))
 
 /-- The band-wide recovery target: the maximal violator. -/
-def selectBand (tol : ℝ) (rows : List Row) : Option Row :=
+noncomputable def selectBand (tol : ℝ) (rows : List Row) : Option Row :=
   (violators tol rows).argmax (·.2)
 
 /-- No target exactly when nothing violates the tolerance. -/

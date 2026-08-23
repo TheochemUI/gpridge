@@ -18,7 +18,6 @@ namespace GprOptim.FixedPointGrant
     the current information state. -/
 structure State where
   spent : Finset Nat
-  deriving Repr
 
 /-- One grant attempt: fires only for an unspent signature. -/
 def grant (s : State) (sig : Nat) : Option State :=
@@ -86,7 +85,6 @@ theorem runGrants_card {sigs : List Nat} :
     grants before every signature is spent and the honest exit is the
     only move left. -/
 theorem grants_bounded {sigs : List Nat} {U : Finset Nat} {s' : State}
-    (hU : ∀ sig ∈ sigs, sig ∈ U)
     (h : runGrants ⟨∅⟩ sigs = some s')
     (hsub : s'.spent ⊆ U) :
     sigs.length ≤ U.card := by
