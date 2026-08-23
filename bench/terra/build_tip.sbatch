@@ -26,8 +26,13 @@ export HDF5_DISABLE_VERSION_CHECK=2
 export MPICC=$SC/bin/mpicc MPICXX=$SC/bin/mpicxx
 export LDFLAGS="-L$SC/lib -lgfortran -Wl,--enable-new-dtags"
 cd $WT
-rm -rf build-tip
-meson setup build-tip \
+# Per session on purpose: this recipe begins by removing its build
+# directory, so two jobs sharing one name delete each other mid-compile
+# and fail with missing dependency files rather than anything that points
+# at the cause. Default keeps existing invocations unchanged.
+BUILD_DIR="${BUILD_DIR:-build-tip}"
+rm -rf "$BUILD_DIR"
+meson setup "$BUILD_DIR" \
   -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
   -Dlinalg_backend=scalapack -Duse_highway=enabled -Duse_readcon=True \
   -Dwith_ira=True \
@@ -38,8 +43,8 @@ meson setup build-tip \
   -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False -Dreadcon-core:with_tests=False \
   || exit 2
-meson compile -C build-tip -j 8 || exit 3
-SP_LIBS=$(find $WT/build-tip/subprojects -name "lib*.so*" -printf "%h\n" 2>/dev/null | sort -u | tr "\n" ":")
+meson compile -C "$BUILD_DIR" -j 8 || exit 3
+SP_LIBS=$(find $WT/"$BUILD_DIR"/subprojects -name "lib*.so*" -printf "%h\n" 2>/dev/null | sort -u | tr "\n" ":")
 [ -n "$SP_LIBS" ] && export LD_LIBRARY_PATH="${SP_LIBS}${LD_LIBRARY_PATH}"
-meson test -C build-tip test_atomic_dimer test_gpneb --print-errorlogs || exit 4
+meson test -C "$BUILD_DIR" test_atomic_dimer test_gpneb --print-errorlogs || exit 4
 echo BUILD_TIP_OK
