@@ -3,9 +3,6 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
-#ifdef USE_RGMIN
-#include "DestLbfgsEngine.h"
-#endif
 
 #include "IDPP.h"
 #include "OCINEBController.h"
@@ -7223,12 +7220,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
-#ifdef USE_RGMIN
-    detail::DestLbfgsEngine band_optimizer(static_cast<std::size_t>(
-        config.lbfgs_memory > 0 ? config.lbfgs_memory : 20));
-#else
     detail::InternalLbfgsEngine band_optimizer(band_options);
-#endif
     int active_oie_fixed_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;

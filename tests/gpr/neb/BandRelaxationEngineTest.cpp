@@ -29,7 +29,7 @@ TEST(BandRelaxationEngineTest, InternalLbfgsEngineIsBandRelaxationEngine)
 }
 
 #ifdef USE_RGMIN
-TEST(BandRelaxationEngineTest, DestLbfgsEngineIsProductionBandEngine)
+TEST(BandRelaxationEngineTest, DestLbfgsEngineIsBandRelaxationEngine)
 {
     gpr::neb::detail::DestLbfgsEngine engine(20);
     gpr::neb::detail::BandRelaxationEngine* base = &engine;
