@@ -3736,9 +3736,10 @@ double energyFromCorpusFrame(size_t corpus_id, uint64_t traj_id,
                              uint32_t frame, const std::string& tmp_con)
 {
     std::vector<char> buf(65536, '\0');
-    EXPECT_EQ(rkrdb_get_frame_text(corpus_id, traj_id, frame, buf.data(),
+    // wrap ABI: success returns the byte length (excluding NUL), not RKRDB_OK.
+    EXPECT_GT(rkrdb_get_frame_text(corpus_id, traj_id, frame, buf.data(),
                                    buf.size()),
-              RKRDB_OK);
+              0);
     {
         std::ofstream out(tmp_con);
         out << buf.data();
@@ -3788,11 +3789,11 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
 
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
-    ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
+    ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
+    ASSERT_EQ(corpus.select_basic(2, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_basic(3, "H", 0, 100, 16), RKRDB_OK);
+    ASSERT_EQ(corpus.select_basic(3, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
 
     expectPositionsMatch(corpus.id(), 1, 0, outer);
@@ -3807,13 +3808,13 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
     EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 3, 0, tmp_con), -3.0,
                 1.0e-12);
 
-    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, -1.05, -0.95, 1, 4, 16),
+    ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, -1.05, -0.95, 1, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_meta(2, "H", 0, 100, -2.05, -1.95, 1, 4, 16),
+    ASSERT_EQ(corpus.select_meta(2, nullptr, 0, 100, -2.05, -1.95, 1, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_meta(3, "H", 0, 100, -3.05, -2.95, 1, 4, 16),
+    ASSERT_EQ(corpus.select_meta(3, nullptr, 0, 100, -3.05, -2.95, 1, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
 }
@@ -3835,7 +3836,7 @@ TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
     EXPECT_FALSE(std::filesystem::exists(h5_path));
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
-    ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
+    ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
 }
 
@@ -3852,7 +3853,7 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
 
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
-    ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
+    ASSERT_EQ(corpus.select_basic(2, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 2);
     expectPositionsMatch(corpus.id(), 2, 0, first);
     expectPositionsMatch(corpus.id(), 2, 1, second);
@@ -3928,20 +3929,20 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
 
     ASSERT_NE(dimer.traceCorpus(), nullptr);
     readcon_db::Corpus& corpus = *dimer.traceCorpus();
-    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, 0.0, 0.0, 0, 4, 16),
+    ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, 0.0, 0.0, 0, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, -6.51, -6.49, 1, 4, 16),
+    ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, -6.51, -6.49, 1, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
-    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, 0.0, 1.0, 1, 4, 16),
+    ASSERT_EQ(corpus.select_meta(1, nullptr, 0, 100, 0.0, 1.0, 1, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 0);
 
     const std::string tmp_con = corpus_dir + "/meta.con";
     std::vector<char> buf(65536, '\0');
-    ASSERT_EQ(rkrdb_get_frame_text(corpus.id(), 1, 0, buf.data(), buf.size()),
-              RKRDB_OK);
+    ASSERT_GT(rkrdb_get_frame_text(corpus.id(), 1, 0, buf.data(), buf.size()),
+              0);
     {
         std::ofstream out(tmp_con);
         out << buf.data();
