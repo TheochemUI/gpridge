@@ -34,7 +34,12 @@ _profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 rgmin_cargo = custom_target(
     'rgmin-cargo',
     input: files('Cargo.toml', 'src/lib.rs'),
-    depend_files: files('Cargo.lock', 'src/ffi.rs', 'src/scg.rs'),
+    depend_files: files(
+        'Cargo.lock',
+        'src/ffi.rs',
+        'src/scg.rs',
+        'src/nlcg/mod.rs',
+    ),
     output: [_cargo_shared, _cargo_static],
     command: [
         _py,
