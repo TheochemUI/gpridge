@@ -40,6 +40,54 @@ TEST(RgminLbfgsTest, EmptyIterateFailsClosed)
     opt.minimize(w, bowl);
     EXPECT_TRUE(opt.failedOptim);
 }
+
+TEST(RgminLbfgsTest, RosenbrockReachesClassicMinimum)
+{
+    Eigen::VectorXd w(2);
+    w << -1.2, 1.0;
+    int evals = 0;
+    auto rosen = [&](const Eigen::VectorXd& x, double& e, Eigen::VectorXd& g) {
+        ++evals;
+        const double a = 1.0 - x(0);
+        const double b = x(1) - x(0) * x(0);
+        e = a * a + 100.0 * b * b;
+        g(0) = -2.0 * a - 400.0 * x(0) * b;
+        g(1) = 200.0 * b;
+    };
+    funcmin::RgminLbfgs opt;
+    opt.maxiter = 80;
+    opt.gtol = 1e-8;
+    opt.memory = 10;
+    opt.minimize(w, rosen);
+    EXPECT_FALSE(opt.failedOptim);
+    EXPECT_NEAR(w(0), 1.0, 1e-5);
+    EXPECT_NEAR(w(1), 1.0, 1e-5);
+    EXPECT_LT(opt.lastValue, 1e-10);
+    EXPECT_LT(opt.lastSteps, 80u);
+    EXPECT_LT(evals, 200);
+}
+
+TEST(RgminLbfgsTest, BowlSolvesInFewOuterSteps)
+{
+    Eigen::VectorXd w(2);
+    w << 3.0, -4.0;
+    int evals = 0;
+    auto bowl = [&](const Eigen::VectorXd& x, double& e, Eigen::VectorXd& g) {
+        ++evals;
+        e = x.squaredNorm();
+        g = 2.0 * x;
+    };
+    funcmin::RgminLbfgs opt;
+    opt.maxiter = 20;
+    opt.gtol = 1e-10;
+    opt.memory = 10;
+    opt.minimize(w, bowl);
+    EXPECT_FALSE(opt.failedOptim);
+    EXPECT_NEAR(w(0), 0.0, 1e-8);
+    EXPECT_NEAR(w(1), 0.0, 1e-8);
+    EXPECT_LE(opt.lastSteps, 5u);
+    EXPECT_LE(evals, 20);
+}
 #else
 TEST(RgminLbfgsTest, RequiresDestAbi)
 {
