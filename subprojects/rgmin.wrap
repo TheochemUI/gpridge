@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# feat/scg-c-abi: rgmin_minimize_scg + MollerScg beta (SCG.inl)
-revision = 85807400e3890c8f97792a0cb9005f16201a3fff
+# feat/scg-c-abi: xts_conjugacy_t on scg params (Liu-Storey is a consumer select)
+revision = 94810b302e59037e90fa64e23c8dd23f492a0ab3
 patch_directory = rgmin
 
 [provide]

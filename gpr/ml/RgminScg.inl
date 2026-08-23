@@ -180,6 +180,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     params.lambda_limit = settings.lambda_limit;
     params.tol_sol = settings.common.tolerance_sol;
     params.tol_func = settings.common.tolerance_func;
+    params.conjugacy = XTS_CONJUGACY_LIU_STOREY;
 
     rgmin_report_t report{};
     const rgmin_status_t st = rgmin_minimize_scg(
