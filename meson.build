@@ -194,6 +194,7 @@ gpr_optim_sources = files(
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
+    'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',

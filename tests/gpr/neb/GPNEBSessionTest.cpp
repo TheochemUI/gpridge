@@ -218,6 +218,15 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
+TEST(GPNEBTest, ActiveLearningSessionRefitCadenceAndSurfaceEpoch)
+{
+    gpr::neb::ActiveLearningSession session;
+    EXPECT_EQ(session.refitTrainingRevisions(), 5u);
+    session.setRefitTrainingRevisions(3);
+    EXPECT_EQ(session.refitTrainingRevisions(), 3u);
+    EXPECT_EQ(session.surfaceEpoch(), session.gp.factorEpoch());
+}
+
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
 {
     gpr::neb::ActiveLearningSession session;

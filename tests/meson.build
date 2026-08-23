@@ -53,6 +53,14 @@ test_array = [  #
     ['test_scalefree_trust', files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
     [
+        'test_band_relaxation_engine',
+        files('gpr/neb/BandRelaxationEngineTest.cpp'),
+    ],
+    [
+        'test_gpr_mean_potential',
+        files('gpr/potentials/GprMeanPotentialTest.cpp'),
+    ],
+    [
         'test_gpneb',
         files(
             'gpr/neb/GPNEBConfigTest.cpp',

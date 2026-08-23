@@ -106,6 +106,8 @@ public:
         return static_cast<bool>(m_force_batch);
     }
 
+    void setForceBatch(ForceBatchFn fn) { m_force_batch = std::move(fn); }
+
     /// Batched evaluation; requires hasForceBatch().
     void forceBatch(long N, std::size_t B, const double* R,
                     const int* atomicNrs, double* F, double* U,

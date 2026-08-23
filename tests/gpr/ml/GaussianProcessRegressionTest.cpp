@@ -3442,6 +3442,415 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     }
 }
 
+namespace {
+
+gpr::Observation twoPointCuH2Observation()
+{
+    gpr::Observation train;
+    train.R.resize(2, 6);
+    train.E.resize(1, 2);
+    train.G.resize(2, 6);
+    train.R(0, 0) = 8.98237316483057e+000;
+    train.R(0, 1) = 9.93723083577204e+000;
+    train.R(0, 2) = 7.89441632385049e+000;
+    train.R(0, 3) = 7.65248322727496e+000;
+    train.R(0, 4) = 9.95590549457398e+000;
+    train.R(0, 5) = 7.87787958998366e+000;
+    train.R(1, 0) = 8.97856277303058e+000;
+    train.R(1, 1) = 9.93211628067229e+000;
+    train.R(1, 2) = 7.89882761414426e+000;
+    train.R(1, 3) = 7.64888749663556e+000;
+    train.R(1, 4) = 9.95517051512886e+000;
+    train.R(1, 5) = 7.87274215046670e+000;
+    train.E(0, 0) = 0.00000000000000e+000;
+    train.E(0, 1) = 370.498489473903e-006;
+    train.G(0, 0) = 22.2174753484639e-003;
+    train.G(0, 1) = -22.2402530044595e-003;
+    train.G(0, 2) = 18.5353722102027e-003;
+    train.G(0, 3) = -17.3837548235882e-003;
+    train.G(0, 4) = 21.9137885404279e-003;
+    train.G(0, 5) = -25.8161071576406e-003;
+    train.G(1, 0) = 21.4452456338877e-003;
+    train.G(1, 1) = -33.1231900862804e-003;
+    train.G(1, 2) = 28.3157675762483e-003;
+    train.G(1, 3) = -15.8030003032378e-003;
+    train.G(1, 4) = 20.8628464314946e-003;
+    train.G(1, 5) = -38.3251019392285e-003;
+    return train;
+}
+
+void configureCuH2Kernel(gpr::GaussianProcessRegression& model,
+                         const gpr::AtomsConfiguration& conf)
+{
+    model.getLikGaussian().setSigma2(10.0000000000000e-009);
+    model.getConstantCovarianceFunction().setConstSigma2(1.);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    model.getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    model.getSexpAtCovarianceFunction().setConfInfo(conf);
+    model.setJitterSigma2(0.);
+}
+
+void expectGateMatchesFullEnergy(gpr::GaussianProcessRegression& model,
+                                 gpr::Observation query, const double tol)
+{
+    model.calculateVariance(query);
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_GT(query.E.cols(), 0);
+    Eigen::RowVectorXd gate;
+    ASSERT_TRUE(model.tryGateEnergyVariance(query, gate));
+    ASSERT_EQ(gate.size(), query.E.cols());
+    for (Eigen::Index i = 0; i < gate.size(); ++i) {
+        EXPECT_NEAR(gate(i), query.E(0, i), tol)
+            << "Gate energy variance mismatch at " << i
+            << " (gate=" << gate(i) << ", full=" << query.E(0, i) << ")";
+        EXPECT_GE(gate(i), -tol) << "Gate variance negative at " << i;
+    }
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       tryGateEnergyVarianceCholeskyMatchesTrainingQuery)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::Observation query;
+    query.R = train.R;
+    expectGateMatchesFullEnergy(*this, query, 1e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       tryGateEnergyVarianceCholeskyMatchesHeldOutQuery)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::Observation held_out;
+    held_out.R = train.R.row(0);
+    held_out.R(0, 0) += 0.15;
+    held_out.R(0, 3) -= 0.12;
+    expectGateMatchesFullEnergy(*this, held_out, 1e-10);
+
+    gpr::Observation far;
+    far.R = train.R.row(0);
+    far.R.array() += 4.0;
+    expectGateMatchesFullEnergy(*this, far, 1e-9);
+
+    gpr::Observation train_q;
+    train_q.R = train.R;
+    this->calculateVariance(train_q);
+    gpr::Observation far_q;
+    far_q.R = far.R;
+    this->calculateVariance(far_q);
+    Eigen::RowVectorXd gate_train;
+    Eigen::RowVectorXd gate_far;
+    ASSERT_TRUE(this->tryGateEnergyVariance(train_q, gate_train));
+    ASSERT_TRUE(this->tryGateEnergyVariance(far_q, gate_far));
+    EXPECT_GT(gate_far.mean(), gate_train.mean());
+}
+
+TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceHssvdMatchesFull)
+{
+    gpr::InputParameters params;
+    const gpr::Observation train = twoPointCuH2Observation();
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = train.R.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    configureCuH2Kernel(*this, hssvd_conf);
+
+    this->updateModelWithFullData(train);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::Observation query;
+    query.R = train.R;
+    expectGateMatchesFullEnergy(*this, query, 1e-9);
+
+    gpr::Observation held_out;
+    held_out.R = train.R.row(1);
+    held_out.R(0, 1) += 0.08;
+    expectGateMatchesFullEnergy(*this, held_out, 1e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceEmptyQueryIsFalse)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+
+    gpr::Observation empty;
+    Eigen::RowVectorXd missing = Eigen::RowVectorXd::Constant(3, 42.0);
+    EXPECT_FALSE(this->tryGateEnergyVariance(empty, missing));
+    EXPECT_EQ(missing.size(), 0);
+
+    gpr::Observation no_cols;
+    no_cols.R.resize(2, 0);
+    EXPECT_FALSE(this->tryGateEnergyVariance(no_cols, missing));
+}
+
+TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceEmptyTrainingIsFalse)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    configureCuH2Kernel(*this, conf_info);
+    this->R_matrix.resize(0, 6);
+    this->R_indices.resize(0);
+    this->L.resize(0, 0);
+
+    gpr::Observation query;
+    query.R = twoPointCuH2Observation().R.row(0);
+    Eigen::RowVectorXd missing = Eigen::RowVectorXd::Constant(1, -1.0);
+    EXPECT_FALSE(this->tryGateEnergyVariance(query, missing));
+    EXPECT_EQ(missing.size(), 0);
+}
+
+TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceWithoutFactorIsFalse)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    this->L.resize(0, 0);
+
+    gpr::Observation query;
+    query.R = train.R;
+    Eigen::RowVectorXd missing;
+    EXPECT_FALSE(this->tryGateEnergyVariance(query, missing));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       tryGateEnergyVarianceAfterAppendMatchesFull)
+{
+    gpr::InputParameters params;
+    gpr::Observation train = twoPointCuH2Observation();
+    gpr::AtomsConfiguration cfg = conf_info;
+    cfg.atoms_mov.positions = train.R.topRows(1);
+    this->initialize(params, cfg);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    configureCuH2Kernel(*this, cfg);
+
+    this->updateModelWithFullData(train);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    this->resetIncrementalCholeskyCountersForTesting();
+
+    gpr::Observation grown = train;
+    grown.R.conservativeResize(3, 6);
+    grown.R.row(2) = train.R.row(1);
+    grown.R(2, 0) += 2.5e-3;
+    grown.R(2, 3) -= 1.5e-3;
+    grown.E.conservativeResize(1, 3);
+    grown.E(0, 2) = 4.1e-4;
+    grown.G.conservativeResize(3, 6);
+    grown.G.row(2) = train.G.row(1) * 0.9;
+
+    this->updateModelWithFullData(grown);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1u);
+
+    gpr::Observation query;
+    query.R = grown.R;
+    expectGateMatchesFullEnergy(*this, query, 1e-9);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       tryGateEnergyVarianceAfterThetaChangeStillMatches)
+{
+    gpr::InputParameters params;
+    const gpr::Observation train = twoPointCuH2Observation();
+    gpr::AtomsConfiguration cfg = conf_info;
+    cfg.atoms_mov.positions = train.R.topRows(1);
+    this->initialize(params, cfg);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    configureCuH2Kernel(*this, cfg);
+    this->updateModelWithFullData(train);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    this->getSexpAtCovarianceFunction().setMagnSigma2(2.5e-5);
+    this->updateModelWithFullData(train);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::Observation query;
+    query.R = train.R;
+    expectGateMatchesFullEnergy(*this, query, 1e-9);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       calculatePotentialBatchMatchesSequential)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::Observation a;
+    a.R = train.R.row(0);
+    gpr::Observation b;
+    b.R = train.R.row(1);
+    gpr::Observation a_seq = a;
+    gpr::Observation b_seq = b;
+    this->calculatePotentialDispatched(a_seq);
+    this->calculatePotentialDispatched(b_seq);
+    std::vector<gpr::Observation*> batch = {&a, &b};
+    this->calculatePotentialBatch(batch);
+    ASSERT_EQ(a.E.cols(), a_seq.E.cols());
+    ASSERT_EQ(b.E.cols(), b_seq.E.cols());
+    EXPECT_NEAR(a.E(0, 0), a_seq.E(0, 0), 1e-10);
+    EXPECT_NEAR(b.E(0, 0), b_seq.E(0, 0), 1e-10);
+    ASSERT_EQ(a.G.rows(), a_seq.G.rows());
+    ASSERT_EQ(a.G.cols(), a_seq.G.cols());
+    for (Eigen::Index i = 0; i < a.G.size(); ++i)
+        EXPECT_NEAR(a.G(i), a_seq.G(i), 1e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       calculateVarianceBatchMatchesSequential)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::Observation a;
+    a.R = train.R.row(0);
+    gpr::Observation b;
+    b.R = train.R.row(1);
+    gpr::Observation a_seq = a;
+    gpr::Observation b_seq = b;
+    this->calculateVarianceDispatched(a_seq);
+    this->calculateVarianceDispatched(b_seq);
+    std::vector<gpr::Observation*> batch = {&a, &b};
+    this->calculateVarianceBatch(batch);
+    ASSERT_EQ(a.E.cols(), 1);
+    ASSERT_EQ(b.E.cols(), 1);
+    EXPECT_NEAR(a.E(0, 0), a_seq.E(0, 0), 1e-10);
+    EXPECT_NEAR(b.E(0, 0), b_seq.E(0, 0), 1e-10);
+}
+
+TEST_F(GaussianProcessRegressionTest, factorEpochIncrementsOnFullDataUpdate)
+{
+    gpr::InputParameters params;
+    const gpr::Observation train = twoPointCuH2Observation();
+    gpr::AtomsConfiguration cfg = conf_info;
+    cfg.atoms_mov.positions = train.R.topRows(1);
+    this->initialize(params, cfg);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    configureCuH2Kernel(*this, cfg);
+    const std::uint64_t before = this->factorEpoch();
+    this->updateModelWithFullData(train);
+    EXPECT_GT(this->factorEpoch(), before);
+}
+
+TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceSingleRowQuery)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+    this->setHssvdBackend(false);
+    const gpr::Observation train = twoPointCuH2Observation();
+    configureCuH2Kernel(*this, conf_info);
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(train.R, this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(train,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::Observation one;
+    one.R = train.R.row(1);
+    expectGateMatchesFullEnergy(*this, one, 1e-10);
+    Eigen::RowVectorXd gate;
+    ASSERT_TRUE(this->tryGateEnergyVariance(one, gate));
+    ASSERT_EQ(gate.size(), 1);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        calculateVarianceEmptyTrainingReturnsPrior)
 {

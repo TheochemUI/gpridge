@@ -1503,13 +1503,13 @@ void GaussianProcessRegression::updateModelWithFullData(
         "GaussianProcessRegression::updateModelWithFullData");
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
-    auto& distributed_state = linalg::DistributedState::instance();
-    if (distributed_state.cached_L_owned_by(this)) {
-        distributed_state.invalidate_L();
-    }
-    training_cholesky_is_distributed_ = false;
+    // Keep a live DistributedState L. decomposeCovarianceMatrix tries
+    // tryIncrementalCholeskyAppend first and only invalidates on a full
+    // refactor; dropping the factor here forces every acquisition rebuild
+    // through pdpotrf even when the new rows are a suffix of the cache.
 #endif
     ++full_data_rebuilds_for_testing_;
+    ++factor_epoch_;
     aux::AuxiliaryFunctionality aux_func;
 
     if (this->report_level >= 2) {

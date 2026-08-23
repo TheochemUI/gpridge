@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "GprMeanPotential.h"
+
+#include <stdexcept>
+
+#include "gpr/neb/Session.h"
+#include "structures/Structures.h"
+
+namespace pot {
+
+GprMeanPotential::GprMeanPotential(gpr::GaussianProcessRegression& model)
+    : model_(&model)
+{
+}
+
+GprMeanPotential::GprMeanPotential(gpr::neb::ActiveLearningSession& session)
+    : model_(&session.gp), session_(&session)
+{
+}
+
+gpr::GaussianProcessRegression& GprMeanPotential::model()
+{
+    if (model_ == nullptr)
+        throw std::logic_error("GprMeanPotential: no model");
+    return *model_;
+}
+
+std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
+{
+    if (session_ != nullptr) return session_->surfaceEpoch();
+    if (model_ != nullptr) return model_->factorEpoch();
+    return 0;
+}
+
+void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,
+                             double* F, double* U, double* variance,
+                             const double* /*box*/)
+{
+    if (N <= 0 || R == nullptr || F == nullptr || U == nullptr)
+        throw std::invalid_argument("GprMeanPotential::force: null input");
+    gpr::Observation query;
+    query.R.resize(1, 3 * N);
+    for (long i = 0; i < 3 * N; ++i) query.R(0, i) = R[i];
+    if (session_ != nullptr)
+        session_->predictAtImage(-1, query);
+    else
+        model().calculatePotentialDispatched(query);
+    *U = (query.E.size() > 0) ? query.E(0, 0) : 0.0;
+    if (query.G.rows() > 0 && query.G.cols() == 3 * N) {
+        for (long i = 0; i < 3 * N; ++i) F[i] = -query.G(0, i);
+    } else {
+        for (long i = 0; i < 3 * N; ++i) F[i] = 0.0;
+    }
+    if (variance != nullptr) {
+        Eigen::RowVectorXd gate;
+        if (model().tryGateEnergyVariance(query, gate) && gate.size() > 0)
+            *variance = gate(0);
+        else {
+            model().calculateVarianceDispatched(query);
+            *variance = (query.E.size() > 0) ? query.E(0, 0) : 0.0;
+        }
+    }
+}
+
+void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
+                                  const int* /*atomicNrs*/, double* F,
+                                  double* U, const double* /*box*/)
+{
+    if (N <= 0 || B == 0 || R == nullptr || F == nullptr || U == nullptr)
+        throw std::invalid_argument("GprMeanPotential::forceBatch: null input");
+    std::vector<gpr::Observation> queries(B);
+    std::vector<gpr::Observation*> ptrs(B, nullptr);
+    for (std::size_t b = 0; b < B; ++b) {
+        queries[b].R.resize(1, 3 * N);
+        for (long i = 0; i < 3 * N; ++i)
+            queries[b].R(0, i) = R[b * static_cast<std::size_t>(3 * N) +
+                                   static_cast<std::size_t>(i)];
+        ptrs[b] = &queries[b];
+    }
+    model().calculatePotentialBatch(ptrs);
+    for (std::size_t b = 0; b < B; ++b) {
+        U[b] = (queries[b].E.size() > 0) ? queries[b].E(0, 0) : 0.0;
+        if (queries[b].G.rows() > 0 && queries[b].G.cols() == 3 * N) {
+            for (long i = 0; i < 3 * N; ++i)
+                F[b * static_cast<std::size_t>(3 * N) +
+                  static_cast<std::size_t>(i)] = -queries[b].G(0, i);
+        }
+    }
+}
+
+PotentialWrapper GprMeanPotential::asWrapper()
+{
+    GprMeanPotential* self = this;
+    auto wrapper = PotentialWrapper(
+        [self](long N, const double* R, const int* atomicNrs, double* F,
+               double* U, double* variance, const double* box) {
+            self->force(N, R, atomicNrs, F, U, variance, box);
+        });
+    wrapper.setForceBatch(
+        [self](long N, std::size_t B, const double* R, const int* atomicNrs,
+               double* F, double* U, const double* box) {
+            self->forceBatch(N, B, R, atomicNrs, F, U, box);
+        });
+    return wrapper;
+}
+
+}  // namespace pot

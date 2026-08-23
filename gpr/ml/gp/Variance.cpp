@@ -193,6 +193,74 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+bool GaussianProcessRegression::tryGateEnergyVariance(
+    const Observation& query, Eigen::RowVectorXd& energy_variance)
+{
+    energy_variance.resize(0);
+    const Index_t n = query.R.rows();
+    const Index_t D = query.R.cols();
+    if (n <= 0 || D <= 0 || R_matrix.rows() <= 0 ||
+        R_indices.size() != R_matrix.rows()) {
+        return false;
+    }
+
+    EigenMatrix R_e = query.R;
+    Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
+
+    if (canUseHssvdVariance()) {
+        EigenMatrix Kstar;
+        evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
+                                 /*serial_per_rank=*/true);
+        if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n)
+            return false;
+        EigenMatrix cov_matrix;
+        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                         /*serial_per_rank=*/true);
+        if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+        const double likelihood_sigma2 =
+            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        Eigen::VectorXd projected =
+            hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+        if (projected.size() != n || !projected.allFinite()) return false;
+        Eigen::VectorXd prior_diag = cov_matrix.diagonal();
+        Eigen::VectorXd var_e = prior_diag - projected;
+        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
+            const double prior = prior_diag(i);
+            const double roundoff = std::numeric_limits<double>::epsilon() *
+                                    std::max(1.0, std::abs(prior));
+            if (!std::isfinite(var_e(i))) {
+                var_e(i) = std::numeric_limits<double>::infinity();
+            } else if (var_e(i) < 0.0) {
+                var_e(i) = (std::abs(var_e(i)) <= roundoff)
+                               ? 0.0
+                               : std::numeric_limits<double>::infinity();
+            }
+        }
+        if (!var_e.allFinite()) return false;
+        const double s2 = y_scale_ * y_scale_;
+        var_e *= s2 * hssvd_variance_calibration_factor_;
+        energy_variance = var_e.transpose();
+        return energy_variance.size() == n;
+    }
+
+    if (L.rows() != R_matrix.rows() || L.cols() != R_matrix.rows())
+        return false;
+
+    EigenMatrix cov_matrix;
+    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix);
+    if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+    EigenMatrix KK;
+    evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK);
+    KK = permuteTrainingRows(KK);
+    if (KK.rows() != L.rows() || KK.cols() != n) return false;
+    const Eigen::VectorXd var_e =
+        cov_matrix.diagonal() -
+        linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+    if (var_e.size() != n || !var_e.allFinite()) return false;
+    energy_variance = var_e.transpose();
+    return true;
+}
+
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
