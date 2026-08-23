@@ -1821,18 +1821,23 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 }
 
 #ifdef USE_RGMIN
-TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
+namespace {
+void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode)
 {
     ScgFixtureData tree;
     ScgFixtureData ffi;
     setupScgFixture(tree);
     setupScgFixture(ffi);
-    tree.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-    ffi.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    tree.settings.curvature_mode = mode;
+    ffi.settings.curvature_mode = mode;
     tree.settings.common.tolerance_func = 1e-8;
     tree.settings.common.tolerance_sol = 1e-8;
     ffi.settings.common.tolerance_func = 1e-8;
     ffi.settings.common.tolerance_sol = 1e-8;
+    ASSERT_EQ(tree.w.size(), ffi.w.size());
+    for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
+        ASSERT_EQ(tree.w(n), ffi.w(n)) << "start w component " << n;
+    }
     scg.setAlgorithmSettings(tree.settings);
     funcmin::RgminScg rgmin_scg;
     rgmin_scg.setAlgorithmSettings(ffi.settings);
@@ -1856,6 +1861,17 @@ TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
         EXPECT_NEAR(ffi.w(n), ffi.w_ref(n), 1e-4)
             << "rgmin component " << n << " missed the fixture pin";
     }
+}
+}  // namespace
+
+TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
+{
+    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::FINITE_DIFFERENCE);
+}
+
+TEST_F(SCGTest, RgminScgMatchesInTreeFixtureExactCurvature)
+{
+    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::EXACT);
 }
 
 TEST_F(SCGTest, RgminScgQuadraticBowlExactCurvature)
