@@ -6,10 +6,6 @@
 #SBATCH --mem=14G
 #SBATCH --time=4:00:00
 #SBATCH --output=/home/rgoswami/wt/gpr_optim/uma-tip/build-%j.out
-# BUILD_DIR is per session on purpose: this recipe begins by removing
-# its build directory, so two jobs sharing one name delete each other
-# mid-compile and fail with missing dependency files rather than with
-# anything that points at the cause.
 set -uo pipefail
 WT=/home/rgoswami/wt/gpr_optim/uma-tip
 OLD=/home/rgoswami/wt/gpr_optim/uma-baker
@@ -30,19 +26,20 @@ export HDF5_DISABLE_VERSION_CHECK=2
 export MPICC=$SC/bin/mpicc MPICXX=$SC/bin/mpicxx
 export LDFLAGS="-L$SC/lib -lgfortran -Wl,--enable-new-dtags"
 cd $WT
-BUILD_DIR="${BUILD_DIR:-build-tip}"
-rm -rf "$BUILD_DIR"
-meson setup "$BUILD_DIR" \
+rm -rf build-tip
+meson setup build-tip \
   -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
   -Dlinalg_backend=scalapack -Duse_highway=enabled -Duse_readcon=True \
   -Dwith_ira=True \
   -Dira_libdir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib \
   -Dira_includedir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
-  -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True \
+  -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
   -Ddeterministic_reductions=True \
   -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False -Dreadcon-core:with_tests=False \
   || exit 2
-meson compile -C "$BUILD_DIR" -j 8 || exit 3
-meson test -C "$BUILD_DIR" test_atomic_dimer test_gpneb --print-errorlogs || exit 4
+meson compile -C build-tip -j 8 || exit 3
+RDB_LIB=$(find $WT/build-tip/subprojects -name "libreadcon_db.so" 2>/dev/null | head -1)
+[ -n "$RDB_LIB" ] && export LD_LIBRARY_PATH="$(dirname $RDB_LIB):$LD_LIBRARY_PATH"
+meson test -C build-tip test_atomic_dimer test_gpneb --print-errorlogs || exit 4
 echo BUILD_TIP_OK
