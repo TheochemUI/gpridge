@@ -66,10 +66,12 @@ inline NEBOracle makeLazyPotentialOracle(
     int& oracle_call_counter, double* oracle_seconds = nullptr,
     double* oracle_energy_noise_rms = nullptr,
     const bool* oracle_variance_updates_enabled = nullptr,
-    double* oracle_force_noise_rms = nullptr)
+    double* oracle_force_noise_rms = nullptr,
+    std::shared_ptr<detail::LazyPotentialOracleState>* state_out = nullptr)
 {
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory));
+    if (state_out) *state_out = state;
     return [state, atomic_numbers = std::move(atomic_numbers), box,
             &oracle_call_counter, oracle_seconds, oracle_energy_noise_rms,
             oracle_variance_updates_enabled, oracle_force_noise_rms](
@@ -118,6 +120,75 @@ inline NEBOracle makeLazyPotentialOracle(
                                             oracle_force_noise_rms);
         }
         return {energy, -forces};
+    };
+}
+
+/// Whole-band companion to ~makeLazyPotentialOracle~: one batched
+/// potential call per band when the wrapped source has a batch
+/// surface, a per-point loop through the same wrapper otherwise.
+/// Shares nothing with the single oracle except the factory, so the
+/// two must not be mixed on one run when the potential is stateful;
+/// gprn constructs exactly one of each from the same factory and the
+/// wrapped instance is shared through ~state~ below.
+inline NEBBatchOracle makeLazyPotentialBatchOracle(
+    std::shared_ptr<detail::LazyPotentialOracleState> state,
+    std::vector<int> atomic_numbers, std::array<double, 9> box,
+    int& oracle_call_counter, double* oracle_seconds = nullptr)
+{
+    return [state = std::move(state),
+            atomic_numbers = std::move(atomic_numbers), box,
+            &oracle_call_counter, oracle_seconds](
+               const std::vector<Eigen::VectorXd>& points)
+               -> std::vector<std::pair<double, Eigen::VectorXd>> {
+        const long n_atoms = static_cast<long>(atomic_numbers.size());
+        const std::size_t B = points.size();
+        std::vector<std::pair<double, Eigen::VectorXd>> out(B);
+        if (B == 0) return out;
+        if (!state->potential) {
+            state->potential =
+                std::make_unique<pot::PotentialWrapper>(state->factory());
+        }
+        const auto oracle_t0 = std::chrono::steady_clock::now();
+        if (state->potential->hasForceBatch()) {
+            std::vector<double> R(B * 3 * static_cast<size_t>(n_atoms));
+            std::vector<double> F(R.size(), 0.0);
+            std::vector<double> U(B, 0.0);
+            for (std::size_t b = 0; b < B; ++b) {
+                if (points[b].size() != 3 * n_atoms) {
+                    throw std::runtime_error(
+                        "batch oracle: positions size mismatch");
+                }
+                std::copy(points[b].data(), points[b].data() + 3 * n_atoms,
+                          R.data() + b * 3 * static_cast<size_t>(n_atoms));
+            }
+            state->potential->forceBatch(n_atoms, B, R.data(),
+                                         atomic_numbers.data(), F.data(),
+                                         U.data(), box.data());
+            for (std::size_t b = 0; b < B; ++b) {
+                out[b].first = U[b];
+                out[b].second = -Eigen::Map<const Eigen::VectorXd>(
+                    F.data() + b * 3 * static_cast<size_t>(n_atoms),
+                    3 * n_atoms);
+            }
+        } else {
+            for (std::size_t b = 0; b < B; ++b) {
+                Eigen::VectorXd forces =
+                    Eigen::VectorXd::Zero(points[b].size());
+                double energy = 0.0;
+                state->potential->forceWithUncertainty(
+                    n_atoms, points[b].data(), atomic_numbers.data(),
+                    forces.data(), &energy, nullptr, nullptr, box.data());
+                out[b] = {energy, -forces};
+            }
+        }
+        if (oracle_seconds) {
+            *oracle_seconds += std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() -
+                                   oracle_t0)
+                                   .count();
+        }
+        oracle_call_counter += static_cast<int>(B);
+        return out;
     };
 }
 
