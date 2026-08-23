@@ -103,6 +103,13 @@ def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20,
     lib.rgmin_tensor_borrow_cpu_f64.restype = c_void_p
     lib.rgmin_tensor_borrow_cpu_f64.argtypes = [POINTER(c_double), c_size_t]
     lib.rgmin_tensor_free.argtypes = [c_void_p]
+    # Without argtypes ctypes passes the tensor pointer as c_int and
+    # truncates the 64-bit address; the full signature also documents
+    # the ABI.
+    lib.rgmin_minimize.argtypes = [
+        _Eval, _Grad, c_void_p, c_void_p,
+        POINTER(_Control), c_int32, POINTER(_Report),
+    ]
     lib.rgmin_minimize.restype = c_int32
     lib.rgmin_last_error.restype = c_char_p
 

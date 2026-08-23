@@ -7563,6 +7563,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double phase_path_seconds = 0.0;
         double phase_predict_seconds = 0.0;
         double phase_cert_seconds = 0.0;
+        double phase_drift_seconds = 0.0;
         long phase_predict_count = 0;
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
@@ -12708,6 +12709,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " pt_path=" << phase_path_seconds
                       << " pt_pred=" << phase_predict_seconds
                       << " pt_cert=" << phase_cert_seconds
+                      << " pt_drift=" << phase_drift_seconds
                       << " npred=" << phase_predict_count;
             neb_log() << " dt="
                       << std::chrono::duration<double>(
