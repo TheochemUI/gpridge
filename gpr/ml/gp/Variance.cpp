@@ -237,22 +237,28 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             }
         }
         if (!var_e.allFinite()) return false;
+        Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
+        var_full.head(n) = var_e;
+        applyHssvdTrainingRowLatentVariance(query.R, var_full,
+                                            likelihood_sigma2);
+        var_e = var_full.head(n);
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
         energy_variance = var_e.transpose();
         return energy_variance.size() == n;
     }
 
-    if (L.rows() != R_matrix.rows() || L.cols() != R_matrix.rows())
-        return false;
+    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return false;
 
     EigenMatrix cov_matrix;
-    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix);
+    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
     if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
     EigenMatrix KK;
-    evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK);
+    evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK,
+                             /*serial_per_rank=*/true);
     KK = permuteTrainingRows(KK);
-    if (KK.rows() != L.rows() || KK.cols() != n) return false;
+    if (KK.rows() != R_matrix.rows() || KK.cols() != n) return false;
     const Eigen::VectorXd var_e =
         cov_matrix.diagonal() -
         linalg::forward_solve_mat_colwise_squared_norm(L, KK);
