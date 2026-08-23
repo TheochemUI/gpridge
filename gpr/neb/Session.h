@@ -520,6 +520,59 @@ struct ActiveLearningSession {
             }
         }
 
+        /// Per-image adaptive pruning at this image's own band point.
+        /// After the global-to-single handover each image GP conditions
+        /// on its own selected rows, so the influence question is
+        /// local: can this row move THIS image's posterior energy by
+        /// one likelihood sigma. One removal per event, the same
+        /// exactness argument as the session-level pruner. The removal
+        /// is local only -- the global training row survives -- so
+        /// selected/direct index maps drop the entry without shifting,
+        /// and the handover eligibility counter is untouched: pruning
+        /// an information-free row must not retract a model that
+        /// already earned activation.
+        int pruneAdaptiveAtPoint(const Eigen::VectorXd& band_point)
+        {
+            const Eigen::Index min_rows = 4;
+            if (!gp_ || observations_.R.rows() <= min_rows) return 0;
+            if (selected_indices_.size() !=
+                static_cast<std::size_t>(observations_.R.rows())) {
+                return 0;
+            }
+            gpr::Coord point(1, band_point.size());
+            point.row(0) = band_point.transpose();
+            Eigen::VectorXd influence;
+            if (!gp_->observationBandInfluence(observations_, point,
+                                               influence)) {
+                return 0;
+            }
+            if (influence.size() != observations_.R.rows()) return 0;
+            const double noise_sigma = std::sqrt(
+                std::max(gp_->getLikGaussian().getSigma2(), 0.0));
+            if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma))
+                return 0;
+            Eigen::Index r_min = -1;
+            double v_min = std::numeric_limits<double>::infinity();
+            for (Eigen::Index r = 0; r < influence.size(); ++r) {
+                if (influence(r) < v_min) {
+                    v_min = influence(r);
+                    r_min = r;
+                }
+            }
+            if (r_min < 0 || !(v_min < noise_sigma)) return 0;
+            const int global_row =
+                selected_indices_[static_cast<std::size_t>(r_min)];
+            detail::eraseObservationRow(observations_, r_min);
+            selected_indices_.erase(selected_indices_.begin() + r_min);
+            const auto direct_it = std::find(
+                direct_indices_.begin(), direct_indices_.end(), global_row);
+            if (direct_it != direct_indices_.end()) {
+                direct_indices_.erase(direct_it);
+            }
+            recordObservationMutation();
+            return 1;
+        }
+
         void replaceNeighborhood(gpr::Observation observations,
                                  std::vector<int> selected_indices)
         {
@@ -1564,6 +1617,28 @@ struct ActiveLearningSession {
                                           likelihoodNoiseFloorSigma2());
             }
             markActiveModel(-1);
+        }
+        return pruned;
+    }
+
+    /// Per-image adaptive pruning across every activated single-image
+    /// GP: each model prunes against its own band point only. The
+    /// global set stays as the double-GP concept demands -- the global
+    /// model hands over to the single-image ones, and each of those
+    /// conditions on an adaptively pruned local set.
+    int pruneImageModelsAdaptive(const gpr::Coord& band_positions)
+    {
+        if (!initialised) return 0;
+        int pruned = 0;
+        const Eigen::Index rows = band_positions.rows();
+        for (std::size_t i = 0; i < image_models.size(); ++i) {
+            if (static_cast<Eigen::Index>(i) >= rows) break;
+            auto& model = image_models[i];
+            if (!model.gp()) continue;
+            const Eigen::VectorXd point =
+                band_positions.row(static_cast<Eigen::Index>(i))
+                    .transpose();
+            pruned += model.pruneAdaptiveAtPoint(point);
         }
         return pruned;
     }

@@ -7507,10 +7507,17 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     const int dropped =
                         session->pruneTrainingObservationsAdaptive(
                             band_reference);
+                    // Double-GP contract: the global set prunes against
+                    // the whole band, and every activated single-image
+                    // GP additionally prunes its own local set against
+                    // its own band point.
+                    const int image_dropped =
+                        session->pruneImageModelsAdaptive(band_reference);
                     last_prune_ntrain = training_obs.R.rows();
-                    if (dropped > 0) {
+                    if (dropped > 0 || image_dropped > 0) {
                         neb_log() << "[prune] outer=" << outer
                                   << " dropped=" << dropped
+                                  << " image_dropped=" << image_dropped
                                   << " ntrain=" << training_obs.R.rows()
                                   << "\n";
                     }
