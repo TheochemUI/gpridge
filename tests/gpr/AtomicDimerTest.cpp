@@ -3786,7 +3786,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
     dimer.writeTraceFrame(inner, "inner_loop", 0);
     dimer.writeTraceFrame(initr, "initial_rotations", 0);
 
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
     ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
@@ -3832,7 +3833,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
     dimer.writeTraceFrame(makeTraceObservation(2.4, -4.0), "outer_loop", 0);
 
     EXPECT_FALSE(std::filesystem::exists(h5_path));
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
 }
@@ -3848,7 +3850,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
     dimer.writeTraceFrame(first, "inner_loop", 0);
     dimer.writeTraceFrame(second, "inner_loop", 1);
 
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 2);
     expectPositionsMatch(corpus.id(), 2, 0, first);
@@ -3897,7 +3900,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameEmptyObservationIsNoop)
     gpr::Observation empty;
     dimer.writeTraceFrame(empty, "outer_loop", 0);
 
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 0);
 }
@@ -3909,7 +3913,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameUnknownPhaseDoesNotCreateTrajectory)
     dimer.setTraceCorpus(corpus_dir);
     dimer.writeTraceFrame(makeTraceObservation(1.1, -0.1), "not_a_phase", 0);
 
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_basic(-1, "H", 0, 100, 16), RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 0);
 }
@@ -3921,7 +3926,8 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
     dimer.setTraceCorpus(corpus_dir);
     dimer.writeTraceFrame(makeTraceObservation(2.8, -6.5), "outer_loop", 7);
 
-    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
     ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, 0.0, 0.0, 0, 4, 16),
               RKRDB_OK);
     EXPECT_EQ(corpus.result_count(), 1);
