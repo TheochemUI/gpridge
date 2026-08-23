@@ -22,7 +22,6 @@ Run (inside an env with ase):
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 from pathlib import Path
 
@@ -76,6 +75,18 @@ converged_force = {fmax}
 """
 
 
+BOX_A = 25.0  # gprn's cell-less .con fallback; both drivers share it.
+
+
+def with_box(atoms):
+    """Copy with the 25 A diagonal cell: the endpoint cons omit the
+    cell, and eOn's minimum-image interpolation divides by it."""
+    out = atoms.copy()
+    out.set_cell([BOX_A, BOX_A, BOX_A])
+    out.set_pbc(True)
+    return out
+
+
 def idpp_midpoint_and_tangent(reactant, product, nimages: int):
     from ase.mep import idpp_interpolate
     from ase.mep.neb import NEB
@@ -108,10 +119,13 @@ def mint(args: argparse.Namespace) -> None:
             raise SystemExit(f"{label}: endpoint con files missing under "
                              f"{endpoints / label}")
 
+        reactant = with_box(read(reactant_con, format="eon"))
+        product = with_box(read(product_con, format="eon"))
+
         ocineb = out_root / label / "eon_ocineb"
         ocineb.mkdir(parents=True, exist_ok=True)
-        shutil.copy(reactant_con, ocineb / "reactant.con")
-        shutil.copy(product_con, ocineb / "product.con")
+        write(ocineb / "reactant.con", reactant, format="eon")
+        write(ocineb / "product.con", product, format="eon")
         (ocineb / "config.ini").write_text(
             config_ini("nudged_elastic_band", charge, spin, model,
                        args.engine_path, args.images, args.converged_force,
@@ -119,12 +133,10 @@ def mint(args: argparse.Namespace) -> None:
 
         idimer = out_root / label / "eon_idimer"
         idimer.mkdir(parents=True, exist_ok=True)
-        reactant = read(reactant_con, format="eon")
-        product = read(product_con, format="eon")
         midpoint, tangent = idpp_midpoint_and_tangent(
             reactant, product, args.images)
-        shutil.copy(reactant_con, idimer / "pos.con")
-        write(idimer / "displacement.con", midpoint, format="eon")
+        write(idimer / "pos.con", reactant, format="eon")
+        write(idimer / "displacement.con", with_box(midpoint), format="eon")
         np.savetxt(idimer / "mode.dat", tangent)
         (idimer / "config.ini").write_text(
             config_ini("saddle_search", charge, spin, model,
