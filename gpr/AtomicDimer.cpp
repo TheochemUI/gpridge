@@ -723,6 +723,22 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& approx_obs)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    // UA-Dimer: hand the rotation the surrogate's per-degree-of-freedom force
+    // variance at THIS geometry, so it removes the axial component in the
+    // Sigma^{-1} metric. Probed fresh rather than reusing the gate's scratch:
+    // that buffer belongs to whatever query last filled it, and a variance
+    // from the wrong geometry would steer the rotation with stale anisotropy.
+    if (uncertainty_aware_rotation_ && gpr_model != nullptr &&
+        middle_point.R.rows() == 1 && middle_point.R.cols() > 0) {
+        gpr::Observation rotation_variance;
+        rotation_variance.R = middle_point.R;
+        calculateApproximateVariance(rotation_variance);
+        if (rotation_variance.G.rows() >= 1 &&
+            rotation_variance.G.cols() == orient.cols() &&
+            rotation_variance.G.row(0).allFinite()) {
+            dimer.setForceVariance(rotation_variance.G.row(0).transpose());
+        }
+    }
     gpr::Observation observed{
         middle_point};  // observed coordinates, energy and gradient of
                         // the middle point and the image 1
@@ -2157,6 +2173,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
+        archiveObservations(middle_point);
         markObservedDataChanged();
     } else {
         E_zero_level = middle_point_init.E;
@@ -2178,6 +2195,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         all_obs.R = middle_point_init.R;
         all_obs.E = middle_point_init.E;
         all_obs.G = middle_point_init.G;
+        archiveObservations(all_obs);
         markObservedDataChanged();
         problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
     }
@@ -2558,6 +2576,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -2580,6 +2599,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                                : std::numeric_limits<double>::infinity();
     if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold()) {
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -2607,6 +2627,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         if (std::isfinite(residual_norm) &&
             residual_norm > stop_citeria_dimer.force) {
             all_obs.append(obs);
+            archiveObservations(obs);
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
@@ -2681,6 +2702,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     }
 
     all_obs.append(obs);
+    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
@@ -2760,6 +2782,7 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     }
 
     all_obs.append(obs);
+    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
@@ -2795,6 +2818,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;

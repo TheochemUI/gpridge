@@ -1,13 +1,9 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
-# Pinned: an unpinned head checkout pulls v0.7.3 (180a49d), whose
-# metadata handling breaks the pre-frame JSON energy round-trip that
-# writePathCon depends on (rkr_frame_energy returns NaN;
-# IRAAlignTest.ScrambledConRoundTripRestoresAtomIdsAndEnergy catches
-# it). 35007b8a is the verified revision the Elja campaign builds use.
-revision = 35007b8a9adb54f946af3cb203751159af08d75c
-# Routes the rkr_frame_new prebox1 JSON line into builder metadata so the
-# writer round-trips per-frame energy / neb_band / neb_bead instead of
-# silently regenerating line 2 from empty metadata. Applied in-tree as
-# well; this diff covers fresh wrap checkouts.
-diff_files = readcon-core/prebox1-json-metadata.patch
+# v0.14.7: shipped C/C++ headers (cbindgen is maintainer-only, so the
+# configure-time cbindgen and rust codegen dependency of the old
+# 35007b8a pin is gone), and the per-frame JSON metadata round-trip
+# that pin's diff patched in is upstream API now (prebox1 accepted for
+# source compatibility). IRAAlignTest's ScrambledConRoundTrip guards
+# the energy round-trip either way.
+revision = fb08748e913709c84c367bd61e90a5a2bb0e45db

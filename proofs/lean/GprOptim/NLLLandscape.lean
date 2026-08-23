@@ -15,6 +15,10 @@
 -/
 
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Analysis.SpecificLimits.Basic
+import Mathlib.Order.Filter.AtTopBot.Ring
+import Mathlib.Topology.Algebra.Order.Field
 import Mathlib.Tactic
 
 open Real
@@ -29,10 +33,10 @@ noncomputable section
 -/
 
 -- log(x) -> -infinity as x -> 0+ (the NLL diverges when an eigenvalue -> 0)
--- This is exactly Real.tendsto_log_nhdsGT_zero from Mathlib
+-- This is exactly Real.tendsto_log_nhdsWithin_zero_right from Mathlib
 theorem log_diverges_at_zero :
     Filter.Tendsto Real.log (nhdsWithin 0 (Set.Ioi 0)) Filter.atBot :=
-  Real.tendsto_log_nhdsGT_zero
+  Real.tendsto_log_nhdsWithin_zero_right
 
 -- log is undefined (produces NaN in floating point) for x <= 0
 -- In Lean/Mathlib, Real.log is defined for all reals but equals 0 for x <= 0
@@ -67,21 +71,55 @@ theorem kernel_entry_limit_large_l (sigma2 d : ℝ) (hs : 0 < sigma2) :
   conv => rhs; rw [show sigma2 = sigma2 * rexp 0 by simp]
   apply Filter.Tendsto.const_mul
   apply Filter.Tendsto.rexp
-  -- Need: -d^2/(2*l^2) -> 0 as l -> inf
-  -- This is: -(d^2/2) * (1/l^2) -> 0
-  sorry -- Requires tendsto for rational functions at infinity
+  -- -(d^2)/(2 l^2) = (-(d^2)/2) * (l^2)⁻¹, and (l^2)⁻¹ -> 0 at infinity
+  -- because l^2 -> atTop (tendsto_pow_atTop) and inversion sends atTop
+  -- to nhds 0 (Filter.Tendsto.inv_tendsto_atTop).
+  have hsq : Filter.Tendsto (fun l : ℝ => l ^ 2) Filter.atTop Filter.atTop :=
+    Filter.tendsto_pow_atTop (by norm_num)
+  have hinv : Filter.Tendsto (fun l : ℝ => (l ^ 2)⁻¹) Filter.atTop (nhds 0) :=
+    hsq.inv_tendsto_atTop
+  have hfun : (fun l : ℝ => -(d ^ 2) / (2 * l ^ 2)) =
+      fun l : ℝ => -(d ^ 2) / 2 * (l ^ 2)⁻¹ := by
+    funext l
+    rw [← div_div, div_eq_mul_inv]
+  rw [hfun]
+  simpa using hinv.const_mul (-(d ^ 2) / 2)
 
 -- For l -> 0+, exp(-d^2/(2*l^2)) -> 0 when d != 0
 -- because -d^2/(2*l^2) -> -infinity
-theorem kernel_offdiag_limit_small_l (sigma2 d : ℝ) (hs : 0 < sigma2) (hd : d ≠ 0) :
+theorem kernel_offdiag_limit_small_l (sigma2 d : ℝ) (_hs : 0 < sigma2) (hd : d ≠ 0) :
     Filter.Tendsto (fun l => sigma2 * rexp (-(d^2) / (2 * l^2)))
       (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
-  rw [show (0 : ℝ) = sigma2 * 0 from by ring]
-  apply Filter.Tendsto.const_mul
-  -- Need: exp(-d^2/(2*l^2)) -> 0 as l -> 0+
-  -- This follows from: -d^2/(2*l^2) -> -inf, then exp -> 0
-  -- exp(atBot) -> 0 is tendsto_exp_atBot
-  sorry -- Requires composition of 1/l^2 -> inf and exp(atBot) -> 0
+  -- 2 l^2 -> 0 within (0, ∞), so its inverse -> atTop
+  -- (tendsto_inv_nhdsGT_zero), d^2 * that -> atTop (d ≠ 0), negation
+  -- -> atBot, and exp(atBot) -> 0 (Real.tendsto_exp_atBot).
+  have hd2 : (0 : ℝ) < d ^ 2 := by positivity
+  have hsq : Filter.Tendsto (fun l : ℝ => 2 * l ^ 2)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhdsWithin 0 (Set.Ioi 0)) := by
+    apply tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within
+    · have hc : Filter.Tendsto (fun l : ℝ => 2 * l ^ 2) (nhds 0)
+          (nhds (2 * 0 ^ 2)) :=
+        (continuous_const.mul (continuous_pow 2)).tendsto 0
+      simpa using hc.mono_left nhdsWithin_le_nhds
+    · filter_upwards [self_mem_nhdsWithin] with l hl
+      have hl' : (0 : ℝ) < l := hl
+      have : (0 : ℝ) < 2 * l ^ 2 := by positivity
+      exact this
+  have hinv : Filter.Tendsto (fun l : ℝ => (2 * l ^ 2)⁻¹)
+      (nhdsWithin 0 (Set.Ioi 0)) Filter.atTop :=
+    tendsto_inv_nhdsGT_zero.comp hsq
+  have hpos : Filter.Tendsto (fun l : ℝ => d ^ 2 * (2 * l ^ 2)⁻¹)
+      (nhdsWithin 0 (Set.Ioi 0)) Filter.atTop :=
+    hinv.const_mul_atTop hd2
+  have hbot : Filter.Tendsto (fun l : ℝ => -(d ^ 2) / (2 * l ^ 2))
+      (nhdsWithin 0 (Set.Ioi 0)) Filter.atBot := by
+    have hneg := Filter.tendsto_neg_atTop_atBot.comp hpos
+    refine hneg.congr fun l => ?_
+    simp [Function.comp, div_eq_mul_inv, neg_mul]
+  have hexp : Filter.Tendsto (fun l : ℝ => rexp (-(d ^ 2) / (2 * l ^ 2)))
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) :=
+    Real.tendsto_exp_atBot.comp hbot
+  simpa using hexp.const_mul sigma2
 
 /-! ## SCG Backtracking Safety
 
@@ -102,14 +140,14 @@ theorem kernel_offdiag_limit_small_l (sigma2 d : ℝ) (hs : 0 < sigma2) (hd : d 
 -- For eigenval = 0: log diverges (by log_diverges_at_zero above).
 -- For eigenval < 0: log is undefined in the physical sense
 --   (Mathlib defines it but it doesn't correspond to the NLL).
-theorem nll_log_det_defined (eigenval : ℝ) (h : 0 < eigenval) :
+theorem nll_log_det_defined (eigenval : ℝ) (_h : 0 < eigenval) :
     ∃ x : ℝ, Real.log eigenval = x := ⟨_, rfl⟩
 
 -- Positive definiteness is an open condition:
 -- if K(theta) is PD, then K(theta + delta) is PD for small delta
 -- This is because eigenvalues are continuous functions of matrix entries
 theorem pd_is_open_condition (eigenval_min delta : ℝ)
-    (h_pd : 0 < eigenval_min)
+    (_h_pd : 0 < eigenval_min)
     (h_small : delta < eigenval_min) :
     0 < eigenval_min - delta := by
   linarith
@@ -117,12 +155,12 @@ theorem pd_is_open_condition (eigenval_min delta : ℝ)
 -- The SCG step size reduction preserves feasibility:
 -- if theta is feasible and alpha * direction overshoots,
 -- then alpha/2 * direction is closer to theta (which is feasible)
-theorem backtracking_preserves_feasibility (alpha : ℝ) (h_pos : 0 < alpha) :
+theorem backtracking_preserves_feasibility (alpha : ℝ) (_h_pos : 0 < alpha) :
     0 < alpha / 2 := by positivity
 
 -- Geometric backtracking converges: alpha * (1/2)^n -> 0
 -- So SCG will always find a feasible step (possibly very small)
-theorem backtracking_converges (alpha : ℝ) (h_pos : 0 < alpha) :
+theorem backtracking_converges (alpha : ℝ) (_h_pos : 0 < alpha) :
     Filter.Tendsto (fun n => alpha * (1/2 : ℝ)^n) Filter.atTop (nhds 0) := by
   rw [show (0 : ℝ) = alpha * 0 from by ring]
   exact (tendsto_pow_atTop_nhds_zero_of_lt_one (by positivity) (by norm_num)).const_mul _
@@ -143,7 +181,7 @@ theorem jitter_increases_eigenvalue (eigenval jitter : ℝ) (hj : 0 < jitter) :
 
 -- If the minimum eigenvalue is > -jitter, adding jitter makes it positive
 theorem jitter_makes_pd (eigenval_min jitter : ℝ)
-    (h_close : -jitter < eigenval_min) (hj : 0 < jitter) :
+    (h_close : -jitter < eigenval_min) (_hj : 0 < jitter) :
     0 < eigenval_min + jitter := by linarith
 
 -- Progressive jitter: 10^{-k} for k = 10, 9, ..., 3

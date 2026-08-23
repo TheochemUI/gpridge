@@ -1,4 +1,6 @@
 [wrap-git]
 url = https://github.com/HaoZeke/potlib.git
-# feat/uma-omol: UmaPot on the metatomic C++ stack (charge/spin extras).
-revision = 1c076209e007161f610f7ebccc803deef98503f5
+# feat/uma-engine-abi: AOTI .pt2 UmaPot with the molecular-box sidecar
+# convention merged in, plus the generic engine plugin ABI
+# (libuma_engine.so, capnp UmaParams config) for dlopen hosts like eOn.
+revision = 7b6fae8aabf1f0e6018a5a9b2043756ec93e9ed1

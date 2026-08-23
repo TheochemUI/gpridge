@@ -2487,7 +2487,9 @@ bool SexpatCF::prepareAlphaK(
         return 1.0 / (l * l);
     };
     auto active_pairtype = [&](Index_t pt) {
-        if (pt == EMPTY || pt < 0) return false;
+        // Index_t is unsigned: `pt < 0` is dead and EMPTY (-1) arrives
+        // as UINT32_MAX, which the equality catches.
+        if (pt == static_cast<Index_t>(EMPTY)) return false;
         if (!scalar_length && pt >= lengthScale.size()) return false;
         if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
         return true;
@@ -2803,7 +2805,9 @@ void SexpatCF::trainingGradientAlphaK(
         return scalar_length ? 0 : static_cast<Eigen::Index>(pt);
     };
     auto active_pairtype = [&](Index_t pt) {
-        if (pt == EMPTY || pt < 0) return false;
+        // Index_t is unsigned: `pt < 0` is dead and EMPTY (-1) arrives
+        // as UINT32_MAX, which the equality catches.
+        if (pt == static_cast<Index_t>(EMPTY)) return false;
         if (!scalar_length && pt >= lengthScale.size()) return false;
         if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
         return true;

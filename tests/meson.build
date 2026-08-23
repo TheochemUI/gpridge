@@ -100,6 +100,11 @@ test_array = [  #
     ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
+    ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
+    ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
+    ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
+    ['test_derivative_vecchia', files('gpr/ml/gp/DerivativeVecchiaTest.cpp')],
+    ['test_dimer_ua', files('gpr/dimer/DimerUncertaintyAwareTest.cpp')],
     # test_gpminimizer registered separately below with extended timeout
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     [

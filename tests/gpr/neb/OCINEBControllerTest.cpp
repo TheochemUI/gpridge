@@ -636,6 +636,19 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*reactant_energy=*/0.0, /*product_energy=*/0.1,
         /*candidate_saddle_certified=*/true));
 
+    // Uma HCN: κ < 0 at the 2.020 eV ridge, NEB force does not drop,
+    // energy stays a valid saddle. That is a dimer translation.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.163, /*recovery_force=*/0.25,
+        /*recovery_displacement=*/0.06,
+        /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/0.0514221,
+        /*keep_force_improving_burst=*/true,
+        /*reference_saddle_energy=*/2.020,
+        /*candidate_saddle_energy=*/2.020,
+        /*reactant_energy=*/0.0, /*product_energy=*/0.537,
+        /*candidate_saddle_certified=*/false));
+
     // keep=false still requires thr when force only partially improves.
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
@@ -1690,6 +1703,102 @@ TEST(OCINEBControllerTest,
     EXPECT_FALSE(isMmfRecoveryPortfolioExhausted(
         /*found_saddle_mode=*/true, /*selected_phase=*/-1,
         /*accepted_candidates=*/1));
+}
+
+
+TEST(OCINEBControllerTest, SeedOnlyExhaustedPortfolioRequestsMinModeProbe)
+{
+    using gpr::neb::detail::minModeProbePosition;
+    using gpr::neb::detail::mmfMinModeProbeStep;
+    using gpr::neb::detail::shouldAcquireMmfMinModeProbe;
+
+    EXPECT_TRUE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/false, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/0,
+        /*force_improving_candidates=*/0));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/2,
+        /*accepted_candidates=*/1, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/1));
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/1));
+    // Out-of-trust recovery already measured that the mode walk leaves
+    // the EMD ball. Another true-PES step along the same mode is the
+    // same walk. EI owns that sample.
+    EXPECT_FALSE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0,
+        /*out_of_trust_candidates=*/1));
+    EXPECT_TRUE(shouldAcquireMmfMinModeProbe(
+        /*found_saddle_mode=*/true, /*selected_phase=*/-1,
+        /*accepted_candidates=*/0, /*negative_curvature_candidates=*/1,
+        /*force_improving_candidates=*/0,
+        /*out_of_trust_candidates=*/0));
+}
+
+TEST(OCINEBControllerTest, OutOfTrustMmfHoldsTheLeaseForEi)
+{
+    using gpr::neb::detail::shouldHoldMmfForExpectedImprovement;
+    EXPECT_TRUE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/10,
+        /*ntrain_at_hold=*/10));
+    EXPECT_TRUE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/9,
+        /*ntrain_at_hold=*/10));
+    EXPECT_FALSE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/true, /*ntrain=*/11,
+        /*ntrain_at_hold=*/10));
+    EXPECT_FALSE(shouldHoldMmfForExpectedImprovement(
+        /*wait_for_true_sample=*/false, /*ntrain=*/10,
+        /*ntrain_at_hold=*/10));
+}
+
+TEST(OCINEBControllerTest, SpentMinModeProbeSkipsReplayAndSizesTheStep)
+{
+    using gpr::neb::detail::minModeProbePosition;
+    using gpr::neb::detail::mmfMinModeProbeStep;
+
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/true,
+        /*rejected_seed_position_matches=*/false));
+    EXPECT_TRUE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/false,
+        /*rejected_seed_position_matches=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/true, /*rejected_seed_replay=*/false,
+        /*rejected_seed_position_matches=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldSkipMmfAfterSpentMinModeProbe(
+        /*min_mode_probe_spent=*/false, /*rejected_seed_replay=*/true,
+        /*rejected_seed_position_matches=*/true));
+
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(0.4, 0.05, 1.0), 0.2);
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(
+                         std::numeric_limits<double>::infinity(), 0.05, 1.0),
+                     0.1);
+    EXPECT_DOUBLE_EQ(mmfMinModeProbeStep(
+                         std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::quiet_NaN()),
+                     0.1);
+
+    Eigen::VectorXd seed(2);
+    seed << 1.0, 0.0;
+    Eigen::VectorXd mode(2);
+    mode << 0.0, 4.0;
+    const Eigen::VectorXd probe = minModeProbePosition(seed, mode, 0.2);
+    ASSERT_EQ(probe.size(), 2);
+    EXPECT_NEAR(probe(0), 1.0, 1e-12);
+    EXPECT_NEAR(probe(1), 0.2, 1e-12);
+    EXPECT_EQ(minModeProbePosition(seed, mode, 0.0).size(), 0);
+    EXPECT_EQ(minModeProbePosition(seed, Eigen::VectorXd::Zero(2), 0.2).size(),
+              0);
 }
 
 
@@ -5299,9 +5408,10 @@ TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
     gpr::neb::OCINEBOracleCallLedger ledger;
     ledger.record(attempt);
 
-    EXPECT_THROW(ledger.reconcile(/*rank_local_slice=*/18), std::logic_error);
+    EXPECT_THROW((void)ledger.reconcile(/*rank_local_slice=*/18),
+                 std::logic_error);
     try {
-        ledger.reconcile(18);
+        (void)ledger.reconcile(18);
         FAIL() << "expected provider < completed to throw";
     } catch (const std::logic_error& err) {
         const std::string msg = err.what();

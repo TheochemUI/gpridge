@@ -9,3 +9,6 @@ import GprOptim.LengthscaleConvergence
 import GprOptim.BMAVariance
 import GprOptim.DerivativeRKHS
 import GprOptim.CacheFreePosterior
+import GprOptim.OcinebLease
+import GprOptim.BandRecovery
+import GprOptim.FixedPointGrant

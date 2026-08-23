@@ -1028,9 +1028,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  gpr::FieldMatrixd& dist_sq)
 {
     if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
-        // Fallback: compute via dist_at then square
-        dist_at(x1, x2, conf_info, lengthscale, dist_sq);
-        dist_sq.array() *= dist_sq.array();
+        dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;
     }
 

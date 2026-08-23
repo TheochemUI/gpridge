@@ -66,6 +66,14 @@ enum class NEBMode {
 using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
     const Eigen::VectorXd& positions)>;
 
+/// Whole-band oracle: evaluates every geometry in one call (an AOTI
+/// band package runs one graph call per chunk). Same contract per
+/// element as ~NEBOracle~; falls back internally when the potential
+/// has no batch surface.
+using NEBBatchOracle =
+    std::function<std::vector<std::pair<double, Eigen::VectorXd>>(
+        const std::vector<Eigen::VectorXd>& positions)>;
+
 /**
  * @brief Posterior variance estimator for one joint oracle observation.
  *
@@ -215,6 +223,10 @@ struct OieFixedImageLease {
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
+    /// Optional whole-band oracle: when set and the run is
+    /// single-rank, band evaluations go through one batched call
+    /// per chunk instead of one oracle call per image.
+    NEBBatchOracle batch_oracle;
     double conv_tol = 0.01;  // max force convergence
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
     // the GP likelihood after conversion to variance. Force noise smears the
@@ -302,6 +314,13 @@ struct GPNEBConfig {
     // auto-softens dense chains. Lets the GP-NEB use significantly
     // more images without the small-spacing + stiff-k explosion.
     bool use_geometric_spring = false;
+    /// UA-NEB: remove the tangent component of the band force in the
+    /// Sigma^{-1} metric built from the surrogate's per-degree-of-freedom
+    /// force variance, rather than the Euclidean one (Yu and Wang,
+    /// DOI 10.48550/arxiv.2605.24401). A direction the model has not
+    /// resolved then steers the band less than one it has. Off by default:
+    /// with it off the projection arithmetic is untouched.
+    bool uncertainty_aware_projection = false;
     // Default TPE: scores accuracy deficit (force residual + force UQ) with
     // saddle energy, not IMSPE energy-variance reduction alone (see
     // oie::oieUtility). IMSPE remains available via --acquisition imspe.
@@ -443,8 +462,12 @@ struct GPNEBConfig {
     bool use_geodesic_prior = false;
     // Adaptive pruning: drop training observations whose exact block
     // downdate moves no band energy by one likelihood sigma. Shrinks
-    // every later O(n^3) refit. --gp-adaptive-prune.
-    bool use_adaptive_prune = false;
+    // every later O(n^3) refit. On by default: an unpruned NEB training
+    // set grows without bound and the refit wall grows cubically with it
+    // (05_cyclopropyl: 326 observations, 787 s per outer). The dimer
+    // path bounds itself through EMD dedup; the band path needs this.
+    // --gp-adaptive-prune false restores the unbounded set.
+    bool use_adaptive_prune = true;
     // Training-set growth between prune passes, matching the classic
     // refit cadence. --gp-adaptive-prune-growth.
     int adaptive_prune_growth = 5;
@@ -990,6 +1013,19 @@ enum class OieLowerBarrierAction {
     double best_climb_barrier, double best_climb_force, double current_barrier,
     const OieLowerBarrierEvidence& current_evidence);
 
+/// CI-only accept for climbing_image_converged_only. Requires a this-outer
+/// CI oracle so ci_force is true-PES, not a GP-quiet nebForce. Only
+/// KeepCurrent is a finished lower-barrier decision; RestoreCertifiedBest
+/// and CompleteCurrentCertificate fall through to the restore/stencil
+/// path. Does not demand whole-band perp residual (neighbour springs
+/// would strand an 18-image saddle).
+[[nodiscard]] bool shouldAcceptOieCiOnlyConvergence(
+    bool pending_band_action_active, bool ci_active,
+    bool climbing_image_converged_only, bool this_outer_ci_oracle,
+    bool saddle_energy_ok, bool below_path_ceiling, double ci_force,
+    double model_noise_tol, OieLowerBarrierAction lower_barrier_action,
+    bool adjacent_perp_converged);
+
 /// True when a stored certified-climb geometry is the best seed for the next
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest
@@ -1104,6 +1140,14 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] int selectLargestFailingCiAdjacentPerpendicularForce(
     const NEBPath& path, int ci_idx, double force_tol);
 
+/// Largest failing perpendicular residual over every interior image except
+/// the climbing image: the search set of the band-wide accept certificate.
+[[nodiscard]] int selectLargestFailingBandPerpendicularForce(
+    const NEBPath& path, int ci_idx, double force_tol);
+
+/// Recovery target for the MEP trial machinery. Searches the whole interior
+/// band (the accept certificate's set), so any certificate-blocking image is
+/// serviceable, with CI-adjacent images the common case.
 [[nodiscard]] int selectOieAdjacentMepRecoveryTarget(
     bool ci_active, bool local_recovery_owner, const NEBPath& path, int ci_idx,
     double energy_force_tol, double mep_force_tol);
@@ -1588,6 +1632,24 @@ class GlobalLBFGSObjective;
     const std::vector<Eigen::VectorXd>& positions,
     const gpr::Observation& training_obs, int current_idx);
 
+/// Jones / Rasmussen-Williams 5.4.1 expected improvement for a maximizer.
+/// EI = (mu - mu_best) Phi(z) + sigma phi(z), z = (mu - mu_best) / sigma.
+/// Zero when sigma is not positive.
+[[nodiscard]] double expectedImprovementScore(double mu, double mu_best,
+                                              double sigma);
+
+/// Eligible interior maximizer of EI. Images with non-positive EI or
+/// non-positive predictive standard deviation are ignored.
+[[nodiscard]] int selectExpectedImprovementImage(
+    const std::vector<double>& energies,
+    const std::vector<double>& energy_variances,
+    const std::vector<char>& eligible);
+
+/// After a certified inner step, a positive EI at an unobserved current
+/// geometry is a cheaper information gain than walking to the drift cap.
+[[nodiscard]] bool shouldStopOieInnerForExpectedImprovement(
+    int accepted_inner_steps, int ei_image, double ei_score);
+
 struct ProposalAcquisitionTarget {
     int image_index = -1;
     Eigen::VectorXd positions;
@@ -1754,6 +1816,7 @@ enum class OieOracleSelectionArm {
     RecoveryModelGrowth,
     TPE,
     PSBAX,
+    ExpectedImprovement,
 };
 
 enum class OieAcceptedDriftKind {
@@ -1838,6 +1901,12 @@ public:
         const OieOracleTargetDecision& fallback, int image_index) const;
 
     [[nodiscard]] OieOracleTargetDecision selectRecoveryModelGrowthTarget(
+        const OieOracleTargetDecision& fallback, int image_index) const;
+
+    /// Replace idle, variance, and ordinary accepted-drift arms with a
+    /// positive-EI unobserved image. Certificate, rejected-proposal, and
+    /// prediction-kernel-boundary arms stay in front.
+    [[nodiscard]] OieOracleTargetDecision selectExpectedImprovementTarget(
         const OieOracleTargetDecision& fallback, int image_index) const;
 
     /// When true path force still exceeds problem tolerance, re-measure the

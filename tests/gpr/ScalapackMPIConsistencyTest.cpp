@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
@@ -334,26 +335,30 @@ TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
     initial << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
     final_state << 0.0, 0.0, 0.0, 0.2, 0.0, 3.2;
 
-    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
+    auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
+    // GPNEBResult owns the path through a unique_ptr, so the ledger entry below
+    // has to take it by move; keep the count the later expectations read.
+    const int result_oracle_calls = result.oracle_calls;
 
     const int global_oracle_calls =
         gpr::neb::reduceOracleProviderCalls(local_oracle_calls);
 
-    EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
-    EXPECT_EQ(global_oracle_calls, result.oracle_calls);
+    EXPECT_EQ(result_oracle_calls, 2 + cfg.evals_per_iter);
+    EXPECT_EQ(global_oracle_calls, result_oracle_calls);
 
     gpr::neb::OCINEBResult attempt;
-    attempt.neb_result = result;
+    attempt.neb_result = std::move(result);
     gpr::neb::OCINEBOracleCallLedger ledger;
     ledger.record(attempt);
     const auto summary = ledger.reconcile(global_oracle_calls);
-    EXPECT_EQ(summary.total, result.oracle_calls);
+    EXPECT_EQ(summary.total, result_oracle_calls);
     EXPECT_EQ(summary.transition, 0);
 
     int nprocs = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    if (nprocs > 1 && local_oracle_calls < result.oracle_calls) {
-        EXPECT_THROW(ledger.reconcile(local_oracle_calls), std::logic_error);
+    if (nprocs > 1 && local_oracle_calls < result_oracle_calls) {
+        EXPECT_THROW((void)ledger.reconcile(local_oracle_calls),
+                     std::logic_error);
     }
 }
 #endif
