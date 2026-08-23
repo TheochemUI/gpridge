@@ -11125,17 +11125,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 ++result.fixed_theta_refreshes;
             } else {
                 if (session) {
-                    if (!reinit_hyperparams &&
-                        usesClassicJointEnergyForcePrior(
-                            config.model_profile)) {
-                        // Classic profiles take the training-revision
+                    if (!reinit_hyperparams) {
+                        // Every profile takes the training-revision
                         // cadence gate in refreshCovarianceCache: a
                         // full SCG on every append random-walks the
                         // sloppy magnitude/lengthscale valley, the
                         // surface breathes with theta, and the band
                         // re-equilibrates to each new surface (09/17:
                         // mag2 swings 2-3x between consecutive outers
-                        // with the barrier tracking it).
+                        // with the barrier tracking it). On the
+                        // extended profile the per-append SCG is also
+                        // the outer-iteration wall once ntrain grows:
+                        // O(iters * n^3) per outer, 30-70 s per outer
+                        // at ntrain ~ 100 on the Baker campaign cells
+                        // that never enter the inner loop.
                         session->refreshCovarianceCache();
                     } else {
                         session->refitGP(reinit_hyperparams);
