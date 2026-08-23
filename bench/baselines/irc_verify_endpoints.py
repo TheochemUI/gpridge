@@ -68,6 +68,61 @@ def imaginary_mode(atoms, delta: float) -> tuple[np.ndarray, float]:
     return vecs[:, 0].reshape(-1, 3), float(vals[0])
 
 
+def mass_weighted_mode(atoms, delta: float) -> tuple[np.ndarray, float]:
+    """Imaginary mode of the mass-weighted Hessian, in Cartesian units.
+
+    The reaction coordinate is defined in mass-weighted coordinates, so
+    the direction to leave the saddle along is the eigenvector of
+    H_ij / sqrt(m_i m_j), not of H itself. On a molecule with both heavy
+    and light atoms the two point in different directions.
+    """
+    h = finite_difference_hessian(atoms, delta)
+    m = np.repeat(atoms.get_masses(), 3)
+    inv = 1.0 / np.sqrt(m)
+    h_mw = h * np.outer(inv, inv)
+    vals, vecs = np.linalg.eigh(0.5 * (h_mw + h_mw.T))
+    # Back to Cartesian displacement: x = M^{-1/2} x_mw.
+    mode = (vecs[:, 0] * inv)
+    n = np.linalg.norm(mode)
+    return (mode / n).reshape(-1, 3), float(vals[0])
+
+
+def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
+                damping: float, max_step: float):
+    """Damped-velocity steepest descent in mass-weighted coordinates.
+
+    An unconstrained minimiser started next to a saddle can cross a ridge
+    and settle in a minimum the saddle does not connect to. Descending
+    with a capped step and velocity that is discarded whenever it stops
+    agreeing with the force keeps the walker on the downhill path
+    instead, which is what makes the endpoint it reaches meaningful.
+    """
+    atoms.calc = calc
+    m = atoms.get_masses()
+    inv_sqrt_m = (1.0 / np.sqrt(m))[:, None]
+    v = np.zeros_like(atoms.get_positions())
+    used = 0
+    for _ in range(steps):
+        f = atoms.get_forces()
+        if float(abs(f).max()) <= fmax:
+            break
+        used += 1
+        # Mass-weighted acceleration, so heavy atoms are not dragged by
+        # the same displacement as light ones.
+        a = f * (inv_sqrt_m ** 2)
+        v = (v + a * dt) * damping
+        # Velocity that no longer points downhill is inertia carrying the
+        # walker off the path; drop it rather than steer with it.
+        if float((v * f).sum()) < 0.0:
+            v = np.zeros_like(v)
+        step = v * dt
+        norm = float(np.linalg.norm(step))
+        if norm > max_step:
+            step *= max_step / norm
+        atoms.set_positions(atoms.get_positions() + step)
+    return atoms, float(abs(atoms.get_forces()).max()), used
+
+
 def relax_from(atoms, calc, fmax: float, steps: int):
     from ase.optimize import LBFGS
 
@@ -79,7 +134,8 @@ def relax_from(atoms, calc, fmax: float, steps: int):
 
 def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
                task: str, fmax: float, steps: int, push: float,
-               delta: float) -> dict:
+               delta: float, method: str, dt: float, damping: float,
+               max_step: float, write_dir: Path | None) -> dict:
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -89,7 +145,10 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
     calc = counting_calculator(base)
     ts.calc = calc
 
-    mode, eig = imaginary_mode(ts, delta)
+    if method == "dvv":
+        mode, eig = mass_weighted_mode(ts, delta)
+    else:
+        mode, eig = imaginary_mode(ts, delta)
     # A saddle has one negative eigenvalue. Without it there is no
     # reaction coordinate to follow and the cell cannot be verified this
     # way, which is a result rather than an error.
@@ -107,7 +166,18 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
         walker = ts.copy()
         walker.info.update({"charge": charge, "spin": spin})
         walker.set_positions(pos0 + sign * push * mode)
-        walker, got_fmax, iters = relax_from(walker, calc, fmax, steps)
+        if method == "dvv":
+            walker, got_fmax, iters = irc_descend(
+                walker, calc, fmax, steps, dt, damping, max_step
+            )
+        else:
+            walker, got_fmax, iters = relax_from(walker, calc, fmax, steps)
+        if write_dir is not None:
+            from ase.io import write as ase_write
+
+            d = write_dir / label
+            d.mkdir(parents=True, exist_ok=True)
+            ase_write(str(d / f"irc_{name}.con"), walker)
         ends[name] = {
             "positions": walker.get_positions(),
             "fmax": got_fmax,
@@ -119,6 +189,7 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
         "label": label, "charge": charge, "spin": spin,
         "lowest_eigenvalue": eig,
         "push_A": push,
+        "method": method,
         "calls": int(calc.n_calls),
         "endpoints": {},
     }
@@ -158,6 +229,16 @@ def main(argv=None) -> int:
     # skip past the adjacent minimum.
     ap.add_argument("--push", type=float, default=0.15)
     ap.add_argument("--fd-delta", type=float, default=0.01)
+    # "kick" is a displacement plus an unconstrained minimisation, which
+    # can cross a ridge into a minimum the saddle does not connect to.
+    # "dvv" descends in mass-weighted coordinates with a capped step and
+    # is the one whose endpoint means what it says.
+    ap.add_argument("--method", choices=("dvv", "kick"), default="dvv")
+    ap.add_argument("--dt", type=float, default=0.5)
+    ap.add_argument("--damping", type=float, default=0.85)
+    ap.add_argument("--max-step", type=float, default=0.05)
+    ap.add_argument("--write-geoms", type=Path, default=None,
+                    help="Directory to write irc_{forward,reverse}.con into.")
     args = ap.parse_args(argv)
 
     results = []
@@ -175,7 +256,8 @@ def main(argv=None) -> int:
         try:
             rec = verify_one(label, saddle, args.relaxed_dir, args.model,
                              args.task, args.fmax, args.steps, args.push,
-                             args.fd_delta)
+                             args.fd_delta, args.method, args.dt,
+                             args.damping, args.max_step, args.write_geoms)
         except Exception as exc:
             results.append({"label": label,
                             "error": f"{type(exc).__name__}: {exc}"})
