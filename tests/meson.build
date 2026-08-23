@@ -110,6 +110,7 @@ test_array = [  #
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
+    ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
