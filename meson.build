@@ -484,6 +484,26 @@ if get_option('use_readcon')
     gpr_optim_deps += readcon_dep
 endif
 
+readcon_db_opt = get_option('use_readcon_db')
+use_readcon_db = false
+if not readcon_db_opt.disabled()
+    if not get_option('use_readcon')
+        if readcon_db_opt.enabled()
+            error('use_readcon_db=enabled requires use_readcon=true')
+        endif
+    else
+        readcon_db_dep = dependency(
+            'readcon-db',
+            required: readcon_db_opt.enabled(),
+        )
+        if readcon_db_dep.found()
+            gpr_optim_args += ['-DUSE_READCON_DB']
+            gpr_optim_deps += readcon_db_dep
+            use_readcon_db = true
+        endif
+    endif
+endif
+
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',

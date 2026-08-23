@@ -418,6 +418,9 @@ struct CliArgs {
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
     bool gp_adaptive_prune = true;        // --gp-adaptive-prune
+    // --gp-observation-archive off|auto|<dir>. auto derives a
+    // readcon-db corpus directory beside --output.
+    std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
@@ -1211,6 +1214,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-geodesic-prior", a.gp_geodesic_prior);
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
     boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
+    strOpt("--gp-observation-archive", a.gp_observation_archive);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
@@ -2785,6 +2789,32 @@ int main(int argc, char** argv)
         return session;
     };
     auto session_owner = make_session();
+#ifdef USE_READCON_DB
+    // Every sampled configuration outlives the active training sets:
+    // the archive records each oracle acquisition so pruning stays
+    // non-destructive and image models can re-select archived rows.
+    std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
+    if (cli.gp_observation_archive != "off") {
+        std::string archive_dir = cli.gp_observation_archive;
+        if (archive_dir == "auto") {
+            const std::string out = cli.output ? cli.output : "";
+            const auto slash = out.find_last_of('/');
+            archive_dir = (slash == std::string::npos
+                               ? std::string(".")
+                               : out.substr(0, slash)) +
+                          "/obs-archive";
+        }
+        try {
+            observation_archive =
+                std::make_unique<gpr::neb::ObservationArchive>(
+                    archive_dir, reactant.atomic_numbers, reactant.box);
+            session_owner->setObservationArchive(observation_archive.get());
+        } catch (const std::exception& e) {
+            std::cerr << "observation archive disabled: " << e.what()
+                      << std::endl;
+        }
+    }
+#endif
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
@@ -2869,6 +2899,12 @@ int main(int argc, char** argv)
                 oracle_noise_updates_enabled = true;
                 oracle = make_oracle();
                 session_owner = make_session();
+#ifdef USE_READCON_DB
+                if (observation_archive) {
+                    session_owner->setObservationArchive(
+                        observation_archive.get());
+                }
+#endif
                 const int bootstrap_oracle_calls =
                     path_checkpoint_installed
                         ? gpr::neb::detail::
