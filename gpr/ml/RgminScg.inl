@@ -14,44 +14,13 @@
 namespace funcmin {
 namespace {
 
-struct DlPackVersionLocal {
-    uint32_t major;
-    uint32_t minor;
-};
-struct DlDeviceLocal {
-    int32_t device_type;
-    int32_t device_id;
-};
-struct DlDataTypeLocal {
-    uint8_t code;
-    uint8_t bits;
-    uint16_t lanes;
-};
-struct DlTensorLocal {
-    void* data;
-    DlDeviceLocal device;
-    int32_t ndim;
-    DlDataTypeLocal dtype;
-    int64_t* shape;
-    int64_t* strides;
-    uint64_t byte_offset;
-};
-struct DlManagedLocal {
-    DlPackVersionLocal version;
-    void* manager_ctx;
-    void (*deleter)(DlManagedLocal*);
-    uint64_t flags;
-    DlTensorLocal dl_tensor;
-};
-
 inline Eigen::Map<const Eigen::VectorXd> tensorToVec(
     const DLManagedTensorVersioned* t)
 {
-    const auto* m = reinterpret_cast<const DlManagedLocal*>(t);
-    const int64_t n = (m && m->dl_tensor.shape) ? m->dl_tensor.shape[0] : 0;
+    const int64_t n = (t && t->dl_tensor.shape) ? t->dl_tensor.shape[0] : 0;
     const auto* p = reinterpret_cast<const double*>(
-        static_cast<const uint8_t*>(m->dl_tensor.data) +
-        static_cast<std::size_t>(m->dl_tensor.byte_offset));
+        static_cast<const uint8_t*>(t->dl_tensor.data) +
+        static_cast<std::size_t>(t->dl_tensor.byte_offset));
     return Eigen::Map<const Eigen::VectorXd>(p, static_cast<Eigen::Index>(n));
 }
 
@@ -100,10 +69,9 @@ rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
     } else {
         applyMapPenalty(w, ctx->map_cfg, energy, &g);
     }
-    auto* gm = reinterpret_cast<DlManagedLocal*>(grad_out);
     auto* gp = reinterpret_cast<double*>(
-        static_cast<uint8_t*>(gm->dl_tensor.data) +
-        static_cast<std::size_t>(gm->dl_tensor.byte_offset));
+        static_cast<uint8_t*>(grad_out->dl_tensor.data) +
+        static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
     Eigen::Map<Eigen::VectorXd> gout(gp, w.size());
     gout = g;
     return RGMIN_SUCCESS;

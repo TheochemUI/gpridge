@@ -1,1 +1,1 @@
-Optional rgmin SCG C ABI (`use_rgmin`) for the NLML hyperparameter path. In-tree SCG.inl remains the default until the d016 parity gate holds.
+Optional rgmin SCG C ABI (`use_rgmin`) for the NLML hyperparameter path. In-tree SCG.inl remains the default. test_scg compares the dest FFI trajectory and fitted hyperparameters against SCG.inl on the fixture NLML (FD, EXACT, MAP barrier).
