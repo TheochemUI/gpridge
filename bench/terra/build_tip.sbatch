@@ -31,6 +31,17 @@ cd $WT
 # and fail with missing dependency files rather than anything that points
 # at the cause. Default keeps existing invocations unchanged.
 BUILD_DIR="${BUILD_DIR:-build-tip}"
+# wrap-git dirs persist at their first-cloned revision; pin them to the
+# wraps before configure so a wrap bump actually takes effect.
+for sp in readcon-db rgpot; do
+  rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/$sp.wrap 2>/dev/null | awk '{print $3}')
+  [ -n "$rev" ] || continue
+  url=$(grep -oE 'url = [^ ]*' subprojects/$sp.wrap | awk '{print $3}')
+  if [ -d subprojects/$sp/.git ]; then
+    git -C subprojects/$sp fetch -q "$url" "$rev" 2>/dev/null || git -C subprojects/$sp fetch -q "$url"
+    git -C subprojects/$sp checkout -q --detach "$rev"
+  fi
+done
 rm -rf "$BUILD_DIR"
 meson setup "$BUILD_DIR" \
   -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
