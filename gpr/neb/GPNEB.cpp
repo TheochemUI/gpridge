@@ -7561,6 +7561,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double phase_inner_seconds = 0.0;
         double phase_refit_seconds = 0.0;
         double phase_path_seconds = 0.0;
+        double phase_predict_seconds = 0.0;
+        long phase_predict_count = 0;
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
                 .count();
@@ -7892,6 +7894,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
         }
         auto refreshGpPath = [&](bool preserve_evaluated) {
+            const auto predict_t0 = std::chrono::steady_clock::now();
             const int n_im = path.numImages();
             std::vector<char> local_required(n_im, 0);
             std::vector<char> global_required(n_im, 0);
@@ -7940,6 +7943,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     max_inner = std::numeric_limits<double>::infinity();
                     return false;
                 }
+            }
+            phase_predict_seconds +=
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - predict_t0)
+                    .count();
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (local_required[i] || global_required[i])
+                    ++phase_predict_count;
             }
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_optimizer, protected_oie_ci_idx);
@@ -12673,7 +12684,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             }
             neb_log() << " pt_inner=" << phase_inner_seconds
                       << " pt_refit=" << phase_refit_seconds
-                      << " pt_path=" << phase_path_seconds;
+                      << " pt_path=" << phase_path_seconds
+                      << " pt_pred=" << phase_predict_seconds
+                      << " npred=" << phase_predict_count;
             neb_log() << " dt="
                       << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() -
