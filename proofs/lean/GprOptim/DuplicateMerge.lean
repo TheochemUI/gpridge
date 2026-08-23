@@ -51,6 +51,10 @@ lemma dupGram_mulVec_const (k0 σ2 c : ℝ) :
   simp [dupGram, constMat, constVec, Matrix.add_mulVec, Matrix.mulVec,
     dotProduct, Finset.sum_const, Matrix.smul_mulVec_assoc,
     Matrix.one_mulVec]
+  simp only [add_mul]
+  rw [Finset.sum_add_distrib]
+  simp [Matrix.one_apply, mul_ite, ite_mul, Finset.sum_ite_eq,
+    Finset.sum_ite_eq', Finset.sum_const, nsmul_eq_mul]
   ring
 
 /-- The all-`k0` matrix is PSD for `k0 >= 0` (rank-one quadratic form
