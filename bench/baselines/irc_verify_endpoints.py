@@ -88,7 +88,7 @@ def mass_weighted_mode(atoms, delta: float) -> tuple[np.ndarray, float]:
 
 
 def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
-                damping: float, max_step: float):
+                damping: float, max_step: float, handoff: float):
     """Damped-velocity steepest descent in mass-weighted coordinates.
 
     An unconstrained minimiser started next to a saddle can cross a ridge
@@ -97,10 +97,13 @@ def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
     agreeing with the force keeps the walker on the downhill path
     instead, which is what makes the endpoint it reaches meaningful.
     """
+    from ase.optimize import LBFGS
+
     atoms.calc = calc
     m = atoms.get_masses()
     inv_sqrt_m = (1.0 / np.sqrt(m))[:, None]
     v = np.zeros_like(atoms.get_positions())
+    travelled = 0.0
     used = 0
     for _ in range(steps):
         f = atoms.get_forces()
@@ -119,8 +122,20 @@ def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
         norm = float(np.linalg.norm(step))
         if norm > max_step:
             step *= max_step / norm
+            norm = max_step
         atoms.set_positions(atoms.get_positions() + step)
-    return atoms, float(abs(atoms.get_forces()).max()), used
+        travelled += norm
+        # The capped step exists to get off the ridge, not to reach the
+        # minimum: descending the whole basin at this step size exhausts
+        # any sane budget without converging. Once the walker has moved
+        # far enough to be committed to one side, an ordinary minimiser
+        # finishes the job in the basin the path selected.
+        if travelled >= handoff:
+            break
+    opt = LBFGS(atoms, logfile=None)
+    opt.run(fmax=fmax, steps=steps)
+    used += int(opt.get_number_of_steps())
+    return atoms, float(abs(atoms.get_forces()).max()), used, travelled
 
 
 def relax_from(atoms, calc, fmax: float, steps: int):
@@ -135,7 +150,8 @@ def relax_from(atoms, calc, fmax: float, steps: int):
 def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
                task: str, fmax: float, steps: int, push: float,
                delta: float, method: str, dt: float, damping: float,
-               max_step: float, write_dir: Path | None) -> dict:
+               max_step: float, handoff: float,
+               write_dir: Path | None) -> dict:
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -167,11 +183,12 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
         walker.info.update({"charge": charge, "spin": spin})
         walker.set_positions(pos0 + sign * push * mode)
         if method == "dvv":
-            walker, got_fmax, iters = irc_descend(
-                walker, calc, fmax, steps, dt, damping, max_step
+            walker, got_fmax, iters, travelled = irc_descend(
+                walker, calc, fmax, steps, dt, damping, max_step, handoff
             )
         else:
             walker, got_fmax, iters = relax_from(walker, calc, fmax, steps)
+            travelled = float("nan")
         if write_dir is not None:
             from ase.io import write as ase_write
 
@@ -182,6 +199,7 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
             "positions": walker.get_positions(),
             "fmax": got_fmax,
             "iterations": iters,
+            "travelled": travelled,
             "energy_eV": float(walker.get_potential_energy()),
         }
 
@@ -210,6 +228,8 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
     for k, v in ends.items():
         out.setdefault("irc_ends", {})[k] = {
             "fmax": v["fmax"], "iterations": v["iterations"],
+            "path_travelled_A": v["travelled"],
+            "converged": bool(v["fmax"] <= fmax),
             "energy_eV": v["energy_eV"],
         }
     return out
@@ -237,6 +257,10 @@ def main(argv=None) -> int:
     ap.add_argument("--dt", type=float, default=0.5)
     ap.add_argument("--damping", type=float, default=0.85)
     ap.add_argument("--max-step", type=float, default=0.05)
+    # Path length to follow before handing over. Long enough to be
+    # committed to one side of the ridge, short enough that the descent
+    # does not have to reach the minimum on capped steps.
+    ap.add_argument("--handoff", type=float, default=0.6)
     ap.add_argument("--write-geoms", type=Path, default=None,
                     help="Directory to write irc_{forward,reverse}.con into.")
     args = ap.parse_args(argv)
@@ -257,7 +281,8 @@ def main(argv=None) -> int:
             rec = verify_one(label, saddle, args.relaxed_dir, args.model,
                              args.task, args.fmax, args.steps, args.push,
                              args.fd_delta, args.method, args.dt,
-                             args.damping, args.max_step, args.write_geoms)
+                             args.damping, args.max_step, args.handoff,
+                             args.write_geoms)
         except Exception as exc:
             results.append({"label": label,
                             "error": f"{type(exc).__name__}: {exc}"})
