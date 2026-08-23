@@ -82,11 +82,11 @@ generated_baker_systems:
   use_mmf: true
   potential: uma
   task_name: omol
-  model: bench_data/uma/uma-s-1p1-omol-<label>.elja.pt2
+  model: bench_data/uma-md/uma-s-1p1-omol-<label>.elja.pt2
   restrict_systems: true
 
 paths:
-  build_dir: "build-final"
+  build_dir: "build-uma-tip"
   results: "results_uma_irc"
   pixi_env: "scalapack"
 
