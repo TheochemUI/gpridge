@@ -549,6 +549,16 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
+if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
+    'use_rgpot_skala',
+)
+    # rgpot's convenience-archive export leaves the generated capnp
+    # schema TU to final binaries ("only final binaries take the
+    # objects through ptlrpc_dep"); with the rpc stack on, nwchempot
+    # and cpmdpot in _linkto reference those symbols, so the consumer
+    # must fold them in exactly once.
+    gpr_optim_deps += rgpot_proj.get_variable('ptlrpc_dep')
+endif
 if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
     # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
     # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
