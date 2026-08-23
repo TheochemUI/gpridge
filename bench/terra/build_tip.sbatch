@@ -39,7 +39,7 @@ meson setup build-tip \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False -Dreadcon-core:with_tests=False \
   || exit 2
 meson compile -C build-tip -j 8 || exit 3
-RDB_LIB=$(find $WT/build-tip/subprojects -name "libreadcon_db.so" 2>/dev/null | head -1)
-[ -n "$RDB_LIB" ] && export LD_LIBRARY_PATH="$(dirname $RDB_LIB):$LD_LIBRARY_PATH"
+SP_LIBS=$(find $WT/build-tip/subprojects -name "lib*.so*" -printf "%h\n" 2>/dev/null | sort -u | tr "\n" ":")
+[ -n "$SP_LIBS" ] && export LD_LIBRARY_PATH="${SP_LIBS}${LD_LIBRARY_PATH}"
 meson test -C build-tip test_atomic_dimer test_gpneb --print-errorlogs || exit 4
 echo BUILD_TIP_OK
