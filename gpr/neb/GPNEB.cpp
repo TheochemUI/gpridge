@@ -7555,6 +7555,12 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     .count());
         }
         previous_outer_wall_t0 = outer_wall_t0;
+        // Per-outer phase attribution, reported next to dt= so a slow
+        // outer names its owner (inner relaxation, hyperparameter
+        // refit, band posterior refresh) instead of one opaque total.
+        double phase_inner_seconds = 0.0;
+        double phase_refit_seconds = 0.0;
+        double phase_path_seconds = 0.0;
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
                 .count();
@@ -8728,6 +8734,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 ? config.max_inner_iter_gp
                 : (config.use_drift_budget ? config.max_inner_iter_gp
                                            : kNoBudgetInnerCap);
+        const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner,
                                                effective_max_inner_iter);
              ++inner) {
@@ -9318,6 +9325,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
             }
         }
+        phase_inner_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          inner_phase_t0)
+                .count();
         if (adjacent_mep_recovery_active &&
             !adjacent_mep_recovery.hasPendingTrial() &&
             adjacent_mep_recovery.stageTrial(path)) {
@@ -11070,6 +11081,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 frozen_sweep, oracle_uses_rejected_proposal,
                 oracle_updates_current_path, model_boundary_evidence,
                 oracle_uses_recovery_growth_proposal);
+        const auto refit_phase_t0 = std::chrono::steady_clock::now();
         if (!oracle_positions_batch.empty()) {
             if (fixed_theta_refresh) {
                 if (session) {
@@ -11106,11 +11118,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 ++result.hyperparameter_refits;
             }
         }
+        phase_refit_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          refit_phase_t0)
+                .count();
         // Force gates use the refit posterior for unevaluated images
         // while retaining oracle data installed on the accepted band.
         const int ci_marker_before_refit =
             detail::activeClimbingMarkerIndex(path);
+        const auto path_phase_t0 = std::chrono::steady_clock::now();
         (void)refreshGpPath(/*preserve_evaluated=*/true);
+        phase_path_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          path_phase_t0)
+                .count();
         const int ci_candidate_after_refit =
             protected_oie_ci_idx > 0 ? protected_oie_ci_idx
             : ci_marker_before_refit > 0 &&
@@ -12650,6 +12671,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                 }
             }
+            neb_log() << " pt_inner=" << phase_inner_seconds
+                      << " pt_refit=" << phase_refit_seconds
+                      << " pt_path=" << phase_path_seconds;
             neb_log() << " dt="
                       << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() -
