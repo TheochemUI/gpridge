@@ -828,9 +828,9 @@ struct ActiveLearningSession {
         likelihood_noise_floor_rms_ = noise_rms;
     }
 
-    /// SCG refit cadence for classic profiles: full hyperparameter
-    /// refits run every this many training-set appends. Default 5 is
-    /// the Baker-measured value; ActiveGP makes the knob explicit
+    /// SCG refit cadence: full hyperparameter refits run every this
+    /// many training-set appends, for every model profile. Default 5
+    /// is the Baker-measured value; ActiveGP makes the knob explicit
     /// (gpr_optim-53b5 item 4). Zero means refit on every refresh.
     void setRefitTrainingRevisions(std::uint64_t revisions) noexcept
     {
@@ -1959,8 +1959,8 @@ struct ActiveLearningSession {
     {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
-        // Classic dense NLML/SCG (CHEMGP / GPRD_ZBL): SCG runs on the
-        // training-revision cadence. Measured on the Baker contract
+        // SCG runs on the training-revision cadence for every model
+        // profile. Measured on the Baker contract
         // boards: per-append SCG random-walks the sloppy NLML
         // magnitude/lengthscale valley (09/17 barrier flips with 2-3x
         // mag2 swings between consecutive outers), an uncapped
@@ -1970,8 +1970,7 @@ struct ActiveLearningSession {
         // objective evaluation each -- enough to push a borderline cell
         // (03, 127 s) over the 130 s cap for a marginal quiet-stretch
         // saving. Plain cadence graded best (21/24).
-        if (usesClassicJointEnergyForcePrior(gp.getModelProfile()) &&
-            hyperparametersNeedRefit()) {
+        if (hyperparametersNeedRefit()) {
             const bool never_fitted =
                 fitted_training_revision_ ==
                 std::numeric_limits<std::uint64_t>::max();
@@ -2000,9 +1999,8 @@ struct ActiveLearningSession {
     }
 
 private:
-    // SCG frequency cap for classic profiles: full refits are considered
-    // only every this many training-set appends (and skipped even then
-    // when the objective is stationary at the current theta).
+    // SCG frequency cap: full refits are considered only every this
+    // many training-set appends, regardless of model profile.
     std::uint64_t refit_training_revisions_ = 5;
 
     // Bound on live virtual observations. Each pin suppresses one
