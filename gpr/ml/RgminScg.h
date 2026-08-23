@@ -13,8 +13,10 @@
 #endif
 #endif
 #include <xts.h>
-#ifndef rgmin_eval_fn
+#ifndef rgmin_status_t
 #define rgmin_status_t xts_status_t
+#endif
+#ifndef rgmin_eval_fn
 #define rgmin_eval_fn xts_eval_fn
 #define rgmin_grad_fn xts_grad_fn
 #define rgmin_control_t xts_control_t
