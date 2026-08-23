@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/neb/GPNEB.h"
+#ifdef USE_RGMIN
+#include "../../../gpr/neb/DestLbfgsEngine.h"
+#endif
 
 TEST(BandRelaxationEngineTest, InternalLbfgsEngineStartsEmpty)
 {
@@ -24,3 +27,14 @@ TEST(BandRelaxationEngineTest, InternalLbfgsEngineIsBandRelaxationEngine)
     base->reset();
     EXPECT_EQ(base->historySize(), 0);
 }
+
+#ifdef USE_RGMIN
+TEST(BandRelaxationEngineTest, DestLbfgsEngineIsProductionBandEngine)
+{
+    gpr::neb::detail::DestLbfgsEngine engine(20);
+    gpr::neb::detail::BandRelaxationEngine* base = &engine;
+    EXPECT_EQ(base->iteration(), 0);
+    base->reset();
+    EXPECT_EQ(base->iteration(), 0);
+}
+#endif
