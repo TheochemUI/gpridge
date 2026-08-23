@@ -120,17 +120,26 @@ def minimize(x, energy_and_grad, *, maxiter=200, gtol=1e-6, memory=20,
     if not xt:
         raise RuntimeError("rgmin_tensor_borrow_cpu_f64 failed")
 
+    cached = {"w": None, "e": None, "g": None}
+
+    def at(w):
+        if cached["w"] is not None and np.array_equal(cached["w"], w):
+            return cached["e"], cached["g"]
+        e, g = energy_and_grad(w)
+        cached["w"] = np.array(w, copy=True)
+        cached["e"] = float(e)
+        cached["g"] = np.asarray(g, dtype=np.float64).copy()
+        return cached["e"], cached["g"]
+
     def eval_cb(_user, xten, value_out):
-        w = _vec(xten)
-        e, _g = energy_and_grad(w)
+        e, _g = at(_vec(xten))
         value_out[0] = float(e)
         return XTS_SUCCESS
 
     def grad_cb(_user, xten, gten):
-        w = _vec(xten)
-        _e, g = energy_and_grad(w)
+        _e, g = at(_vec(xten))
         gout = _vec(gten)
-        gout[:] = np.asarray(g, dtype=np.float64)
+        gout[:] = g
         return XTS_SUCCESS
 
     ev = _Eval(eval_cb)
