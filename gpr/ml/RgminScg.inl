@@ -183,9 +183,9 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     rgmin_control_t ctrl{};
     ctrl.maxiter = static_cast<size_t>(settings.common.max_iter);
     if (ctrl.maxiter == 0) ctrl.maxiter = 1;
-    ctrl.gtol = std::min(settings.common.tolerance_func,
-                         settings.common.tolerance_sol);
-    if (!(ctrl.gtol > 0.0)) ctrl.gtol = 1e-8;
+    // Rust run_scg also stops on ||g||_2 < gtol; SCG.inl does not.
+    // Leave gtol inert so only ScgParams.tol_sol / tol_func apply.
+    ctrl.gtol = 0.0;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
     ctrl.maxmove = 0.0;
@@ -209,8 +209,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    if (report.steps >= ctrl.maxiter &&
-        report.grad_norm > ctrl.gtol) {
+    if (report.steps >= ctrl.maxiter) {
         failedOptim = true;
         exhaustedIterationBudget = true;
     }
