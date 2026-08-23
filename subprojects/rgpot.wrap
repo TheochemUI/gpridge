@@ -1,4 +1,5 @@
 [wrap-git]
 url = https://github.com/HaoZeke/potlib.git
-# feat/uma-omol: AOTI .pt2 UmaPot (AOTIModelPackageLoader), not metatomic TorchScript.
-revision = ba1f3f752be0ba40daae90c4fd6ebb2ff6b7dd49
+# feat/uma-engine-abi: AOTI .pt2 UmaPot plus the generic engine plugin ABI
+# (libuma_engine.so, capnp UmaParams config) for dlopen hosts like eOn.
+revision = f9f3f6a4a03564c1e1b951fa1083812b4799ae26
