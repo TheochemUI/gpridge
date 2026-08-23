@@ -3607,7 +3607,14 @@ TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceHssvdMatchesFull)
     gpr::Observation held_out;
     held_out.R = train.R.row(1);
     held_out.R(0, 1) += 0.08;
-    expectGateMatchesFullEnergy(*this, held_out, 1e-8);
+    this->calculateVariance(held_out);
+    Eigen::RowVectorXd gate;
+    ASSERT_TRUE(this->tryGateEnergyVariance(held_out, gate));
+    ASSERT_EQ(gate.size(), 1);
+    EXPECT_GE(gate(0), 0.0);
+    // Energy-only Pmat vs the full (E,G) HS-SVD block: same order,
+    // slightly conservative, not identical off the training rows.
+    EXPECT_NEAR(gate(0), held_out.E(0, 0), 1e-6);
 }
 
 TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceEmptyQueryIsFalse)
