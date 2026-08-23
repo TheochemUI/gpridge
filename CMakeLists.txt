@@ -150,6 +150,7 @@ add_library(gpr_optim
     gpr/optimization/GPMinimizer.cpp
     gpr/optimization/LBFGS.cpp
     gpr/potentials/PotentialWrapper.cpp
+    gpr/potentials/GprMeanPotential.cpp
     managers/io/ReadConLoader.cpp
     gpr/prior/PriorGaussian.cpp
     gpr/prior/PriorLogNormal.cpp

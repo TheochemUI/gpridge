@@ -2234,6 +2234,71 @@ private:
     std::unique_ptr<gpr::optim::SketchedHessianH0> sketched_h0_;
 };
 
+/// Extracted inner-band engine (gpr_optim-s4pz). The live GP-OIE burst
+/// stays in gpNEB(); this type is the BandRelaxationEngine surface the
+/// inner L-BFGS already is. Delegates to GlobalLBFGSOptimizer so the
+/// existing step/reset/sketch contract is bit-identical.
+class BandRelaxationEngine {
+public:
+    virtual ~BandRelaxationEngine() = default;
+    virtual void reset() = 0;
+    virtual bool step(
+        GlobalLBFGSObjective& objective, double max_move,
+        std::optional<double> initial_inverse_curvature = std::nullopt) = 0;
+    virtual void rebuildSketchedH0(
+        const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
+        int n_dof) = 0;
+    virtual void setCurvatureExclusion(Eigen::Index offset,
+                                       Eigen::Index len) noexcept = 0;
+    [[nodiscard]] virtual int iteration() const = 0;
+    [[nodiscard]] virtual int historySize() const = 0;
+    [[nodiscard]] virtual double lastCurvatureDot() const = 0;
+    [[nodiscard]] virtual double lastCurvatureScale() const = 0;
+};
+
+class InternalLbfgsEngine final : public BandRelaxationEngine {
+public:
+    explicit InternalLbfgsEngine(GlobalLBFGSOptions options = {})
+        : impl_(options)
+    {
+    }
+
+    void reset() override { impl_.reset(); }
+    bool step(GlobalLBFGSObjective& objective, double max_move,
+              std::optional<double> initial_inverse_curvature =
+                  std::nullopt) override
+    {
+        return impl_.step(objective, max_move, initial_inverse_curvature);
+    }
+    void rebuildSketchedH0(
+        const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
+        int n_dof) override
+    {
+        impl_.rebuildSketchedH0(hvp, n_dof);
+    }
+    void setCurvatureExclusion(Eigen::Index offset,
+                               Eigen::Index len) noexcept override
+    {
+        impl_.setCurvatureExclusion(offset, len);
+    }
+    [[nodiscard]] int iteration() const override { return impl_.iteration(); }
+    [[nodiscard]] int historySize() const override
+    {
+        return impl_.historySize();
+    }
+    [[nodiscard]] double lastCurvatureDot() const override
+    {
+        return impl_.lastCurvatureDot();
+    }
+    [[nodiscard]] double lastCurvatureScale() const override
+    {
+        return impl_.lastCurvatureScale();
+    }
+
+private:
+    GlobalLBFGSOptimizer impl_;
+};
+
 /// Propose one geometry step from a fully measured NEB band. The source path
 /// remains unchanged; finite-difference curvature is disabled because forces
 /// away from the source geometry have not been observed.

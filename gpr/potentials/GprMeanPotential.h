@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_POTENTIALS_GPRMEANPOTENTIAL_H_
+#define GPR_POTENTIALS_GPRMEANPOTENTIAL_H_
+
+#include <cstdint>
+#include <vector>
+
+#include "PotentialWrapper.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+
+namespace gpr {
+namespace neb {
+class ActiveLearningSession;
+}
+}  // namespace gpr
+
+namespace pot {
+
+/// Frozen-or-live GP surface as a PotentialWrapper (gpr_optim-ls8r).
+///
+/// Mean energy and gradient come from the cached factorization. Energy
+/// variance uses tryGateEnergyVariance (cheap Pmat) and falls back to
+/// calculateVariance. surfaceEpoch() is the model's factor epoch so a
+/// host cache key cannot reuse a stale PES.
+class GprMeanPotential {
+public:
+    explicit GprMeanPotential(gpr::GaussianProcessRegression& model);
+    explicit GprMeanPotential(gpr::neb::ActiveLearningSession& session);
+
+    [[nodiscard]] std::uint64_t surfaceEpoch() const noexcept;
+
+    void force(long N, const double* R, const int* atomicNrs, double* F,
+               double* U, double* variance, const double* box);
+
+    void forceBatch(long N, std::size_t B, const double* R,
+                    const int* atomicNrs, double* F, double* U,
+                    const double* box);
+
+    [[nodiscard]] PotentialWrapper asWrapper();
+
+private:
+    gpr::GaussianProcessRegression* model_ = nullptr;
+    gpr::neb::ActiveLearningSession* session_ = nullptr;
+
+    [[nodiscard]] gpr::GaussianProcessRegression& model();
+};
+
+}  // namespace pot
+
+#endif
