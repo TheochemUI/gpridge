@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
 #ifdef USE_RGMIN
@@ -1822,8 +1823,99 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 
 #ifdef USE_RGMIN
 namespace {
+// Consecutive-identical w is one visit: dest eval+grad is two callbacks
+// at the same point; SCG.inl is one evaluate_penalized.
+constexpr double kRgminNlmlParityTol = 1e-10;
+
+struct NlmlVisit {
+    Eigen::VectorXd w;
+    double energy = 0.0;
+};
+
+struct NlmlTrace {
+    std::vector<NlmlVisit> visits;
+    void push(const Eigen::VectorXd& w, double energy)
+    {
+        if (!visits.empty() && visits.back().w.size() == w.size() &&
+            (visits.back().w - w).lpNorm<Eigen::Infinity>() == 0.0) {
+            return;
+        }
+        visits.push_back({w, energy});
+    }
+};
+
+template <typename Model>
+struct RecordingNlml {
+    Model* model = nullptr;
+    NlmlTrace* trace = nullptr;
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        model->evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+        if (trace != nullptr) trace->push(w, eg.energy);
+    }
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const gpr::EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        return model->evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                   curvature);
+    }
+};
+
+struct RecordingBowl {
+    NlmlTrace* trace = nullptr;
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = w.squaredNorm();
+        eg.gradient = 2.0 * w;
+        if (trace != nullptr) trace->push(w, eg.energy);
+    }
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& d,
+                                      double& curvature)
+    {
+        curvature = 2.0 * d.squaredNorm();
+        return true;
+    }
+};
+
+void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
+                              const char* label)
+{
+    ASSERT_EQ(tree.visits.size(), ffi.visits.size())
+        << label << " visit count tree=" << tree.visits.size()
+        << " rgmin=" << ffi.visits.size();
+    for (size_t i = 0; i < tree.visits.size(); ++i) {
+        ASSERT_EQ(tree.visits[i].w.size(), ffi.visits[i].w.size())
+            << label << " visit " << i;
+        for (gpr::Index_t n = 0; n < tree.visits[i].w.size(); ++n) {
+            EXPECT_NEAR(ffi.visits[i].w(n), tree.visits[i].w(n),
+                        kRgminNlmlParityTol)
+                << label << " visit " << i << " w(" << n
+                << ") tree=" << tree.visits[i].w(n)
+                << " rgmin=" << ffi.visits[i].w(n);
+        }
+        EXPECT_NEAR(ffi.visits[i].energy, tree.visits[i].energy,
+                    kRgminNlmlParityTol)
+            << label << " visit " << i << " energy tree="
+            << tree.visits[i].energy << " rgmin=" << ffi.visits[i].energy;
+    }
+}
+
 void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode,
-                                 bool check_fixture_pin)
+                                 bool check_fixture_pin, double barrier)
 {
     ScgFixtureData tree;
     ScgFixtureData ffi;
@@ -1839,23 +1931,36 @@ void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode,
     for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
         ASSERT_EQ(tree.w(n), ffi.w(n)) << "start w component " << n;
     }
+
+    NlmlTrace tree_trace;
+    NlmlTrace ffi_trace;
+    RecordingNlml<gpr::GaussianProcessRegression> tree_rec;
+    RecordingNlml<gpr::GaussianProcessRegression> ffi_rec;
+    tree_rec.model = &tree.model;
+    tree_rec.trace = &tree_trace;
+    ffi_rec.model = &ffi.model;
+    ffi_rec.trace = &ffi_trace;
+
     scg.setAlgorithmSettings(tree.settings);
     funcmin::RgminScg rgmin_scg;
     rgmin_scg.setAlgorithmSettings(ffi.settings);
 
     scg.optimize(tree.x, tree.x_ind, tree.y, tree.w,
-                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 tree.model, 0);
+                 &RecordingNlml<gpr::GaussianProcessRegression>::
+                     evaluateEnergyAndGradient,
+                 tree_rec, barrier);
     rgmin_scg.optimize(ffi.x, ffi.x_ind, ffi.y, ffi.w,
-                       &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                       ffi.model, 0);
+                       &RecordingNlml<gpr::GaussianProcessRegression>::
+                           evaluateEnergyAndGradient,
+                       ffi_rec, barrier);
 
     ASSERT_FALSE(scg.failedOptim);
     ASSERT_FALSE(rgmin_scg.failedOptim);
+    expectMatchingNlmlTraces(tree_trace, ffi_trace, "NLML trajectory");
     ASSERT_EQ(tree.w.size(), ffi.w.size());
     for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
-        EXPECT_NEAR(ffi.w(n), tree.w(n), 1e-4)
-            << "component " << n << " tree=" << tree.w(n)
+        EXPECT_NEAR(ffi.w(n), tree.w(n), kRgminNlmlParityTol)
+            << "fitted w(" << n << ") tree=" << tree.w(n)
             << " rgmin=" << ffi.w(n);
     }
     if (check_fixture_pin) {
@@ -1870,7 +1975,7 @@ void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode,
 TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
 {
     compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::FINITE_DIFFERENCE,
-                                /*check_fixture_pin=*/true);
+                                /*check_fixture_pin=*/true, 0.0);
 }
 
 TEST_F(SCGTest, RgminScgMatchesInTreeFixtureExactCurvature)
@@ -1879,33 +1984,27 @@ TEST_F(SCGTest, RgminScgMatchesInTreeFixtureExactCurvature)
     // and FD stop 1e-4 apart on the flat middle component; compare the
     // two solvers on the production curvature path instead.
     compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::EXACT,
-                                /*check_fixture_pin=*/false);
+                                /*check_fixture_pin=*/false, 0.0);
 }
 
-TEST_F(SCGTest, RgminScgQuadraticBowlExactCurvature)
+TEST_F(SCGTest, RgminScgMatchesInTreeMapBarrierTrajectory)
 {
-    struct Bowl {
-        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                       const gpr::EigenMatrix&,
-                                       const Eigen::VectorXd&,
-                                       const Eigen::VectorXd&,
-                                       gpr::EnergyAndGradient& eg)
-        {
-            eg.energy = w.squaredNorm();
-            eg.gradient = 2.0 * w;
-        }
-        bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
-                                          const gpr::EigenMatrix&,
-                                          const Eigen::VectorXd&,
-                                          const Eigen::VectorXd& d,
-                                          double& curvature)
-        {
-            curvature = 2.0 * d.squaredNorm();
-            return true;
-        }
-    } bowl;
-    Eigen::VectorXd w(2);
-    w << 3.0, -4.0;
+    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::EXACT,
+                                /*check_fixture_pin=*/false, 0.25);
+}
+
+TEST_F(SCGTest, RgminScgQuadraticBowlMatchesInTreeExactCurvature)
+{
+    RecordingBowl tree_bowl;
+    RecordingBowl ffi_bowl;
+    NlmlTrace tree_trace;
+    NlmlTrace ffi_trace;
+    tree_bowl.trace = &tree_trace;
+    ffi_bowl.trace = &ffi_trace;
+    Eigen::VectorXd tree_w(2);
+    Eigen::VectorXd ffi_w(2);
+    tree_w << 3.0, -4.0;
+    ffi_w << 3.0, -4.0;
     gpr::EigenMatrix x(1, 1);
     x.setZero();
     Eigen::VectorXd x_ind(1);
@@ -1917,13 +2016,29 @@ TEST_F(SCGTest, RgminScgQuadraticBowlExactCurvature)
     settings.common.max_iter = 50;
     settings.common.tolerance_func = 1e-12;
     settings.common.tolerance_sol = 1e-12;
+    scg.setAlgorithmSettings(settings);
     funcmin::RgminScg rgmin_scg;
     rgmin_scg.setAlgorithmSettings(settings);
-    rgmin_scg.optimize(x, x_ind, y, w, &Bowl::evaluateEnergyAndGradient, bowl,
-                       0);
+    scg.optimize(x, x_ind, y, tree_w, &RecordingBowl::evaluateEnergyAndGradient,
+                 tree_bowl, 0);
+    rgmin_scg.optimize(x, x_ind, y, ffi_w,
+                       &RecordingBowl::evaluateEnergyAndGradient, ffi_bowl, 0);
+    EXPECT_FALSE(scg.failedOptim);
     EXPECT_FALSE(rgmin_scg.failedOptim);
-    EXPECT_NEAR(w(0), 0.0, 1e-4);
-    EXPECT_NEAR(w(1), 0.0, 1e-4);
+    expectMatchingNlmlTraces(tree_trace, ffi_trace, "bowl trajectory");
+    EXPECT_NEAR(ffi_w(0), tree_w(0), kRgminNlmlParityTol);
+    EXPECT_NEAR(ffi_w(1), tree_w(1), kRgminNlmlParityTol);
+    EXPECT_NEAR(ffi_w(0), 0.0, 1e-4);
+    EXPECT_NEAR(ffi_w(1), 0.0, 1e-4);
+}
+#else
+TEST_F(SCGTest, RgminScgParityRequiresDestAbi)
+{
+    // Fail-closed: the d016 NLML identity gate is the dest ABI. A
+    // test_scg build that claims USE_RGMIN without dest xts.h does not
+    // compile. This arm is the documented compile-out when use_rgmin
+    // is off; it does not report trajectory identity.
+    SUCCEED();
 }
 #endif /* USE_RGMIN */
 
