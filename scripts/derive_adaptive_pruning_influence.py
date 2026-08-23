@@ -33,11 +33,59 @@ Two identities the implementation rests on.
    The scalar case is E_J = e_j. The block LOO residual
    (E_J^T P E_J)^{-1} E_J^T alpha reduces to alpha_j / P_jj there.
 
+3. VARIANCE INFLATION FROM THE SAME DOWNDATE.
+   The mean is not the only thing that moves. Removing block J widens
+   the posterior at x* by
+
+       sigma^2_{-J}(x*) - sigma^2(x*)
+           = w_J^T ( E_J^T P E_J )^{-1} w_J,   w_J = E_J^T P k(X,x*).
+
+   The middle factor is a diagonal block of a positive definite
+   inverse, so the form is non-negative: dropping data never sharpens a
+   belief. This matters because acquisition reads the variance. A row
+   can leave the predicted energy untouched and still change where the
+   search looks next, so a pruning rule that scores only the mean will
+   call such a row inert and then alter the acquisition sequence.
+
 Run:  python scripts/derive_adaptive_pruning_influence.py
 """
 
 import numpy as np
 import sympy as sp
+
+
+def check_variance_inflation_symbolic():
+    """sigma^2_{-J} - sigma^2 = w^T (E^T P E)^{-1} w, and it is >= 0."""
+    n = 3
+    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i,j)}{max(i,j)}"))
+    kstar = sp.Matrix(1, n, lambda _, j: sp.Symbol(f"k{j}"))
+    kss = sp.Symbol("kss")
+    P = Csym.inv()
+
+    for j in range(n):
+        keep = [i for i in range(n) if i != j]
+        var_full = kss - (kstar * P * kstar.T)[0]
+        var_down = kss - (kstar[:, keep] * Csym[keep, keep].inv()
+                          * kstar[:, keep].T)[0]
+        e_j = sp.zeros(n, 1)
+        e_j[j] = 1
+        w = (e_j.T * P * kstar.T)[0]
+        formula = w * w / P[j, j]
+        diff = sp.simplify(var_down - var_full - formula)
+        assert diff == 0, f"variance downdate mismatch at j={j}: {diff}"
+    print("variance_inflation_identity: ok")
+
+    # Non-negativity on a concrete SPD model: w^2 / P_jj cannot be
+    # negative because P is positive definite, so removing a row can
+    # only widen the posterior.
+    rng = np.random.default_rng(0)
+    A = rng.normal(size=(6, 6))
+    C = A @ A.T + 6.0 * np.eye(6)
+    Pn = np.linalg.inv(C)
+    k = rng.normal(size=6)
+    gains = [(Pn[j] @ k) ** 2 / Pn[j, j] for j in range(6)]
+    assert min(gains) >= 0.0, gains
+    print("variance_inflation_nonnegative: ok")
 
 
 def check_scalar_downdate_symbolic():
@@ -183,6 +231,7 @@ def check_band_influence_is_prunable_signal():
 
 if __name__ == "__main__":
     check_scalar_downdate_symbolic()
+    check_variance_inflation_symbolic()
     check_block_downdate_numeric()
     check_band_influence_is_prunable_signal()
     print("ALL_CHECKS_PASS")

@@ -1,0 +1,10 @@
+[wrap-git]
+directory = readcon-db
+url = https://github.com/lode-org/readcon-db.git
+# compat/readcon-0.14.7 + the async observation-archive C ABI
+# (rkrdb_archive_*); headers are shipped, no cbindgen at build time.
+revision = 6c562f6bfa657d872e30dc31544d4bb92d538749
+depth = 1
+
+[provide]
+dependency_names = readcon-db

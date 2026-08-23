@@ -1828,6 +1828,37 @@ TEST(GPNEBTest, OieAdjacentMepRecoveryRequiresExactFailingResidual)
 }
 
 
+TEST(GPNEBTest, OieMepRecoveryServicesNonAdjacentBandViolator)
+{
+    // Seven images: CI at 3, adjacents 2 and 4 quiet, image 5 above tol.
+    // The accept certificate is band-wide, so the recovery target must be
+    // the far violator, not -1.
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.image(3).energy = 1.0;
+    path.image(3).gradient << 0.0, 0.10;
+    path.image(2).gradient << 0.0, 0.01;
+    path.image(4).gradient << 0.0, 0.01;
+    path.image(5).gradient << 0.0, 0.40;
+
+    EXPECT_EQ(gpr::neb::detail::selectLargestFailingBandPerpendicularForce(
+                  path, /*ci_idx=*/3, /*force_tol=*/0.20),
+              5);
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/false, path,
+                  /*ci_idx=*/3,
+                  /*energy_force_tol=*/0.05, /*mep_force_tol=*/0.20),
+              5);
+}
+
+
 TEST(GPNEBTest, OieAdjacentMepRecoveryDoesNotWaitForCiForceTolerance)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -2694,6 +2725,68 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
 
+
+TEST(GPNEBTest, RejectsCiOnlyAcceptOnCollapsedLowerBarrier)
+{
+    using gpr::neb::detail::OieLowerBarrierAction;
+    using gpr::neb::detail::OieLowerBarrierEvidence;
+    using gpr::neb::detail::selectOieLowerBarrierAction;
+    using gpr::neb::detail::shouldAcceptOieCiOnlyConvergence;
+
+    OieLowerBarrierEvidence evidence;
+    const auto restore = selectOieLowerBarrierAction(
+        /*have_best=*/true, /*best_ci=*/7, /*best_barrier=*/0.28,
+        /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
+    EXPECT_EQ(restore, OieLowerBarrierAction::RestoreCertifiedBest);
+
+    evidence.true_pes_local_max = true;
+    const auto complete = selectOieLowerBarrierAction(
+        /*have_best=*/true, /*best_ci=*/7, /*best_barrier=*/0.28,
+        /*best_force=*/0.4, /*current_barrier=*/0.058, evidence);
+    EXPECT_EQ(complete, OieLowerBarrierAction::CompleteCurrentCertificate);
+
+    // Live HCCH 5223: energy-certified collapse + no this-outer CI
+    // oracle. Vacuous adj-perp must not reopen the old 11398 accept.
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/false, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, complete,
+        /*adjacent_perp_converged=*/true));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, complete,
+        /*adjacent_perp_converged=*/true));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, restore,
+        /*adjacent_perp_converged=*/true));
+
+    EXPECT_FALSE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
+        /*adjacent_perp_converged=*/false));
+
+    EXPECT_TRUE(shouldAcceptOieCiOnlyConvergence(
+        /*pending_band_action_active=*/false, /*ci_active=*/true,
+        /*climbing_image_converged_only=*/true,
+        /*this_outer_ci_oracle=*/true, /*saddle_energy_ok=*/true,
+        /*below_path_ceiling=*/true, /*ci_force=*/0.04,
+        /*model_noise_tol=*/0.0514221, OieLowerBarrierAction::KeepCurrent,
+        /*adjacent_perp_converged=*/true));
+}
 
 TEST(GPNEBTest, ClassifiesLowerBarrierByPhysicalCertificate)
 {
@@ -4516,6 +4609,90 @@ TEST(GPNEBTest, OieOracleSelectionArmNameIsStableForTraceLogs)
         gpr::neb::detail::oieOracleSelectionArmName(
             gpr::neb::detail::OieOracleSelectionArm::RecoveryModelGrowth),
         "recovery_growth");
+    EXPECT_STREQ(gpr::neb::detail::oieOracleSelectionArmName(
+                     gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement),
+                 "ei");
+}
+
+
+TEST(GPNEBTest, ExpectedImprovementScoreIsJonesFormula)
+{
+    const double sigma = 2.0;
+    const double ei_at_incumbent =
+        gpr::neb::detail::expectedImprovementScore(1.0, 1.0, sigma);
+    EXPECT_NEAR(ei_at_incumbent, sigma / std::sqrt(2.0 * std::acos(-1.0)),
+                1e-12);
+    EXPECT_GT(gpr::neb::detail::expectedImprovementScore(3.0, 1.0, sigma),
+              ei_at_incumbent);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::expectedImprovementScore(1.0, 1.0, 0.0),
+                     0.0);
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/0, /*ei_image=*/3, /*ei_score=*/1.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/1, /*ei_image=*/3, /*ei_score=*/0.1));
+    EXPECT_FALSE(gpr::neb::detail::shouldStopOieInnerForExpectedImprovement(
+        /*accepted_inner_steps=*/2, /*ei_image=*/-1, /*ei_score=*/1.0));
+
+    std::vector<double> energies = {0.0, 1.0, 2.0, 0.5, 0.0};
+    std::vector<double> variances = {0.0, 0.01, 4.0, 1.0, 0.0};
+    std::vector<char> eligible = {0, 1, 1, 1, 0};
+    EXPECT_EQ(gpr::neb::detail::selectExpectedImprovementImage(
+                  energies, variances, eligible),
+              2);
+}
+
+
+TEST(GPNEBTest, ExpectedImprovementReplacesCurrentChainPriority)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/2);
+    ASSERT_EQ(fallback.image_index, 2);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority);
+
+    const auto decision = planner.selectExpectedImprovementTarget(
+        fallback, /*image_index=*/1);
+    EXPECT_EQ(decision.image_index, 1);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement);
+}
+
+TEST(GPNEBTest, ExpectedImprovementReplacesAcceptedDrift)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current, posterior_certified_current,
+        variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/-1,
+        /*current_chain_priority_idx=*/-1,
+        /*accepted_drift=*/{3});
+    ASSERT_EQ(fallback.image_index, 3);
+    ASSERT_EQ(fallback.arm,
+              gpr::neb::detail::OieOracleSelectionArm::AcceptedDrift);
+
+    const auto decision = planner.selectExpectedImprovementTarget(
+        fallback, /*image_index=*/1);
+    EXPECT_EQ(decision.image_index, 1);
+    EXPECT_EQ(decision.arm,
+              gpr::neb::detail::OieOracleSelectionArm::ExpectedImprovement);
 }
 
 

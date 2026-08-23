@@ -236,6 +236,10 @@ gpr_optim_sources = files(
     'gpr/ml/gp/RFF.cpp',
     'gpr/ml/gp/StableBasis.cpp',
     'gpr/ml/gp/LowRankSolve.cpp',
+    'gpr/ml/gp/DerivativeSKI.cpp',
+    'gpr/ml/gp/IterGP.cpp',
+    'gpr/ml/UncertaintyAwareSaddle.cpp',
+    'gpr/ml/gp/DerivativeVecchia.cpp',
     'gpr/ml/gp/SVGD.cpp',
     'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
@@ -480,6 +484,26 @@ if get_option('use_readcon')
     gpr_optim_deps += readcon_dep
 endif
 
+readcon_db_opt = get_option('use_readcon_db')
+use_readcon_db = false
+if not readcon_db_opt.disabled()
+    if not get_option('use_readcon')
+        if readcon_db_opt.enabled()
+            error('use_readcon_db=enabled requires use_readcon=true')
+        endif
+    else
+        readcon_db_dep = dependency(
+            'readcon-db',
+            required: readcon_db_opt.enabled(),
+        )
+        if readcon_db_dep.found()
+            gpr_optim_args += ['-DUSE_READCON_DB']
+            gpr_optim_deps += readcon_db_dep
+            use_readcon_db = true
+        endif
+    endif
+endif
+
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',
@@ -489,13 +513,31 @@ _rgpot_opts = [
 if get_option('use_rgpot_xtb')
     _rgpot_opts += ['with_xtb=true']
 endif
-if get_option('use_rgpot_metatomic')
+if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
+    # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
+    # rides on with_metatomic. Naming the UMA switch separately keeps
+    # --potential uma discoverable from the build options.
     _rgpot_opts += ['with_metatomic=true']
+endif
+if get_option('use_rgpot_uma')
+    # libuma_engine.so (generic engine ABI, capnp UmaParams config) needs
+    # rgpot's schema TU. with_rpc_client_only would skip the main pot
+    # library entirely, so the full rpc arm is the one that keeps UmaPot
+    # linked while generating the schema.
+    _rgpot_opts += ['with_rpc=true']
 endif
 # NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
 # + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
 # public switch until rgpot exposes a lighter client-only recipe that still
 # links the full potential library.
+if get_option('use_rgpot_skala')
+    _rgpot_opts += ['with_skala=true', 'with_rpc=true']
+    if not get_option('use_capnp')
+        warning(
+            'use_rgpot_skala=true but use_capnp=false: SkalaPot needs Cap\'n Proto NWChemParams; enable -Duse_capnp=true',
+        )
+    endif
+endif
 if get_option('use_rgpot_nwchem')
     _rgpot_opts += ['with_rpc=true']
     if not get_option('use_capnp')
@@ -507,7 +549,17 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
-if get_option('use_rgpot_metatomic')
+if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
+    'use_rgpot_skala',
+)
+    # rgpot's convenience-archive export leaves the generated capnp
+    # schema TU to final binaries ("only final binaries take the
+    # objects through ptlrpc_dep"); with the rpc stack on, nwchempot
+    # and cpmdpot in _linkto reference those symbols, so the consumer
+    # must fold them in exactly once.
+    gpr_optim_deps += rgpot_proj.get_variable('ptlrpc_dep')
+endif
+if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
     # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
     # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
     # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
@@ -541,7 +593,10 @@ if get_option('use_chemfiles')
         compile_args: true,
         includes: true,
     )
-    chemfiles_io = library(
+    # static_library, not library: the target deliberately carries no chemfiles
+    # link objects, and only a static archive may leave those symbols
+    # unresolved. Built shared, it fails at link on chemfiles::Trajectory.
+    chemfiles_io = static_library(
         'chemfiles_io',
         'managers/io/ChemfilesManager.cpp',
         dependencies: [gpr_optim_deps, chemfiles_compile_dep, gpr_optim_dep],

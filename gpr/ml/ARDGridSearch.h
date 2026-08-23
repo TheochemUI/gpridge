@@ -21,6 +21,8 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -32,10 +34,22 @@ namespace gpr {
  */
 struct ARDSearchResult {
     std::vector<double> best_lengthscales;
-    double best_noise;
-    double best_likelihood;
-    double best_prefactor;
-    int total_evaluations;
+    // Default-initialised so a search that finds no finite likelihood returns
+    // defined values. searchGP only writes best_noise / best_prefactor inside
+    // the `ll < best_likelihood` branch, so if every grid point yields a
+    // non-finite likelihood -- a kernel singular across the whole grid -- the
+    // members were returned to the caller uninitialised, and
+    // best_likelihood == infinity is the only signal that happened.
+    double best_noise = std::numeric_limits<double>::quiet_NaN();
+    double best_likelihood = std::numeric_limits<double>::infinity();
+    double best_prefactor = std::numeric_limits<double>::quiet_NaN();
+    int total_evaluations = 0;
+
+    /// Whether the search actually found a usable point.
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return std::isfinite(best_likelihood);
+    }
 };
 
 /**

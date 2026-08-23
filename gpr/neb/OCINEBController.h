@@ -116,6 +116,10 @@ struct MMFRunResult {
     /// certificate. The outer band must refresh path topology before another
     /// local MMF lease can consume the geometry.
     bool requires_outer_path_refresh = false;
+    /// A true-PES sample was taken along the rejected min-mode after the
+    /// recovery portfolio scored only the seed. The same seed does not
+    /// re-fire; the probe is the live sample.
+    bool mode_probe_acquired = false;
     /// The accepted recovery strictly lowers a certified true-PES saddle
     /// energy, independently of its instantaneous force change.
     bool certified_lower_saddle_advanced = false;
@@ -402,6 +406,37 @@ struct MmfPosteriorActionFingerprint {
 [[nodiscard]] bool isMmfRecoveryPortfolioExhausted(
     bool found_saddle_mode, int selected_phase, int accepted_candidates);
 
+/// Seed-only exhausted portfolio: a negative mode exists, nothing improved
+/// the residual, and no phase was accepted. The informative next action is
+/// one true-PES sample along that mode, not a far-band drift.
+///
+/// `out_of_trust_candidates` is the number of negative-mode recoveries
+/// already scored outside the EMD trust ball. A further step along that
+/// same mode is the same walk; Jones EI owns that sample.
+[[nodiscard]] bool shouldAcquireMmfMinModeProbe(
+    bool found_saddle_mode, int selected_phase, int accepted_candidates,
+    int negative_curvature_candidates, int force_improving_candidates,
+    int out_of_trust_candidates = 0);
+
+/// After an out-of-trust MMF reject, hold the dimer lease until a new
+/// true-PES row arrives (EI / OIE oracle). A GP recovery trial that
+/// only shuffles the climbing image does not count.
+[[nodiscard]] bool shouldHoldMmfForExpectedImprovement(
+    bool wait_for_true_sample, Eigen::Index ntrain,
+    Eigen::Index ntrain_at_hold);
+
+/// Step length for the min-mode true-PES probe. Prefers half the recovery
+/// trust, at least twice the dimer seed kick, and never beyond the burst
+/// displacement cap.
+[[nodiscard]] double mmfMinModeProbeStep(double recovery_disp_cap,
+                                         double seed_kick,
+                                         double max_burst_displacement);
+
+/// Unit-mode offset of the climbing-image seed. Empty when the mode is
+/// unusable or the step is not positive.
+[[nodiscard]] Eigen::VectorXd minModeProbePosition(
+    const Eigen::VectorXd& seed, const Eigen::VectorXd& mode, double step);
+
 [[nodiscard]] bool
 isMmfAdaptiveThresholdSeeded(double current_threshold);
 
@@ -429,6 +464,12 @@ isMmfAdaptiveThresholdSeeded(double current_threshold);
 [[nodiscard]] bool shouldBlockRejectedSeedReplay(
     bool rejected_seed_replay, bool trap_detected,
     bool improved_since_pure_reject, bool exhausted_quiet_stall_lease);
+
+/// A min-mode true-PES probe already updated the local posterior. Re-running
+/// the dimer rotation on the same rejected seed is replay, not a new sample.
+[[nodiscard]] bool shouldSkipMmfAfterSpentMinModeProbe(
+    bool min_mode_probe_spent, bool rejected_seed_replay,
+    bool rejected_seed_position_matches);
 
 /// True-PES energy certificate for a recovery phase: energy is finite and
 /// strictly above both endpoints (same floor as Helped / outer acceptance).
@@ -929,6 +970,14 @@ struct OCINEBDiagnostics {
 /// Stateful controller. Persistent per-climbing-image state
 /// (current_threshold, cached_mode, ...) lives across calls so the
 /// adaptive logic actually adapts.
+// One dimer-trajectory row held back for the band model: the geometry the
+// dimer visited and what the oracle returned there.
+struct StagedDimerObservation {
+    Eigen::VectorXd positions;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
 class OCINEBController {
 public:
     explicit OCINEBController(OCINEBConfig cfg);
@@ -1148,6 +1197,38 @@ public:
     }
 
 private:
+    // Run the burst against the session GP under a model lease. The lease keeps
+    // the band-warm model and its scoped restore returns the hyperparameters at
+    // exit, so the whole sequence has to live inside one scope.
+    void runBurstUnderSessionModelLease(
+        int ci_image_idx, NEBOracle& oracle, const GPNEBConfig& neb_config,
+        ActiveLearningSession& session, const Eigen::VectorXd& initialMode,
+        const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+        bool per_image_ready, MMFRunResult& result,
+        std::vector<StagedDimerObservation>& staged_dimer_observations);
+
+    // Run the burst directly on the true potential, as gprd does: no model
+    // lease, no session GP, the dimer builds its own surrogate from the oracle
+    // calls it makes.
+    void runBurstOnTruePotential(
+        NEBOracle& oracle, const GPNEBConfig& neb_config,
+        ActiveLearningSession& session, bool trap_detected,
+        const Eigen::VectorXd& initialMode,
+        const gpr::Observation& middle_point, atmd::AtomicDimer& dimer,
+        double pre_neb_force, bool has_gp, MMFRunResult& result,
+        std::vector<StagedDimerObservation>& staged_dimer_observations);
+
+    // Classify how the burst ended -- helped, a trusted advance, or neither --
+    // and apply the band writeback and adaptive-threshold bookkeeping each
+    // outcome implies.
+    void recordBurstOutcome(NEBPath& path, int ci_image_idx,
+                            const GPNEBConfig& neb_config,
+                            ActiveLearningSession& session,
+                            const Eigen::VectorXd& savedPositions,
+                            bool adaptive_threshold_seeded, bool force_improved,
+                            double threshold_pre_force,
+                            double threshold_post_force, MMFRunResult& result);
+
     struct CiAdaptiveState {
         double current_threshold = -1.0;
         double baseline_force = -1.0;
@@ -1206,6 +1287,10 @@ private:
     bool trusted_recovery_active_ = false;
     int recovery_owner_image_ = -1;
     bool exhausted_recovery_reject_active_ = false;
+    bool pending_min_mode_probe_lease_ = false;
+    bool min_mode_probe_spent_ = false;
+    bool mmf_wait_for_true_sample_ = false;
+    Eigen::Index mmf_wait_ntrain_ = 0;
     double trusted_retry_reject_force_ =
         std::numeric_limits<double>::quiet_NaN();
     double best_oie_quiet_handoff_force_ =

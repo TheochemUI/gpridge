@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -508,22 +509,38 @@ TEST(GPNEBTest, GpOieUsesBaker02EndpointsForHssvdSessionInit)
 }
 
 
-TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
+TEST(GPNEBTest, ActiveLearningSessionMergesDuplicateGlobalRowsWeighted)
 {
+    // A re-oracled configuration is a repeated observation of one
+    // point: the row count stays fixed and the targets become the
+    // count-weighted running mean of every draw, with the multiplicity
+    // recorded alongside.
     gpr::neb::ActiveLearningSession session;
     Eigen::VectorXd pos(2);
     Eigen::VectorXd grad0(2);
     Eigen::VectorXd grad1(2);
+    Eigen::VectorXd grad2(2);
     pos << 0.25, -0.5;
     grad0 << 1.5, -2.0;
     grad1 << 9.0, 10.0;
+    grad2 << 3.0, 4.0;
 
     session.appendObservation(pos, 3.0, grad0);
     session.appendObservation(pos, 4.0, grad1);
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
-    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 3.0);
-    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 3.5);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(
+        ((grad0 + grad1) / 2.0).eval()));
+    ASSERT_EQ(session.training_multiplicity.size(), 1u);
+    EXPECT_EQ(session.training_multiplicity[0], 2);
+
+    session.appendObservation(pos, 5.0, grad2);
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 4.0);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(
+        ((grad0 + grad1 + grad2) / 3.0).eval()));
+    EXPECT_EQ(session.training_multiplicity[0], 3);
 }
 
 
@@ -2105,5 +2122,87 @@ TEST(GPNEBTest, NEBBandObjectiveKeepsCartesianForceWithInternalCoordinates)
         << "internal-coordinate step retraction changed the NEB force";
 }
 
+
+#ifdef USE_READCON_DB
+TEST(GPNEBTest, ImageNeighborhoodRecoversPrunedRowFromArchive)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+
+    const std::string archive_dir =
+        ::testing::TempDir() + "/gpneb-archive-roundtrip";
+    std::vector<int> z;
+    const auto& nrs = session.atoms_config.atomicNrs;
+    for (Eigen::Index c = 0; c < nrs.size(); ++c) {
+        z.push_back(static_cast<int>(nrs(0, c)));
+    }
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    gpr::neb::ObservationArchive archive(archive_dir, z, box);
+    session.setObservationArchive(&archive);
+
+    // Three distinct acquisitions; every one lands in the corpus.
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    std::vector<Eigen::VectorXd> positions;
+    std::vector<Eigen::VectorXd> gradients;
+    std::vector<double> energies;
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd position = base;
+        position(2) += 0.05 * static_cast<double>(i + 1);
+        position(5) -= 0.04 * static_cast<double>(i + 1);
+        Eigen::VectorXd gradient = 0.1 * position;
+        const double energy = -1.0 - 0.25 * static_cast<double>(i);
+        session.appendObservation(position, energy, gradient);
+        positions.push_back(position);
+        gradients.push_back(gradient);
+        energies.push_back(energy);
+    }
+    ASSERT_EQ(session.training_obs.R.rows(), 3);
+
+    // Prune the middle acquisition out of the ACTIVE set (the archive
+    // keeps it): rebuild training_obs from rows 0 and 2.
+    gpr::Observation reduced;
+    reduced.R.resize(2, session.training_obs.R.cols());
+    reduced.E.resize(2, 1);
+    reduced.G.resize(2, session.training_obs.G.cols());
+    reduced.R.row(0) = session.training_obs.R.row(0);
+    reduced.E(0, 0) = session.training_obs.E(0, 0);
+    reduced.G.row(0) = session.training_obs.G.row(0);
+    reduced.R.row(1) = session.training_obs.R.row(2);
+    reduced.E(1, 0) = session.training_obs.E(2, 0);
+    reduced.G.row(1) = session.training_obs.G.row(2);
+    session.training_obs = reduced;
+
+    session.initializePerImage(3);
+    // The image sits exactly at the pruned acquisition; its kept
+    // neighborhood is the two remaining rows, so the admission radius
+    // covers the pruned row.
+    const Eigen::VectorXd image_position = positions[1];
+    session.setImageNeighborhood(1, {0, 1}, &image_position);
+
+    const auto& model = session.image_models[1];
+    ASSERT_EQ(model.archivedKeys().size(), 1u);
+    const auto& neigh = model.observations();
+    ASSERT_EQ(neigh.R.rows(), 3);
+    // Archived row rides behind the kept rows, in caller order with
+    // the CON force -> gradient sign flip undone exactly once.
+    EXPECT_TRUE(
+        neigh.R.row(2).transpose().isApprox(positions[1], 1.0e-12));
+    EXPECT_NEAR(neigh.E(2, 0), energies[1], 1.0e-12);
+    EXPECT_TRUE(
+        neigh.G.row(2).transpose().isApprox(gradients[1], 1.0e-12));
+
+    // Re-selection is idempotent: same inputs, no rebuild churn.
+    session.setImageNeighborhood(1, {0, 1}, &image_position);
+    EXPECT_EQ(model.archivedKeys().size(), 1u);
+
+    session.setObservationArchive(nullptr);
+}
+#endif /* USE_READCON_DB */
 
 }  // namespace

@@ -66,7 +66,9 @@ generated_baker_systems:
   sidpp: true
   sidpp_geodesic: true
   potential: uma
-  model: bench_data/uma/uma-s-1p1-omol.pt
+  # Uma AOTI omol. One .pt2 per (Z, Q, S); materialize selects the
+  # package for this cell's composition. HCN is uma-s-1p1-omol-hcn.pt2.
+  model: bench_data/uma/uma-s-1p1-omol-<label>.pt2
   task_name: omol
   restrict_systems: true
   variants:

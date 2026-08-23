@@ -46,3 +46,26 @@ executable(
     link_language: 'cpp',
     install: false,
 )
+
+# Not a google-benchmark timing target: it reports the rank the D-SKIP product
+# needs after each dimension, which is what decides whether the product form is
+# cheaper than the exact matrix on this kernel.
+executable(
+    'bench_dskip_rank',
+    'bench_dskip_rank.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
+
+# Reports how many neighbours the local conditioning needs before it tracks the
+# global solve, and how large the local systems are at that point.
+executable(
+    'bench_vecchia_accuracy',
+    'bench_vecchia_accuracy.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
