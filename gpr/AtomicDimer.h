@@ -34,6 +34,7 @@
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
+#include "neb/ObservationArchive.h"
 #include "potentials/PotentialWrapper.h"
 
 namespace gpr {
@@ -926,6 +927,7 @@ private:
         ++all_obs_revision_;
         optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
     }
+
     void markGPRModelOptimizedForObservedData() noexcept
     {
         optimized_all_obs_revision_ = all_obs_revision_;
@@ -965,6 +967,9 @@ private:
     gpr::Observation all_obs;
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
+#ifdef USE_READCON_DB
+    gpr::neb::ObservationArchive* observation_archive_ = nullptr;
+#endif
 
     /**
      * Final results
@@ -1248,6 +1253,36 @@ public:
     void setVarianceAcceptTau(double tau) noexcept
     {
         variance_gate_.accept_tau = tau;
+    }
+
+#ifdef USE_READCON_DB
+    /// Non-owning archive hook, the dimer analogue of the band's:
+    /// every accurate-oracle observation entering ~all_obs~ is also
+    /// persisted to the readcon-db corpus so pruning and restarts stay
+    /// non-destructive. Energies are archived exactly as trained on
+    /// (zero-levelled), matching ~all_obs~.
+    void setObservationArchive(gpr::neb::ObservationArchive* archive) noexcept
+    {
+        observation_archive_ = archive;
+    }
+#endif
+
+    /// Persist every row of \p obs to the observation archive when one
+    /// is attached; a no-op otherwise. Never gates the science path.
+    void archiveObservations(const gpr::Observation& obs) noexcept
+    {
+#ifdef USE_READCON_DB
+        if (!observation_archive_) return;
+        for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+            if (row >= obs.E.rows() || row >= obs.G.rows()) break;
+            const Eigen::VectorXd positions = obs.R.row(row).transpose();
+            const Eigen::VectorXd gradient = obs.G.row(row).transpose();
+            (void)observation_archive_->append(positions, obs.E(row, 0),
+                                               gradient);
+        }
+#else
+        (void)obs;
+#endif
     }
     [[nodiscard]] double getVarianceAcceptTau() const noexcept
     {

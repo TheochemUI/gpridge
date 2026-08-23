@@ -255,7 +255,9 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 void setUpProblemFromCon(const char* con_file, const char* config_file,
                          const char* orient_file,
                          atmd::AtomicDimer& atomic_dimer,
-                         gpr::InputParameters& parameters)
+                         gpr::InputParameters& parameters,
+                         std::vector<int>* z_out = nullptr,
+                         std::array<double, 9>* box_out = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -290,6 +292,21 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     // patched inline; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
+
+    // Composition and cell for the observation archive: fixed for the
+    // run, captured before the frame is freed.
+    if (z_out) {
+        z_out->clear();
+        for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i) {
+            z_out->push_back(static_cast<int>(atoms_config.atomicNrs(0, i)));
+        }
+    }
+    if (box_out) {
+        box_out->fill(0.0);
+        (*box_out)[0] = cf->cell[0];
+        (*box_out)[4] = cf->cell[1];
+        (*box_out)[8] = cf->cell[2];
+    }
 
     readcon::free_c_frame(cf);
     readcon::free_rkr_frame(frame);
@@ -337,6 +354,9 @@ struct CliArgs {
     std::string pos_file;     // --pos pos.con
     std::string config_file;  // --config params.bin
     std::string orient_file;  // --orient direction.dat
+    // --gp-observation-archive off|auto|<dir>. auto derives the
+    // corpus directory from the --pos file's directory.
+    std::string gp_observation_archive = "auto";
     std::string model_path;   // --model path/to/model.pt2
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
@@ -502,6 +522,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("orientation file")
                    .handler([&](std::string_view value) {
                        args.orient_file = value;
+                   }));
+    parser.add(Option("--gp-observation-archive")
+                   .argName("MODE")
+                   .help("off|auto|<dir>: readcon-db archive of every "
+                         "accurate observation (auto = <pos dir>/obs-archive)")
+                   .handler([&](std::string_view value) {
+                       args.gp_observation_archive = std::string(value);
                    }));
     parser.add(
         Option("--model")
@@ -1211,11 +1238,38 @@ int main(int argc, char** argv)
             return 1;
         }
 #endif
+        std::vector<int> archive_z;
+        std::array<double, 9> archive_box{};
         setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
                             nullableCStr(cli.orient_file), atomic_dimer,
-                            parameters);
+                            parameters, &archive_z, &archive_box);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
+#ifdef USE_READCON_DB
+        // Every accurate acquisition outlives the active training set:
+        // the corpus records what the oracle paid for, so FPS subsets
+        // and restarts stay non-destructive. Same contract as gprn.
+        std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
+        if (cli.gp_observation_archive != "off" && !archive_z.empty()) {
+            std::string archive_dir = cli.gp_observation_archive;
+            if (archive_dir == "auto") {
+                const auto slash = cli.pos_file.find_last_of('/');
+                archive_dir = (slash == std::string::npos
+                                   ? std::string(".")
+                                   : cli.pos_file.substr(0, slash)) +
+                              "/obs-archive";
+            }
+            try {
+                observation_archive =
+                    std::make_unique<gpr::neb::ObservationArchive>(
+                        archive_dir, archive_z, archive_box);
+                atomic_dimer.setObservationArchive(observation_archive.get());
+            } catch (const std::exception& e) {
+                std::cerr << "observation archive disabled: " << e.what()
+                          << std::endl;
+            }
+        }
+#endif
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
