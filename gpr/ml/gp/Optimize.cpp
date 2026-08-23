@@ -1722,9 +1722,23 @@ bool GaussianProcessRegression::observationBandInfluence(
     // removing observation j shifts the posterior mean at query x* by
     //   k(x*,X) P E_j (E_j^T P E_j)^{-1} E_j^T alpha,   P = C^{-1},
     // whose first factor is the block leave-one-out residual and whose
-    // second is the smoother's reliance on j at x*. Reported per
-    // observation as the worst shift over the band's energy channel, in
-    // the model's own target units.
+    // second is the smoother's reliance on j at x*.
+    //
+    // The mean is not the whole story. Removing a row also widens the
+    // posterior at x*, by the quadratic form
+    //   w_j^T (E_j^T P E_j)^{-1} w_j,   w_j = (k(x*,X) P) E_j,
+    // which is non-negative because the middle factor is a diagonal
+    // block of a positive definite inverse: dropping data never
+    // sharpens a belief. Acquisition reads that variance, so a row can
+    // leave the predicted energy untouched and still move where the
+    // search looks next. Scoring the mean alone lets such a row be
+    // dropped as inert and then changes the acquisition sequence, which
+    // is the opposite of inert.
+    //
+    // Reported per observation as the worst over the band's energy
+    // channel of the mean shift and the standard-deviation inflation,
+    // both in the model's own target units so one noise-sigma gate
+    // covers both.
     const Eigen::Index n_obs = observation.R.rows();
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
@@ -1793,11 +1807,27 @@ bool GaussianProcessRegression::observationBandInfluence(
         }
         const Eigen::VectorXd u = gram_solver.solve(alpha_block);
         double worst = 0.0;
+        Eigen::VectorXd w_j(block);
         for (Eigen::Index i = 0; i < n_band; ++i) {
             double shift = 0.0;
-            for (Eigen::Index r = 0; r < block; ++r)
-                shift += W(i, idx(r)) * u(r);
+            for (Eigen::Index r = 0; r < block; ++r) {
+                w_j(r) = W(i, idx(r));
+                shift += w_j(r) * u(r);
+            }
             worst = std::max(worst, std::abs(shift));
+            // Variance inflation at this band point, as a standard
+            // deviation so it shares the noise-sigma yardstick with the
+            // mean shift. The form is non-negative by construction; a
+            // negative value is a broken factorization, not a sharper
+            // posterior, so it is treated as undecidable.
+            const double var_gain = w_j.dot(gram_solver.solve(w_j));
+            if (!std::isfinite(var_gain)) {
+                worst = std::numeric_limits<double>::infinity();
+                break;
+            }
+            if (var_gain > 0.0) {
+                worst = std::max(worst, std::sqrt(var_gain));
+            }
         }
         influence(j) = std::isfinite(worst)
                            ? worst
