@@ -42,6 +42,7 @@ include: "rules/aggregate.smk"
 include: "rules/prep_baker.smk"
 include: "rules/prep_hermes.smk"
 include: "rules/fsm_guess.smk"
+include: "rules/eon_baseline.smk"
 
 
 def all_bench_targets():
