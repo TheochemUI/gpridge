@@ -61,8 +61,8 @@ public:
 
         StepCtx ctx{&objective};
         xts_report_t report{};
-        const xts_status_t st = xts_solver_step(
-            solver_, &stepEval, &stepGrad, &ctx, xt, &report);
+        const xts_status_t st = xts_solver_step_fg(
+            solver_, &stepEvalGrad, &ctx, xt, &report);
         rgmin_tensor_free(xt);
         if (st != XTS_SUCCESS) return false;
         objective.setPositions(
@@ -99,20 +99,14 @@ private:
         obj->refresh(false);
     }
 
-    static xts_status_t stepEval(void* user, const DLManagedTensorVersioned* x,
-                                 double* value_out)
+    static xts_status_t stepEvalGrad(void* user,
+                                     const DLManagedTensorVersioned* x,
+                                     double* value_out,
+                                     DLManagedTensorVersioned* grad_out)
     {
         auto* ctx = static_cast<StepCtx*>(user);
         applyX(ctx->objective, x);
         *value_out = 0.0;
-        return XTS_SUCCESS;
-    }
-
-    static xts_status_t stepGrad(void* user, const DLManagedTensorVersioned* x,
-                                 DLManagedTensorVersioned* grad_out)
-    {
-        auto* ctx = static_cast<StepCtx*>(user);
-        applyX(ctx->objective, x);
         const Eigen::VectorXd g = -ctx->objective->force();
         auto* gp = reinterpret_cast<double*>(
             static_cast<uint8_t*>(grad_out->dl_tensor.data) +
