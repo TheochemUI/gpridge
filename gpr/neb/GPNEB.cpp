@@ -12060,6 +12060,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 ci_adjacent_mep_checked && !ci_adjacent_mep_ok)) {
             const Eigen::Index pre_hook_training_rows =
                 training_obs.R.rows();
+            const bool granted_burst = fixed_point_requests_mmf;
             {
                 NEBOracleEvaluationContext context;
                 context.image_index = hook_ci_idx;
@@ -12077,6 +12078,39 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             fixed_point_requests_mmf = false;
             hook_added_training =
                 training_obs.R.rows() > pre_hook_training_rows;
+            if (granted_burst && !hook_added_training && session &&
+                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
+                // The stall that granted this burst means the trust-ball
+                // information is exhausted, and the controller's harvest
+                // caps can then reject every row the dimer paid for
+                // (02_hcch: 29 oracle calls, saddle estimate refined from
+                // a runaway channel to 0.14 eV, zero rows committed, and
+                // the next fixed point stops "without new information").
+                // Commit the burst's refined, measured climbing-image row
+                // so the training set sees what the grant bought.
+                const Image& refined = path.image(hook_ci_idx);
+                if (refined.evaluated &&
+                    refined.gradient.size() == refined.positions.size() &&
+                    refined.positions.allFinite() &&
+                    refined.gradient.allFinite() &&
+                    std::isfinite(refined.energy) &&
+                    detail::findRestorableObservationRow(training_obs,
+                                                         refined) < 0) {
+                    session->appendObservation(hook_ci_idx,
+                                               refined.positions,
+                                               refined.energy,
+                                               refined.gradient);
+                    session->refreshCovarianceCache();
+                    hook_added_training =
+                        training_obs.R.rows() > pre_hook_training_rows;
+                    if (config.verbose && log_rank == 0) {
+                        neb_log() << "[gp_oie] outer=" << outer
+                                  << " granted burst: committed the "
+                                     "refined climbing-image row"
+                                  << std::endl;
+                    }
+                }
+            }
             const std::vector<Eigen::VectorXd> post_hook_positions =
                 snapshotPathPositions();
             auto positions_match =
