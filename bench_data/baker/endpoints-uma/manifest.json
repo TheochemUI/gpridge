@@ -31,6 +31,9 @@
   "derived_from": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints",
   "failures": [],
   "fmax_eV_A": 0.0514221,
+  "irc_replacements": [
+    "15_hocl/product replaced by the IRC-forward geometry (see labels.15_hocl.endpoints.product.derivation)"
+  ],
   "labels": {
     "01_hcn": {
       "charge": 0,
@@ -507,6 +510,7 @@
           "basin_changed": true,
           "calls": 16,
           "converged": true,
+          "derivation": "IRC-forward minimum from the pinned reference saddle on uma-s-1p1 omol (mass-weighted path-following for 0.60 A arc, then LBFGS to the same fmax criterion; driver bench/baselines at 578840f7, terra job 5361). The plain relaxation left the Baker product basin (rmsd 0.629 A from pinned); the IRC end preserves the Baker-defined reaction. The relaxed reactant is itself an exact IRC end (rmsd 0.001 A), which identifies the product as the endpoint that moved. Confirmed by two independent descent methods (kick+relax and path-following) agreeing to 0.31 A.",
           "energy_eV": -15622.887721477739,
           "fmax_final_eV_A": 0.041246578097343445,
           "input": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/baker/endpoints/15_hocl/product.con",
@@ -514,8 +518,10 @@
           "iterations": 15,
           "optimiser": "LBFGS",
           "output": "/home/rgoswami/var/scratch/2026-08/baker-endpoints-uma/15_hocl/product.con",
-          "output_sha256": "54ffc2a4564e0bc8e3cdb880a3814d2e433db7103a8cc0fdab86c138573bde22",
+          "output_sha256": "3949833c9ba9ca6bf0a1bd8e62d843ac8d9e0d5791f81ae72b3dd6c2c3102677",
+          "rmsd_from_irc_end_A": 0.308,
           "rmsd_from_pinned_A": 0.6294228745775446,
+          "superseded_relaxed_output_sha256": "54ffc2a4564e0bc8e3cdb880a3814d2e433db7103a8cc0fdab86c138573bde22",
           "wall_s": 5.157
         },
         "reactant": {
