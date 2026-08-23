@@ -1,0 +1,34 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+
+\title{OCINEB exhausted-recovery lease}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Statement}
+After a GP-OCINEB burst reports recovery-portfolio exhaustion on a
+negative-curvature mode whose scored phases do not improve the residual,
+the controller must take one new true-PES sample along that min-mode.
+A replay of the rejected seed with an unchanged climbing-image
+posterior is not new information.
+
+\section{Overview}
+The lease is a discrete state $(p,\ell,a)$. Replay is $p=p_0$ and
+$a=a_0$. Far-band acquisition leaves the state unchanged, so the
+certificate that requires $\neg\mathrm{replay}$ never fires. A
+min-mode probe evaluates $p_0+\alpha n$ with $\alpha>0$ and increments
+$\ell$, which is not a replay.
+
+\section{Proof}
+See \texttt{GprOptim/OcinebLease.lean}: \texttt{farBand\_replay},
+\texttt{current\_deadlock}, \texttt{minModeProbe\_not\_replay},
+\texttt{repaired\_live}.
+
+\section{Discussion}
+HS-SVD produced the negative mode on Uma HCN ($\kappa\approx-15$). The
+defect was the missing true-PES sample along that mode, not the
+curvature estimator.
+\end{document}

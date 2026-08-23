@@ -62,6 +62,8 @@ precedence rules and the exact field list.
 | `--neb-reparam-tol <tol>` | double | -1.0 | Reparameterization tolerance (compatibility knob). |
 | `--neb-eon-inner-mode <bool>` | bool | false | Use the eOn-style inner relaxation loop. |
 | `--geometric-spring <bool>` | bool | false | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
+| `--uncertainty-aware-projection <bool>` | bool | false | UA-NEB: remove the tangent component of the band force in the surrogate's Sigma^-1 force-variance metric instead of the Euclidean one (DOI 10.48550/arxiv.2605.24401), so a direction the model has not resolved steers the band less than one it has. Off leaves the projection arithmetic untouched. |
+| `--uncertainty-aware-rotation <bool>` | bool | false | UA-Dimer (gprd): remove the axial component of the dimer rotational force in the surrogate's Sigma^-1 force-variance metric (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe per rotation. |
 | `--oie-fixed-point-measured-step <bool>` | bool | true | OIE fixed-point iteration uses the measured step rather than the predicted one. |
 | `--oie-fixed-point-reparam <bool>` | bool | true | Reparameterize inside the OIE fixed-point loop. |
 | `--oie-hook-reparam <bool>` | bool | true | Reparameterize at the OIE hook point. |
@@ -218,7 +220,7 @@ surrogate is built, trained, and trusted.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--potential <name>` | string | `lj` | One of `lj`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`). Unavailable or unknown names exit with an error. |
-| `--model <path.pt>` | path | none | Model checkpoint path; required when `--potential metatomic`. |
+| `--model <path.pt2>` | path | none | Model path; required for `--potential metatomic` (TorchScript `.pt`) and `--potential uma`/`omol` (AOTI `.pt2` UmaPot). Build with `-Duse_rgpot_uma=true` (or `-Duse_rgpot_metatomic=true`); without it the binary reports `--potential uma/omol requires rgpot UmaPot (-DRGPOT_HAS_UMA)`. |
 | `--device <dev>` | string | `cpu` | Metatomic execution device, `cpu` or `cuda`. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
 | `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |

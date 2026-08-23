@@ -11,6 +11,7 @@
 #   FLUX_SBATCH_TIME       (default: 04:00:00)
 #   FLUX_SBATCH_MEM        (default: 32G)
 #   FLUX_SNAKE_JOBS        (default: 4)  -- concurrent flux jobs
+#   FLUX_SNAKE_TARGET      (default: all) -- snakemake target rule
 set -euo pipefail
 
 export PATH="${HOME}/.pixi/bin:${HOME}/.local/bin:${PATH}"
@@ -62,7 +63,7 @@ if [[ -z "${SLURM_JOB_ID:-}" ]]; then
     --mem="$MEM" \
     --time="$WALL" \
     --chdir="$HERE" \
-    --export=ALL,FLUX_BENCH_ROOT="$HERE",FLUX_SBATCH_CPUS="$CPUS",FLUX_RESULTS_DIR="$RESULTS_DIR" \
+    --export=ALL,FLUX_BENCH_ROOT="$HERE",FLUX_SBATCH_CPUS="$CPUS",FLUX_RESULTS_DIR="$RESULTS_DIR",FLUX_SNAKE_TARGET="${FLUX_SNAKE_TARGET:-all}" \
     --output="${HERE}/${RESULTS_DIR}/slurm-%j.out" \
     --error="${HERE}/${RESULTS_DIR}/slurm-%j.err" \
     "$SELF" "$CONFIG" "${EXTRA_SNAKE[@]}"
@@ -169,8 +170,9 @@ set +e
 # is absent; rule-level resources.default_runtime still wins when present.
 DEF_RUNTIME=${FLUX_DEFAULT_RUNTIME:-72000}
 DEF_MEM=${FLUX_DEFAULT_MEM_MB:-8000}
+SNAKE_TARGET=${FLUX_SNAKE_TARGET:-all}
 flux start --test-size="$SLOTS" \
-  snakemake all \
+  snakemake "$SNAKE_TARGET" \
     --configfile "$CONFIG" \
     --executor flux \
     --jobs "$SNAKE_JOBS" \

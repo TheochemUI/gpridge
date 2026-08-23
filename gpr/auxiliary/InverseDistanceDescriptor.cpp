@@ -10,8 +10,13 @@ namespace {
 
 bool is_active_pairtype(const AtomsConfiguration& conf_info, Index_t pt)
 {
-    if (pt == EMPTY || pt < 0) return false;
-    if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
+    // Index_t is unsigned: `pt < 0` never fires, and EMPTY (-1) arrives as
+    // UINT32_MAX, which the equality catches. The n_pt > 0 qualifier meant a
+    // configuration with no registered pairtypes accepted every pt and left
+    // the caller to index by it; with no pairtypes nothing is active, so say
+    // so.
+    if (pt == static_cast<Index_t>(EMPTY)) return false;
+    if (pt >= conf_info.n_pt) return false;
     return true;
 }
 

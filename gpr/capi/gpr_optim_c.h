@@ -58,7 +58,8 @@ enum {
 /** Hyperparameter optimization algorithm. */
 typedef enum {
     GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient (default) */
-    GPR_OPT_FACTORIZED = 2 /**< Eigendecomposition + noise grid search */
+    GPR_OPT_FACTORIZED = 2 /**< Not implemented; gpr_model_init rejects it
+                                with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
 
 /** NEB evaluation mode. */

@@ -57,7 +57,7 @@ def _parity_flags(wc):
 
 
 def _model_args(sysname, s, repo, potential):
-    """Model path plus UMA omol extras. Paths stay repo-relative."""
+    """Model path plus UMA omol extras. Uma/omol models are AOTI .pt2 packages."""
     parts = []
     if "model" in s and s["model"]:
         model = s["model"]

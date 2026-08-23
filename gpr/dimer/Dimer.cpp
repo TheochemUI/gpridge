@@ -12,6 +12,8 @@
 
 #include "Dimer.h"
 
+#include "gpr/ml/UncertaintyAwareSaddle.h"
+
 #include <cmath>
 #include <limits>
 
@@ -375,8 +377,24 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     F2 *= -2.;
     F2 += G01.row(1);
 
-    F1_rot = F1 - orient * gpr::field::flatDot(F1, orient);
-    F2_rot = F2 - orient * gpr::field::flatDot(F2, orient);
+    // UA-Dimer: with a surrogate force variance the axial component comes off
+    // in the Sigma^{-1} metric. The classical branch keeps its exact
+    // expression: it assumes a unit orient and does not divide by the norm, so
+    // routing it through the general projection would shift every existing
+    // rotation in its last bits.
+    if (hasForceVariance() &&
+        force_variance_.size() == static_cast<Eigen::Index>(D)) {
+        const Eigen::VectorXd axis = orient.row(0).transpose();
+        F1_rot.row(0) = gpr::uasaddle::projectPerpendicularDiagonal(
+                            F1.row(0).transpose(), axis, force_variance_)
+                            .transpose();
+        F2_rot.row(0) = gpr::uasaddle::projectPerpendicularDiagonal(
+                            F2.row(0).transpose(), axis, force_variance_)
+                            .transpose();
+    } else {
+        F1_rot = F1 - orient * gpr::field::flatDot(F1, orient);
+        F2_rot = F2 - orient * gpr::field::flatDot(F2, orient);
+    }
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
 }

@@ -43,8 +43,11 @@
 #include <vector>
 
 #include "OieOracleConsensus.h"
+#include "gpr/auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
+
+#include "ObservationArchive.h"
 
 namespace gpr {
 namespace neb {
@@ -99,6 +102,18 @@ inline bool positionsCoincide(const Eigen::VectorXd& a,
 {
     if (a.size() != b.size()) return false;
     return (a - b).squaredNorm() <= 1e-12;
+}
+
+/// Index of the row in ~obs~ whose position coincides with ~pos~
+/// (see ~positionsCoincide~), or -1.
+inline int findPositionRow(const gpr::Observation& obs,
+                           const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(pos, row)) return static_cast<int>(r);
+    }
+    return -1;
 }
 
 /// True when ~obs~ already holds a row whose position coincides with
@@ -520,12 +535,75 @@ struct ActiveLearningSession {
             }
         }
 
+        /// Per-image adaptive pruning at this image's own band point.
+        /// After the global-to-single handover each image GP conditions
+        /// on its own selected rows, so the influence question is
+        /// local: can this row move THIS image's posterior energy by
+        /// one likelihood sigma. One removal per event, the same
+        /// exactness argument as the session-level pruner. The removal
+        /// is local only -- the global training row survives -- so
+        /// selected/direct index maps drop the entry without shifting,
+        /// and the handover eligibility counter is untouched: pruning
+        /// an information-free row must not retract a model that
+        /// already earned activation.
+        int pruneAdaptiveAtPoint(const Eigen::VectorXd& band_point)
+        {
+            const Eigen::Index min_rows = 4;
+            if (!gp_ || observations_.R.rows() <= min_rows) return 0;
+            if (selected_indices_.size() !=
+                static_cast<std::size_t>(observations_.R.rows())) {
+                return 0;
+            }
+            gpr::Coord point(1, band_point.size());
+            point.row(0) = band_point.transpose();
+            Eigen::VectorXd influence;
+            if (!gp_->observationBandInfluence(observations_, point,
+                                               influence)) {
+                return 0;
+            }
+            if (influence.size() != observations_.R.rows()) return 0;
+            const double noise_sigma = std::sqrt(
+                std::max(gp_->getLikGaussian().getSigma2(), 0.0));
+            if (!(noise_sigma > 0.0) || !std::isfinite(noise_sigma))
+                return 0;
+            Eigen::Index r_min = -1;
+            double v_min = std::numeric_limits<double>::infinity();
+            for (Eigen::Index r = 0; r < influence.size(); ++r) {
+                if (influence(r) < v_min) {
+                    v_min = influence(r);
+                    r_min = r;
+                }
+            }
+            if (r_min < 0 || !(v_min < noise_sigma)) return 0;
+            const int global_row =
+                selected_indices_[static_cast<std::size_t>(r_min)];
+            detail::eraseObservationRow(observations_, r_min);
+            selected_indices_.erase(selected_indices_.begin() + r_min);
+            const auto direct_it = std::find(
+                direct_indices_.begin(), direct_indices_.end(), global_row);
+            if (direct_it != direct_indices_.end()) {
+                direct_indices_.erase(direct_it);
+            }
+            recordObservationMutation();
+            return 1;
+        }
+
         void replaceNeighborhood(gpr::Observation observations,
-                                 std::vector<int> selected_indices)
+                                 std::vector<int> selected_indices,
+                                 std::vector<uint64_t> archived_keys = {})
         {
             observations_ = std::move(observations);
             selected_indices_ = std::move(selected_indices);
+            archived_keys_ = std::move(archived_keys);
             recordObservationMutation();
+        }
+
+        /// Archive-pool row indices folded into the neighborhood
+        /// beyond the active training rows (empty without an archive).
+        [[nodiscard]] const std::vector<uint64_t>& archivedKeys()
+            const noexcept
+        {
+            return archived_keys_;
         }
 
         [[nodiscard]] bool materializedFor(
@@ -602,6 +680,7 @@ struct ActiveLearningSession {
             std::numeric_limits<double>::quiet_NaN();
         gpr::Coord geodesic_reference_path_;
         std::vector<int> selected_indices_;
+        std::vector<uint64_t> archived_keys_;
         std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
@@ -749,6 +828,20 @@ struct ActiveLearningSession {
         likelihood_noise_floor_rms_ = noise_rms;
     }
 
+#ifdef USE_READCON_DB
+    /// Non-owning archive hook: every real training append is also
+    /// persisted, so adaptive pruning never destroys sampled data and
+    /// per-image models can re-select archived rows later.
+    void setObservationArchive(ObservationArchive* archive) noexcept
+    {
+        observation_archive_ = archive;
+    }
+    [[nodiscard]] ObservationArchive* observationArchive() const noexcept
+    {
+        return observation_archive_;
+    }
+#endif
+
     /// Reduce the rank-owned noise floor into the shared value the
     /// materialise paths read. This call is collective: every rank must
     /// reach it, so it belongs at a point in the outer loop that no
@@ -810,11 +903,51 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
-        if (detail::hasPosition(training_obs, positions)) return;
+#ifdef USE_READCON_DB
+        // Every acquisition reaches the ledger, merged draws included.
+        if (observation_archive_)
+            (void)observation_archive_->append(positions, energy, gradient);
+#endif
+        const int existing = detail::findPositionRow(training_obs, positions);
+        if (existing >= 0) {
+            // A re-oracled configuration is a repeated observation of
+            // one point. Folding it in as a count-weighted running
+            // mean keeps the covariance full rank while using every
+            // draw: a deterministic oracle leaves the targets
+            // unchanged, a stochastic one contracts their noise as
+            // 1/n. The multiplicity rides alongside for consumers
+            // that scale per-row likelihood noise.
+            syncTrainingMultiplicity();
+            const double m = static_cast<double>(
+                training_multiplicity[static_cast<size_t>(existing)]);
+            training_obs.E(existing, 0) =
+                (m * training_obs.E(existing, 0) + energy) / (m + 1.0);
+            training_obs.G.row(existing) =
+                (m * training_obs.G.row(existing) +
+                 gradient.transpose()) /
+                (m + 1.0);
+            training_multiplicity[static_cast<size_t>(existing)] += 1;
+            recordTrainingMutation();
+            return;
+        }
         detail::appendObservationRow(training_obs, positions, energy, gradient);
+        syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
         recordTrainingMutation();
     }
+
+    /// Keep ~training_multiplicity~ aligned with ~training_obs~: new
+    /// rows enter with multiplicity one, suffix truncation drops the
+    /// tail. Interior removals are handled at their removal site.
+    void syncTrainingMultiplicity()
+    {
+        training_multiplicity.resize(
+            static_cast<size_t>(training_obs.R.rows()), 1);
+    }
+
+    /// Repeated-observation count per training row (>= 1), aligned
+    /// with ~training_obs~ rows.
+    std::vector<int> training_multiplicity;
 
     /// Pin the posterior toward the prior at ~positions~ with a
     /// conditioning-only virtual observation (targets = prior mean and
@@ -916,6 +1049,11 @@ struct ActiveLearningSession {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+#ifdef USE_READCON_DB
+            if (observation_archive_)
+                (void)observation_archive_->append(positions, energy,
+                                                   gradient);
+#endif
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
         }
@@ -1036,7 +1174,14 @@ struct ActiveLearningSession {
     /// already matches the slot's selection, otherwise the row set
     /// changed and the cached per-image factor is invalidated so the
     /// next predict refits.
-    void setImageNeighborhood(int i, const std::vector<int>& emd_indices)
+    /// \p image_position, when given, additionally re-selects archived
+    /// rows: acquisitions the global pruner removed from
+    /// ~training_obs~ but which sit EMD-nearer to this image than its
+    /// farthest kept training row come back from the readcon-db
+    /// corpus. The double-GP sets are disjoint views; the archive is
+    /// what makes that divergence non-destructive.
+    void setImageNeighborhood(int i, const std::vector<int>& emd_indices,
+                              const Eigen::VectorXd* image_position = nullptr)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
         ImageModel& model = image_models[i];
@@ -1074,23 +1219,150 @@ struct ActiveLearningSession {
             if (!dup) kept.push_back(src);
         }
 
-        if (model.selectedIndices() == kept) return;
+        const std::vector<uint64_t> archived =
+            selectArchivedNeighbors(kept, image_position, D);
+
+        if (model.selectedIndices() == kept &&
+            model.archivedKeys() == archived) {
+            return;
+        }
 
         const Eigen::Index n_sel = static_cast<Eigen::Index>(kept.size());
+        const Eigen::Index n_arch = static_cast<Eigen::Index>(archived.size());
         gpr::Observation neigh;
-        if (n_sel > 0 && D > 0) {
-            neigh.R.resize(n_sel, D);
-            neigh.E.resize(n_sel, 1);
-            neigh.G.resize(n_sel, D);
+        if (n_sel + n_arch > 0 && D > 0) {
+            neigh.R.resize(n_sel + n_arch, D);
+            neigh.E.resize(n_sel + n_arch, 1);
+            neigh.G.resize(n_sel + n_arch, D);
             for (Eigen::Index r = 0; r < n_sel; ++r) {
                 const int src = kept[static_cast<size_t>(r)];
                 neigh.R.row(r) = training_obs.R.row(src);
                 neigh.E(r, 0) = training_obs.E(src, 0);
                 neigh.G.row(r) = training_obs.G.row(src);
             }
+#ifdef USE_READCON_DB
+            for (Eigen::Index r = 0; r < n_arch; ++r) {
+                const auto& row =
+                    archive_pool_[static_cast<size_t>(
+                        archived[static_cast<size_t>(r)])];
+                neigh.R.row(n_sel + r) = row.positions.transpose();
+                neigh.E(n_sel + r, 0) = row.energy;
+                neigh.G.row(n_sel + r) = row.gradient.transpose();
+            }
+#endif
         }
-        model.replaceNeighborhood(std::move(neigh), std::move(kept));
+        model.replaceNeighborhood(std::move(neigh), std::move(kept),
+                                  archived);
     }
+
+    /// Archived-row candidates for one image: rows in the corpus that
+    /// no longer coincide with any active training row and whose EMD
+    /// to the image position is within the admission radius (the
+    /// image's farthest kept training row; unbounded while no rows
+    /// are kept). At most ~per_image_knn~ rows, nearest first.
+    [[nodiscard]] std::vector<uint64_t> selectArchivedNeighbors(
+        const std::vector<int>& kept, const Eigen::VectorXd* image_position,
+        Eigen::Index D)
+    {
+        std::vector<uint64_t> archived;
+#ifdef USE_READCON_DB
+        if (!observation_archive_ || !image_position ||
+            image_position->size() != D || D <= 0) {
+            return archived;
+        }
+        refreshArchivePool();
+        if (archive_pool_.empty()) return archived;
+
+        aux::Distance distance;
+        gpr::Coord query(1, D);
+        for (Eigen::Index c = 0; c < D; ++c) {
+            query(0, c) = (*image_position)(c);
+        }
+
+        double radius = std::numeric_limits<double>::infinity();
+        if (!kept.empty()) {
+            gpr::Coord kept_r(static_cast<Eigen::Index>(kept.size()), D);
+            for (Eigen::Index r = 0;
+                 r < static_cast<Eigen::Index>(kept.size()); ++r) {
+                kept_r.row(r) = training_obs.R.row(kept[
+                    static_cast<size_t>(r)]);
+            }
+            gpr::FieldMatrixd kept_dist;
+            distance.dist_emd(query, kept_r, atoms_config, kept_dist);
+            radius = kept_dist.maxCoeff();
+        }
+
+        gpr::Coord pool_r(static_cast<Eigen::Index>(archive_pool_.size()), D);
+        for (Eigen::Index r = 0;
+             r < static_cast<Eigen::Index>(archive_pool_.size()); ++r) {
+            if (archive_pool_[static_cast<size_t>(r)].positions.size() != D) {
+                return archived;  // composition mismatch: archive unusable
+            }
+            pool_r.row(r) =
+                archive_pool_[static_cast<size_t>(r)].positions.transpose();
+        }
+        gpr::FieldMatrixd pool_dist;
+        distance.dist_emd(query, pool_r, atoms_config, pool_dist);
+
+        std::vector<uint64_t> order(archive_pool_.size());
+        for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::sort(order.begin(), order.end(),
+                  [&](uint64_t a, uint64_t b) {
+                      return pool_dist(static_cast<Eigen::Index>(a)) <
+                             pool_dist(static_cast<Eigen::Index>(b));
+                  });
+
+        const int n_train = static_cast<int>(training_obs.R.rows());
+        for (const uint64_t k: order) {
+            if (static_cast<int>(archived.size()) >= per_image_knn) break;
+            const double d = pool_dist(static_cast<Eigen::Index>(k));
+            if (!std::isfinite(d) || d > radius) break;
+            const Eigen::VectorXd& pos =
+                archive_pool_[static_cast<size_t>(k)].positions;
+            bool active = false;
+            for (int src = 0; src < n_train; ++src) {
+                const Eigen::VectorXd row =
+                    training_obs.R.row(src).transpose();
+                if (detail::positionsCoincide(pos, row)) {
+                    active = true;
+                    break;
+                }
+            }
+            if (active) continue;
+            bool dup = false;
+            for (const uint64_t chosen: archived) {
+                if (detail::positionsCoincide(
+                        pos,
+                        archive_pool_[static_cast<size_t>(chosen)]
+                            .positions)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) archived.push_back(k);
+        }
+        std::sort(archived.begin(), archived.end());
+#else
+        (void)kept;
+        (void)image_position;
+        (void)D;
+#endif
+        return archived;
+    }
+
+#ifdef USE_READCON_DB
+    /// Snapshot the corpus into ~archive_pool_~ when its committed
+    /// count moved. fetchAll drains the upstream writer first, so the
+    /// snapshot is complete at the call.
+    void refreshArchivePool()
+    {
+        if (!observation_archive_) return;
+        const uint64_t size = observation_archive_->size();
+        if (size == archive_pool_snapshot_) return;
+        archive_pool_ = observation_archive_->fetchAll();
+        archive_pool_snapshot_ = size;
+    }
+#endif
 
     /// Anchor image ~i~'s local GP to a nonredundant molecular tangent chart.
     /// The intrinsic scalar length is inherited by matching the fitted global
@@ -1462,6 +1734,10 @@ struct ActiveLearningSession {
         training_obs.R.conservativeResize(row_count, training_obs.R.cols());
         training_obs.E.conservativeResize(row_count, training_obs.E.cols());
         training_obs.G.conservativeResize(row_count, training_obs.G.cols());
+        if (training_multiplicity.size() >
+            static_cast<size_t>(row_count)) {
+            training_multiplicity.resize(static_cast<size_t>(row_count));
+        }
         gp_model_ready_ = false;
         recordTrainingMutation();
         markActiveModel(-1);
@@ -1543,6 +1819,10 @@ struct ActiveLearningSession {
         }
         if (r_min >= 0 && v_min < noise_sigma) {
             detail::eraseObservationRow(training_obs, r_min);
+            if (static_cast<size_t>(r_min) < training_multiplicity.size()) {
+                training_multiplicity.erase(training_multiplicity.begin() +
+                                            r_min);
+            }
             for (auto& model: image_models) {
                 model.compactAfterRowRemoval(static_cast<int>(r_min));
             }
@@ -1564,6 +1844,28 @@ struct ActiveLearningSession {
                                           likelihoodNoiseFloorSigma2());
             }
             markActiveModel(-1);
+        }
+        return pruned;
+    }
+
+    /// Per-image adaptive pruning across every activated single-image
+    /// GP: each model prunes against its own band point only. The
+    /// global set stays as the double-GP concept demands -- the global
+    /// model hands over to the single-image ones, and each of those
+    /// conditions on an adaptively pruned local set.
+    int pruneImageModelsAdaptive(const gpr::Coord& band_positions)
+    {
+        if (!initialised) return 0;
+        int pruned = 0;
+        const Eigen::Index rows = band_positions.rows();
+        for (std::size_t i = 0; i < image_models.size(); ++i) {
+            if (static_cast<Eigen::Index>(i) >= rows) break;
+            auto& model = image_models[i];
+            if (!model.gp()) continue;
+            const Eigen::VectorXd point =
+                band_positions.row(static_cast<Eigen::Index>(i))
+                    .transpose();
+            pruned += model.pruneAdaptiveAtPoint(point);
         }
         return pruned;
     }
@@ -1689,6 +1991,12 @@ private:
     static constexpr std::size_t kMaxVirtualObservations = 8;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
+#ifdef USE_READCON_DB
+    ObservationArchive* observation_archive_ = nullptr;
+    /// Size-keyed snapshot of the corpus for per-image re-selection.
+    std::vector<ObservationArchive::ArchivedRow> archive_pool_;
+    uint64_t archive_pool_snapshot_ = 0;
+#endif
     bool gp_model_ready_ = false;
     std::uint64_t training_revision_ = 0;
     std::uint64_t fitted_training_revision_ =

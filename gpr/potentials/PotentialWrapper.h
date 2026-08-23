@@ -25,6 +25,7 @@
 struct PotClient;
 #endif
 
+#include "rgpot/ForceStructs.hpp"
 #include "rgpot/types/AtomMatrix.hpp"
 
 namespace rgpot {
@@ -51,6 +52,11 @@ public:
     using ForceWithUncertaintyFn = std::function<void(
         long N, const double* R, const int* atomicNrs, double* F, double* U,
         double* energy_noise_rms, double* force_noise_rms, const double* box)>;
+    /// Batched evaluation: B same-composition systems, R and F hold
+    /// B * 3N doubles, U holds B energies, one shared box.
+    using ForceBatchFn = std::function<void(
+        long N, std::size_t B, const double* R, const int* atomicNrs,
+        double* F, double* U, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -91,6 +97,25 @@ public:
         ForceWithUncertaintyFn fn)
     {
         return PotentialWrapper(std::move(fn), RichForceTag{});
+    }
+
+    /// True when the wrapped source can evaluate a same-composition
+    /// batch in one call (rgpot forceBatch surface).
+    [[nodiscard]] bool hasForceBatch() const noexcept
+    {
+        return static_cast<bool>(m_force_batch);
+    }
+
+    /// Batched evaluation; requires hasForceBatch().
+    void forceBatch(long N, std::size_t B, const double* R,
+                    const int* atomicNrs, double* F, double* U,
+                    const double* box)
+    {
+        if (!m_force_batch) {
+            throw std::logic_error(
+                "PotentialWrapper: no batch surface on this potential");
+        }
+        m_force_batch(N, B, R, atomicNrs, F, U, box);
     }
 
     /**
@@ -184,13 +209,35 @@ public:
             throw std::invalid_argument(
                 "PotentialWrapper: rgpot shared pointer must not be null");
         }
-        return from_rgpot_caller(
-            [pot = std::move(pot)](
-                const rgpot::types::AtomMatrix& positions,
-                const std::vector<int>& atmtypes,
-                const std::array<std::array<double, 3>, 3>& cell) {
+        auto wrapper = from_rgpot_caller(
+            [pot](const rgpot::types::AtomMatrix& positions,
+                  const std::vector<int>& atmtypes,
+                  const std::array<std::array<double, 3>, 3>& cell) {
                 return (*pot)(positions, atmtypes, cell);
             });
+        // Batch surface: every rgpot CRTP potential carries forceBatch
+        // (per-system fallback in the base; one-call kernels where the
+        // backend implements forceBatchImpl, e.g. the UMA band graph).
+        wrapper.m_force_batch =
+            [pot = std::move(pot)](long N, std::size_t B, const double* R,
+                                   const int* atomicNrs, double* F,
+                                   double* U, const double* box) {
+                // ForceInput carries const members: build in place.
+                std::vector<rgpot::ForceInput> in;
+                std::vector<rgpot::ForceOut> out;
+                in.reserve(B);
+                out.reserve(B);
+                for (std::size_t b = 0; b < B; ++b) {
+                    in.push_back(rgpot::ForceInput{
+                        static_cast<std::size_t>(N), R + b * 3 * N,
+                        atomicNrs, box});
+                    out.push_back(rgpot::ForceOut{F + b * 3 * N, 0.0, 0.0});
+                }
+                rgpot::ForceBatch batch{B, in.data(), out.data()};
+                pot->forceBatch(batch);
+                for (std::size_t b = 0; b < B; ++b) U[b] = out[b].energy;
+            };
+        return wrapper;
     }
 
     /**
@@ -206,6 +253,8 @@ public:
         std::shared_ptr<rgpot::PotentialBase> pot);
 
 private:
+    ForceBatchFn m_force_batch;
+
     template <typename T>
     struct dependent_false : std::false_type {};
 
