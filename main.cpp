@@ -287,9 +287,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 
     gpr::AtomsConfiguration atoms_config;
     gpr::Coord R_init;
-    // The post-PR-168 loadAtomsConfigurationFromFrame helper already
-    // populates atoms_froz_inactive, fixing the same gap that 6573f951
-    // patched inline; keep the helper-based path.
+    // loadAtomsConfigurationFromFrame already populates
+    // atoms_froz_inactive; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
 
@@ -357,6 +356,9 @@ struct CliArgs {
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
+    // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
+    // Distinct from the training observation archive.
+    std::string gp_dimer_trace = "off";
     std::string model_path;   // --model path/to/model.pt2
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
@@ -529,6 +531,13 @@ CliArgs parseCli(int argc, char** argv)
                          "accurate observation (auto = <pos dir>/obs-archive)")
                    .handler([&](std::string_view value) {
                        args.gp_observation_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-dimer-trace")
+                   .argName("MODE")
+                   .help("off|auto|<dir>: readcon-db dimer trajectory corpus "
+                         "(auto = <pos dir>/dimer-trace)")
+                   .handler([&](std::string_view value) {
+                       args.gp_dimer_trace = std::string(value);
                    }));
     parser.add(
         Option("--model")
@@ -1092,6 +1101,25 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 
+#ifdef USE_READCON_DB
+void attachDimerTraceCorpus(const CliArgs& cli, atmd::AtomicDimer& dimer)
+{
+    if (cli.gp_dimer_trace == "off" || cli.gp_dimer_trace.empty()) return;
+    std::string dir = cli.gp_dimer_trace;
+    if (dir == "auto") {
+        const auto slash = cli.pos_file.find_last_of('/');
+        dir = (slash == std::string::npos ? std::string(".")
+                                         : cli.pos_file.substr(0, slash)) +
+              "/dimer-trace";
+    }
+    try {
+        dimer.setTraceCorpus(dir);
+    } catch (const std::exception& e) {
+        std::cerr << "dimer trace corpus disabled: " << e.what() << std::endl;
+    }
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // NWChem recipe helpers (tested via GprdCliTest)
 // ---------------------------------------------------------------------------
@@ -1269,6 +1297,7 @@ int main(int argc, char** argv)
                           << std::endl;
             }
         }
+        attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
 
         if (cli.potential == "lj") {
@@ -1393,6 +1422,9 @@ int main(int argc, char** argv)
         setUpProblemCuH2(atomic_dimer);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
+#ifdef USE_READCON_DB
+        attachDimerTraceCorpus(cli, atomic_dimer);
+#endif
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {

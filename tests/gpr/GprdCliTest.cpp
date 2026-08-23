@@ -120,6 +120,41 @@ TEST(GprdCliTest, PotentialWithoutPosReturnsError)
     EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()), argv.data()), 1);
 }
 
+TEST(GprdCliTest, GpDimerTraceDefaultsOffAndParsesAutoAndDir)
+{
+    std::array<char*, 3> argv_default = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    CliArgs defaults =
+        parseCli(static_cast<int>(argv_default.size()), argv_default.data());
+    EXPECT_EQ(defaults.gp_dimer_trace, "off");
+    EXPECT_EQ(defaults.gp_observation_archive, "auto");
+
+    std::array<char*, 5> argv_auto = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("run/pos.con"),
+        const_cast<char*>("--gp-dimer-trace"),
+        const_cast<char*>("auto"),
+    };
+    CliArgs auto_cli =
+        parseCli(static_cast<int>(argv_auto.size()), argv_auto.data());
+    EXPECT_EQ(auto_cli.gp_dimer_trace, "auto");
+
+    std::array<char*, 5> argv_dir = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-dimer-trace"),
+        const_cast<char*>("/tmp/dimer-trace-dir"),
+    };
+    CliArgs dir_cli =
+        parseCli(static_cast<int>(argv_dir.size()), argv_dir.data());
+    EXPECT_EQ(dir_cli.gp_dimer_trace, "/tmp/dimer-trace-dir");
+}
+
 TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
 {
     CliArgs cli;
