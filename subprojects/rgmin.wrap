@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # feat/scg-c-abi: xts_conjugacy_t on scg params (Liu-Storey is a consumer select)
-revision = 94810b302e59037e90fa64e23c8dd23f492a0ab3
+revision = a44b7d8127e0e9dd732d8aab789a83cd509d8342
 patch_directory = rgmin
 
 [provide]
