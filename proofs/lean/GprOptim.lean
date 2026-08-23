@@ -1,5 +1,7 @@
 import GprOptim.Kernel
 import GprOptim.Posterior
+import GprOptim.DuplicateMerge
+import GprOptim.AcquisitionTermination
 import GprOptim.DimerConvergence
 import GprOptim.HouseholderReflection
 import GprOptim.RetrainingConvergence
