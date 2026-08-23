@@ -450,8 +450,12 @@ struct GPNEBConfig {
     bool use_geodesic_prior = false;
     // Adaptive pruning: drop training observations whose exact block
     // downdate moves no band energy by one likelihood sigma. Shrinks
-    // every later O(n^3) refit. --gp-adaptive-prune.
-    bool use_adaptive_prune = false;
+    // every later O(n^3) refit. On by default: an unpruned NEB training
+    // set grows without bound and the refit wall grows cubically with it
+    // (05_cyclopropyl: 326 observations, 787 s per outer). The dimer
+    // path bounds itself through EMD dedup; the band path needs this.
+    // --gp-adaptive-prune false restores the unbounded set.
+    bool use_adaptive_prune = true;
     // Training-set growth between prune passes, matching the classic
     // refit cadence. --gp-adaptive-prune-growth.
     int adaptive_prune_growth = 5;

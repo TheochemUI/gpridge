@@ -417,7 +417,7 @@ struct CliArgs {
     bool gp_channel_survey = false;       // --gp-channel-survey
     bool gp_geodesic_prior = false;       // --gp-geodesic-prior
     bool gp_chem_hyper = false;           // --gp-chem-hyper
-    bool gp_adaptive_prune = false;       // --gp-adaptive-prune
+    bool gp_adaptive_prune = true;        // --gp-adaptive-prune
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
