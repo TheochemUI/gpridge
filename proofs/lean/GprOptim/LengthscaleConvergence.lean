@@ -76,12 +76,11 @@ theorem peratom_infeasible (n_obs : ℕ) (h : n_obs ≤ 66) :
 -- This follows from the RKHS norm being determined by the Fourier
 -- transform of V divided by the spectral density of k.
 
--- We state this as an axiom (the full proof requires spectral theory):
-axiom rkhs_norm_matched_le_isotropic :
-  ∀ (V_norm_matched V_norm_iso : ℝ),
-    -- Matched RKHS norm <= isotropic RKHS norm
-    -- (lower norm means better approximation for the same number of samples)
-    True
+-- The RKHS-norm comparison (matched lengthscales give a norm at most
+-- the isotropic one) needs the spectral-density characterization of
+-- the SE RKHS; it is NOT formalized here and is deliberately not
+-- stated as an axiom. The provable content of this file is the
+-- parameter-count threshold ordering below.
 
 /-! ## Convergence rate ordering
 
