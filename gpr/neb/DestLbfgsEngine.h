@@ -27,8 +27,7 @@ namespace detail {
 
 /// BandRelaxationEngine over dest rgmin_solver_step_fg (XTS_LBFGS).
 /// Accept is NONE: the band force has no energy, so dest takes the
-/// clipped step. Production gpNEB stays InternalLbfgsEngine until
-/// gpr_optim-b8pc lands by unanimous review.
+/// clipped step. Production gpNEB stays InternalLbfgsEngine.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
