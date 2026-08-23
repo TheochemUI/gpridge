@@ -106,8 +106,27 @@ def uma_calculator(model: str, task: str):
     return FAIRChemCalculator(predictor, task_name=task)
 
 
+def relax_dest(atoms, fmax: float, steps: int) -> tuple[int, str]:
+    """One dest L-BFGS call. gtol=fmax is sufficient for ||g||_inf <= fmax."""
+    import numpy as np
+    from rgmin_lbfgs import minimize
+
+    pos = atoms.get_positions().reshape(-1).astype(float)
+
+    def energy_and_grad(w):
+        atoms.set_positions(np.asarray(w).reshape(-1, 3))
+        e = float(atoms.get_potential_energy())
+        g = -atoms.get_forces().reshape(-1)
+        return e, g
+
+    report = minimize(pos, energy_and_grad, maxiter=steps, gtol=fmax, memory=20)
+    atoms.set_positions(pos.reshape(-1, 3))
+    return int(report["steps"]), "rgmin.LBFGS"
+
+
 def relax_one(con_in: Path, con_out: Path, model: str, task: str,
-              charge: int, spin: int, fmax: float, steps: int) -> dict:
+              charge: int, spin: int, fmax: float, steps: int,
+              minimizer: str = "ase") -> dict:
     from ase.io import read, write
     from ase.optimize import LBFGS
 
@@ -130,28 +149,30 @@ def relax_one(con_in: Path, con_out: Path, model: str, task: str,
     con_out.parent.mkdir(parents=True, exist_ok=True)
     log = str(con_out.parent / (con_out.stem + "_relax.log"))
     t0 = time.time()
-    opt = LBFGS(atoms, logfile=log)
-    opt.run(fmax=fmax, steps=steps)
-    iters = int(opt.get_number_of_steps())
-    fmax_final = float(abs(atoms.get_forces()).max())
-    optimiser = "LBFGS"
-    # A minimum to this tolerance exists on a smooth surface, so a stall
-    # is the minimiser failing rather than the endpoint being
-    # unrelaxable. Escalate before concluding anything about the cell.
-    if fmax_final > fmax:
-        from ase.optimize import FIRE
-
-        fire = FIRE(atoms, logfile=log)
-        fire.run(fmax=fmax, steps=steps * 2)
-        iters += int(fire.get_number_of_steps())
+    if minimizer == "dest":
+        iters, optimiser = relax_dest(atoms, fmax, steps)
         fmax_final = float(abs(atoms.get_forces()).max())
-        optimiser = "LBFGS+FIRE"
+    else:
+        opt = LBFGS(atoms, logfile=log)
+        opt.run(fmax=fmax, steps=steps)
+        iters = int(opt.get_number_of_steps())
+        fmax_final = float(abs(atoms.get_forces()).max())
+        optimiser = "LBFGS"
+        # ASE fallback keeps the old ladder. Dest is one L-BFGS call.
         if fmax_final > fmax:
-            opt2 = LBFGS(atoms, logfile=log)
-            opt2.run(fmax=fmax, steps=steps)
-            iters += int(opt2.get_number_of_steps())
+            from ase.optimize import FIRE
+
+            fire = FIRE(atoms, logfile=log)
+            fire.run(fmax=fmax, steps=steps * 2)
+            iters += int(fire.get_number_of_steps())
             fmax_final = float(abs(atoms.get_forces()).max())
-            optimiser = "LBFGS+FIRE+LBFGS"
+            optimiser = "LBFGS+FIRE"
+            if fmax_final > fmax:
+                opt2 = LBFGS(atoms, logfile=log)
+                opt2.run(fmax=fmax, steps=steps)
+                iters += int(opt2.get_number_of_steps())
+                fmax_final = float(abs(atoms.get_forces()).max())
+                optimiser = "LBFGS+FIRE+LBFGS"
     rmsd = kabsch_rmsd(pinned_positions, atoms.get_positions())
     write(str(con_out), atoms)
     return {
@@ -179,6 +200,12 @@ def main(argv=None) -> int:
     ap.add_argument("--fmax", type=float, default=0.0514221)
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--only", default=None)
+    ap.add_argument(
+        "--minimizer",
+        choices=("ase", "dest"),
+        default="ase",
+        help="ase: LBFGS then FIRE. dest: one rgmin L-BFGS call (RGMIN_LIBRARY).",
+    )
     # Above this the relaxed endpoint is a different structure, not a
     # refinement of the pinned one, and the cell is then benchmarking a
     # different reaction than the Baker set defines. That is a chemistry
@@ -209,7 +236,7 @@ def main(argv=None) -> int:
             try:
                 rec["endpoints"][which] = relax_one(
                     src, dst, args.model, args.task, charge, spin,
-                    args.fmax, args.steps
+                    args.fmax, args.steps, args.minimizer
                 )
             except Exception as exc:  # a failed pair must not be silent
                 failures.append(f"{label}/{which}: {type(exc).__name__}: {exc}")
@@ -234,7 +261,9 @@ def main(argv=None) -> int:
 
     manifest = {
         "derived_from": str(args.baker_dir),
-        "relaxer": "ase.optimize.LBFGS",
+        "relaxer": (
+            "rgmin.LBFGS" if args.minimizer == "dest" else "ase.optimize.LBFGS"
+        ),
         "criterion": "max component of the Cartesian force",
         "fmax_eV_A": args.fmax,
         "max_steps": args.steps,
