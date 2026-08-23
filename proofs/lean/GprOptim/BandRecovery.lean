@@ -1,13 +1,14 @@
 /-
-  Band-wide MEP recovery target selection: the recovery search set
-  must equal the accept certificate's set. `selectBand` models
-  `selectLargestFailingBandPerpendicularForce` (GPNEB.cpp): over the
-  interior images' perpendicular residuals, pick the largest one at or
-  above tolerance. The theorems pin the three contract points: no
-  target iff no violator, a returned target is a maximal violator, and
-  widening the search set from the CI-adjacent pair to the whole band
-  never returns a smaller residual -- so the certificate can never be
-  blocked by an image the recovery cannot see.
+  MODEL, not a whole-algorithm proof: `selectBand` is a list model of
+  `selectLargestFailingBandPerpendicularForce` (GPNEB.cpp); the
+  faithfulness of the model to the C++ is established by the gtest
+  `OieMepRecoveryServicesNonAdjacentBandViolator`, not here. What this
+  file proves, over the model, is the before/after content of commit
+  4fe80ce1: the OLD adjacent-only selector admits a starvation state
+  (quiet adjacents, failing certificate, no recovery target -- a
+  concrete witness below), and the band-wide selector makes that state
+  impossible: whenever the certificate has a blocking image, the
+  recovery has a target at least as large.
 -/
 import Mathlib.Data.List.MinMax
 import Mathlib.Data.Real.Basic
@@ -69,5 +70,51 @@ theorem selectBand_dominates_subset {tol : ℝ} {rows sub : List Row}
       refine ⟨r, by simp [hsel], ?_⟩
       have hr : r ∈ selectBand tol rows := by simp [hsel]
       exact selectBand_maximal hr q hq_rows hq_tol
+
+/-- The OLD selector: violators drawn only from the CI-adjacent pair. -/
+noncomputable def selectAdjacent (tol : ℝ) (ci : Nat) (rows : List Row) :
+    Option Row :=
+  selectBand tol (rows.filter (fun r =>
+    decide (r.1 = ci - 1) || decide (r.1 = ci + 1)))
+
+/-- The whole-band certificate of `bandPerpendicularForceConverged`:
+    every interior residual strictly below tolerance. -/
+def certificateHolds (tol : ℝ) (rows : List Row) : Prop :=
+  ∀ r ∈ rows, r.2 < tol
+
+/-- THE DEFECT, as a satisfiable state: with the adjacent-only
+    selector there is a band whose certificate fails while the
+    recovery returns no target -- the livelock 02_hcch ran (quiet
+    adjacents at 0.01, far violator at 0.4, tolerance 0.05). -/
+theorem adjacent_selector_starves :
+    ∃ (tol : ℝ) (ci : Nat) (rows : List Row),
+      ¬ certificateHolds tol rows ∧
+        selectAdjacent tol ci rows = none := by
+  refine ⟨(5 : ℝ) / 100, 3, [(2, 1 / 100), (4, 1 / 100), (5, 4 / 10)],
+    ?_, ?_⟩
+  · intro h
+    have := h (5, 4 / 10) (by simp)
+    norm_num at this
+  · have h24 : ¬ ((5 : ℝ) / 100 ≤ 1 / 100) := by norm_num
+    simp [selectAdjacent, selectBand, violators, List.filter, h24]
+
+/-- THE FIX, over every state: whenever the certificate fails, the
+    band-wide selector returns a target, and that target is at least
+    as violating as the blocker. Starvation is impossible. -/
+theorem band_selector_never_starves {tol : ℝ} {rows : List Row}
+    (h : ¬ certificateHolds tol rows) :
+    ∃ r, r ∈ selectBand tol rows ∧ tol ≤ r.2 := by
+  simp only [certificateHolds, not_forall] at h
+  obtain ⟨q, hq_mem, hq⟩ := h
+  have hq_tol : tol ≤ q.2 := le_of_not_lt hq
+  have hq_viol : q ∈ violators tol rows := by
+    simp [violators, List.mem_filter, hq_mem, hq_tol]
+  cases hsel : selectBand tol rows with
+  | none =>
+      exact absurd ((selectBand_eq_none_iff tol rows).mp hsel)
+        (List.ne_nil_of_mem hq_viol)
+  | some r =>
+      have hr : r ∈ selectBand tol rows := by simp [hsel]
+      exact ⟨r, hr, (selectBand_mem hr).2⟩
 
 end GprOptim.BandRecovery
