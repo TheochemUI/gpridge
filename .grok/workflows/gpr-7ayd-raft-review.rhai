@@ -31,7 +31,7 @@ while n <= 3 {
     rp += "vault_issue_show gpr_optim-7ayd and vault_issue_children gpr_optim-7ayd. Also children of 88g9. Read the org bodies.\n";
     rp += "Grep and read_file dest /home/rgoswami/Git/Github/Rust/rgmin include/xts.h src/session.rs src/ffi.rs and gpr_optim gpr/ml/RgminLbfgs.h gpr/neb/DestLbfgsEngine.h bench/baselines/relax_baker_endpoints_uma.py tests/gpr/ml/RgminLbfgsTest.cpp tests/gpr/neb/DestLbfgsEngineTest.cpp.\n";
     rp += "File EVERY defect with vissue_create as a child of gpr_optim-7ayd BEFORE you vote.\n";
-    rp += "accept=true only with file:line evidence AND zero children filed AND empty gaps AND no open children.\n";
+    rp += "accept=true only with file:line evidence AND zero children filed AND empty gaps. Open child gpr_optim-b8pc is the production-swap ticket and does not block this consume review.\n";
     rp += "ACCEPT only if ALL hold: (a) dest rgmin_minimize LBFGS is consumed by funcmin::RgminLbfgs, (b) DestLbfgsEngine exists and is tested vs gpmin twoLoopRecursion, eOn-like two-loop, and InternalLbfgsEngine, (c) gpNEB() still constructs InternalLbfgsEngine (gpr_optim-b8pc is a separate production-swap ticket, not landed), (d) Baker --minimizer dest is the default, ASE is fallback only, (e) SCG.inl is still default popt, (f) terra 5692 dest LBFGS 4/4 and dest engine 7/7. File every defect as a child of gpr_optim-7ayd before voting. Cite file:line.\n";
     rp += "Do not cargo/meson locally. Votes cite gpr_optim-7ayd plus child ids you created.\n";
     jobs.push(#{
