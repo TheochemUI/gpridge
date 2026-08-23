@@ -6035,7 +6035,7 @@ TEST(GPNEBTest, OieMarkerFlipResetsInnerLbfgsHistory)
     Eigen::VectorXd stiffness(1);
     stiffness << 1.0;
     QuadraticBandObjective objective(r1, stiffness, 1);
-    gpr::neb::detail::GlobalLBFGSOptimizer optimizer;
+    gpr::neb::detail::InternalLbfgsEngine optimizer;
     ASSERT_TRUE(optimizer.update(objective, r1, r0, f1, f0));
     ASSERT_EQ(optimizer.historySize(), 1);
 
@@ -6079,7 +6079,7 @@ TEST(GPNEBTest, OieProtectedMarkerRetainsInnerLbfgsHistory)
     Eigen::VectorXd stiffness(1);
     stiffness << 1.0;
     QuadraticBandObjective objective(r1, stiffness, 1);
-    gpr::neb::detail::GlobalLBFGSOptimizer optimizer;
+    gpr::neb::detail::InternalLbfgsEngine optimizer;
     ASSERT_TRUE(optimizer.update(objective, r1, r0, f1, f0));
     ASSERT_EQ(optimizer.historySize(), 1);
 
