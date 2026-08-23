@@ -126,7 +126,7 @@ def relax_dest(atoms, fmax: float, steps: int) -> tuple[int, str]:
 
 def relax_one(con_in: Path, con_out: Path, model: str, task: str,
               charge: int, spin: int, fmax: float, steps: int,
-              minimizer: str = "ase") -> dict:
+              minimizer: str = "dest") -> dict:
     from ase.io import read, write
     from ase.optimize import LBFGS
 
@@ -202,9 +202,9 @@ def main(argv=None) -> int:
     ap.add_argument("--only", default=None)
     ap.add_argument(
         "--minimizer",
-        choices=("ase", "dest"),
-        default="ase",
-        help="ase: LBFGS then FIRE. dest: one rgmin L-BFGS call (RGMIN_LIBRARY).",
+        choices=("dest", "ase"),
+        default="dest",
+        help="dest: one rgmin L-BFGS call (default). ase: LBFGS then FIRE fallback only.",
     )
     # Above this the relaxed endpoint is a different structure, not a
     # refinement of the pinned one, and the cell is then benchmarking a
@@ -264,6 +264,7 @@ def main(argv=None) -> int:
         "relaxer": (
             "rgmin.LBFGS" if args.minimizer == "dest" else "ase.optimize.LBFGS"
         ),
+        "minimizer": args.minimizer,
         "criterion": "max component of the Cartesian force",
         "fmax_eV_A": args.fmax,
         "max_steps": args.steps,
