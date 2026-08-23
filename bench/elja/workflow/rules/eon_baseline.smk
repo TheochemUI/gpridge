@@ -28,11 +28,11 @@ def _eon_results():
     return _eon_spec().get("results", "results_eon_uma")
 
 
-def _eon_repo():
+def _eon_repo(wc=None):
     return os.path.abspath(config["paths"]["repo"])
 
 
-def _eon_python():
+def _eon_python(wc=None):
     # The repo-level scalapack env carries ase for the mint step.
     return os.path.join(_eon_repo(), ".pixi/envs",
                         config["paths"]["pixi_env"], "bin/python")
