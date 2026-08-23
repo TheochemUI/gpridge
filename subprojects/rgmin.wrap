@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# feat/scg-c-abi: rgmin_minimize_scg (optional d^T H d), ABI minor 11
-revision = b2bbc73944dab4d013f4943259ff27b1b9f32f36
+# feat/scg-c-abi: rgmin_minimize_scg + MollerScg beta (SCG.inl)
+revision = 85807400e3890c8f97792a0cb9005f16201a3fff
 patch_directory = rgmin
 
 [provide]
