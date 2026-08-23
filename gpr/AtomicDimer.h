@@ -1270,6 +1270,10 @@ public:
     /// Open a readcon-db Corpus at \p db_path for the dimer trace.
     /// Distinct from ~observation_archive_~ (training ledger).
     void setTraceCorpus(const std::string& db_path);
+    [[nodiscard]] readcon_db::Corpus* traceCorpus() const noexcept
+    {
+        return trace_corpus_.get();
+    }
 #endif
 
     /// Record one dimer-trace frame. With a corpus attached, writes a
