@@ -56,12 +56,20 @@ TEST(DestLbfgsEngineTest, ResetForgetsSession)
 {
     Eigen::VectorXd x(2);
     x << 1.0, 1.0;
-    BowlBand bowl(x);
+    BowlBand warm(x);
     gpr::neb::detail::DestLbfgsEngine engine;
-    ASSERT_TRUE(engine.step(bowl, 1.0));
+    ASSERT_TRUE(engine.step(warm, 1.0));
+    ASSERT_TRUE(engine.step(warm, 1.0));
     engine.reset();
     EXPECT_EQ(engine.iteration(), 0);
-    EXPECT_EQ(engine.historySize(), 0);
+    const Eigen::VectorXd at = warm.positions();
+    BowlBand after_forget(at);
+    BowlBand fresh(at);
+    gpr::neb::detail::DestLbfgsEngine cold;
+    ASSERT_TRUE(engine.step(after_forget, 1.0));
+    ASSERT_TRUE(cold.step(fresh, 1.0));
+    EXPECT_TRUE(after_forget.positions().isApprox(fresh.positions(), 1e-12))
+        << "forget left dest pairs live";
 }
 
 TEST(DestLbfgsEngineTest, EmptyIterateFailsClosed)
@@ -172,6 +180,12 @@ TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
     EXPECT_LT(dest_n, 1e-3) << "dest residual " << dest_n;
     EXPECT_LE(dest_n, eon_n + 1e-8)
         << "dest residual " << dest_n << " worse than eOn-like " << eon_n;
+}
+
+TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
+{
+    GTEST_SKIP() << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
+                    "oracles are gpmin twoLoopRecursion and InternalLbfgsEngine";
 }
 #else
 TEST(DestLbfgsEngineTest, RequiresDestAbi)
