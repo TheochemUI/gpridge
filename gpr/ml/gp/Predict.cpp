@@ -670,4 +670,71 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     addPriorMeanToObservation(image1);
 }
 
+namespace {
+
+bool stackSameCompositionQueries(const std::vector<Observation*>& queries,
+                                 Observation& stacked,
+                                 std::vector<Index_t>& row_counts)
+{
+    stacked = Observation{};
+    row_counts.clear();
+    Index_t total = 0;
+    Index_t D = 0;
+    for (Observation* q: queries) {
+        if (q == nullptr || q->R.rows() <= 0 || q->R.cols() <= 0) return false;
+        if (D == 0) D = q->R.cols();
+        if (q->R.cols() != D) return false;
+        row_counts.push_back(q->R.rows());
+        total += q->R.rows();
+    }
+    if (total <= 0 || D <= 0) return false;
+    stacked.R.resize(total, D);
+    Index_t offset = 0;
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        stacked.R.block(offset, 0, row_counts[i], D) = queries[i]->R;
+        offset += row_counts[i];
+    }
+    return true;
+}
+
+void unstackEnergyGradient(const Observation& stacked,
+                           const std::vector<Observation*>& queries,
+                           const std::vector<Index_t>& row_counts)
+{
+    const Index_t D = stacked.R.cols();
+    Index_t offset = 0;
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        const Index_t n = row_counts[i];
+        queries[i]->E.resize(1, n);
+        queries[i]->G.resize(n, D);
+        if (stacked.E.cols() >= offset + n)
+            queries[i]->E = stacked.E.block(0, offset, 1, n);
+        if (stacked.G.rows() >= offset + n)
+            queries[i]->G = stacked.G.block(offset, 0, n, D);
+        offset += n;
+    }
+}
+
+}  // namespace
+
+void GaussianProcessRegression::calculatePotentialBatch(
+    std::vector<Observation*> queries)
+{
+    Observation stacked;
+    std::vector<Index_t> row_counts;
+    if (!stackSameCompositionQueries(queries, stacked, row_counts)) return;
+    calculatePotentialDispatched(stacked);
+    unstackEnergyGradient(stacked, queries, row_counts);
+}
+
+void GaussianProcessRegression::calculateVarianceBatch(
+    std::vector<Observation*> queries)
+{
+    Observation stacked;
+    std::vector<Index_t> row_counts;
+    if (!stackSameCompositionQueries(queries, stacked, row_counts)) return;
+    calculateVarianceDispatched(stacked);
+    unstackEnergyGradient(stacked, queries, row_counts);
+}
+
 }  // namespace gpr

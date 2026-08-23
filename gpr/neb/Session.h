@@ -828,6 +828,27 @@ struct ActiveLearningSession {
         likelihood_noise_floor_rms_ = noise_rms;
     }
 
+    /// SCG refit cadence for classic profiles: full hyperparameter
+    /// refits run every this many training-set appends. Default 5 is
+    /// the Baker-measured value; ActiveGP makes the knob explicit
+    /// (gpr_optim-53b5 item 4). Zero means refit on every refresh.
+    void setRefitTrainingRevisions(std::uint64_t revisions) noexcept
+    {
+        refit_training_revisions_ = revisions;
+    }
+    [[nodiscard]] std::uint64_t refitTrainingRevisions() const noexcept
+    {
+        return refit_training_revisions_;
+    }
+
+    /// Monotone surface epoch. Bumps when the factorized posterior
+    /// changes (refit or materialize). Mix into a consumer cache key
+    /// so a frozen GprMeanPotential cannot relax on a stale PES.
+    [[nodiscard]] std::uint64_t surfaceEpoch() const noexcept
+    {
+        return gp.factorEpoch();
+    }
+
 #ifdef USE_READCON_DB
     /// Non-owning archive hook: every real training append is also
     /// persisted, so adaptive pruning never destroys sampled data and
@@ -1956,9 +1977,9 @@ struct ActiveLearningSession {
                 std::numeric_limits<std::uint64_t>::max();
             const std::uint64_t growth =
                 never_fitted
-                    ? kClassicRefitTrainingRevisions
+                    ? refit_training_revisions_
                     : (training_revision_ - fitted_training_revision_);
-            if (never_fitted || growth >= kClassicRefitTrainingRevisions) {
+            if (never_fitted || growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
@@ -1982,7 +2003,7 @@ private:
     // SCG frequency cap for classic profiles: full refits are considered
     // only every this many training-set appends (and skipped even then
     // when the objective is stationary at the current theta).
-    static constexpr std::uint64_t kClassicRefitTrainingRevisions = 5;
+    std::uint64_t refit_training_revisions_ = 5;
 
     // Bound on live virtual observations. Each pin suppresses one
     // extrapolation fantasy; the band has at most nimages-2 interior

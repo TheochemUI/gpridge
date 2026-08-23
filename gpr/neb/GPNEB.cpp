@@ -7220,7 +7220,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
-    detail::GlobalLBFGSOptimizer band_optimizer(band_options);
+    detail::InternalLbfgsEngine band_optimizer(band_options);
     int active_oie_fixed_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;

@@ -1429,6 +1429,23 @@ public:
     /// methods stay available for direct use (e.g. tests).
     void calculatePotentialDispatched(Observation& image1);
 
+    /// One dispatched mean predict for B same-composition queries.
+    /// Stacks the query rows, assembles one cross-covariance, writes
+    /// each query's energy and gradient. Empty or mixed-D lists are a
+    /// no-op. Sequential calculatePotentialDispatched on the same
+    /// queries must match (gpr_optim-53b5 item 3).
+    void calculatePotentialBatch(std::vector<Observation*> queries);
+
+    /// One dispatched variance predict for B same-composition queries.
+    void calculateVarianceBatch(std::vector<Observation*> queries);
+
+    /// Monotone epoch of the cached factorization. Increments on every
+    /// updateModelWithFullData. Consumers mix this into a cache key.
+    [[nodiscard]] std::uint64_t factorEpoch() const noexcept
+    {
+        return factor_epoch_;
+    }
+
     /// Laplace-mixture predictive variance (law of total variance over the
     /// CCD grid centred at theta*). Same shape contract as calculateVariance:
     /// writes per-test-point variance into image1.E (N_im scalars) and
@@ -1946,6 +1963,18 @@ public:
      */
     virtual void calculateVariance(Observation& image1);
 
+    /// Energy-channel posterior variance from a cached factorization.
+    ///
+    /// Assembles only the energy (index-0) query block, so the cross-covariance
+    /// is n_atoms columns rather than n_atoms*(D+1). That is the cheap Pmat
+    /// the ActiveGP force() gate needs: if this returns false the caller must
+    /// use calculateVariance (exact Amat). Distributed-only ScaLAPACK L is
+    /// refused so the path never issues a collective to answer a point query.
+    /// HS-SVD uses the cached basis and applies the same LOO calibration
+    /// factor as calculateVarianceHssvd.
+    [[nodiscard]] bool tryGateEnergyVariance(
+        const Observation& query, Eigen::RowVectorXd& energy_variance);
+
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
      *        point, right after calculateMeanPrediction (so b := L^{-1} y is
@@ -2344,6 +2373,7 @@ private:
     Eigen::VectorXd incremental_cholesky_signature_;
     bool incremental_cholesky_cache_valid_ = false;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
+    std::uint64_t factor_epoch_ = 0;
     void invalidateObjectiveStationarityHessian() noexcept
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);
