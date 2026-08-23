@@ -2173,6 +2173,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
+        archiveObservations(middle_point);
         markObservedDataChanged();
     } else {
         E_zero_level = middle_point_init.E;
@@ -2194,6 +2195,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         all_obs.R = middle_point_init.R;
         all_obs.E = middle_point_init.E;
         all_obs.G = middle_point_init.G;
+        archiveObservations(all_obs);
         markObservedDataChanged();
         problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
     }
@@ -2574,6 +2576,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -2596,6 +2599,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                                : std::numeric_limits<double>::infinity();
     if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold()) {
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
@@ -2623,6 +2627,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         if (std::isfinite(residual_norm) &&
             residual_norm > stop_citeria_dimer.force) {
             all_obs.append(obs);
+            archiveObservations(obs);
             markObservedDataChanged();
             recordImspeQueryHistory(obs.R);
             consecutive_degenerate_probes_ = 0;
@@ -2697,6 +2702,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     }
 
     all_obs.append(obs);
+    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
@@ -2776,6 +2782,7 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     }
 
     all_obs.append(obs);
+    archiveObservations(obs);
     markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
@@ -2811,6 +2818,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
+        archiveObservations(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
