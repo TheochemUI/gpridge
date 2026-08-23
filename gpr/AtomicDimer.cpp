@@ -1762,10 +1762,6 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
 void AtomicDimer::setTraceCorpus(const std::string& db_path)
 {
     trace_corpus_.reset();
-    trace_con_outer_.clear();
-    trace_con_inner_.clear();
-    trace_con_initrot_.clear();
-    trace_corpus_path_ = db_path;
     try {
         std::filesystem::create_directories(db_path);
         trace_corpus_ = std::make_unique<readcon_db::Corpus>(db_path.c_str());
@@ -1788,41 +1784,18 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
             const std::string text = buildDimerTraceConText(
                 obs, phase, idx, atoms_config, cell_dimensions);
             if (text.empty()) return;
-            if (traj == 1)
-                trace_con_outer_.push_back(text);
-            else if (traj == 2)
-                trace_con_inner_.push_back(text);
-            else
-                trace_con_initrot_.push_back(text);
-            if (trace_corpus_path_.empty()) return;
-            // rkrdb_append_trajectory rejects a second write to the same
-            // traj_id (TrajExists). Rebuild the LMDB from the accumulated
-            // per-phase CON texts so one traj_id holds sequential frames.
-            trace_corpus_.reset();
+            const std::string tmp = dimerTraceTempConPath("extend");
+            {
+                std::ofstream out(tmp);
+                out << text;
+            }
+            uint32_t n_frames = 0;
+            const int st = rkrdb_extend_trajectory(trace_corpus_->id(), traj,
+                                                   tmp.c_str(), &n_frames);
             std::error_code ec;
-            std::filesystem::remove(
-                std::filesystem::path(trace_corpus_path_) / "data.mdb", ec);
-            std::filesystem::remove(
-                std::filesystem::path(trace_corpus_path_) / "lock.mdb", ec);
-            trace_corpus_ = std::make_unique<readcon_db::Corpus>(
-                trace_corpus_path_.c_str());
-            const std::pair<uint64_t, const std::vector<std::string>*>
-                phases[] = {
-                    {1, &trace_con_outer_},
-                    {2, &trace_con_inner_},
-                    {3, &trace_con_initrot_},
-                };
-            for (const auto& stored: phases) {
-                if (stored.second->empty()) continue;
-                const std::string tmp = dimerTraceTempConPath("phase");
-                {
-                    std::ofstream out(tmp);
-                    for (const auto& frame_text: *stored.second)
-                        out << frame_text;
-                }
-                (void)trace_corpus_->append_trajectory(stored.first,
-                                                       tmp.c_str());
-                std::filesystem::remove(tmp, ec);
+            std::filesystem::remove(tmp, ec);
+            if (st != RKRDB_OK) {
+                std::cerr << "[dimer] trace corpus extend skipped\n";
             }
         } catch (const std::exception& e) {
             std::cerr << "[dimer] trace corpus write skipped: " << e.what()
