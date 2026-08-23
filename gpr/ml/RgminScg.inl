@@ -33,6 +33,24 @@ struct RgminNlmlCtx {
     FuncName func = nullptr;
     MapObjectiveConfig map_cfg{};
     bool exact_curvature = false;
+    Eigen::VectorXd cached_w;
+    Eigen::VectorXd cached_g;
+    double cached_energy = 0.0;
+    bool cache_ok = false;
+
+    void evalAt(const Eigen::VectorXd& w)
+    {
+        if (cache_ok && cached_w.size() == w.size() &&
+            (cached_w - w).lpNorm<Eigen::Infinity>() == 0.0) {
+            return;
+        }
+        cached_w = w;
+        cached_g.resize(w.size());
+        cached_energy = 0.0;
+        gpr::EnergyAndGradient eg(cached_energy, cached_g);
+        (holder->*func)(w, *x, *x_ind, *y, eg);
+        cache_ok = true;
+    }
 };
 
 template <typename Ctx>
@@ -41,10 +59,9 @@ rgmin_status_t rgminEval(void* user, const DLManagedTensorVersioned* x,
 {
     auto* ctx = static_cast<Ctx*>(user);
     const Eigen::VectorXd w = tensorToVec(x);
-    Eigen::VectorXd g(w.size());
-    double energy = 0.0;
-    gpr::EnergyAndGradient eg(energy, g);
-    (ctx->holder->*(ctx->func))(w, *ctx->x, *ctx->x_ind, *ctx->y, eg);
+    ctx->evalAt(w);
+    double energy = ctx->cached_energy;
+    Eigen::VectorXd g = ctx->cached_g;
     if (g.size() != w.size() || !std::isfinite(energy)) {
         *value_out = std::numeric_limits<double>::infinity();
         return RGMIN_SUCCESS;
@@ -60,10 +77,9 @@ rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
 {
     auto* ctx = static_cast<Ctx*>(user);
     const Eigen::VectorXd w = tensorToVec(x);
-    Eigen::VectorXd g(w.size());
-    double energy = 0.0;
-    gpr::EnergyAndGradient eg(energy, g);
-    (ctx->holder->*(ctx->func))(w, *ctx->x, *ctx->x_ind, *ctx->y, eg);
+    ctx->evalAt(w);
+    double energy = ctx->cached_energy;
+    Eigen::VectorXd g = ctx->cached_g;
     if (g.size() != w.size() || !std::isfinite(energy)) {
         g.setConstant(std::numeric_limits<double>::quiet_NaN());
     } else {
