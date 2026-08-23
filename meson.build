@@ -521,8 +521,10 @@ if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
 endif
 if get_option('use_rgpot_uma')
     # libuma_engine.so (generic engine ABI, capnp UmaParams config) needs
-    # rgpot's schema TU; client-only keeps potserv out of the build.
-    _rgpot_opts += ['with_rpc_client_only=true']
+    # rgpot's schema TU. with_rpc_client_only would skip the main pot
+    # library entirely, so the full rpc arm is the one that keeps UmaPot
+    # linked while generating the schema.
+    _rgpot_opts += ['with_rpc=true']
 endif
 # NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
 # + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
