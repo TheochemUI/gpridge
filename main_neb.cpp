@@ -2655,15 +2655,24 @@ int main(int argc, char** argv)
     double oracle_energy_noise_rms = 0.0;
     double oracle_force_noise_rms = 0.0;
     bool oracle_noise_updates_enabled = true;
+    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState>
+        oracle_state;
     auto make_oracle = [&] {
         return gpr::neb::makeLazyPotentialOracle(
             potential_factory, reactant.atomic_numbers, reactant.box,
             oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
-            &oracle_noise_updates_enabled, &oracle_force_noise_rms);
+            &oracle_noise_updates_enabled, &oracle_force_noise_rms,
+            &oracle_state);
     };
     auto oracle = make_oracle();
 
     gpr::neb::GPNEBConfig config;
+    // Whole-band evaluations batch through the shared potential when
+    // it has a batch surface (a UMA band package runs one graph call
+    // per chunk); otherwise the batch oracle loops internally.
+    config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(
+        oracle_state, reactant.atomic_numbers, reactant.box, oracle_calls,
+        &g_oracle_seconds);
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;

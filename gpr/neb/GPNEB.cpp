@@ -6030,7 +6030,8 @@ std::vector<EvalResult> parallelEvaluate(
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
         {},
-    const std::function<bool()>& session_restart_requested = {})
+    const std::function<bool()>& session_restart_requested = {},
+    const NEBBatchOracle* batch_oracle = nullptr)
 {
     const int n_pts = static_cast<int>(points.size());
     std::vector<EvalResult> results(n_pts);
@@ -6045,6 +6046,21 @@ std::vector<EvalResult> parallelEvaluate(
         MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
     }
 #endif
+
+    // Whole-band path: one batched call per chunk. Restricted to the
+    // single-rank case without per-point contexts, which is exactly the
+    // classical band re-evaluation; MPI runs keep the round-robin split.
+    if (batch_oracle && *batch_oracle && nprocs == 1 && !contexts &&
+        n_pts > 1) {
+        const auto batched = (*batch_oracle)(points);
+        if (static_cast<int>(batched.size()) == n_pts) {
+            for (int i = 0; i < n_pts; ++i) {
+                results[i].energy = batched[static_cast<size_t>(i)].first;
+                results[i].gradient = batched[static_cast<size_t>(i)].second;
+            }
+            return results;
+        }
+    }
 
     const int D = static_cast<int>(points[0].size());
 
@@ -13424,9 +13440,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pts.push_back(path.image(i).positions);
             }
             if (!pts.empty()) {
-                auto res =
-                    parallelEvaluate(pts, oracle, nullptr, {},
-                                     config.oracle_session_restart_requested);
+                auto res = parallelEvaluate(
+                    pts, oracle, nullptr, {},
+                    config.oracle_session_restart_requested,
+                    &config.batch_oracle);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -13584,9 +13601,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     pts.push_back(path.image(i).positions);
                 }
-                auto res =
-                    parallelEvaluate(pts, oracle, nullptr, {},
-                                     config.oracle_session_restart_requested);
+                auto res = parallelEvaluate(
+                    pts, oracle, nullptr, {},
+                    config.oracle_session_restart_requested,
+                    &config.batch_oracle);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;

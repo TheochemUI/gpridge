@@ -66,6 +66,14 @@ enum class NEBMode {
 using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
     const Eigen::VectorXd& positions)>;
 
+/// Whole-band oracle: evaluates every geometry in one call (an AOTI
+/// band package runs one graph call per chunk). Same contract per
+/// element as ~NEBOracle~; falls back internally when the potential
+/// has no batch surface.
+using NEBBatchOracle =
+    std::function<std::vector<std::pair<double, Eigen::VectorXd>>(
+        const std::vector<Eigen::VectorXd>& positions)>;
+
 /**
  * @brief Posterior variance estimator for one joint oracle observation.
  *
@@ -215,6 +223,10 @@ struct OieFixedImageLease {
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
+    /// Optional whole-band oracle: when set and the run is
+    /// single-rank, band evaluations go through one batched call
+    /// per chunk instead of one oracle call per image.
+    NEBBatchOracle batch_oracle;
     double conv_tol = 0.01;  // max force convergence
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
     // the GP likelihood after conversion to variance. Force noise smears the
