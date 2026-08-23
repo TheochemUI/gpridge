@@ -6,6 +6,10 @@
 #SBATCH --mem=14G
 #SBATCH --time=4:00:00
 #SBATCH --output=/home/rgoswami/wt/gpr_optim/uma-tip/build-%j.out
+# BUILD_DIR is per session on purpose: this recipe begins by removing
+# its build directory, so two jobs sharing one name delete each other
+# mid-compile and fail with missing dependency files rather than with
+# anything that points at the cause.
 set -uo pipefail
 WT=/home/rgoswami/wt/gpr_optim/uma-tip
 OLD=/home/rgoswami/wt/gpr_optim/uma-baker
@@ -26,8 +30,9 @@ export HDF5_DISABLE_VERSION_CHECK=2
 export MPICC=$SC/bin/mpicc MPICXX=$SC/bin/mpicxx
 export LDFLAGS="-L$SC/lib -lgfortran -Wl,--enable-new-dtags"
 cd $WT
-rm -rf build-tip
-meson setup build-tip \
+BUILD_DIR="${BUILD_DIR:-build-tip}"
+rm -rf "$BUILD_DIR"
+meson setup "$BUILD_DIR" \
   -Duse_hdf5=True -Duse_capnp=True -Ddo_install=True -Dwith_tests=True \
   -Dlinalg_backend=scalapack -Duse_highway=enabled -Duse_readcon=True \
   -Dwith_ira=True \
@@ -38,6 +43,6 @@ meson setup build-tip \
   -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False -Dreadcon-core:with_tests=False \
   || exit 2
-meson compile -C build-tip -j 8 || exit 3
-meson test -C build-tip test_atomic_dimer test_gpneb --print-errorlogs || exit 4
+meson compile -C "$BUILD_DIR" -j 8 || exit 3
+meson test -C "$BUILD_DIR" test_atomic_dimer test_gpneb --print-errorlogs || exit 4
 echo BUILD_TIP_OK
