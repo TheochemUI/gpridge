@@ -29,6 +29,9 @@ public:
     double gtol = 1e-6;
     std::size_t memory = 20;
     double maxmove = 0.0;
+    std::size_t lastSteps = 0;
+    double lastValue = 0.0;
+    double lastGradNorm = 0.0;
 
     template <typename EvalGrad>
     void minimize(Eigen::VectorXd& x, EvalGrad eval_grad);

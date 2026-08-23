@@ -71,6 +71,9 @@ template <typename EvalGrad>
 void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
 {
     failedOptim = false;
+    lastSteps = 0;
+    lastValue = 0.0;
+    lastGradNorm = 0.0;
     if (x.size() == 0) {
         failedOptim = true;
         return;
@@ -99,6 +102,9 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
         &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl, XTS_LBFGS, &report);
     rgmin_tensor_free(xt);
     x = Eigen::Map<Eigen::VectorXd>(buf.data(), x.size());
+    lastSteps = report.steps;
+    lastValue = report.value;
+    lastGradNorm = report.grad_norm;
     if (st != XTS_SUCCESS) failedOptim = true;
 }
 
