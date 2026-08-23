@@ -7429,6 +7429,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     // unchanged. New information resets the set.
     std::vector<Eigen::VectorXd> fixed_point_signatures;
     Eigen::Index fixed_point_signatures_ntrain = -1;
+    // Fixed-point signatures whose one-shot MMF grant is spent. A stalled
+    // outer map (recurring signature, or a fixed point whose
+    // redistribution has no measured need or GP support) authorizes one
+    // dimer burst before the honest non-convergence exit: the stall is
+    // structural evidence that band relaxation alone cannot progress,
+    // and the burst carries its own certificates, so this changes
+    // liveness, never acceptance. The spent set resets with the
+    // signature set when new training information arrives.
+    std::vector<Eigen::VectorXd> fixed_point_mmf_grants;
+    bool fixed_point_requests_mmf = false;
     // Conn-Gould-Toint agreement-controlled trust radius (config
     // rho_trust): state lives across outer iterations; the fidelity
     // update after each oracle evaluation moves it.
@@ -12044,8 +12054,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 hook_ci_evaluated, max_oracle_force_idx, ci_force_now,
                 max_oracle_force, config.conv_tol, hook_max_chain_var,
                 uncertainty_threshold, config.inner_unc_relative,
-                static_cast<bool>(config.current_ci_oracle_priority) &&
-                    saddle_handoff_needs_ci_oracle,
+                (static_cast<bool>(config.current_ci_oracle_priority) &&
+                 saddle_handoff_needs_ci_oracle) ||
+                    fixed_point_requests_mmf,
                 ci_adjacent_mep_checked && !ci_adjacent_mep_ok)) {
             const Eigen::Index pre_hook_training_rows =
                 training_obs.R.rows();
@@ -12062,6 +12073,8 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             detail::throwIfOracleSessionRestartRequested(
                 config.oracle_session_restart_requested);
             hook_ran = true;
+            // A fixed-point grant is spent by the burst it authorized.
+            fixed_point_requests_mmf = false;
             hook_added_training =
                 training_obs.R.rows() > pre_hook_training_rows;
             const std::vector<Eigen::VectorXd> post_hook_positions =
@@ -12660,6 +12673,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (training_obs.R.rows() !=
                     fixed_point_signatures_ntrain) {
                     fixed_point_signatures.clear();
+                    fixed_point_mmf_grants.clear();
                     fixed_point_signatures_ntrain = training_obs.R.rows();
                 }
                 // Only await when an acquisition target is still open.
@@ -12920,6 +12934,30 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     fixed_point_signatures.push_back(signature);
                     band_optimizer.reset();
                     if (!launch_reparam) {
+                        bool grant_mmf = static_cast<bool>(
+                                             config.outer_iter_hook) &&
+                                         session && ci_active;
+                        for (const Eigen::VectorXd& spent:
+                             fixed_point_mmf_grants) {
+                            if (grant_mmf &&
+                                spent.size() == signature.size() &&
+                                (spent.array() == signature.array())
+                                    .all()) {
+                                grant_mmf = false;
+                            }
+                        }
+                        if (grant_mmf) {
+                            fixed_point_mmf_grants.push_back(signature);
+                            fixed_point_requests_mmf = true;
+                            if (config.verbose && log_rank == 0) {
+                                neb_log()
+                                    << "[gp_oie] outer=" << outer
+                                    << " fixed-point: no redistribution "
+                                       "recourse; granting one MMF burst"
+                                    << std::endl;
+                            }
+                            continue;
+                        }
                         if (config.verbose && log_rank == 0) {
                             neb_log()
                                 << "[gp_oie] outer=" << outer
@@ -12970,6 +13008,27 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 } else {
                     // A completed resolution attempt left the outer map
                     // unchanged without a CI certificate.
+                    bool grant_mmf = static_cast<bool>(
+                                         config.outer_iter_hook) &&
+                                     session && ci_active;
+                    for (const Eigen::VectorXd& spent:
+                         fixed_point_mmf_grants) {
+                        if (grant_mmf && spent.size() == signature.size() &&
+                            (spent.array() == signature.array()).all()) {
+                            grant_mmf = false;
+                        }
+                    }
+                    if (grant_mmf) {
+                        fixed_point_mmf_grants.push_back(signature);
+                        fixed_point_requests_mmf = true;
+                        if (config.verbose && log_rank == 0) {
+                            neb_log() << "[gp_oie] outer=" << outer
+                                      << " fixed-point recurred; granting "
+                                         "one MMF burst before stopping"
+                                      << std::endl;
+                        }
+                        continue;
+                    }
                     if (config.verbose && log_rank == 0) {
                         neb_log()
                             << "[gp_oie] outer=" << outer
