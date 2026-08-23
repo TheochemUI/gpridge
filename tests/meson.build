@@ -108,6 +108,7 @@ test_array = [  #
     ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
+    ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],

@@ -48,6 +48,21 @@ def main() -> int:
     # which is why the default basin threshold sits there.
     assert 0.2 < got < 0.4, f"expected ~0.3 A for this displacement, got {got}"
 
+    try:
+        from rgmin_lbfgs import minimize
+        import os
+
+        if os.environ.get("RGMIN_LIBRARY") or os.environ.get("GPR_TEST_DEST_LBFGS"):
+            x = np.array([3.0, -4.0])
+
+            def bowl(w):
+                return float((w ** 2).sum()), 2.0 * w
+
+            minimize(x, bowl, maxiter=50, gtol=1e-10)
+            assert abs(x[0]) < 1e-5 and abs(x[1]) < 1e-5, x
+    except OSError:
+        pass
+
     print("relax endpoint self-check passed")
     return 0
 
