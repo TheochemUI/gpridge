@@ -11,11 +11,21 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#ifdef USE_READCON
+#include "readcon-core.h"
+#endif
+#ifdef USE_READCON_DB
+#include "readcon-db.h"
+#endif
 
 #include "../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
@@ -3668,6 +3678,277 @@ TEST(DimerRelaxationProgressCertificateTest,
                   force_tolerance, /*proposed_force_variance=*/0.05),
               Action::OracleTrustedTrial);
 }
+
+#ifdef USE_READCON_DB
+
+namespace {
+
+void initializeDimerForTraceTest(atmd::AtomicDimer& dimer)
+{
+    gpr::Observation mid;
+    mid.R.resize(1, 6);
+    mid.R.setZero();
+    mid.R(0, 5) = 3.0;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 1, mid, orient);
+}
+
+gpr::Observation makeTraceObservation(const double z, const double energy)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, 6);
+    obs.R.setZero();
+    obs.R(0, 5) = z;
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = energy;
+    obs.G.resize(1, 6);
+    obs.G.setZero();
+    return obs;
+}
+
+std::string uniqueTraceDir(const std::string& tag)
+{
+    static int serial = 0;
+    return (::testing::TempDir() + "dimer-trace-" + tag + "-" +
+            std::to_string(++serial));
+}
+
+void expectPositionsMatch(size_t corpus_id, uint64_t traj_id, uint32_t frame,
+                          const gpr::Observation& obs)
+{
+    const uint32_t natoms_cap =
+        static_cast<uint32_t>(obs.R.cols() / 3);
+    std::vector<double> xyz(static_cast<size_t>(obs.R.cols()), 0.0);
+    uint32_t natoms = 0;
+    ASSERT_EQ(rkrdb_get_positions(corpus_id, traj_id, frame, xyz.data(),
+                                  natoms_cap, &natoms),
+              RKRDB_OK);
+    ASSERT_EQ(natoms, natoms_cap);
+    for (Eigen::Index i = 0; i < obs.R.cols(); ++i) {
+        EXPECT_NEAR(xyz[static_cast<size_t>(i)], obs.R(0, i), 1.0e-12)
+            << "traj " << traj_id << " frame " << frame << " coord " << i;
+    }
+}
+
+double energyFromCorpusFrame(size_t corpus_id, uint64_t traj_id,
+                             uint32_t frame, const std::string& tmp_con)
+{
+    std::vector<char> buf(65536, '\0');
+    EXPECT_EQ(rkrdb_get_frame_text(corpus_id, traj_id, frame, buf.data(),
+                                   buf.size()),
+              RKRDB_OK);
+    {
+        std::ofstream out(tmp_con);
+        out << buf.data();
+    }
+    readcon::RKRConFrame* parsed =
+        readcon::rkr_read_first_frame(tmp_con.c_str());
+    EXPECT_NE(parsed, nullptr);
+    const double energy = parsed ? readcon::rkr_frame_energy(parsed)
+                                 : std::numeric_limits<double>::quiet_NaN();
+    if (parsed) readcon::free_rkr_frame(parsed);
+    return energy;
+}
+
+}  // namespace
+
+TEST_F(AtomicDimerTest, WriteTraceFrameLeavesTrainingArchiveEmpty)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string archive_dir = uniqueTraceDir("archive");
+    const std::string corpus_dir = uniqueTraceDir("corpus");
+    std::vector<int> z{1, 1};
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    gpr::neb::ObservationArchive archive(archive_dir, z, box);
+    dimer.setObservationArchive(&archive);
+    dimer.setTraceCorpus(corpus_dir);
+
+    const gpr::Observation obs = makeTraceObservation(2.5, -1.25);
+    dimer.writeTraceFrame(obs, "outer_loop", 0);
+
+    EXPECT_EQ(archive.size(), 0u);
+    dimer.setObservationArchive(nullptr);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameStoresOneTrajectoryPerPhase)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("phases");
+    dimer.setTraceCorpus(corpus_dir);
+
+    const gpr::Observation outer = makeTraceObservation(2.1, -1.0);
+    const gpr::Observation inner = makeTraceObservation(2.2, -2.0);
+    const gpr::Observation initr = makeTraceObservation(2.3, -3.0);
+    dimer.writeTraceFrame(outer, "outer_loop", 0);
+    dimer.writeTraceFrame(inner, "inner_loop", 0);
+    dimer.writeTraceFrame(initr, "initial_rotations", 0);
+
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_basic(3, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+
+    expectPositionsMatch(corpus.id(), 1, 0, outer);
+    expectPositionsMatch(corpus.id(), 2, 0, inner);
+    expectPositionsMatch(corpus.id(), 3, 0, initr);
+
+    const std::string tmp_con = corpus_dir + "/probe.con";
+    EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 1, 0, tmp_con), -1.0,
+                1.0e-12);
+    EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 2, 0, tmp_con), -2.0,
+                1.0e-12);
+    EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 3, 0, tmp_con), -3.0,
+                1.0e-12);
+
+    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, -1.05, -0.95, 1, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_meta(2, "H", 0, 100, -2.05, -1.95, 1, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_meta(3, "H", 0, 100, -3.05, -2.95, 1, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("no-h5");
+    const std::string h5_path =
+        ::testing::TempDir() + "dimer-trace-skip.h5";
+    std::error_code ec;
+    std::filesystem::remove(h5_path, ec);
+    dimer.setHdf5TraceEnabled(true);
+    dimer.setHdf5TracePath(h5_path);
+    dimer.setTraceCorpus(corpus_dir);
+
+    dimer.writeTraceFrame(makeTraceObservation(2.4, -4.0), "outer_loop", 0);
+
+    EXPECT_FALSE(std::filesystem::exists(h5_path));
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_basic(1, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("seq");
+    dimer.setTraceCorpus(corpus_dir);
+
+    const gpr::Observation first = makeTraceObservation(1.5, -0.5);
+    const gpr::Observation second = makeTraceObservation(1.7, -0.75);
+    dimer.writeTraceFrame(first, "inner_loop", 0);
+    dimer.writeTraceFrame(second, "inner_loop", 1);
+
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_basic(2, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 2);
+    expectPositionsMatch(corpus.id(), 2, 0, first);
+    expectPositionsMatch(corpus.id(), 2, 1, second);
+
+    uint64_t traj0 = 0;
+    uint64_t traj1 = 0;
+    uint32_t frame0 = 99;
+    uint32_t frame1 = 99;
+    corpus.result_key(0, &traj0, &frame0);
+    corpus.result_key(1, &traj1, &frame1);
+    EXPECT_EQ(traj0, 2u);
+    EXPECT_EQ(traj1, 2u);
+    EXPECT_EQ(std::min(frame0, frame1), 0u);
+    EXPECT_EQ(std::max(frame0, frame1), 1u);
+
+    const std::string tmp_con = corpus_dir + "/seq.con";
+    EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 2, 0, tmp_con), -0.5,
+                1.0e-12);
+    EXPECT_NEAR(energyFromCorpusFrame(corpus.id(), 2, 1, tmp_con), -0.75,
+                1.0e-12);
+}
+
+#ifdef WITH_HDF5
+TEST_F(AtomicDimerTest, WriteTraceFrameFallsBackToHdf5WithoutCorpus)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string h5_path =
+        ::testing::TempDir() + "dimer-trace-fallback.h5";
+    std::error_code ec;
+    std::filesystem::remove(h5_path, ec);
+    dimer.setHdf5TraceEnabled(true);
+    dimer.setHdf5TracePath(h5_path);
+
+    dimer.writeTraceFrame(makeTraceObservation(3.1, -5.0), "outer_loop", 0);
+
+    EXPECT_TRUE(std::filesystem::exists(h5_path));
+}
+#endif
+
+TEST_F(AtomicDimerTest, WriteTraceFrameEmptyObservationIsNoop)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("empty");
+    dimer.setTraceCorpus(corpus_dir);
+    gpr::Observation empty;
+    dimer.writeTraceFrame(empty, "outer_loop", 0);
+
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_basic(1, nullptr, 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 0);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameUnknownPhaseDoesNotCreateTrajectory)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("unknown");
+    dimer.setTraceCorpus(corpus_dir);
+    dimer.writeTraceFrame(makeTraceObservation(1.1, -0.1), "not_a_phase", 0);
+
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_basic(-1, "H", 0, 100, 16), RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 0);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("meta-flag");
+    dimer.setTraceCorpus(corpus_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.8, -6.5), "outer_loop", 7);
+
+    readcon_db::Corpus corpus(corpus_dir.c_str());
+    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, 0.0, 0.0, 0, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, -6.51, -6.49, 1, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 1);
+    ASSERT_EQ(corpus.select_meta(1, "H", 0, 100, 0.0, 1.0, 1, 4, 16),
+              RKRDB_OK);
+    EXPECT_EQ(corpus.result_count(), 0);
+
+    const std::string tmp_con = corpus_dir + "/meta.con";
+    std::vector<char> buf(65536, '\0');
+    ASSERT_EQ(rkrdb_get_frame_text(corpus.id(), 1, 0, buf.data(), buf.size()),
+              RKRDB_OK);
+    {
+        std::ofstream out(tmp_con);
+        out << buf.data();
+    }
+    readcon::RKRConFrame* parsed =
+        readcon::rkr_read_first_frame(tmp_con.c_str());
+    ASSERT_NE(parsed, nullptr);
+    EXPECT_NEAR(readcon::rkr_frame_energy(parsed), -6.5, 1.0e-12);
+    EXPECT_EQ(readcon::rkr_frame_frame_index(parsed), 7u);
+    readcon::free_rkr_frame(parsed);
+}
+
+#endif /* USE_READCON_DB */
 
 } /* namespace tests */
 } /* namespace gpr */
