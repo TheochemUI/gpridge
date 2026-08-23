@@ -2,12 +2,14 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <deque>
 #include <gtest/gtest.h>
 
 #ifdef USE_RGMIN
 #include "../../../gpr/neb/DestLbfgsEngine.h"
 #endif
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/optimization/LBFGS.h"
 
 namespace {
 
@@ -109,6 +111,67 @@ TEST(DestLbfgsEngineTest, MatchesOrBeatsInternalResidualAndCalls)
     EXPECT_LE(dest_band.refreshes, 3 * tree.refreshes + 5)
         << "dest refreshes " << dest_band.refreshes << " vs in-tree "
         << tree.refreshes;
+}
+
+TEST(DestLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    BowlBand dest_band(x);
+    gpr::neb::detail::DestLbfgsEngine dest;
+    ASSERT_TRUE(dest.step(dest_band, 100.0));
+    const Eigen::VectorXd force = -2.0 * x;
+    const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+        {}, {}, {}, force, /*H0=*/1.0);
+    const Eigen::VectorXd expect = x - z;
+    EXPECT_TRUE(dest_band.positions().isApprox(expect, 1e-10))
+        << "dest " << dest_band.positions().transpose() << " gpmin two-loop "
+        << expect.transpose();
+}
+
+TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
+{
+    Eigen::VectorXd start(2);
+    start << 3.0, -4.0;
+    BowlBand dest_band(start);
+    BowlBand eon_band(start);
+    gpr::neb::detail::DestLbfgsEngine dest;
+    std::deque<Eigen::VectorXd> s_hist, y_hist;
+    std::deque<double> rho_hist;
+    Eigen::VectorXd r_prev = start;
+    Eigen::VectorXd f_prev = eon_band.force();
+    constexpr double kMove = 1.0;
+    constexpr double kEonH0 = 0.01;
+    for (int i = 0; i < 20; ++i) {
+        ASSERT_TRUE(dest.step(dest_band, kMove));
+        const Eigen::VectorXd r = eon_band.positions();
+        const Eigen::VectorXd f = eon_band.force();
+        double H0 = kEonH0;
+        if (i > 0) {
+            const Eigen::VectorXd s = r - r_prev;
+            const Eigen::VectorXd y = f_prev - f;
+            const double sy = s.dot(y);
+            if (sy > 0.0) {
+                H0 = gpr::optim::barzilaiBorweinInverseScale(s, y, kEonH0);
+                s_hist.push_back(s);
+                y_hist.push_back(y);
+                rho_hist.push_back(1.0 / sy);
+            }
+        }
+        Eigen::VectorXd z =
+            gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, f, H0);
+        const double zn = z.norm();
+        if (zn > kMove && zn > 0.0) z *= kMove / zn;
+        r_prev = r;
+        f_prev = f;
+        eon_band.setPositions(r - z);
+        eon_band.refresh(false);
+    }
+    const double dest_n = dest_band.positions().norm();
+    const double eon_n = eon_band.positions().norm();
+    EXPECT_LT(dest_n, 1e-3) << "dest residual " << dest_n;
+    EXPECT_LE(dest_n, eon_n + 1e-8)
+        << "dest residual " << dest_n << " worse than eOn-like " << eon_n;
 }
 #else
 TEST(DestLbfgsEngineTest, RequiresDestAbi)

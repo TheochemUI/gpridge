@@ -1,1 +1,1 @@
-Opt-in dest rgmin L-BFGS (`funcmin::RgminLbfgs`, `DestLbfgsEngine`, `relax_baker_endpoints_uma.py --minimizer dest`). ASE LBFGS and InternalLbfgsEngine remain the defaults. In-tree SCG.inl is unchanged.
+Baker endpoint relaxer defaults to dest rgmin L-BFGS (`--minimizer dest`). ASE is an explicit fallback. DestLbfgsEngine is tested against in-tree twoLoopRecursion / InternalLbfgsEngine, not ASE. In-tree SCG.inl and InternalLbfgsEngine stay the production band/NLML defaults.
