@@ -15,7 +15,7 @@ import Mathlib.Analysis.InnerProductSpace.EuclideanDist
 import Mathlib.LinearAlgebra.Matrix.PosDef
 import Mathlib.Tactic
 
-open Real
+open Real Matrix
 
 noncomputable section
 
@@ -102,10 +102,10 @@ lemma posSemidef_two_by_two {a b : ℝ} (ha : 0 ≤ a) (hb : |b| ≤ a) :
   · intro x
     have habs := abs_le.mp hb
     have hexp :
-        Matrix.dotProduct (star x)
+        star x ⬝ᵥ
             ((Matrix.of fun i j : Fin 2 => if i = j then a else b) *ᵥ x) =
           a * x 0 ^ 2 + a * x 1 ^ 2 + 2 * b * (x 0 * x 1) := by
-      simp [Matrix.dotProduct, Matrix.mulVec, Fin.sum_univ_two]
+      simp [dotProduct, Matrix.mulVec, Fin.sum_univ_two]
       ring
     rw [hexp]
     nlinarith [sq_nonneg (x 0 + x 1), sq_nonneg (x 0 - x 1)]
