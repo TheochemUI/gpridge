@@ -46,6 +46,8 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
+#include "ObservationArchive.h"
+
 namespace gpr {
 namespace neb {
 
@@ -802,6 +804,20 @@ struct ActiveLearningSession {
         likelihood_noise_floor_rms_ = noise_rms;
     }
 
+#ifdef USE_READCON_DB
+    /// Non-owning archive hook: every real training append is also
+    /// persisted, so adaptive pruning never destroys sampled data and
+    /// per-image models can re-select archived rows later.
+    void setObservationArchive(ObservationArchive* archive) noexcept
+    {
+        observation_archive_ = archive;
+    }
+    [[nodiscard]] ObservationArchive* observationArchive() const noexcept
+    {
+        return observation_archive_;
+    }
+#endif
+
     /// Reduce the rank-owned noise floor into the shared value the
     /// materialise paths read. This call is collective: every rank must
     /// reach it, so it belongs at a point in the outer loop that no
@@ -865,6 +881,10 @@ struct ActiveLearningSession {
     {
         if (detail::hasPosition(training_obs, positions)) return;
         detail::appendObservationRow(training_obs, positions, energy, gradient);
+#ifdef USE_READCON_DB
+        if (observation_archive_)
+            (void)observation_archive_->append(positions, energy, gradient);
+#endif
         retireVirtualObservationsNear(positions);
         recordTrainingMutation();
     }
@@ -969,6 +989,11 @@ struct ActiveLearningSession {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+#ifdef USE_READCON_DB
+            if (observation_archive_)
+                (void)observation_archive_->append(positions, energy,
+                                                   gradient);
+#endif
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
         }
@@ -1764,6 +1789,9 @@ private:
     static constexpr std::size_t kMaxVirtualObservations = 8;
 
     const double* likelihood_noise_floor_rms_ = nullptr;
+#ifdef USE_READCON_DB
+    ObservationArchive* observation_archive_ = nullptr;
+#endif
     bool gp_model_ready_ = false;
     std::uint64_t training_revision_ = 0;
     std::uint64_t fitted_training_revision_ =

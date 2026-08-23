@@ -1,0 +1,8 @@
+[wrap-file]
+directory = readcon-db-cxx-0.1.4
+source_url = https://github.com/lode-org/readcon-db/releases/download/v0.1.4/readcon-db-cxx-0.1.4.tar.gz
+source_filename = readcon-db-cxx-0.1.4.tar.gz
+source_hash = f8a730e49d1d847ef014a433265848a0e744f88f56610ceb862e6b501282a776
+
+[provide]
+dependency_names = readcon-db
