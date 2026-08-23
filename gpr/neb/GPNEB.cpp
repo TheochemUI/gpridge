@@ -7562,6 +7562,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         double phase_refit_seconds = 0.0;
         double phase_path_seconds = 0.0;
         double phase_predict_seconds = 0.0;
+        double phase_cert_seconds = 0.0;
         long phase_predict_count = 0;
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
@@ -8982,6 +8983,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // advance before either signal ends the relaxation burst, so a
             // cycle cannot consume unbounded inner work and a drift stop
             // cannot roll the band back to its outer-start geometry.
+            const auto cert_t0 = std::chrono::steady_clock::now();
             const bool certified =
                 config.eon_inner_mode ||
                 detail::acceptTrustCertifiedProposal(
@@ -8993,6 +8995,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         return certifiedOuterTrustStep(accepted_positions,
                                                        proposal_positions);
                     });
+            phase_cert_seconds +=
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - cert_t0)
+                    .count();
             // While the live band force residual is still above problem
             // tolerance, commit trust-certified GP steps without the
             // posterior-readiness reject. Observed-row joint cert can
@@ -12686,6 +12692,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                       << " pt_refit=" << phase_refit_seconds
                       << " pt_path=" << phase_path_seconds
                       << " pt_pred=" << phase_predict_seconds
+                      << " pt_cert=" << phase_cert_seconds
                       << " npred=" << phase_predict_count;
             neb_log() << " dt="
                       << std::chrono::duration<double>(
