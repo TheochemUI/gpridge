@@ -219,6 +219,12 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
         "16_h2po4_anion": (-1, 1),
         "20_hconh3_cation": (1, 1),
     }
+    # Endpoint set selection: the pinned Materials Cloud endpoints by
+    # default; endpoints-irc (both ends derived by IRC from the pinned
+    # reference saddles on the evaluated surface) for the UMA campaign.
+    endpoints_dir = str(
+        spec.get("endpoints_dir", "bench_data/baker/endpoints")
+    ).rstrip("/")
     variants = _baker_variants(spec)
     baseline_parity = _load_baker_baseline_parity(spec)
     generated: list[str] = []
@@ -228,8 +234,8 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
             system = {
                 "kind": "neb",
                 "baker_label": label,
-                "reactant": f"bench_data/baker/endpoints/{label}/reactant.con",
-                "product": f"bench_data/baker/endpoints/{label}/product.con",
+                "reactant": f"{endpoints_dir}/{label}/reactant.con",
+                "product": f"{endpoints_dir}/{label}/product.con",
                 "nimages": int(variant.get("nimages", spec.get("nimages", 18))),
                 "converged_force": float(
                     variant.get(
