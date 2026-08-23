@@ -2443,14 +2443,14 @@ void refreshOieClimbingImageMarkerFromPosteriorCandidate(
 }
 
 OieClimbingImageMarkerRefreshState refreshOieClimbingImageMarkerAndResetHistory(
-    bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer)
+    bool ci_active, NEBPath& path, BandRelaxationEngine& optimizer)
 {
     return refreshOieClimbingImageMarkerAndResetHistory(
         ci_active, path, optimizer, /*protected_ci_idx=*/-1);
 }
 
 OieClimbingImageMarkerRefreshState refreshOieClimbingImageMarkerAndResetHistory(
-    bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer,
+    bool ci_active, NEBPath& path, BandRelaxationEngine& optimizer,
     int protected_ci_idx)
 {
     OieClimbingImageMarkerRefreshState state;

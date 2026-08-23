@@ -763,6 +763,8 @@ struct GPNEBConfig {
 
 namespace detail {
 
+class BandRelaxationEngine;
+
 [[nodiscard]] OieFixedImageLease resolveOieFixedImageLease(
     const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,
     int outer_iter);
@@ -1209,11 +1211,11 @@ void refreshOieClimbingImageMarkerFromPosteriorCandidate(
 
 [[nodiscard]] OieClimbingImageMarkerRefreshState
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
-                                             GlobalLBFGSOptimizer& optimizer);
+                                             BandRelaxationEngine& optimizer);
 
 [[nodiscard]] OieClimbingImageMarkerRefreshState
 refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
-                                             GlobalLBFGSOptimizer& optimizer,
+                                             BandRelaxationEngine& optimizer,
                                              int protected_ci_idx);
 
 /// Saddle-bracket eligibility for the best-path restart snapshot: evaluated
@@ -2293,6 +2295,13 @@ public:
     [[nodiscard]] double lastCurvatureScale() const override
     {
         return impl_.lastCurvatureScale();
+    }
+
+    bool update(const GlobalLBFGSObjective& objective,
+                const Eigen::VectorXd& r1, const Eigen::VectorXd& r0,
+                const Eigen::VectorXd& f1, const Eigen::VectorXd& f0)
+    {
+        return impl_.update(objective, r1, r0, f1, f0);
     }
 
 private:
