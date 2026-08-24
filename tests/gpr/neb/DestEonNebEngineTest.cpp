@@ -255,12 +255,16 @@ void applyTwoAtomPerpWell(gpr::neb::NEBPath& path)
         Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
         const double x0 = x(0);
         const double y0 = x(1) - 1.0;
+        const double x1 = x.size() > 3 ? x(3) : 0.0;
         const double y1 = x.size() > 4 ? x(4) : 0.0;
-        const double xs = x0 * x0 - 1.0;
-        g(0) = 2.0 * x0 * xs;
+        const double xs0 = x0 * x0 - 1.0;
+        const double xs1 = x1 * x1 - 1.0;
+        g(0) = 2.0 * x0 * xs0;
         g(1) = y0;
+        if (x.size() > 3) g(3) = 2.0 * x1 * xs1;
         if (x.size() > 4) g(4) = y1;
-        path.image(i).energy = 0.5 * xs * xs + 0.5 * (y0 * y0 + y1 * y1);
+        path.image(i).energy =
+            0.5 * xs0 * xs0 + 0.5 * xs1 * xs1 + 0.5 * (y0 * y0 + y1 * y1);
         path.image(i).gradient = g;
         path.image(i).evaluated = true;
     }
@@ -372,7 +376,9 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     ASSERT_EQ(host_seq.size(), dest_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
         EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm) << "step " << i;
-        EXPECT_EQ(host_seq[i].image, dest_seq[i].image) << "step " << i;
+        EXPECT_EQ(host_seq[i].image, dest_seq[i].image)
+            << "step " << i << " host_hi=" << host_seq[i].image
+            << " dest_hi=" << dest_seq[i].image;
     }
 }
 
