@@ -916,6 +916,48 @@ struct ActiveLearningSession {
         markActiveModel(-1);
     }
 
+    /// Spacing below which a new row carries no information the model can
+    /// use, taken from the model's own state rather than set as a number.
+    ///
+    /// This is the dimer's information floor, d = l * sqrt(noise/magn) / 2:
+    /// the posterior curvature recoverable from observations spaced d apart
+    /// halves there, so rows closer than that add no curvature information
+    /// at the live noise level and only degrade conditioning. The dimer has
+    /// bounded itself with it for a while; GPNEB.h says in as many words
+    /// that the band path needs the same and does not have it.
+    ///
+    /// Returns a non-positive value when the model cannot state one yet, in
+    /// which case the caller admits the row.
+    [[nodiscard]] double observationResolutionFloor() const
+    {
+        if (!initialised) return -1.0;
+        const auto& cov = gp.getSexpAtCovarianceFunction();
+        const double magn = cov.getMagnSigma2();
+        const double noise = gp.getSigma2();
+        const auto& ls = cov.getLengthScaleRef();
+        if (ls.size() == 0 || !std::isfinite(magn) || !(magn > 0.0) ||
+            !std::isfinite(noise) || !(noise > 0.0))
+            return -1.0;
+        const double l_min = ls.minCoeff();
+        if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
+        const double d = 0.5 * l_min * std::sqrt(noise / magn);
+        return std::isfinite(d) ? d : -1.0;
+    }
+
+    /// Nearest training row to `positions`, and how far, in the Cartesian
+    /// norm the floor above is stated in.
+    [[nodiscard]] double nearestTrainingDistance(
+        const Eigen::VectorXd& positions) const
+    {
+        double best = std::numeric_limits<double>::infinity();
+        for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+            const double d =
+                (training_obs.R.row(r).transpose() - positions).norm();
+            if (d < best) best = d;
+        }
+        return best;
+    }
+
     /// Append one observation row to ~training_obs~. Mirrors the
     /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
     /// so the controller can use it directly without leaking that
@@ -951,11 +993,41 @@ struct ActiveLearningSession {
             recordTrainingMutation();
             return;
         }
+        // Admission at the model's own resolution. Without this the only
+        // test is an exact position match, so a band that shifts by a
+        // hair between outer iterations contributes a full new row every
+        // time and the training set grows without bound -- which is what
+        // makes the run cost grow, the kernel order being the row count
+        // times (1 + 3 natoms).
+        if (resolution_dedup_enabled_) {
+            const double floor_d = observationResolutionFloor();
+            if (floor_d > 0.0 && training_obs.R.rows() > 0 &&
+                nearestTrainingDistance(positions) < floor_d) {
+                ++resolution_dedup_rejected_;
+                return;
+            }
+        }
         detail::appendObservationRow(training_obs, positions, energy, gradient);
         syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
         recordTrainingMutation();
     }
+
+    /// Admit rows only when they are farther apart than the model can
+    /// resolve. Off by default: it declines data, and what that costs in
+    /// acquisitions wants measuring before it is anyone's default.
+    void setResolutionDedup(bool on) noexcept
+    {
+        resolution_dedup_enabled_ = on;
+    }
+
+    [[nodiscard]] long resolutionDedupRejected() const noexcept
+    {
+        return resolution_dedup_rejected_;
+    }
+
+    bool resolution_dedup_enabled_ = false;
+    long resolution_dedup_rejected_ = 0;
 
     /// Keep ~training_multiplicity~ aligned with ~training_obs~: new
     /// rows enter with multiplicity one, suffix truncation drops the
