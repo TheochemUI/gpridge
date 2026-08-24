@@ -27,6 +27,15 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+
+# Set before any target is declared, not beside the schema subdir further
+# down: meson evaluates in order and libgpr_engine is declared in
+# between, so defining it there left the engine compiled without the
+# capnp config path while everything else had it. A GprParams message
+# then came back rejected as an unknown config size.
+if get_option('use_capnp')
+    gpr_optim_args += ['-DUSE_CAPNP=TRUE']
+endif
 gpr_optim_extra_sources = []
 gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
@@ -648,10 +657,23 @@ gpr_optim_dep = declare_dependency(
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential (gpr_optim-trg7).
+# The engine parses a capnp GprParams config, which needs the generated
+# schema objects. rgpot leaves that TU to final binaries and gpr_optim
+# only folds it in when the NWChem/CPMD rpc stack is on, so a build that
+# enables capnp without those would link the engine against a schema
+# whose symbols nothing defines. Add it here, and only when it was not
+# already added, since the comment above requires it exactly once.
+gpr_engine_deps = gpr_optim_deps
+if get_option('use_capnp') and not (
+    get_option('use_rgpot_nwchem') or get_option('use_rgpot_skala')
+)
+    gpr_engine_deps += rgpot_proj.get_variable('ptlrpc_dep')
+endif
+
 libgpr_engine = shared_library(
     'gpr_engine',
     files('gpr/potentials/GprEngineAbi.cpp'),
-    dependencies: gpr_optim_deps,
+    dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
     link_with: [libgpr_optim] + gpr_optim_link_with,
     link_language: 'cpp',
@@ -684,7 +706,6 @@ if get_option('use_chemfiles')
 endif
 
 if get_option('use_capnp')
-    gpr_optim_args += ['-DUSE_CAPNP=TRUE']
     subdir('schema')
     capnp_fileloader = library(
         'capnp_fileloader',
