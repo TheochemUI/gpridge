@@ -8400,26 +8400,41 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 if (image_dof <= 0 || positions.size() != expected_size) {
                     return false;
                 }
+                // One validity radius, in the metric the posterior
+                // actually uses. Motion and the drift break are both
+                // band-level gates, and while they disagreed the loop
+                // could livelock: the kernel-stuck remedy acquires a row
+                // to restore prediction-kernel support at one image,
+                // but motion was gated by an EMD distance-to-training
+                // conjunction, so a row bought in one metric could never
+                // close the quantifier enforced in the other. The
+                // kernel radius is the honest bound -- beyond r=1 in the
+                // ARD inverse-distance metric the posterior HAS reverted
+                // to its prior, so a step there rides an artifact -- and
+                // it carries no free constant, unlike a configured EMD
+                // threshold.
+                const gpr::FieldMatrixd& band_global_ls =
+                    gp.getSexpAtCovarianceFunction().getLengthScaleRef();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
-                    const gpr::Observation* trust_obs = &training_obs;
-                    const gpr::TrustRadius* trust_model = &trust;
+                    const gpr::Observation* local_observations = nullptr;
+                    const gpr::FieldMatrixd* local_ls_ref = nullptr;
                     if (session && localEligible(i) &&
                         i < static_cast<int>(
                                 session->image_models.size())) {
-                        const auto& image_obs =
-                            session->image_models[i].observations();
-                        if (image_obs.R.rows() > 0) {
-                            image_trust.setTrainingData(image_obs.R);
-                            trust_obs = &image_obs;
-                            trust_model = &image_trust;
+                        const auto& image_model = session->image_models[i];
+                        if (const auto* local_gp = image_model.gp()) {
+                            local_observations = &image_model.observations();
+                            local_ls_ref =
+                                &local_gp->getSexpAtCovarianceFunction()
+                                     .getLengthScaleRef();
                         }
                     }
-                    if (trust_obs->R.rows() == 0) return false;
-                    if (!detail::isImageWithinTrainingTrust(
+                    if (!detail::imageWithinPredictionKernelSupport(
                             positions.segment(offset, image_dof),
-                            *trust_obs, *trust_model, trust_threshold)) {
+                            atoms_config, training_obs, band_global_ls,
+                            local_observations, local_ls_ref)) {
                         return false;
                     }
                 }
