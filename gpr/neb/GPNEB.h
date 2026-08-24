@@ -250,6 +250,21 @@ struct GPNEBConfig {
     std::function<void(const NEBOracleSessionCheckpoint&)>
         oracle_session_path_checkpoint;
     int max_outer_iter = 50;
+    // Interpret max_outer_iter as a budget PER IMAGE rather than per run.
+    //
+    // The acquisition oracles roughly one image per outer iteration, so
+    // covering the band once costs nimages outers. An absolute budget
+    // therefore hands a long band less of a chance per image than a short
+    // one: at the same number, 18 images get 2.25x less coverage per image
+    // than 8, and a configuration tuned at one image count is silently
+    // wrong at another. Both Baker boards run so far differ in image count
+    // as well as in the thing they meant to vary, so neither is a
+    // controlled comparison.
+    //
+    // Off by default, because it changes what an existing --max-iterations
+    // means and every recorded board was run under the absolute reading.
+    // --gp-outer-budget-per-image.
+    bool outer_budget_per_image = false;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
     double inner_step_size = 0.01;      // steepest descent step on GP surface

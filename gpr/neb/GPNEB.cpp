@@ -7317,7 +7317,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
 #else
     if (config.band_engine != GPNEBConfig::BandEngineKind::InternalLbfgs) {
         neb_log() << "dest band engine requested without dest rgmin\n";
-        return result;
+        // GPNEBResult owns a unique_ptr<NEBPath>, so it moves rather than
+        // copies. Only a build without rgmin reaches this line, which is
+        // why it has stood.
+        return std::move(result);
     }
     detail::BandRelaxationEngine& band_stepper = band_optimizer;
 #endif
@@ -7583,7 +7586,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             channel_survey_initial_band[i] = path.image(i).positions;
         }
     }
-    for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+    // Outer budget, optionally per image. The acquisition oracles about
+    // one image per outer iteration, so a band of n images needs n outers
+    // to be covered once; read absolutely, the same number gives a longer
+    // band less chance per image, and a setting tuned at one image count
+    // is silently wrong at another.
+    const int outer_budget =
+        (config.outer_budget_per_image && path.numImages() > 0)
+            ? static_cast<int>(std::min<long>(
+                  static_cast<long>(config.max_outer_iter) * path.numImages(),
+                  std::numeric_limits<int>::max()))
+            : config.max_outer_iter;
+    for (int outer = 0; outer < outer_budget; ++outer) {
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
         // evidence-fits the additive amplitude against the current
@@ -13795,7 +13809,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // ------------------------------------------------------------------
 
     // Main outer loop
-    for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+    // Outer budget, optionally per image. The acquisition oracles about
+    // one image per outer iteration, so a band of n images needs n outers
+    // to be covered once; read absolutely, the same number gives a longer
+    // band less chance per image, and a setting tuned at one image count
+    // is silently wrong at another.
+    const int outer_budget =
+        (config.outer_budget_per_image && path.numImages() > 0)
+            ? static_cast<int>(std::min<long>(
+                  static_cast<long>(config.max_outer_iter) * path.numImages(),
+                  std::numeric_limits<int>::max()))
+            : config.max_outer_iter;
+    for (int outer = 0; outer < outer_budget; ++outer) {
         if (session) {
             session->ci_active_at_outer_start = ci_active;
             if (ci_active)

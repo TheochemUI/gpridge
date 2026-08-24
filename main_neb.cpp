@@ -429,6 +429,7 @@ struct CliArgs {
     int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;      // --gp-resolution-dedup
     int gp_refit_cadence = 5;             // --gp-refit-cadence
+    bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -801,6 +802,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"NEB core", "--gp-outer-budget-per-image <bool>",
+     "Read --max-iterations as a budget per image rather than per run. The "
+     "acquisition oracles about one image per outer iteration, so a band of "
+     "n images needs n outers to be covered once; read absolutely the same "
+     "number gives a longer band less chance per image, and a setting tuned "
+     "at one image count is silently wrong at another. Default false, which "
+     "keeps the absolute reading every recorded board was run under."},
     {"GP model", "--gp-refit-cadence <n>",
      "Training-set appends between full hyperparameter refits. The refit "
      "is about 91% of an outer iteration and is cubic in the kernel order, "
@@ -1249,6 +1257,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
     intOpt("--gp-refit-cadence", a.gp_refit_cadence);
+    boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2151,6 +2160,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                         gpr::neb::GPNEBConfig& config)
 {
     config.max_outer_iter = cli.max_iterations;
+    config.outer_budget_per_image = cli.gp_outer_budget_per_image;
     config.band_refinement_max = cli.band_refinements;
     config.band_certificate_force_scale = cli.band_certificate_force_scale;
     config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
