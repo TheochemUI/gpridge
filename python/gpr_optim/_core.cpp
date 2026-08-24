@@ -1119,6 +1119,15 @@ NB_MODULE(_core, m) {
       .value("GP_AIE", gpr::neb::NEBMode::GP_AIE)
       .value("GP_OIE", gpr::neb::NEBMode::GP_OIE);
 
+  nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
+      m, "BandEngineKind", nb::is_arithmetic(),
+      "Inner-band stepper. Production default is InternalLbfgs. DestFire is "
+      "dest rgmin FIRE2; the NEB force is non-conservative.")
+      .value("InternalLbfgs",
+             gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
+      .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
+      .value("DestFire", gpr::neb::GPNEBConfig::BandEngineKind::DestFire);
+
   nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
                                        nb::is_arithmetic(),
                                        "OIE worst-image acquisition strategy.")
@@ -1226,6 +1235,9 @@ NB_MODULE(_core, m) {
       .def_rw("oie_hook_reparam", &gpr::neb::GPNEBConfig::oie_hook_reparam)
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
+      .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
+              "Inner-band stepper. Default InternalLbfgs. DestFire is dest "
+              "rgmin FIRE2.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",

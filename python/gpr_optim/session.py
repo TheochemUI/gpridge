@@ -298,6 +298,7 @@ class GPNEBSession:
         inner_conv_tol: float = 1e-3,
         lbfgs_max_move: float = 0.2,
         lbfgs_memory: int = 20,
+        band_engine=None,
         lbfgs_inverse_curvature: float = 0.01,
         lbfgs_finite_difference: float = 1e-6,
         lbfgs_auto_scale: bool = True,
@@ -310,7 +311,7 @@ class GPNEBSession:
     ) -> PreparedGPNEB:
         """Step: build GPNEBConfig, OCINEBConfig, oracle, atoms_config."""
         from gpr_optim._api import default_gpr_parameters
-        from gpr_optim._core import GPNEBConfig, NEBMode, OCINEBConfig
+        from gpr_optim._core import BandEngineKind, GPNEBConfig, NEBMode, OCINEBConfig
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
@@ -326,6 +327,9 @@ class GPNEBSession:
         cfg.inner_conv_tol = float(inner_conv_tol)
         cfg.lbfgs_max_move = float(lbfgs_max_move)
         cfg.lbfgs_memory = int(lbfgs_memory)
+        cfg.band_engine = (
+            BandEngineKind.InternalLbfgs if band_engine is None else band_engine
+        )
         cfg.lbfgs_inverse_curvature = float(lbfgs_inverse_curvature)
         cfg.lbfgs_finite_difference = float(lbfgs_finite_difference)
         cfg.lbfgs_auto_scale = bool(lbfgs_auto_scale)

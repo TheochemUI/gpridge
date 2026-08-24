@@ -266,6 +266,7 @@ struct CliArgs {
     bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
     double lbfgs_max_move = 0.1;  // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;        // --neb-lbfgs-memory
+    std::string band_engine = "internal-lbfgs";  // --neb-band-engine
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
     double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
     bool lbfgs_auto_scale = true;           // --neb-lbfgs-auto-scale
@@ -669,6 +670,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "GP-transparent. Default false."},
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     // -- L-BFGS inner relaxation --------------------------------------
+    {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
+     "Inner-band stepper: internal-lbfgs (production default), dest-lbfgs, "
+     "or dest-fire (dest rgmin FIRE2; the NEB force is non-conservative)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",
@@ -1182,6 +1186,7 @@ CliArgs parseCli(int argc, char** argv)
     uintOpt("--seed", a.seed);
 
     // -- L-BFGS inner relaxation --
+    strOpt("--neb-band-engine", a.band_engine);
     doubleOpt("--neb-lbfgs-max-move", a.lbfgs_max_move);
     intOpt("--neb-lbfgs-memory", a.lbfgs_memory);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
@@ -1412,6 +1417,7 @@ void dumpCliArgs(const CliArgs& a)
     add("oie_hook_reparam", bstr(a.oie_hook_reparam));
     add("lbfgs_max_move", dstr(a.lbfgs_max_move));
     add("lbfgs_memory", std::to_string(a.lbfgs_memory));
+    add("band_engine", a.band_engine);
     add("lbfgs_inverse_curvature", dstr(a.lbfgs_inverse_curvature));
     add("lbfgs_finite_difference", dstr(a.lbfgs_finite_difference));
     add("lbfgs_auto_scale", bstr(a.lbfgs_auto_scale));
@@ -2157,6 +2163,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.oie_hook_reparam = cli.oie_hook_reparam;
     config.lbfgs_max_move = cli.lbfgs_max_move;
     config.lbfgs_memory = cli.lbfgs_memory;
+    if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
+                                                    config.band_engine)) {
+        std::cerr << "unknown --neb-band-engine: " << cli.band_engine
+                  << " (internal-lbfgs|dest-lbfgs|dest-fire)\n";
+        std::exit(1);
+    }
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
     config.lbfgs_finite_difference = cli.lbfgs_finite_difference;
     config.lbfgs_auto_scale = cli.lbfgs_auto_scale;
