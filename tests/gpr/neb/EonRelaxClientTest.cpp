@@ -37,6 +37,19 @@ TEST(EonRelaxClientTest, LoadRefusesWithoutPath)
     EXPECT_FALSE(client.loaded());
 }
 
+TEST(EonRelaxClientTest, ReloadDestroysALiveEngine)
+{
+    const char* dest = std::getenv("GPR_EON_RELAX_ENGINE");
+    if (dest == nullptr) GTEST_SKIP() << "GPR_EON_RELAX_ENGINE not set";
+    gpr::neb::EonRelaxClient client;
+    ASSERT_TRUE(client.load(dest)) << client.lastMessage();
+    ASSERT_TRUE(client.create()) << client.lastMessage();
+    EXPECT_TRUE(client.created());
+    ASSERT_TRUE(client.load(dest)) << client.lastMessage();
+    EXPECT_FALSE(client.created());
+    EXPECT_TRUE(client.loaded());
+}
+
 TEST(EonRelaxClientTest, LoadRefusesANonPluginAndCanRetry)
 {
     gpr::neb::EonRelaxClient client;
