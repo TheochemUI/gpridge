@@ -250,11 +250,6 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
 
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return false;
 
-    EigenMatrix cov_matrix;
-    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-    if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
-
 #ifdef GPR_LINALG_SCALAPACK
     // hasTrainingCholeskyFactor accepts EITHER an n-by-n dense L or a
     // distributed factor owned by this instance, so a distributed factor
@@ -263,6 +258,14 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // same, with none of the sibling's dim-major to observation-major
     // permutation: R_e carries one channel per configuration, so the query
     // side is already observation-major.
+    //
+    // Order matters. DistributedState::initialize re-initializes the BLACS
+    // grid whenever the requested block size differs from the live one, and
+    // that drops the cached factor. The query side carries one channel per
+    // configuration, so assembling its covariance first would request a
+    // block size of 1 against a training grid tiled by D+1 and destroy the
+    // very factor this solve needs. The projection is taken while the
+    // factor is still live, and the prior diagonal afterwards.
     if (training_cholesky_is_distributed_) {
         const EigenMatrix R_train = hasTrainingPermutation()
                                         ? permuteTrainingRows(R_matrix)
@@ -274,17 +277,26 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         std::vector<double> KK_dist;
         assembleCrossCovarianceDistributed(R_train, R_e, R_train_ind, R_e_ind,
                                            KK_dist, desc_kk);
-        const Eigen::VectorXd var_e =
-            cov_matrix.diagonal() -
+        const Eigen::VectorXd projected =
             linalg::forward_solve_mat_colwise_squared_norm_distributed(
                 L, std::move(KK_dist), desc_kk,
                 static_cast<int>(R_train.rows()), static_cast<int>(n));
+        if (projected.size() != n) return false;
+        EigenMatrix prior_matrix;
+        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, prior_matrix,
+                                         /*serial_per_rank=*/true);
+        if (prior_matrix.rows() != n || prior_matrix.cols() != n) return false;
+        const Eigen::VectorXd var_e = prior_matrix.diagonal() - projected;
         if (var_e.size() != n || !var_e.allFinite()) return false;
         energy_variance = var_e.transpose();
         return true;
     }
 #endif
 
+    EigenMatrix cov_matrix;
+    evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
+    if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
     EigenMatrix KK;
     evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK,
                              /*serial_per_rank=*/true);
