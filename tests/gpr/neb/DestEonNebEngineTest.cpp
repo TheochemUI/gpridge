@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -104,6 +106,21 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 }
 
 }  // namespace
+
+TEST(DestEonNebEngineTest, ProductionGpnebConstructsInternalLbfgs)
+{
+    const std::string path =
+        std::string(__FILE__) + "/../../../gpr/neb/GPNEB.cpp";
+    std::ifstream in(path);
+    if (!in) {
+        in.open("../../../gpr/neb/GPNEB.cpp");
+    }
+    ASSERT_TRUE(in.good()) << "cannot read GPNEB.cpp from " << path;
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"), std::string::npos);
+    EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
+}
 
 TEST(DestEonNebEngineTest, IsBandRelaxationEngine)
 {
