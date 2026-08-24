@@ -194,7 +194,10 @@ rule run_one_trial:
         # shared-memory transport for these small dense GP matrices.
         # The wrapper pins libtorch to one thread per rank.
         tasks=lambda wc: int(wc.ranks),
-        cpus_per_task=1,
+        # Threads for the BLAS reduction, which is the bulk of a GP cell.
+        # run_one.sh exports this as OMP/OPENBLAS/MKL_NUM_THREADS.
+        cpus_per_task=lambda wc: int(config.get("resources", {}).get(
+            "blas_threads", 1)),
         nodes=1,
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
@@ -205,6 +208,7 @@ rule run_one_trial:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
         # OMP_NUM_THREADS pinning, mpirun launch, log parsing.
         r"""
+        GPR_BLAS_THREADS={resources.cpus_per_task} \
         bash {input.runner} \
             --repo {params.repo} \
             --build-dir {params.build_dir} \
