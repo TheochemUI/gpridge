@@ -12,73 +12,16 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/neb/EonRelaxClient.h"
 #include "../../../gpr/potentials/GprMeanPotential.h"
+#include "../support/CuH2TwoPoint.h"
 
 namespace {
 
-gpr::Observation twoPoint()
-{
-    gpr::Observation train;
-    train.R.resize(2, 6);
-    train.E.resize(1, 2);
-    train.G.resize(2, 6);
-    train.R << 8.98237316483057, 9.93723083577204, 7.89441632385049,
-        7.65248322727496, 9.95590549457398, 7.87787958998366,
-        8.97856277303058, 9.93211628067229, 7.89882761414426,
-        7.64888749663556, 9.95517051512886, 7.87274215046670;
-    train.E << 0.0, 370.498489473903e-6;
-    train.G << 22.2174753484639e-3, -22.2402530044595e-3, 18.5353722102027e-3,
-        -17.3837548235882e-3, 21.9137885404279e-3, -25.8161071576406e-3,
-        21.4452456338877e-3, -33.1231900862804e-3, 28.3157675762483e-3,
-        -15.8030003032378e-3, 20.8628464314946e-3, -38.3251019392285e-3;
-    return train;
-}
-
-gpr::AtomsConfiguration twoAtomConfig()
-{
-    gpr::AtomsConfiguration cfg;
-    const gpr::Index_t n_atoms = 2;
-    cfg.positions.resize(1, 3 * n_atoms);
-    cfg.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
-    cfg.is_frozen.resize(1, n_atoms);
-    cfg.is_frozen.setConstant(0);
-    cfg.id.resize(1, n_atoms);
-    cfg.id << 0, 1;
-    cfg.atomicNrs.resize(1, n_atoms);
-    cfg.atomicNrs.setConstant(1);
-    cfg.type.resize(1, n_atoms);
-    cfg.type.setZero();
-    cfg.atoms_mov.resize(n_atoms);
-    cfg.atoms_mov.type.resize(1, n_atoms);
-    cfg.atoms_mov.type.setZero();
-    cfg.pairtype.resize(1, 1);
-    cfg.pairtype(0, 0) = 0;
-    cfg.n_pt = 1;
-    cfg.atoms_mov.positions.resize(1, 6);
-    cfg.atoms_mov.positions = cfg.positions;
-    return cfg;
-}
+gpr::Observation twoPoint() { return gpr::tests::twoPointCuH2(); }
 
 void fitCholesky(gpr::GaussianProcessRegression& model,
                  const gpr::Observation& train)
 {
-    gpr::InputParameters params;
-    gpr::AtomsConfiguration cfg = twoAtomConfig();
-    cfg.atoms_mov.positions = train.R.topRows(1);
-    model.initialize(params, cfg);
-    model.setHssvdBackend(false);
-    model.setDisableOutputNormalization(true);
-    gpr::GPRSetup setup;
-    setup.jitter_sigma2 = 0.0;
-    model.setParameters(setup);
-    model.getLikGaussian().setSigma2(1.0e-8);
-    model.getConstantCovarianceFunction().setConstSigma2(1.0);
-    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
-    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0155;
-    model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.03182;
-    model.getSexpAtCovarianceFunction().setMagnSigma2(8.17e-6);
-    model.getSexpAtCovarianceFunction().setConfInfo(cfg);
-    model.setJitterSigma2(0.0);
-    model.updateModelWithFullData(train);
+    gpr::tests::fitCuH2Cholesky(model, train);
 }
 
 }  // namespace
