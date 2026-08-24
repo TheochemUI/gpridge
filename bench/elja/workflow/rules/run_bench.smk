@@ -176,6 +176,11 @@ rule run_one_trial:
     input:
         runner="workflow/scripts/run_one.sh",
         binary=_tracked_bin_input,
+        # The AOTI package is a real input, not a fixture assumed to
+        # exist. Declaring it lets a raised molecular_box invalidate the
+        # package and re-run the cells that used it, instead of needing a
+        # script to hunt down aborts and another to delete their results.
+        uma_package=_uma_package_input,
     params:
         cfg_flags=_cfg_flags,
         parity_flags=_parity_flags,

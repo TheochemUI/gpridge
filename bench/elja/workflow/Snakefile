@@ -37,6 +37,7 @@ materialize_generated_baker_systems(config)
 materialize_generated_hermes_systems(config)
 
 
+include: "rules/mint_uma.smk"
 include: "rules/run_bench.smk"
 include: "rules/aggregate.smk"
 include: "rules/prep_baker.smk"
