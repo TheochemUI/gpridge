@@ -139,6 +139,51 @@ void BM_dist_at_cached(benchmark::State& state)
                    " n_fro=" + std::to_string(n_fro) + " cached");
 }
 
+// The prediction path: a fixed training set of n_train rows against a small
+// query that moves every call. This is the shape that dominates a converged
+// run -- tens of thousands of calls, each one query row against the whole
+// training set -- and the one a cache keyed on the (x1, x2) pair serves
+// worst, since the moved query discards the training reciprocals with it.
+void BM_dist_at_moving_query(benchmark::State& state)
+{
+    int n_train = state.range(0);
+    int n_query = state.range(1);
+    int n_mov = state.range(2);
+    int n_fro = state.range(3);
+
+    auto cfg = make_config(n_mov, n_fro);
+    auto x2 = make_coords(n_train, n_mov, 99);
+    auto query = make_coords(n_query, n_mov, 42);
+
+    gpr::FieldMatrixd lengthscale(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    gpr::FieldMatrixd dist_out;
+    aux::Distance dist_calc;
+
+    double nudge = 0.0;
+    for (auto _: state) {
+        // Displace the query, leave the training set alone: the acquisition
+        // loop walking a candidate against a fixed model.
+        nudge = (nudge > 0.5) ? 0.0 : nudge + 1e-4;
+        query(0, 0) += nudge;
+        dist_calc.dist_at_cached_sq(query, x2, cfg, lengthscale, dist_out);
+        benchmark::DoNotOptimize(dist_out.data());
+    }
+
+    state.SetLabel("n_train=" + std::to_string(n_train) + " n_query=" +
+                   std::to_string(n_query) + " n_mov=" +
+                   std::to_string(n_mov) + " n_fro=" +
+                   std::to_string(n_fro) + " moving-query");
+}
+
+BENCHMARK(BM_dist_at_moving_query)
+    ->Args({200, 14, 2, 0})
+    ->Args({800, 14, 2, 0})
+    ->Args({1700, 14, 2, 0})
+    ->Args({1700, 14, 6, 0})
+    ->Unit(benchmark::kMicrosecond);
+
 BENCHMARK(BM_dist_at_cached)
     ->Args({20, 2, 0})
     ->Args({40, 2, 0})
