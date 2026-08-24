@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -202,6 +203,130 @@ TEST(DestEonNebEngineTest, ResetReinitializesTheDestStepper)
     ASSERT_TRUE(engine.step(interiors, 0.2));
     EXPECT_EQ(engine.iteration(), 1);
     EXPECT_EQ(ctx.image_ids, first_ids);
+}
+
+struct AcquireRec {
+    int arm = 0;
+    int image = -1;
+    bool operator==(const AcquireRec& o) const
+    {
+        return arm == o.arm && image == o.image;
+    }
+};
+
+void applyHarmonic(gpr::neb::NEBPath& path)
+{
+    for (int i = 0; i < path.numImages(); ++i) {
+        const Eigen::VectorXd& x = path.image(i).positions;
+        path.image(i).energy = 0.5 * x.squaredNorm();
+        path.image(i).gradient = x;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+}
+
+AcquireRec recordAcquire(const gpr::neb::NEBPath& path)
+{
+    const int n = path.numImages();
+    const int hi = path.highestEnergyImageIndex();
+    std::vector<char> evaluated(static_cast<std::size_t>(n), 0);
+    std::vector<char> observed(static_cast<std::size_t>(n), 0);
+    std::vector<char> certified(static_cast<std::size_t>(n), 0);
+    std::vector<double> var(static_cast<std::size_t>(n), 0.0);
+    evaluated[0] = observed[0] = 1;
+    evaluated[static_cast<std::size_t>(n - 1)] =
+        observed[static_cast<std::size_t>(n - 1)] = 1;
+    for (int i = 0; i < n; ++i)
+        var[static_cast<std::size_t>(i)] = path.image(i).energy;
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        n, false, true, hi, evaluated, observed, certified, var);
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    const auto d = planner.selectPriorityTarget(rejected, true, hi, hi);
+    return {static_cast<int>(d.arm), d.image_index};
+}
+
+void copyBandIntoPath(gpr::neb::NEBPath& path, const std::vector<double>& pos,
+                      long n_images)
+{
+    for (long i = 0; i < n_images; ++i) {
+        path.image(static_cast<int>(i)).positions =
+            Eigen::Map<const Eigen::VectorXd>(pos.data() + i * 3, 3);
+    }
+}
+
+TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
+{
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
+    client->reset();
+
+    Eigen::VectorXd init(3), fin(3);
+    init << 2.0, 0.0, 0.0;
+    fin << -2.0, 0.05, 0.0;
+    const int n_interiors = 5;
+    const long n_images = n_interiors + 2;
+    const double spring = 5.0;
+
+    gpr::neb::NEBPath host_path(init, fin, n_interiors, spring);
+    auto host_refresh = [&host_path]() {
+        applyHarmonic(host_path);
+        return true;
+    };
+    ASSERT_TRUE(host_refresh());
+    host_path.enableClimbingImage();
+    gpr::neb::detail::NEBBandObjective host_obj(host_path, host_refresh);
+    gpr::neb::detail::InternalLbfgsEngine host;
+    std::vector<AcquireRec> host_seq;
+    for (int k = 0; k < 3; ++k) {
+        ASSERT_TRUE(host.step(host_obj, 0.2));
+        ASSERT_TRUE(host_obj.refresh(false));
+        host_seq.push_back(recordAcquire(host_path));
+    }
+
+    std::vector<double> pos;
+    std::vector<double> boxes;
+    std::vector<int32_t> z;
+    packHarmonicBand(pos, boxes, z, n_images);
+    for (long im = 0; im < n_images; ++im) {
+        const double t =
+            static_cast<double>(im) / static_cast<double>(n_images - 1);
+        pos[static_cast<std::size_t>(im * 3)] = init(0) + t * (fin(0) - init(0));
+        pos[static_cast<std::size_t>(im * 3 + 1)] =
+            init(1) + t * (fin(1) - init(1));
+        pos[static_cast<std::size_t>(im * 3 + 2)] =
+            init(2) + t * (fin(2) - init(2));
+    }
+    const std::vector<double> pos0 = pos;
+    eon_relax_band_t band{};
+    band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
+    band.n_images = n_images;
+    band.n_atoms = 1;
+    band.positions = pos.data();
+    band.atomic_nrs = z.data();
+    band.boxes = boxes.data();
+    HarmonicCtx ctx;
+    gpr::neb::detail::DestEonNebEngine dest;
+    ASSERT_TRUE(dest.bind(*client, band, harmonicSurface, &ctx));
+    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
+    std::vector<AcquireRec> dest_seq;
+    for (int k = 0; k < 3; ++k) {
+        ASSERT_TRUE(dest.step(interiors, 0.2));
+        copyBandIntoPath(dest_view, pos, n_images);
+        applyHarmonic(dest_view);
+        dest_view.enableClimbingImage();
+        dest_seq.push_back(recordAcquire(dest_view));
+    }
+    double moved = 0.0;
+    for (std::size_t i = 3; i < 18; ++i)
+        moved = std::max(moved, std::abs(pos[i] - pos0[i]));
+    EXPECT_GT(moved, 1e-6);
+    ASSERT_EQ(host_seq.size(), dest_seq.size());
+    for (std::size_t i = 0; i < host_seq.size(); ++i) {
+        EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm) << "step " << i;
+        EXPECT_EQ(host_seq[i].image, dest_seq[i].image) << "step " << i;
+    }
 }
 
 TEST(DestEonNebEngineTest, ClientStepRefusesAChangedSurface)
