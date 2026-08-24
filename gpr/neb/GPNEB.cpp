@@ -8566,7 +8566,14 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                  pre_inner_current_observed, pre_inner_current_observed,
                  /*posterior_energy_variance=*/{})
                  .empty();
-        if (!classic_oie_relaxation && !pending_fixed_point.acquisition &&
+        // The classic stencil only fires while some triplet member reads
+        // unobserved. A fully observed band that no longer moves is a fixed
+        // point it cannot leave, so the band posterior probe supplies the
+        // variance-driven escape whenever the stencil has nothing pending.
+        const bool classic_stencil_exhausted =
+            classic_oie_relaxation && !activation_stencil_pending;
+        if ((!classic_oie_relaxation || classic_stencil_exhausted) &&
+            !pending_fixed_point.acquisition &&
             !pending_band_action.active() &&
             fixed_point_applied_kind == FixedPointProposalKind::None &&
             !adjacent_mep_trial_pending && !frozen_sweep &&
