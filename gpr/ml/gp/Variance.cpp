@@ -254,6 +254,37 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
                                      /*serial_per_rank=*/true);
     if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+
+#ifdef GPR_LINALG_SCALAPACK
+    // hasTrainingCholeskyFactor accepts EITHER an n-by-n dense L or a
+    // distributed factor owned by this instance, so a distributed factor
+    // reaches here with the dense L still 0-by-0. calculateVariance solves
+    // that case through the distributed path; the energy gate needs the
+    // same, with none of the sibling's dim-major to observation-major
+    // permutation: R_e carries one channel per configuration, so the query
+    // side is already observation-major.
+    if (training_cholesky_is_distributed_) {
+        const EigenMatrix R_train = hasTrainingPermutation()
+                                        ? permuteTrainingRows(R_matrix)
+                                        : R_matrix;
+        const Eigen::VectorXd R_train_ind =
+            hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                     : R_indices;
+        int desc_kk[9];
+        std::vector<double> KK_dist;
+        assembleCrossCovarianceDistributed(R_train, R_e, R_train_ind, R_e_ind,
+                                           KK_dist, desc_kk);
+        const Eigen::VectorXd var_e =
+            cov_matrix.diagonal() -
+            linalg::forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk,
+                static_cast<int>(R_train.rows()), static_cast<int>(n));
+        if (var_e.size() != n || !var_e.allFinite()) return false;
+        energy_variance = var_e.transpose();
+        return true;
+    }
+#endif
+
     EigenMatrix KK;
     evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, KK,
                              /*serial_per_rank=*/true);
