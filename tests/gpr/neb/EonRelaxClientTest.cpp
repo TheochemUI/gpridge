@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -34,6 +35,21 @@ TEST(EonRelaxClientTest, LoadRefusesWithoutPath)
     EXPECT_FALSE(client.load("/nonexistent/libeon_relax_engine.so"));
     EXPECT_FALSE(client.lastMessage().empty());
     EXPECT_FALSE(client.loaded());
+}
+
+TEST(EonRelaxClientTest, LoadRefusesANonPluginAndCanRetry)
+{
+    gpr::neb::EonRelaxClient client;
+    const char* libc = "/lib64/libc.so.6";
+    if (!std::ifstream(libc).good()) libc = "/lib/x86_64-linux-gnu/libc.so.6";
+    if (!std::ifstream(libc).good()) GTEST_SKIP() << "no libc.so to open";
+    EXPECT_FALSE(client.load(libc));
+    EXPECT_FALSE(client.lastMessage().empty());
+    EXPECT_FALSE(client.loaded());
+    const char* dest = std::getenv("GPR_EON_RELAX_ENGINE");
+    if (dest == nullptr) GTEST_SKIP() << "GPR_EON_RELAX_ENGINE not set";
+    EXPECT_TRUE(client.load(dest)) << client.lastMessage();
+    EXPECT_TRUE(client.loaded());
 }
 
 TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
