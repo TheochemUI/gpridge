@@ -114,6 +114,7 @@ test_array = [  #
     ['test_dest_eon_neb_engine', files('gpr/neb/DestEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     ['test_active_gp_potential', files('gpr/potentials/ActiveGPPotentialTest.cpp')],
+    ['test_gpr_engine_loader_contract', files('gpr/potentials/GprEngineLoaderContractTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
