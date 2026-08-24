@@ -47,6 +47,34 @@ struct HarmonicCtx {
     std::vector<int64_t> image_ids;
 };
 
+int offsetHarmonicSurface(void* user, eon_relax_surface_request_t* req)
+{
+    auto* ctx = static_cast<HarmonicCtx*>(user);
+    ++ctx->calls;
+    const long n_images = static_cast<long>(req->n_images);
+    const long n_atoms = static_cast<long>(req->n_atoms);
+    for (long s = 0; s < n_images; ++s) {
+        if (req->image_ids != nullptr) {
+            ctx->image_ids.push_back(req->image_ids[s]);
+        }
+        const double* p = req->positions + s * 3 * n_atoms;
+        double* f = req->forces + s * 3 * n_atoms;
+        double e = 0.0;
+        for (long a = 0; a < n_atoms; ++a) {
+            const double x = p[3 * a] - 1.0;
+            const double y = p[3 * a + 1];
+            const double z = p[3 * a + 2];
+            e += 0.5 * (x * x + y * y + z * z);
+            f[3 * a] = -x;
+            f[3 * a + 1] = -y;
+            f[3 * a + 2] = -z;
+        }
+        req->energies[s] = e;
+        if (req->variances != nullptr) req->variances[s] = 0.0;
+    }
+    return 0;
+}
+
 int harmonicSurface(void* user, eon_relax_surface_request_t* req)
 {
     auto* ctx = static_cast<HarmonicCtx*>(user);
@@ -216,12 +244,14 @@ struct AcquireRec {
     }
 };
 
-void applyHarmonic(gpr::neb::NEBPath& path)
+void applyOffsetHarmonic(gpr::neb::NEBPath& path)
 {
     for (int i = 0; i < path.numImages(); ++i) {
         const Eigen::VectorXd& x = path.image(i).positions;
-        path.image(i).energy = 0.5 * x.squaredNorm();
-        path.image(i).gradient = x;
+        Eigen::VectorXd g = x;
+        g(0) -= 1.0;
+        path.image(i).energy = 0.5 * g.squaredNorm();
+        path.image(i).gradient = g;
         path.image(i).evaluated = true;
     }
     path.computeNEBForces();
@@ -272,7 +302,7 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
 
     gpr::neb::NEBPath host_path(init, fin, n_interiors, spring);
     auto host_refresh = [&host_path]() {
-        applyHarmonic(host_path);
+        applyOffsetHarmonic(host_path);
         return true;
     };
     ASSERT_TRUE(host_refresh());
@@ -309,14 +339,14 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine dest;
-    ASSERT_TRUE(dest.bind(*client, band, harmonicSurface, &ctx));
+    ASSERT_TRUE(dest.bind(*client, band, offsetHarmonicSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
     gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
     std::vector<AcquireRec> dest_seq;
     for (int k = 0; k < 3; ++k) {
         ASSERT_TRUE(dest.step(interiors, 0.2));
         copyBandIntoPath(dest_view, pos, n_images);
-        applyHarmonic(dest_view);
+        applyOffsetHarmonic(dest_view);
         dest_view.enableClimbingImage();
         dest_seq.push_back(recordAcquire(dest_view));
     }
