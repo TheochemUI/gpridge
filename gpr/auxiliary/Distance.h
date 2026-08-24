@@ -13,6 +13,8 @@
 #ifndef GPR_DISTANCE_H_
 #define GPR_DISTANCE_H_
 
+#include <array>
+#include <cstdint>
 #include <vector>
 
 #include "../../data_types/Coord.h"
@@ -82,54 +84,81 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix);
  * @brief Methods to calculate distances between atoms.
  */
 /**
- * @brief Cache for raw inverse interatomic distances.
+ * @brief Cache of raw inverse interatomic distances, keyed per coordinate set.
  *
- * During hyperparameter optimization, atomic positions are fixed while
- * lengthscales change every iteration.  This cache stores the position-
- * dependent 1/r_ij values so that dist_at() only needs to recompute the
- * lengthscale-weighted sum on subsequent calls.
+ * 1/r_ij depends on positions alone, so dist_at() can rebuild its
+ * lengthscale-weighted sum from cached reciprocals whenever a set of
+ * positions recurs. Two access patterns dominate and both recur heavily:
+ * hyperparameter optimization holds both coordinate sets fixed and sweeps
+ * the lengthscale, while prediction holds the training set fixed (~1e3
+ * rows) and sweeps only the query (~10 rows), thousands of times over.
  *
- * Cache layout:
- *   invr_x1[pair_idx][n] = 1/r_ij for configuration n in x1
- *   invr_x2[pair_idx][m] = 1/r_ij for configuration m in x2
- *   pair_types[pair_idx] = pairtype index for this atom pair
+ * Keying one entry on the ordered pair (x1, x2) serves the first pattern
+ * and defeats the second: a moved query fails the key, so the training
+ * reciprocals are discarded and rebuilt alongside it, which is ~99% of the
+ * reciprocal work thrown away per prediction.
  *
- * Moving-moving pairs come first (triangular: j < i), then moving-frozen.
+ * Each coordinate set therefore owns a slot and a call binds two of them.
+ * A moved query costs a query-sized rebuild; a recurring coordinate set
+ * costs nothing whichever side it appears on; and a set appearing on both
+ * sides (the symmetric training kernel) binds one slot twice rather than
+ * storing itself twice. Two slots hold the whole working set, one training
+ * and one query, so a set is only ever evicted by a third distinct
+ * geometry.
+ *
+ * Pair ordering within a slot is moving-moving first (triangular, j < i),
+ * then moving-frozen, and pair_types indexes both alike.
  */
 struct InverseDistanceCache {
-    std::vector<std::vector<double>> invr_x1;  // [pair][n]
-    std::vector<std::vector<double>> invr_x2;  // [pair][m]
+    /// Reciprocal distances for one coordinate set: invr[pair][row].
+    struct Slot {
+        gpr::Coord coords;
+        std::vector<std::vector<double>> invr;
+        Eigen::Index n = 0;
+        std::uint64_t stamp = 0;  ///< last-use clock reading, for eviction
+        bool valid = false;
+
+        /// Whether this slot holds exactly these positions.
+        [[nodiscard]] bool holds(const gpr::Coord& x) const
+        {
+            return valid && coords.rows() == x.rows() &&
+                   coords.cols() == x.cols() && coords == x;
+        }
+    };
+
+    /// One training geometry plus one query geometry is the whole working
+    /// set; a third slot would only ever hold a geometry nothing asks for
+    /// again.
+    static constexpr std::size_t kSlots = 2;
+
+    std::array<Slot, kSlots> slots;
+
+    /// Active pair list, shared by every slot. Depends on conf_info, not on
+    /// positions, so it outlives any individual geometry.
     std::vector<gpr::Index_t> pair_types;
-    // The coordinates the inverse distances were built from. Matching row
-    // counts alone does not establish that a cached entry describes the
-    // geometry being asked about: a call with different positions of the same
-    // shape would silently receive distances for the cached geometry. Keeping
-    // the coordinates makes the check exact, and costs O(n * 3 * N_atoms)
-    // against the O(n_pairs * n1 * n2) accumulation it guards.
-    gpr::Coord x1_cached;
-    gpr::Coord x2_cached;
-    Eigen::Index n1 = 0, n2 = 0;
-    Eigen::Index n_mov = 0, n_fro = 0;
-    bool valid = false;
+    Eigen::Index n_mov = 0, n_fro = 0, n_pt = 0;
+    std::uint64_t clock = 0;
 
     void clear()
     {
-        invr_x1.clear();
-        invr_x2.clear();
+        for (Slot& s : slots) {
+            s.coords.resize(0, 0);
+            s.invr.clear();
+            s.n = 0;
+            s.stamp = 0;
+            s.valid = false;
+        }
         pair_types.clear();
-        x1_cached.resize(0, 0);
-        x2_cached.resize(0, 0);
-        n1 = n2 = n_mov = n_fro = 0;
-        valid = false;
+        n_mov = n_fro = n_pt = 0;
+        clock = 0;
     }
 
-    /// Whether the cache describes exactly this pair of coordinate sets.
-    [[nodiscard]] bool matches(const gpr::Coord& x1, const gpr::Coord& x2) const
+    /// Whether the shared pair list was built for this configuration.
+    [[nodiscard]] bool describes(const gpr::AtomsConfiguration& conf) const;
+
+    [[nodiscard]] bool anyValid() const
     {
-        return valid && x1_cached.rows() == x1.rows() &&
-               x1_cached.cols() == x1.cols() && x2_cached.rows() == x2.rows() &&
-               x2_cached.cols() == x2.cols() && x1_cached == x1 &&
-               x2_cached == x2;
+        return slots[0].valid || slots[1].valid;
     }
 };
 
@@ -288,21 +317,21 @@ public:
                   gpr::FieldMatrixd& dist);
 
     /**
-     * @brief Pre-compute and cache raw inverse distances for given positions.
+     * @brief Pre-bind slots for these positions.
      *
-     * Call this once when positions are set (before an optimization loop).
-     * Subsequent calls to dist_at_cached() will reuse the cached 1/r values
-     * and only apply the lengthscale weighting.
+     * Optional: dist_at_cached() binds what it needs on its own. Calling
+     * this up front moves the reciprocal work out of the first timed
+     * iteration of a loop.
      */
     void cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                const gpr::AtomsConfiguration& conf_info);
 
     /**
-     * @brief Compute dist_at using cached inverse distances.
+     * @brief Compute dist_at through the inverse-distance cache.
      *
-     * Requires a prior call to cacheInverseDistances() with the same
-     * positions.  Only recomputes the lengthscale-weighted sum.
-     * Falls back to dist_at() if cache is invalid.
+     * Binds a slot per coordinate set, rebuilding only those whose
+     * positions changed, then applies the lengthscale weighting. Equal to
+     * dist_at() for every input; no call sequence can make it disagree.
      */
     void dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                         const gpr::AtomsConfiguration& conf_info,
@@ -320,9 +349,19 @@ public:
                            const gpr::FieldMatrixd& lengthscale,
                            gpr::FieldMatrixd& dist_sq);
 
+    /// Whether any geometry is currently cached.
     bool hasCachedDistances() const
     {
-        return cache_.valid;
+        return cache_.anyValid();
+    }
+
+    /// Slot rebuilds since construction. The reason the cache is keyed per
+    /// coordinate set rather than per (x1, x2) pair is that a moved query
+    /// must not rebuild the training side, and that is a property of how
+    /// often this counter advances, not of the values returned.
+    [[nodiscard]] std::uint64_t cacheRebuilds() const
+    {
+        return rebuilds_;
     }
     void clearCache()
     {
@@ -395,17 +434,41 @@ private:
     }
 
     /**
+     * @brief Bind the slot holding @p x, rebuilding it if no slot does.
+     *
+     * Resets the shared pair list first when @p conf_info differs from the
+     * one it was built against, since the pair ordering every slot indexes
+     * by would otherwise be stale.
+     *
+     * @return index into cache_.slots.
+     */
+    std::size_t bindSlot(const gpr::Coord& x,
+                         const gpr::AtomsConfiguration& conf_info);
+
+    /**
+     * @brief Fill one slot's reciprocal distances for @p x.
+     *
+     * Appends to cache_.pair_types when that list is still empty, so the
+     * first slot bound after a configuration change defines the ordering
+     * the rest follow.
+     */
+    void buildSlot(std::size_t slot, const gpr::Coord& x,
+                   const gpr::AtomsConfiguration& conf_info);
+
+    /**
      * @brief Shared accumulation for dist_at_cached and dist_at_cached_sq.
      *
      * Fills @p dist with the squared configuration distances built from the
-     * cached inverse interatomic distances. dist_at_cached takes the sqrt
-     * afterwards; keeping one accumulation body stops the two from drifting.
+     * two bound slots. dist_at_cached takes the sqrt afterwards; keeping one
+     * accumulation body stops the two from drifting.
      */
     void accumulateCachedSquaredDistances(
+        std::size_t s1, std::size_t s2,
         const gpr::AtomsConfiguration& conf_info,
         const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist);
 
     InverseDistanceCache cache_;
+    std::uint64_t rebuilds_ = 0;
     // Scratch for the x1 inverse distances, batched the same way as x2 so the
     // reciprocal square root is evaluated SIMD-wide instead of once per
     // configuration inside the accumulation loop.
