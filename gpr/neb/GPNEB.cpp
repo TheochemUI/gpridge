@@ -8806,12 +8806,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // forever, measured: 01_hcn hung its 5th outer for the
         // whole 300 s cell). A plain iteration bound restores
         // liveness without re-introducing a distance quantum.
+        //
+        // The bound is a liveness backstop, so it holds whether or not
+        // the drift budget is carrying its distance-based stop. Making
+        // it conditional on use_drift_budget left the default
+        // configuration with NO bound at all -- iterationAllowedByLimit
+        // reads a limit of zero as unbounded, and max_inner_iter_gp
+        // defaults to zero -- which is exactly the case the comment
+        // above says spins forever. Measured on Baker 02_hcch: one
+        // outer took 1174 accepted inner steps and 114 s of the cell's
+        // wall. A backstop that the mechanism it backs up can switch
+        // off is not a backstop; when the budget does stop the loop
+        // first this bound never binds, so keeping it costs nothing.
         constexpr int kNoBudgetInnerCap = 512;
         const int effective_max_inner_iter =
-            config.max_inner_iter_gp > 0
-                ? config.max_inner_iter_gp
-                : (config.use_drift_budget ? config.max_inner_iter_gp
-                                           : kNoBudgetInnerCap);
+            config.max_inner_iter_gp > 0 ? config.max_inner_iter_gp
+                                         : kNoBudgetInnerCap;
         const auto inner_phase_t0 = std::chrono::steady_clock::now();
         for (; detail::gpInnerIterationAllowed(inner,
                                                effective_max_inner_iter);
