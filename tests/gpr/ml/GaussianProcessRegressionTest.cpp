@@ -3617,6 +3617,59 @@ TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceHssvdMatchesFull)
     EXPECT_NEAR(gate(0), held_out.E(0, 0), 1e-6);
 }
 
+TEST_F(GaussianProcessRegressionTest, batchedVarianceMatchesPerImageVariance)
+{
+    gpr::InputParameters params;
+    const gpr::Observation train = twoPointCuH2Observation();
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = train.R.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    configureCuH2Kernel(*this, hssvd_conf);
+    this->updateModelWithFullData(train);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    // Three distinct off-training geometries, asked for together and then
+    // one at a time. The band relaxation asks for a whole band per step;
+    // the answer must not depend on how many images share the call.
+    gpr::Observation batch;
+    batch.R.resize(3, train.R.cols());
+    for (Eigen::Index k = 0; k < 3; ++k) {
+        batch.R.row(k) = train.R.row(k % train.R.rows());
+        batch.R(k, 1) += 0.03 * static_cast<double>(k + 1);
+    }
+    this->calculateVariance(batch);
+    ASSERT_EQ(batch.E.rows(), 1);
+    ASSERT_EQ(batch.E.cols(), 3);
+    ASSERT_EQ(batch.G.rows(), 3);
+
+    for (Eigen::Index k = 0; k < 3; ++k) {
+        gpr::Observation single;
+        single.R = batch.R.row(k);
+        this->calculateVariance(single);
+        ASSERT_EQ(single.E.cols(), 1);
+        ASSERT_EQ(single.G.rows(), 1);
+        const double scale = std::max(1.0, std::abs(single.E(0, 0)));
+        EXPECT_NEAR(batch.E(0, k), single.E(0, 0), 1e-10 * scale)
+            << "energy variance, image " << k;
+        ASSERT_EQ(batch.G.cols(), single.G.cols());
+        for (Eigen::Index j = 0; j < single.G.cols(); ++j) {
+            const double gscale = std::max(1.0, std::abs(single.G(0, j)));
+            EXPECT_NEAR(batch.G(k, j), single.G(0, j), 1e-10 * gscale)
+                << "gradient variance, image " << k << " channel " << j;
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, tryGateEnergyVarianceEmptyQueryIsFalse)
 {
     configureNonTileScalapackBlock(*this, conf_info);
