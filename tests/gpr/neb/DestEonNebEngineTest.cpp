@@ -47,7 +47,7 @@ struct HarmonicCtx {
     std::vector<int64_t> image_ids;
 };
 
-int perpWellSurface(void* user, eon_relax_surface_request_t* req)
+int twoAtomPerpWellSurface(void* user, eon_relax_surface_request_t* req)
 {
     auto* ctx = static_cast<HarmonicCtx*>(user);
     ++ctx->calls;
@@ -59,17 +59,12 @@ int perpWellSurface(void* user, eon_relax_surface_request_t* req)
         }
         const double* p = req->positions + s * 3 * n_atoms;
         double* f = req->forces + s * 3 * n_atoms;
-        double e = 0.0;
-        for (long a = 0; a < n_atoms; ++a) {
-            const double x = p[3 * a];
-            const double y = p[3 * a + 1] - 1.0;
-            const double z = p[3 * a + 2];
-            e += 0.5 * (x * x + y * y + z * z);
-            f[3 * a] = -x;
-            f[3 * a + 1] = -y;
-            f[3 * a + 2] = -z;
-        }
-        req->energies[s] = e;
+        for (long k = 0; k < 3 * n_atoms; ++k) f[k] = 0.0;
+        const double y0 = p[1] - 1.0;
+        const double y1 = n_atoms > 1 ? p[4] : 0.0;
+        req->energies[s] = 0.5 * (y0 * y0 + y1 * y1);
+        f[1] = -y0;
+        if (n_atoms > 1) f[4] = -y1;
         if (req->variances != nullptr) req->variances[s] = 0.0;
     }
     return 0;
@@ -244,13 +239,16 @@ struct AcquireRec {
     }
 };
 
-void applyPerpWell(gpr::neb::NEBPath& path)
+void applyTwoAtomPerpWell(gpr::neb::NEBPath& path)
 {
     for (int i = 0; i < path.numImages(); ++i) {
         const Eigen::VectorXd& x = path.image(i).positions;
-        Eigen::VectorXd g = x;
-        g(1) -= 1.0;
-        path.image(i).energy = 0.5 * g.squaredNorm();
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
+        const double y0 = x(1) - 1.0;
+        const double y1 = x.size() > 4 ? x(4) : 0.0;
+        g(1) = y0;
+        if (x.size() > 4) g(4) = y1;
+        path.image(i).energy = 0.5 * (y0 * y0 + y1 * y1);
         path.image(i).gradient = g;
         path.image(i).evaluated = true;
     }
@@ -280,9 +278,10 @@ AcquireRec recordAcquire(const gpr::neb::NEBPath& path)
 void copyBandIntoPath(gpr::neb::NEBPath& path, const std::vector<double>& pos,
                       long n_images)
 {
+    const Eigen::Index stride = path.image(0).positions.size();
     for (long i = 0; i < n_images; ++i) {
         path.image(static_cast<int>(i)).positions =
-            Eigen::Map<const Eigen::VectorXd>(pos.data() + i * 3, 3);
+            Eigen::Map<const Eigen::VectorXd>(pos.data() + i * stride, stride);
     }
 }
 
@@ -293,16 +292,17 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
     client->reset();
 
-    Eigen::VectorXd init(3), fin(3);
-    init << 2.0, 0.0, 0.0;
-    fin << -2.0, 0.05, 0.0;
+    Eigen::VectorXd init(6), fin(6);
+    init << 2.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    fin << -2.0, 0.0, 0.0, -2.0, 0.0, 0.0;
     const int n_interiors = 5;
     const long n_images = n_interiors + 2;
+    const long n_atoms = 2;
     const double spring = 5.0;
 
     gpr::neb::NEBPath host_path(init, fin, n_interiors, spring);
     auto host_refresh = [&host_path]() {
-        applyPerpWell(host_path);
+        applyTwoAtomPerpWell(host_path);
         return true;
     };
     ASSERT_TRUE(host_refresh());
@@ -316,44 +316,46 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
         host_seq.push_back(recordAcquire(host_path));
     }
 
-    std::vector<double> pos;
-    std::vector<double> boxes;
-    std::vector<int32_t> z;
-    packHarmonicBand(pos, boxes, z, n_images);
+    std::vector<double> pos(static_cast<std::size_t>(n_images * 3 * n_atoms),
+                            0.0);
+    std::vector<double> boxes(static_cast<std::size_t>(n_images * 9), 0.0);
+    std::vector<int32_t> z = {1, 1};
     for (long im = 0; im < n_images; ++im) {
         const double t =
             static_cast<double>(im) / static_cast<double>(n_images - 1);
-        pos[static_cast<std::size_t>(im * 3)] = init(0) + t * (fin(0) - init(0));
-        pos[static_cast<std::size_t>(im * 3 + 1)] =
-            init(1) + t * (fin(1) - init(1));
-        pos[static_cast<std::size_t>(im * 3 + 2)] =
-            init(2) + t * (fin(2) - init(2));
+        const double x = init(0) + t * (fin(0) - init(0));
+        pos[static_cast<std::size_t>(im * 6 + 0)] = x;
+        pos[static_cast<std::size_t>(im * 6 + 3)] = x;
+        double* b = boxes.data() + im * 9;
+        b[0] = b[4] = b[8] = 10.0;
     }
     const std::vector<double> pos0 = pos;
     eon_relax_band_t band{};
     band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
     band.n_images = n_images;
-    band.n_atoms = 1;
+    band.n_atoms = n_atoms;
     band.positions = pos.data();
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine dest;
-    ASSERT_TRUE(dest.bind(*client, band, perpWellSurface, &ctx));
-    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    ASSERT_TRUE(dest.bind(*client, band, twoAtomPerpWellSurface, &ctx));
+    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(
+        pos.data() + 6, (n_images - 2) * 3 * n_atoms));
     gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
     std::vector<AcquireRec> dest_seq;
     for (int k = 0; k < 3; ++k) {
         ASSERT_TRUE(dest.step(interiors, 0.2));
         copyBandIntoPath(dest_view, pos, n_images);
-        applyPerpWell(dest_view);
+        applyTwoAtomPerpWell(dest_view);
         dest_view.enableClimbingImage();
         dest_seq.push_back(recordAcquire(dest_view));
     }
     double moved = 0.0;
-    for (std::size_t i = 3; i < 18; ++i)
+    for (std::size_t i = 6; i < pos.size() - 6; ++i)
         moved = std::max(moved, std::abs(pos[i] - pos0[i]));
     EXPECT_GT(moved, 1e-6) << "dest last_status=" << dest.lastStatus()
+                          << " dest max_force=" << dest.lastMaxForce()
                           << " surface_calls=" << ctx.calls;
     ASSERT_EQ(host_seq.size(), dest_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
