@@ -11061,14 +11061,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         // CI-only acceptance requires a this-outer oracle at the climbing
         // image (shouldAcceptOieCiOnlyConvergence), but an active climbing
         // image is moved each outer and so carries no true gradient when the
-        // certificate is tested. The conjunction ci_active && saddle
-        // evaluated is then unsatisfiable, the certificate block never runs,
-        // and its default false denies a converged saddle. Spend one oracle
-        // call at the climbing image whenever the surrogate already places it
-        // inside the requested tolerance, so the criterion is evaluated on
-        // the true PES rather than skipped.
+        // certificate is tested. Spend one oracle call at the climbing
+        // image whenever the surrogate already places it inside the requested
+        // tolerance, so the criterion is evaluated on the true PES rather
+        // than skipped.
+        //
+        // The condition is "not oracled THIS outer", which is what the accept
+        // tests. Keying on image.evaluated instead leaves a hole: restoring a
+        // row from training marks the image evaluated while its gradient
+        // belongs to a previous position, so the append would skip exactly
+        // when the stale-gradient case needs it.
         if (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1 &&
-            !path.image(ci_idx).evaluated) {
+            !current_ci_oracle_updates_path) {
             const auto ci_surrogate_force = path.nebForce(ci_idx);
             const double ci_surrogate_linf =
                 ci_surrogate_force.size() > 0
