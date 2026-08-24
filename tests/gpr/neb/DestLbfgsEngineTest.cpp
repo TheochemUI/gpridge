@@ -194,17 +194,22 @@ TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
     FailRefresh bowl(x);
     gpr::neb::detail::DestLbfgsEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+        << "failed refresh adopted the trial";
 }
 
 TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
 {
-    Eigen::VectorXd x(3);
-    x << 10.0, 0.0, 0.0;
+    Eigen::VectorXd x(6);
+    x << 10.0, 0.0, 0.0, 10.0, 0.0, 0.0;
     BowlBand bowl(x);
     gpr::neb::detail::DestLbfgsEngine engine;
-    ASSERT_TRUE(engine.step(bowl, 0.1));
+    ASSERT_TRUE(engine.step(bowl, 0.2));
     const Eigen::VectorXd d = x - bowl.positions();
-    EXPECT_LE(d.head(3).norm(), 0.1 + 1e-9);
+    EXPECT_LE(d.head(3).norm(), 0.2 + 1e-9);
+    EXPECT_LE(d.tail(3).norm(), 0.2 + 1e-9);
+    EXPECT_GT(d.norm(), 0.2 + 1e-6)
+        << "Euclidean clip would keep ||d|| <= 0.2; dest per-atom clip does not";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
