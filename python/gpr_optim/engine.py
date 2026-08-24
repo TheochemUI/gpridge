@@ -59,6 +59,47 @@ def _default_library_path():
     return found or "libgpr_engine.so"
 
 
+class _GprGate(ctypes.Structure):
+    """Mirror of RgpotEngineGprGate in rgpot_engine_c_abi.h.
+
+    Interim, as the C header says: the config arm becomes a capnp
+    GprParams message once Potentials.capnp carries a nested
+    PotentialSpec. Field order and types must track that header, and
+    the magic word is what lets the engine tell the two apart.
+    """
+
+    _fields_ = [
+        ("magic", ctypes.c_uint),
+        ("version", ctypes.c_uint),
+        ("sigma_lo_factor", ctypes.c_double),
+        ("sigma_hi_factor", ctypes.c_double),
+        ("certify_below_force", ctypes.c_double),
+        ("refit_training_revisions", ctypes.c_ulonglong),
+    ]
+
+
+_GPR_GATE_MAGIC = 0x47505247
+_GPR_GATE_VERSION = 1
+# Mirrors ActiveGPConfig, so passing one setting does not silently reset
+# the others to zero.
+_GPR_GATE_DEFAULTS = (1.0, 20.0, 0.0, 5)
+
+
+def _pack_gate(sigma_lo, sigma_hi, certify, refit):
+    """Build the config blob, or None when the caller set nothing."""
+    if all(v is None for v in (sigma_lo, sigma_hi, certify, refit)):
+        return None
+    lo_d, hi_d, cert_d, refit_d = _GPR_GATE_DEFAULTS
+    return _GprGate(
+        magic=_GPR_GATE_MAGIC,
+        version=_GPR_GATE_VERSION,
+        sigma_lo_factor=float(lo_d if sigma_lo is None else sigma_lo),
+        sigma_hi_factor=float(hi_d if sigma_hi is None else sigma_hi),
+        certify_below_force=float(cert_d if certify is None else certify),
+        refit_training_revisions=int(refit_d if refit is None else refit),
+    )
+
+
 class ActiveGPEngine:
     """The learning surrogate, reached through its C ABI.
 
@@ -72,17 +113,39 @@ class ActiveGPEngine:
     library : str, optional
         Path to ``libgpr_engine.so``. Defaults to ``GPR_ENGINE_LIBRARY``
         then to the loader's search path.
+    sigma_lo_factor, sigma_hi_factor : float, optional
+        The two-sided gate, in multiples of the model's own likelihood
+        noise. Below the low factor the model answers; above the high
+        one the geometry is not learned from.
+    certify_below_force : float, optional
+        A predicted force magnitude under this (eV/Angstrom) forces a
+        ground-truth call, so a driver that is about to declare
+        convergence is checked against the oracle rather than trusted.
+        Drivers stop on a force criterion, so leaving this unset lets a
+        driver converge on an unbacked answer.
+    refit_training_revisions : int, optional
+        Refit cadence in training-set appends.
+
+    Passing none of the four leaves the engine on its own defaults.
     """
 
-    def __init__(self, oracle, library=None):
+    def __init__(self, oracle, library=None, sigma_lo_factor=None,
+                 sigma_hi_factor=None, certify_below_force=None,
+                 refit_training_revisions=None):
         self._oracle = oracle
         self._lib = ctypes.CDLL(library or _default_library_path())
         self._bind()
         self.model_updates = 0
         self.acquisitions = 0
 
+        gate = _pack_gate(sigma_lo_factor, sigma_hi_factor,
+                          certify_below_force, refit_training_revisions)
         errbuf = ctypes.create_string_buffer(512)
-        handle = self._lib.rgpot_engine_create(None, 0, errbuf, 512)
+        if gate is None:
+            handle = self._lib.rgpot_engine_create(None, 0, errbuf, 512)
+        else:
+            handle = self._lib.rgpot_engine_create(
+                ctypes.byref(gate), ctypes.sizeof(gate), errbuf, 512)
         if not handle:
             raise RuntimeError(
                 "rgpot_engine_create failed: "
