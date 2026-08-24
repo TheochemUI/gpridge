@@ -2540,6 +2540,15 @@ struct GPNEBResult {
     // picture (rate in either direction) is fully visible without
     // recomputing from the path.
     double reverse_barrier_energy = 0.0;
+    // The band's own saddle, retained when dimer refinement later
+    // overwrites barrier_energy / reverse_barrier_energy with the
+    // refined saddle's. Both directions are kept so each stage reports a
+    // consistent pair: forward minus reverse is E_product - E_reactant
+    // for either stage, since the endpoints do not move. NaN until the
+    // band produces a barrier.
+    double ci_barrier_energy = std::numeric_limits<double>::quiet_NaN();
+    double ci_reverse_barrier_energy =
+        std::numeric_limits<double>::quiet_NaN();
     std::vector<double> max_force_history;
     // Per-outer-iteration band trace (energies, posterior variance,
     // hyperparameters). Populated only when GPNEBConfig::record_band_trace is

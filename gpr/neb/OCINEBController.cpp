@@ -786,6 +786,13 @@ bool applyDimerSaddleSummary(GPNEBResult& result, int dimer_saddle_image_idx)
         !std::isfinite(reactant.energy) || !std::isfinite(product.energy)) {
         return false;
     }
+    // Keep the band's own pair before the refined saddle replaces it, so
+    // both stages can be reported. First refinement wins: later ones
+    // would record an already-refined saddle as the band's.
+    if (!std::isfinite(result.ci_barrier_energy)) {
+        result.ci_barrier_energy = result.barrier_energy;
+        result.ci_reverse_barrier_energy = result.reverse_barrier_energy;
+    }
     result.max_energy_image = dimer_saddle_image_idx;
     result.barrier_energy = saddle.energy - reactant.energy;
     result.reverse_barrier_energy = saddle.energy - product.energy;
