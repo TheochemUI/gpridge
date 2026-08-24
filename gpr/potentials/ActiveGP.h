@@ -36,6 +36,22 @@ namespace pot {
 /// training-revision cadence inside the session. Drivers that keep
 /// quasi-Newton history can therefore trust that the surface is
 /// constant between epoch changes; modelState() reports the epoch.
+/// Gate and cadence settings for [`ActiveGP`].
+struct ActiveGPConfig {
+    /// Delegate above this multiple of the likelihood noise sigma.
+    double sigma_lo_factor = 1.0;
+    /// Above this multiple the geometry is not learned from.
+    double sigma_hi_factor = 20.0;
+    /// A GP force magnitude under this triggers an unconditional
+    /// oracle call, so a driver's convergence claim is always backed
+    /// by ground truth (FINETUNA relaxed-only rule). Non-positive
+    /// disables the certificate.
+    double certify_below_force = 0.0;
+    /// Refit cadence in training-set appends, forwarded to the
+    /// session. Zero refits at every incorporation boundary.
+    std::uint64_t refit_training_revisions = 5;
+};
+
 class ActiveGP {
 public:
     /// Ground truth. Returns 0 on success, positive recoverable,
@@ -51,20 +67,7 @@ public:
     /// Fired after an incorporation changed the surface.
     using ModelUpdateHook = std::function<void(std::uint64_t epoch)>;
 
-    struct Config {
-        /// Delegate above this multiple of the likelihood noise sigma.
-        double sigma_lo_factor = 1.0;
-        /// Above this multiple the geometry is not learned from.
-        double sigma_hi_factor = 20.0;
-        /// A GP force magnitude under this triggers an unconditional
-        /// oracle call, so a driver's convergence claim is always
-        /// backed by ground truth (FINETUNA relaxed-only rule).
-        /// Non-positive disables the certificate.
-        double certify_below_force = 0.0;
-        /// Refit cadence in training-set appends, forwarded to the
-        /// session. Zero refits at every incorporation boundary.
-        std::uint64_t refit_training_revisions = 5;
-    };
+    using Config = ActiveGPConfig;
 
     ActiveGP(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
              OracleFn oracle, Config config = Config());
