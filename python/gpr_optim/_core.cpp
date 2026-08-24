@@ -844,12 +844,24 @@ NB_MODULE(_core, m) {
           },
           "observations"_a,
           "Optimize hyperparameters. Releases the GIL during computation.")
+      // Dispatched, not the raw predictors. The trained model works in
+      // standardized targets, and only the dispatched entries apply
+      // E = y_scale*E~ + y_mean on the way out; binding the raw ones here
+      // handed Python energies in units of the training-set standard
+      // deviation, which no caller can want and none could detect without
+      // knowing the transform existed. Measured on a three-point harmonic
+      // fit: self-prediction came back -1.154 for a training energy of 0,
+      // which is exactly (E - mean)/std.
       .def("calculate_potential",
-           &gpr::GaussianProcessRegression::calculatePotential, "observation"_a,
-           "Predict energy and gradient for the given observation (in-place).")
+           &gpr::GaussianProcessRegression::calculatePotentialDispatched,
+           "observation"_a,
+           "Predict energy and gradient in physical units for the given "
+           "observation (in-place).")
       .def("calculate_variance",
-           &gpr::GaussianProcessRegression::calculateVariance, "observation"_a,
-           "Predict variance for the given observation (in-place).")
+           &gpr::GaussianProcessRegression::calculateVarianceDispatched,
+           "observation"_a,
+           "Predict variance in physical units for the given observation "
+           "(in-place).")
       .def("_predict_mean_observation",
            &gpr::GaussianProcessRegression::calculatePotentialDispatched,
            "observation"_a,
