@@ -72,6 +72,16 @@ mkdir -p "$REPO/build"
     printf '    printf "Reverse barrier (eV): -0.31\\n"\n'
     printf '    printf "Converged: yes\\n"\n'
     printf '    ;;\n'
+    printf '  dimerrefinedabs)\n'
+    printf '    printf "Elapsed time: 3.50s\\n"\n'
+    printf '    printf "Oracle calls: 131 (neb=108, dimer=23)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 9\\n"\n'
+    printf '    printf "Saddle energy (eV): -4182.89\\n"\n'
+    printf '    printf "Saddle energy zero-level (eV): -4182.89\\n"\n'
+    printf '    printf "Barrier energy (eV): 2.96291\\n"\n'
+    printf '    printf "Reverse barrier (eV): 2.53533\\n"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    ;;\n'
     printf '  overparity)\n'
     printf '    printf "Accurate potential: 1.50s across 27 calls\\n"\n'
     printf '    printf "Oracle calls: 25 (neb=25, dimer=0)\\n"\n'
@@ -239,6 +249,33 @@ FAKE_RUN_MODE=negativebarrier MPI_RUN="$FAKE_MPI" "$WRAPPER" \
 grep -q '"rc":125' "$NEGATIVE_BARRIER_JSON"
 grep -q '"endpoint_eV":-0.04' "$NEGATIVE_BARRIER_JSON"
 grep -q '"parity_reason":"negative_barrier' "$NEGATIVE_BARRIER_JSON"
+
+# A gprn run that finishes through dimer refinement prints an absolute
+# "Saddle energy (eV)" as well as its barrier. The absolute energy is
+# negative for every real system, so reading it as the forward barrier
+# rejects exactly the cells that converged.
+DIMER_REFINED_LOG="$TMP/dimer-refined/run.log"
+DIMER_REFINED_JSON="$TMP/dimer-refined/run.json"
+FAKE_RUN_MODE=dimerrefinedabs MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_14_vinyl_alcohol \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$DIMER_REFINED_LOG" \
+    --json "$DIMER_REFINED_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --require-nonnegative-barriers
+grep -q '"endpoint_eV":2.96291' "$DIMER_REFINED_JSON"
+grep -q '"rc":0' "$DIMER_REFINED_JSON"
+if grep -q 'negative_barrier' "$DIMER_REFINED_JSON"; then
+    echo "dimer-refined run wrongly rejected as negative_barrier" >&2
+    exit 1
+fi
 
 FAIL_LOG="$TMP/fail.log"
 FAIL_JSON="$TMP/fail.json"
