@@ -989,6 +989,7 @@ if get_option('do_install')
         ],
         'gpr/neb': [
             'NEBPath.h',
+            'ObservationArchive.h',
         ],
         'gpr/observation_models': [
             'LikGaussian.h',
@@ -999,7 +1000,10 @@ if get_option('do_install')
             'LBFGS.h',
         ],
         'gpr/potentials': [
+            'ActiveGP.h',
+            'ActiveGPPotential.h',
             'AnalyticalPotentials.h',
+            'GprMeanPotential.h',
             'PotentialWrapper.h',
         ],
         'gpr/prior': [
