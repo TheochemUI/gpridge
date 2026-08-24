@@ -3015,10 +3015,18 @@ int main(int argc, char** argv)
     // barrier printed below is then a GP number wearing a converged
     // label. A dimer-refined run passes by construction, since
     // applyDimerSaddleSummary refuses an unevaluated saddle.
+    //
+    // The per-image evaluated flag is bookkeeping the surrogate
+    // controller keeps; a band with no surrogate never sets it because
+    // it has no reason to distinguish, every image having come from the
+    // oracle. Reading the flag alone therefore calls a classical run
+    // unconverged for want of a record it never needed to write.
+    const bool surrogate_in_play = neb_mode != gpr::neb::NEBMode::Standard;
     const bool saddle_oracled =
         result.path != nullptr && result.max_energy_image > 0 &&
         result.max_energy_image < result.path->numImages() &&
-        result.path->image(result.max_energy_image).evaluated;
+        (!surrogate_in_play ||
+         result.path->image(result.max_energy_image).evaluated);
     const bool overall_converged =
         (oci.dimer_ran ? oci.dimer_converged : result.converged)
         && saddle_oracled;
