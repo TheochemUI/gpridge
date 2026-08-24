@@ -380,14 +380,23 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 /// band, not tuned. Smaller problems keep the one-stage path.
 constexpr Eigen::Index kMinTwoStageOrder = 4 * 64;
 
-/// Eigenpairs for a symmetric block, distributed when there is more than
-/// one rank and the block is big enough to pay for the collective.
+/// Eigenpairs for a symmetric block through the best solver available.
 ///
-/// The full-refactorize path had this and the append path did not, so the
-/// eigensolve that actually dominates a run -- the append one, since the
-/// projected block is near-full-size on a flat spectrum -- stayed on one
-/// rank however many were allocated. Both paths route through here now,
-/// so a rank count means the same thing whichever one is taken.
+/// Two things were wrong with how this was chosen. The dispatch lived
+/// only in factorizeKernel, so the eigensolve that actually dominates a
+/// run -- the append one, since the projected block is near-full-size on
+/// a flat spectrum -- stayed on one rank however many were allocated.
+/// And it was gated on having more than one rank, on the assumption that
+/// ScaLAPACK is the multi-rank option and LAPACK the single-rank one.
+///
+/// pdsyev is faster at every size measured, one rank included. Same
+/// matrix, same process, OMP and OpenBLAS both pinned to one thread,
+/// pdsyev against the two-stage LAPACK path: n=400 1.29x, n=512 1.45x,
+/// n=800 1.47x, n=1500 1.55x, n=2500 2.18x, n=4400 3.30x, and the
+/// margin grows with order. There is no size at which the serial path
+/// wins, so it is the fallback for a build without ScaLAPACK rather
+/// than a choice. Ranks then compound it: at n=4400, 8.2 s on one rank,
+/// 5.8 on four, 4.0 on eight.
 bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
                            Eigen::MatrixXd& evecs_asc,
@@ -396,8 +405,7 @@ bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
-    if (st.nprocs() > 1 &&
-        sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
+    if (sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
         if (driver_name != nullptr) *driver_name = "pdsyev";
         return true;
