@@ -1054,6 +1054,41 @@ TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
     CHECK(err < 1e-10 * scale);
 }
 
+TEST_CASE("StableBasisND: selected inverse-diagonal entries match the full "
+          "diagonal",
+          "[hssvd][dual][loo]")
+{
+    std::mt19937 rng(13);
+    const Eigen::MatrixXd X = jitteredGrid(3, -1.0, 1.2, 0.04, rng);
+    const Eigen::MatrixXd K = directKernelFull(X);
+    constexpr double sigma2 = 1.0e-4;
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd full = sb.noisyInverseDiagonal(sigma2);
+    REQUIRE(full.size() == sb.numObs());
+
+    // Interior, both endpoints, a repeat, and two out-of-range sentinels:
+    // the callers pass unmatched channels through as negative indices.
+    Eigen::VectorXi rows(6);
+    rows << static_cast<int>(full.size()) / 3, 0,
+        static_cast<int>(full.size()) - 1, static_cast<int>(full.size()) / 3,
+        -1, static_cast<int>(full.size());
+    const Eigen::VectorXd picked = sb.noisyInverseDiagonalEntries(rows, sigma2);
+    REQUIRE(picked.size() == rows.size());
+
+    const double scale = std::max(1.0, full.cwiseAbs().maxCoeff());
+    for (Eigen::Index r = 0; r < rows.size(); ++r) {
+        if (rows(r) < 0 || rows(r) >= full.size()) {
+            CHECK(std::isnan(picked(r)));
+            continue;
+        }
+        INFO("row=" << rows(r) << " picked=" << picked(r)
+                    << " full=" << full(rows(r)));
+        CHECK(std::abs(picked(r) - full(rows(r))) < 1e-12 * scale);
+    }
+}
+
 TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
           "[hssvd][dual][loo]")
 {
