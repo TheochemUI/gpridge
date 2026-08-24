@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../../linalg/ArrowheadEigen.h"
 #include "../../linalg/CusolverEigh.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1362,9 +1363,24 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     // LAPACK below it. The projected block is near-full-size on
     // flat-spectrum kernels, so this eigensolve dominates the per-append
     // cost and is the one worth spreading.
+    // The block above is a diagonal bordered by the appended rows, because
+    // U already diagonalises the old kernel. Solve it as one: an arrowhead
+    // costs O(k m^2) against O(m^3) for the dense driver, with k the rows
+    // an acquisition added. Falls through to the dense path when the
+    // structured solve declines, so the dense result stays the contract.
     const char* append_driver = "serial_floor";
-    if (dispatchAllEigenpairs(projected, evals_asc, evecs_asc,
-                              &append_driver)) {
+    Eigen::VectorXd arrow_d(r_old + q);
+    arrow_d.head(r_old) = S.array().square().matrix();
+    if (q > 0) arrow_d.tail(q).setZero();
+    Eigen::MatrixXd arrow_B(r_old + q, n_new);
+    arrow_B.topRows(r_old) = UtC;
+    if (q > 0) arrow_B.bottomRows(q) = Q.transpose() * C;
+    if (gpr::linalg::arrowheadEigen(arrow_d, arrow_B, D, evals_asc,
+                                    evecs_asc)) {
+        last_kernel_factorize_driver_ = "arrowhead";
+        fast_kernel_eigensolver_used_ = true;
+    } else if (dispatchAllEigenpairs(projected, evals_asc, evecs_asc,
+                                     &append_driver)) {
         last_kernel_factorize_driver_ = append_driver;
     } else if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
