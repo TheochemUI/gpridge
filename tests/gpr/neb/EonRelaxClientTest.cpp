@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 
@@ -109,7 +110,7 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
                 (1.0 - t) * train.R(0, c) + t * train.R(1, c);
         }
     }
-    const int atomic_nrs[2] = {1, 1};
+    const std::int32_t atomic_nrs[2] = {1, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
         boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
@@ -119,10 +120,19 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
     std::vector<double> variances(n_images, -1.0);
     std::uint64_t epoch = 0;
 
-    const int rc = gpr::neb::gprMeanSurfaceCallback(
-        &surface, n_images, n_atoms, positions.data(), atomic_nrs,
-        boxes.data(), nullptr, energies.data(), forces.data(),
-        variances.data(), &epoch);
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.variances = variances.data();
+    req.epoch_out = &epoch;
+    const int rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req);
     ASSERT_EQ(rc, 0);
     EXPECT_EQ(epoch, surface.surfaceEpoch());
     for (long i = 0; i < n_images; ++i) {
@@ -170,13 +180,15 @@ TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
         positions[3],     positions[4],     positions[5],
         positions[36],    positions[37],    positions[38],
         positions[39],    positions[40],    positions[41]};
-    const int atomic_nrs[2] = {1, 1};
+    const std::int32_t atomic_nrs[2] = {1, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
         boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
     }
 
     eon_relax_band_t band{};
+    band.version.major = EON_RELAX_ABI_MAJOR;
+    band.version.minor = EON_RELAX_ABI_MINOR;
     band.n_images = n_images;
     band.n_atoms = n_atoms;
     band.positions = positions.data();

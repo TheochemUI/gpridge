@@ -58,7 +58,7 @@ public:
     {
         return message_;
     }
-    [[nodiscard]] eon_relax_abi_stamp_t stamp() const noexcept
+    [[nodiscard]] eon_relax_version_t stamp() const noexcept
     {
         return stamp_;
     }
@@ -67,9 +67,9 @@ private:
     void* lib_ = nullptr;
     EonRelaxEngine* engine_ = nullptr;
     std::string message_;
-    eon_relax_abi_stamp_t stamp_{0, 0, 0};
+    eon_relax_version_t stamp_{0, 0};
 
-    using abi_stamp_fn = int (*)(eon_relax_abi_stamp_t*);
+    using abi_stamp_fn = int (*)(eon_relax_version_t*);
     using available_fn = int (*)(void);
     using create_fn = EonRelaxEngine* (*)(const void*, size_t, char*, size_t);
     using run_fn = int (*)(EonRelaxEngine*, eon_relax_band_t*,
@@ -83,14 +83,11 @@ private:
 
 /// Surface trampoline: the frozen-or-live GP surface behind the
 /// eon_relax_surface_fn contract. user is a GprMeanPotential*. Every
-/// image is evaluated through the cached-factor force path; epoch_out
-/// carries surfaceEpoch() so eOn's Matter cache keys on the model
-/// generation.
-int gprMeanSurfaceCallback(void* user, long n_images, long n_atoms,
-                           const double* positions, const int* atomic_nrs,
-                           const double* boxes, const long* image_ids,
-                           double* energies, double* forces, double* variances,
-                           std::uint64_t* epoch_out);
+/// image is evaluated through the cached-factor force path; the
+/// request's epoch_out carries surfaceEpoch() so eOn's Matter cache
+/// keys on the model generation. A request whose version major is
+/// unknown is refused.
+int gprMeanSurfaceCallback(void* user, eon_relax_surface_request_t* req);
 
 }  // namespace neb
 }  // namespace gpr

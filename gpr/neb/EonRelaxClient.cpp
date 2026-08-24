@@ -53,8 +53,7 @@ bool EonRelaxClient::load(const std::string& path)
         run_ = nullptr;
         return false;
     }
-    if (stamp(&stamp_) != 0 || stamp_.major != EON_RELAX_ABI_MAJOR ||
-        stamp_.layout_revision != EON_RELAX_ABI_LAYOUT) {
+    if (stamp(&stamp_) != 0 || stamp_.major != EON_RELAX_ABI_MAJOR) {
         message_ = "eon_relax ABI stamp mismatch";
         run_ = nullptr;
         return false;
@@ -103,28 +102,31 @@ void EonRelaxClient::destroy()
     engine_ = nullptr;
 }
 
-int gprMeanSurfaceCallback(void* user, long n_images, long n_atoms,
-                           const double* positions, const int* atomic_nrs,
-                           const double* boxes, const long* /*image_ids*/,
-                           double* energies, double* forces, double* variances,
-                           std::uint64_t* epoch_out)
+int gprMeanSurfaceCallback(void* user, eon_relax_surface_request_t* req)
 {
-    if (user == nullptr || positions == nullptr || atomic_nrs == nullptr ||
-        boxes == nullptr || energies == nullptr || forces == nullptr ||
-        n_images <= 0 || n_atoms <= 0) {
+    if (user == nullptr || req == nullptr || req->positions == nullptr ||
+        req->atomic_nrs == nullptr || req->boxes == nullptr ||
+        req->energies == nullptr || req->forces == nullptr ||
+        req->n_images <= 0 || req->n_atoms <= 0) {
+        return -1;
+    }
+    if (req->version.major != EON_RELAX_ABI_MAJOR) {
         return -1;
     }
     auto* surface = static_cast<pot::GprMeanPotential*>(user);
+    const long n_images = static_cast<long>(req->n_images);
+    const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
+    std::vector<int> atomic_nrs(req->atomic_nrs, req->atomic_nrs + n_atoms);
     for (long i = 0; i < n_images; ++i) {
         double variance = 0.0;
-        surface->force(n_atoms, positions + i * dof, atomic_nrs,
-                       forces + i * dof, energies + i,
-                       variances != nullptr ? &variance : nullptr,
-                       boxes + i * 9);
-        if (variances != nullptr) variances[i] = variance;
+        surface->force(n_atoms, req->positions + i * dof, atomic_nrs.data(),
+                       req->forces + i * dof, req->energies + i,
+                       req->variances != nullptr ? &variance : nullptr,
+                       req->boxes + i * 9);
+        if (req->variances != nullptr) req->variances[i] = variance;
     }
-    if (epoch_out != nullptr) *epoch_out = surface->surfaceEpoch();
+    if (req->epoch_out != nullptr) *req->epoch_out = surface->surfaceEpoch();
     return 0;
 }
 
