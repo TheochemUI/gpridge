@@ -7633,6 +7633,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             config.adaptive_prune_max_observations);
                     }
                     last_prune_ntrain = training_obs.R.rows();
+                    last_prune_ntrain = training_obs.R.rows();
                     if (dropped > 0 || image_dropped > 0 ||
                         budget_dropped > 0) {
                         neb_log() << "[prune] outer=" << outer
@@ -11340,6 +11341,33 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     gp.optimize(training_obs);
                 }
                 ++result.hyperparameter_refits;
+            }
+        }
+        // A ceiling that only applies at refit points is not a ceiling:
+        // the set grows between them and the factorisation grows with it.
+        //
+        // The note above explains why the THRESHOLD prune waits: dropping
+        // rows makes the training matrix stop extending the cached factor,
+        // so the next refresh is a full rebuild rather than a suffix
+        // append. That reasoning inverts once a ceiling is in force. A
+        // full rebuild at the ceiling is cheaper than an append onto an
+        // unbounded set, because the cost is cubic in the order either
+        // way: measured on baker_08_formyloxyethyl, pt_refit is 5.0 s at
+        // ntrain 87 and 28.4 s at ntrain 159, which is the (159/87)^3 the
+        // scaling predicts.
+        if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
+            path.numImages() > 0) {
+            gpr::Coord ceiling_band(path.numImages(),
+                                    path.image(0).positions.size());
+            for (int i = 0; i < path.numImages(); ++i) {
+                ceiling_band.row(i) = path.image(i).positions.transpose();
+            }
+            const int ceiling_dropped = session->boundActiveSetToBand(
+                ceiling_band, config.adaptive_prune_max_observations);
+            if (ceiling_dropped > 0) {
+                neb_log() << "[ceiling] outer=" << outer << " dropped="
+                          << ceiling_dropped
+                          << " ntrain=" << training_obs.R.rows() << "\n";
             }
         }
         phase_refit_seconds =
