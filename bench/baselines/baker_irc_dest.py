@@ -8,15 +8,17 @@ the C ABI. Each branch is Kabsch-RMSD'd against endpoints-uma.
 Charge and spin come from BAKER_CHARGE_SPIN. fmax is the Baker
 production value 0.0514221 eV/A.
 
-Usage::
+Usage (pixi scalapack: torch + vesin + ase; AOTI .pt2, no fairchem)::
 
-  python baker_irc_dest.py \\
+  pixi run -e scalapack python bench/baselines/baker_irc_dest.py \\
       --saddle-dir bench_data/baker/reference_saddles \\
       --endpoints-dir bench_data/baker/endpoints-uma \\
+      --pt2-dir bench_data/uma \\
       --lib /path/to/librgsaddle.so \\
       --labels 01_hcn 03_h2co --kind both
 
-  python baker_irc_dest.py --lib /path/to/librgsaddle.so --self-test
+  pixi run -e scalapack python bench/baselines/baker_irc_dest.py \\
+      --lib /path/to/librgsaddle.so --self-test
 """
 
 from __future__ import annotations
@@ -32,11 +34,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from relax_baker_endpoints_uma import (  # noqa: E402
     BAKER_CHARGE_SPIN,
     DEFAULT_CHARGE_SPIN,
     kabsch_rmsd,
-    uma_calculator,
+)
+from bench.elja.workflow.materialize_systems import (  # noqa: E402
+    baker_uma_aoti_package_label,
 )
 
 RGSADDLE_OK = 0
@@ -290,6 +295,134 @@ def self_test(lib) -> int:
     return 0 if failed == 0 else 1
 
 
+def load_sidecar(pt2: Path) -> dict:
+    """Read the export sidecar next to the .pt2 (UmaPot metadata contract)."""
+    side = pt2.with_suffix(".json")
+    if not side.is_file():
+        return {}
+    return json.loads(side.read_text())
+
+
+def load_aoti(path: Path):
+    """Load a rgpot UmaPot AOTI .pt2 through the pixi torch.
+
+    torch 2.8 exposes the loader as torch._inductor.package.load_package.
+    """
+    import torch
+
+    path = str(path)
+    last = None
+    for spec in (
+        "torch._inductor.package.load_package",
+        "torch._inductor.aoti_load_package",
+        "torch._export.aoti_load_package",
+        "torch.export.aoti_load_package",
+    ):
+        mod, _, name = spec.rpartition(".")
+        try:
+            fn = getattr(__import__(mod, fromlist=[name]), name)
+            return fn(path)
+        except Exception as exc:
+            last = exc
+            continue
+    raise RuntimeError(f"could not load AOTI package {path}: {last}")
+
+
+def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
+    """Fairchem convention: edge_index = [neighbor, center], drop self-loops."""
+    import vesin
+
+    nl = vesin.NeighborList(cutoff=float(cutoff), full_list=True)
+    i, j, S = nl.compute(points=xyz, box=box, periodic=True, quantities="ijS")
+    n_index = np.asarray(j, dtype=np.int64)
+    c_index = np.asarray(i, dtype=np.int64)
+    shifts = np.asarray(S, dtype=np.float64)
+    dvec = xyz[n_index] - xyz[c_index] + shifts @ box
+    dist = np.linalg.norm(dvec, axis=1)
+    keep = dist >= 1e-8
+    n_index, c_index, shifts, dist = (
+        n_index[keep], c_index[keep], shifts[keep], dist[keep],
+    )
+    if max_neighbors > 0 and n_index.size:
+        keep_idx = []
+        for center in np.unique(c_index):
+            idx = np.where(c_index == center)[0]
+            order = np.argsort(dist[idx])[: int(max_neighbors)]
+            keep_idx.append(idx[order])
+        if keep_idx:
+            sel = np.concatenate(keep_idx)
+            n_index, c_index, shifts = n_index[sel], c_index[sel], shifts[sel]
+    if n_index.size == 0:
+        raise RuntimeError("vesin produced no edges")
+    return np.stack([n_index, c_index], axis=0), shifts
+
+
+def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
+    """rgpot UmaPot graph: vesin edges + AOTI run. Energy eV, grad eV/A."""
+    import torch
+
+    model = load_aoti(pt2)
+    meta = load_sidecar(pt2)
+    cutoff = float(meta.get("cutoff", 6.0))
+    max_neighbors = int(meta.get("max_neighbors", 300) or 300)
+    molecular_box = float(meta.get("molecular_box", 0.0) or 0.0)
+    dtype = torch.float64 if meta.get("pos_dtype") == "float64" else torch.float32
+    z = np.asarray(numbers, dtype=np.int64)
+    n = int(z.size)
+
+    def eval_eg(pos):
+        xyz = np.asarray(pos, dtype=np.float64).reshape(n, 3)
+        if molecular_box > 0.0:
+            L = molecular_box
+            xyz = xyz + (0.5 * L - xyz.mean(axis=0))
+            box = np.eye(3) * L
+        else:
+            # export_uma_aoti._ensure_box: empty xyz cell becomes a 25 A cube.
+            box = np.eye(3) * 25.0
+        edge_index, shifts = vesin_fairchem_edges(xyz, box, cutoff, max_neighbors)
+        pos_t = torch.tensor(xyz, dtype=dtype)
+        z_t = torch.tensor(z, dtype=torch.int64)
+        cell = torch.tensor(box, dtype=dtype).unsqueeze(0)
+        pbc = torch.tensor([[True, True, True]])
+        ei = torch.tensor(edge_index, dtype=torch.int64)
+        cell_offsets = torch.tensor(shifts, dtype=dtype)
+        charge_t = torch.tensor([int(charge)], dtype=torch.int64)
+        spin_t = torch.tensor([int(spin)], dtype=torch.int64)
+        batch = torch.zeros(n, dtype=torch.int64)
+        natoms = torch.tensor([n], dtype=torch.int64)
+        inputs = [
+            pos_t, z_t, cell, pbc, ei, cell_offsets,
+            charge_t, spin_t, batch, natoms,
+        ]
+        with torch.inference_mode():
+            if hasattr(model, "run"):
+                out = model.run(inputs)
+            elif callable(model):
+                out = model(*inputs)
+            else:
+                raise TypeError(type(model))
+        if isinstance(out, (tuple, list)):
+            energy = float(torch.as_tensor(out[0]).detach().cpu().reshape(-1)[0])
+            forces = (
+                torch.as_tensor(out[1]).detach().cpu().to(torch.float64).reshape(-1).numpy()
+            )
+        else:
+            raise RuntimeError(f"unexpected AOTI output {type(out)}")
+        return energy, -forces
+
+    return eval_eg
+
+
+def uma_fairchem_eval_fn(atoms):
+    def eval_eg(pos):
+        atoms.set_positions(np.asarray(pos).reshape(-1, 3))
+        e = float(atoms.get_potential_energy())
+        g = -atoms.get_forces().reshape(-1)
+        return e, g
+
+    return eval_eg
+
+
 def assign_baker(fwd_pos, rev_pos, reac, prod):
     d_f_r = kabsch_rmsd(fwd_pos, reac)
     d_f_p = kabsch_rmsd(fwd_pos, prod)
@@ -307,24 +440,18 @@ def assign_baker(fwd_pos, rev_pos, reac, prod):
     }
 
 
-def run_cell(lib, label, saddle_path, endpoints_dir, calc, kinds, dx, max_steps):
+def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_steps):
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
     atoms = read(str(saddle_path))
     atoms.info["charge"] = charge
     atoms.info["spin"] = spin
-    atoms.calc = calc
     masses = atoms.get_masses()
     saddle = atoms.get_positions().copy()
     seed = np.zeros_like(saddle)
     seed[0, 0] = 1.0
-
-    def eval_eg(pos):
-        atoms.set_positions(np.asarray(pos).reshape(-1, 3))
-        e = float(atoms.get_potential_energy())
-        g = -atoms.get_forces().reshape(-1)
-        return e, g
+    _ = (charge, spin)
 
     reac = read_con_positions(endpoints_dir / label / "reactant.con")
     prod = read_con_positions(endpoints_dir / label / "product.con")
@@ -400,6 +527,18 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default="uma-s-1p1")
     ap.add_argument("--task", default="omol")
     ap.add_argument(
+        "--backend",
+        choices=["aoti", "fairchem"],
+        default="aoti",
+        help="aoti = rgpot UmaPot .pt2 through pixi torch+vesin",
+    )
+    ap.add_argument(
+        "--pt2-dir",
+        type=Path,
+        default=Path("bench_data/uma"),
+        help="Directory of uma-s-1p1-omol-<label>.pt2 packages",
+    )
+    ap.add_argument(
         "--self-test",
         action="store_true",
         help="Drive the C ABI on the analytic well. No UMA.",
@@ -415,15 +554,30 @@ def main(argv=None) -> int:
         ap.error("--saddle-dir and --endpoints-dir are required without --self-test")
 
     kinds = ["gs2", "morokuma"] if args.kind == "both" else [args.kind]
-    calc = uma_calculator(args.model, args.task)
     rows = []
     for label in args.labels:
         xyz = args.saddle_dir / f"{label}.xyz"
         if not xyz.is_file():
             raise FileNotFoundError(xyz)
-        print(f"=== {label}", flush=True)
+        from ase.io import read
+        atoms = read(str(xyz))
+        charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
+        atoms.info["charge"] = charge
+        atoms.info["spin"] = spin
+        if args.backend == "fairchem":
+            from relax_baker_endpoints_uma import uma_calculator
+            atoms.calc = uma_calculator(args.model, args.task)
+            eval_eg = uma_fairchem_eval_fn(atoms)
+        else:
+            pkg = baker_uma_aoti_package_label(label)
+            pt2_dir = args.pt2_dir
+            pt2 = pt2_dir / f"uma-s-1p1-omol-{pkg}.pt2"
+            if not pt2.is_file():
+                raise FileNotFoundError(pt2)
+            eval_eg = aoti_eval_fn(pt2, atoms.get_atomic_numbers(), charge, spin)
+        print(f"=== {label} backend={args.backend}", flush=True)
         rows.extend(run_cell(
-            lib, label, xyz, args.endpoints_dir, calc, kinds, args.dx, args.max_steps,
+            lib, label, xyz, args.endpoints_dir, eval_eg, kinds, args.dx, args.max_steps,
         ))
     payload = {"cells": rows, "model": args.model, "task": args.task, "fmax": FMAX}
     print(json.dumps(payload, indent=2))
