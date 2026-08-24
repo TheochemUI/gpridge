@@ -232,6 +232,7 @@ gpr_optim_sources = files(
     'gpr/ParameterDefaults.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
+    'gpr/potentials/ActiveGPPotential.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/Gradient.cpp',
