@@ -486,6 +486,17 @@ struct GPNEBConfig {
     // Training-set growth between prune passes, matching the classic
     // refit cadence. --gp-adaptive-prune-growth.
     int adaptive_prune_growth = 5;
+    // Hard ceiling on training observations, enforced at prune points by
+    // dropping least-influential rows until the count is under it. Zero
+    // leaves the set unbounded, which is what it is today: the threshold
+    // prune fires only when a row moves the band by less than one
+    // likelihood sigma, and across every Baker cell measured that never
+    // happens, so no [prune] line is ever emitted while the set climbs
+    // past 150. The kernel order is this count times (1 + 3 natoms) and
+    // the append is two O(m^3) steps, so an unbounded count makes the run
+    // quartic in outer iterations and a bounded one makes it linear.
+    // --gp-adaptive-prune-max.
+    int adaptive_prune_max_observations = 0;
     // Chemistry-constrained factorized hyperparameter refits: pairtype
     // lengthscale ratios fixed from descriptor spreads, global scale +
     // noise + prefactor solved on a handful of eigendecompositions per

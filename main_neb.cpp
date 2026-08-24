@@ -425,6 +425,7 @@ struct CliArgs {
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
+    int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -794,6 +795,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"GP model", "--gp-adaptive-prune-max <n>",
+     "Hard ceiling on training observations, enforced at prune points by "
+     "dropping least-influential rows until the count is under it. Default "
+     "0, which leaves the set unbounded. The kernel order is this count "
+     "times (1 + 3 natoms) and the append costs two O(m^3) steps, so an "
+     "unbounded count makes a run quartic in outer iterations."},
     {"GP model", "--gp-chem-hyper <bool>",
      "Chemistry-constrained factorized hyperparameter refits: pairtype "
      "lengthscale ratios from descriptor spreads, global scale + noise "
@@ -1220,6 +1227,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
     strOpt("--gp-observation-archive", a.gp_observation_archive);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
+    intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2223,6 +2231,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_chem_factorized_hyper = cli.gp_chem_hyper;
     config.use_adaptive_prune = cli.gp_adaptive_prune;
     config.adaptive_prune_growth = cli.gp_adaptive_prune_growth;
+    config.adaptive_prune_max_observations = cli.gp_adaptive_prune_max;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
