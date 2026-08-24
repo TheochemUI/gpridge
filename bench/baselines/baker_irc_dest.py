@@ -31,8 +31,19 @@ import sys
 from ctypes import CFUNCTYPE, POINTER, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
+import enum
+
 import numpy as np
-from rgsaddle import ForceGate
+
+try:
+    from rgsaddle import ForceGate
+except ImportError:
+    # dest C ordinals (rgsaddle_force_gate_t). Used when pixi scalapack
+    # has torch+vesin but not the dest extension.
+    class ForceGate(enum.IntEnum):
+        L2_NORM = 0
+        LINF_NORM = 1
+        MAX_FORCE_ON_ATOM = 2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from relax_baker_endpoints_uma import (  # noqa: E402
