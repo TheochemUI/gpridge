@@ -426,7 +426,7 @@ struct CliArgs {
     std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
-    bool gp_resolution_dedup = false;     // --gp-resolution-dedup
+    bool gp_resolution_dedup = true;      // --gp-resolution-dedup
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -799,7 +799,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-resolution-dedup <bool>",
      "Admit an acquisition as a training row only when it is farther from "
      "every existing row than the model can resolve, d = l sqrt(noise/magn)/2. "
-     "The dimer path already bounds itself this way. Default false."},
+     "The dimer path already bounds itself this way. Costs no information: "
+     "every acquisition reaches the observation archive before this decision "
+     "and per-image models re-select archived rows, so what is bounded is the "
+     "active set the factorisation runs on. Default true."},
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
