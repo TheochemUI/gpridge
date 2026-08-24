@@ -56,7 +56,9 @@ public:
             rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
         if (xt == nullptr) return false;
 
-        xts_solver_set_maxmove(solver_, max_move > 0.0 ? max_move : 0.0);
+        xts_solver_set_maxmove(solver_, 0.0);
+        xts_solver_set_atom_maxmove(solver_,
+                                    max_move > 0.0 ? max_move : 0.0);
         xts_solver_set_accept(solver_, XTS_ACCEPT_NONE);
 
         StepCtx ctx{&objective};
@@ -87,7 +89,7 @@ private:
         GlobalLBFGSObjective* objective = nullptr;
     };
 
-    static void applyX(GlobalLBFGSObjective* obj,
+    static bool applyX(GlobalLBFGSObjective* obj,
                        const DLManagedTensorVersioned* x)
     {
         const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
@@ -96,7 +98,7 @@ private:
             static_cast<std::size_t>(x->dl_tensor.byte_offset));
         obj->setPositions(
             Eigen::Map<const Eigen::VectorXd>(p, static_cast<Eigen::Index>(n)));
-        obj->refresh(false);
+        return obj->refresh(false);
     }
 
     static xts_status_t stepEvalGrad(void* user,
@@ -105,7 +107,7 @@ private:
                                      DLManagedTensorVersioned* grad_out)
     {
         auto* ctx = static_cast<StepCtx*>(user);
-        applyX(ctx->objective, x);
+        if (!applyX(ctx->objective, x)) return XTS_INTERNAL_ERROR;
         *value_out = 0.0;
         const Eigen::VectorXd g = -ctx->objective->force();
         auto* gp = reinterpret_cast<double*>(

@@ -182,6 +182,31 @@ TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
         << "dest residual " << dest_n << " worse than eOn-like " << eon_n;
 }
 
+TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
+{
+    class FailRefresh : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        bool refresh(bool) override { return false; }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    FailRefresh bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine;
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+}
+
+TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
+{
+    Eigen::VectorXd x(3);
+    x << 10.0, 0.0, 0.0;
+    BowlBand bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 0.1));
+    const Eigen::VectorXd d = x - bowl.positions();
+    EXPECT_LE(d.head(3).norm(), 0.1 + 1e-9);
+}
+
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
     GTEST_SKIP() << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
