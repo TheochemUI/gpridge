@@ -1304,6 +1304,41 @@ bool shouldRequestOieSaddleForceConfirmation(
            predicted_force <= convergence_force_tolerance;
 }
 
+/// Lower confidence bound on the climbing image's force magnitude.
+///
+/// The certification trigger asks whether the climbing image may
+/// already be converged, and asking that of the posterior MEAN makes
+/// the model's own error at that image self-sustaining: a surrogate
+/// reading high there never requests the measurement that would
+/// correct it, so it keeps reading high, and the certificate it gates
+/// can never hold. Measured on the Baker board, the mean ran about
+/// 2.5x the true force at the climbing image and the band settled at
+/// twice tolerance with no oracle call spent there for tens of outers.
+///
+/// The bound asks instead whether convergence is PLAUSIBLE under the
+/// posterior, which a pessimistic mean with honest variance still
+/// admits. It only ever makes the trigger fire more often, so it buys
+/// ground truth rather than relaxing a check -- the certificate it
+/// feeds still demands a measured strict band maximum.
+double oieSaddleForceLowerConfidenceBound(double predicted_force,
+                                          double gradient_variance_trace,
+                                          double kappa)
+{
+    if (!std::isfinite(predicted_force) || predicted_force < 0.0) {
+        return predicted_force;
+    }
+    if (!(kappa > 0.0) || !std::isfinite(kappa) ||
+        !(gradient_variance_trace > 0.0) ||
+        !std::isfinite(gradient_variance_trace)) {
+        return predicted_force;
+    }
+    // The trace sums the per-degree-of-freedom gradient variances, so
+    // its square root is the scale of the force uncertainty vector and
+    // is commensurable with a force norm.
+    return std::max(0.0, predicted_force -
+                             kappa * std::sqrt(gradient_variance_trace));
+}
+
 double oieSaddleNeighborhoodCertificateDeficit(
     int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
@@ -9969,7 +10004,15 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             ci_candidate_idx == ci_idx &&
             ci_candidate_posterior_confident &&
             detail::shouldRequestOieSaddleForceConfirmation(
-                current_ci_gp_force,
+                detail::oieSaddleForceLowerConfidenceBound(
+                    current_ci_gp_force,
+                    ci_candidate_idx >= 0 &&
+                            ci_candidate_idx <
+                                static_cast<int>(
+                                    per_image_gradient_var.size())
+                        ? per_image_gradient_var[ci_candidate_idx]
+                        : 0.0,
+                    config.ucb_kappa),
                 detail::effectiveModelNoiseTolerance(config));
         const bool ci_candidate_observed =
             ci_candidate_idx >= 0 &&
