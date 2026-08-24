@@ -89,14 +89,14 @@ RGPOT_ENGINE_API RgpotEnginePot *rgpot_engine_create(const void *config,
  * Gate settings for a learning engine, passed as the config blob.
  *
  * INTERIM. The config arm is specified as a Cap'n Proto message and
- * will become GprParams once Potentials.capnp carries a nested
+ * becomes GprParams once Potentials.capnp carries a nested
  * PotentialSpec (rgpot-b7zw). Until then a learning engine has no way
  * to be configured at all, which leaves certifyBelowForce at zero and
- * so leaves driver convergence unbacked by ground truth -- the one
- * guarantee the design exists to provide. A fixed-layout struct with a
- * magic word closes that hole without pretending to be capnp: an
- * engine dispatches on the magic, so the capnp message can replace it
- * later without either side guessing which it received.
+ * so leaves a driver's convergence claim unbacked by ground truth --
+ * the one guarantee such an engine exists to provide. A fixed-layout
+ * struct with a magic word closes that hole without pretending to be
+ * capnp: an engine dispatches on the magic, so the capnp message can
+ * replace it later without either side guessing which it received.
  */
 #define RGPOT_ENGINE_GPR_GATE_MAGIC 0x47505247u /* "GRPG" */
 #define RGPOT_ENGINE_GPR_GATE_VERSION 1u
