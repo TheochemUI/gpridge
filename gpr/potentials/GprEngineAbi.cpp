@@ -189,15 +189,47 @@ int rgpot_engine_available(void) { return 1; }
 RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
                                     char* errbuf, std::size_t errlen)
 {
-    // The config arm is a capnp GprParams message whose oracle field
-    // is a nested PotentialSpec; until that schema lands the engine
-    // takes its defaults and the host supplies the oracle through the
-    // callbacks struct.
-    (void)config;
-    (void)config_len;
+    // The config arm will be a capnp GprParams message whose oracle
+    // field is a nested PotentialSpec. Until that schema lands, accept
+    // the interim gate struct so a host can at least turn on the
+    // convergence certificate; dispatch is on the magic word, so the
+    // capnp message can arrive here later without ambiguity. A config
+    // that is neither is not silently ignored: a caller that meant to
+    // configure the engine and did not would otherwise get a surface
+    // that never checks its own convergence claim.
     try {
         auto pot = std::make_unique<RgpotEnginePot>();
         pot->session = std::make_shared<gpr::neb::ActiveLearningSession>();
+        if (config != nullptr && config_len > 0) {
+            if (config_len != sizeof(RgpotEngineGprGate)) {
+                set_err(errbuf, errlen,
+                        "gpr engine: config is neither an RgpotEngineGprGate "
+                        "nor a size this build understands");
+                return nullptr;
+            }
+            RgpotEngineGprGate gate{};
+            std::memcpy(&gate, config, sizeof(gate));
+            if (gate.magic != RGPOT_ENGINE_GPR_GATE_MAGIC) {
+                set_err(errbuf, errlen, "gpr engine: bad config magic");
+                return nullptr;
+            }
+            if (gate.version != RGPOT_ENGINE_GPR_GATE_VERSION) {
+                set_err(errbuf, errlen, "gpr engine: unsupported config "
+                                        "version");
+                return nullptr;
+            }
+            if (!(gate.sigmaLoFactor > 0.0) || !(gate.sigmaHiFactor > 0.0) ||
+                gate.sigmaHiFactor < gate.sigmaLoFactor) {
+                set_err(errbuf, errlen,
+                        "gpr engine: need 0 < sigmaLoFactor <= sigmaHiFactor");
+                return nullptr;
+            }
+            pot->config.sigma_lo_factor = gate.sigmaLoFactor;
+            pot->config.sigma_hi_factor = gate.sigmaHiFactor;
+            pot->config.certify_below_force = gate.certifyBelowForce;
+            pot->config.refit_training_revisions =
+                static_cast<std::uint64_t>(gate.refitTrainingRevisions);
+        }
         return pot.release();
     } catch (const std::exception& e) {
         set_err(errbuf, errlen, e.what());
