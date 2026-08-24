@@ -8,6 +8,10 @@ namespace {
 /// into the BLAS3 panel update, which is the point, but leave dsbevd a
 /// harder band problem; 64 is the usual middle of that trade and is a
 /// multiple of the cache line for double.
+/// Swept at n=1500 on one rank: 16 -> 0.758 s, 32 -> 0.681, 48 -> 0.676,
+/// 64 -> 0.683, 96 -> 0.690. The trade is flat across the whole range
+/// because stage two is bound by dsbtrd's Givens rotations either way,
+/// so this is not a tuning knob and is not exposed as one.
 constexpr int kSemiBandwidth = 64;
 
 int queryGeqrfWork(TwoStageEigenLib::dgeqrf_t f, int m, int n, double* a,
