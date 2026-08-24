@@ -3056,9 +3056,36 @@ int main(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", transition=" << oracle_summary.transition
                   << ")\n";
-        std::cout << "Barrier energy (eV): " << oci.barrier_energy
+        // Forward and reverse must describe the SAME saddle: their
+        // difference is E_product - E_reactant, a property of the
+        // endpoints alone. Taking the forward from the dimer-refined
+        // saddle and the reverse from the band's own broke that
+        // identity whenever the dimer moved the top (baker_14_vinyl_-
+        // alcohol reported 2.96291 / 2.53533, a difference of +0.42758
+        // against the endpoints' -1.45403).
+        const double endpoint_offset =
+            result.barrier_energy - result.reverse_barrier_energy;
+        const double ci_forward = result.barrier_energy;
+        const double ci_reverse = result.reverse_barrier_energy;
+        const double final_forward =
+            oci.dimer_ran ? oci.barrier_energy : ci_forward;
+        const double final_reverse =
+            oci.dimer_ran ? oci.barrier_energy - endpoint_offset : ci_reverse;
+        std::cout << "NEB-CI barrier (eV): " << ci_forward
                   << "  (forward: E_saddle - E_reactant)\n";
-        std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
+        std::cout << "NEB-CI reverse barrier (eV): " << ci_reverse
+                  << "  (E_saddle - E_product)\n";
+        if (oci.dimer_ran) {
+            std::cout << "Dimer-refined barrier (eV): " << final_forward
+                      << "  (forward: E_saddle - E_reactant)\n";
+            std::cout << "Dimer-refined reverse barrier (eV): "
+                      << final_reverse << "  (E_saddle - E_product)\n";
+        }
+        // Authoritative pair for downstream parsers: the refined saddle
+        // when the dimer ran, the band's otherwise, both from one stage.
+        std::cout << "Barrier energy (eV): " << final_forward
+                  << "  (forward: E_saddle - E_reactant)\n";
+        std::cout << "Reverse barrier (eV): " << final_reverse
                   << "  (E_saddle - E_product)\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";

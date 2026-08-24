@@ -240,13 +240,12 @@ latest_phase_calls() {
 
 latest_endpoint() {
     local value
-    # gprd paper summary + gprn barrier line share the same numeric shape.
-    value=$(grep -aoE 'Saddle energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
-            | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
-    if [[ -n "${value:-}" ]]; then
-        printf '%s\n' "$value"
-        return
-    fi
+    # gprn reports a barrier; take that line first. Its dimer-refinement
+    # stage also prints an absolute "Saddle energy (eV)", which is a total
+    # energy and negative for every system here, so reading it as the
+    # forward barrier fails the nonnegative-barrier gate on exactly the
+    # cells that converged (baker_14_vinyl_alcohol: barrier 2.96291
+    # against a 2.96286 reference, rejected on forward_eV=-4182.89).
     if [[ "$BIN_NAME" == "gprn" ]]; then
         value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
                 | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
@@ -254,6 +253,13 @@ latest_endpoint() {
             printf '%s\n' "$value"
             return
         fi
+    fi
+    # gprd paper summary reports the saddle energy itself.
+    value=$(grep -aoE 'Saddle energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
+            | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+    if [[ -n "${value:-}" ]]; then
+        printf '%s\n' "$value"
+        return
     fi
     value=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
     if [[ -z "${value:-}" ]]; then
