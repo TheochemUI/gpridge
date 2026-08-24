@@ -16,7 +16,9 @@
     "20_hconh3_cation/gs2": "gs2_batch_b.json",
     "22_hconhoh/gs2": "gs2_batch_b.json",
     "01_hcn/gs2": "01_hcn_rewind.json",
-    "01_hcn/morokuma": "01_hcn_rewind.json"
+    "01_hcn/morokuma": "01_hcn_rewind.json",
+    "18_silylene_insertion/gs2": "gs2_batch_c.json",
+    "19_hnccs/gs2": "gs2_batch_c.json"
   },
   "cells": [
     {
@@ -242,6 +244,62 @@
       "rev_to_reactant_A": 1.3000290666415166,
       "rev_to_product_A": 1.187061622014068,
       "matches_baker_reaction": false
+    },
+    {
+      "label": "18_silylene_insertion",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -10078.774482251152,
+        "arc": 2.3000000000000007,
+        "fmax": 0.05020630771018375,
+        "at_minimum": true,
+        "outer_steps": 24,
+        "calls": 122
+      },
+      "reverse": {
+        "energy_eV": -10080.877957568848,
+        "arc": 2.700000000000001,
+        "fmax": 0.01345854140096192,
+        "at_minimum": true,
+        "outer_steps": 27,
+        "calls": 135
+      },
+      "fwd_to_reactant_A": 0.3853430904681096,
+      "fwd_to_product_A": 0.6412003530962445,
+      "rev_to_reactant_A": 0.7252916316383947,
+      "rev_to_product_A": 0.015984489948599797,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "19_hnccs",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -14411.915305485947,
+        "arc": 5.399999999999997,
+        "fmax": 0.050402315439464385,
+        "at_minimum": true,
+        "outer_steps": 55,
+        "calls": 199
+      },
+      "reverse": {
+        "energy_eV": -14412.596166225278,
+        "arc": 2.9000000000000012,
+        "fmax": 0.03164569306767895,
+        "at_minimum": true,
+        "outer_steps": 30,
+        "calls": 121
+      },
+      "fwd_to_reactant_A": 0.8670993161957592,
+      "fwd_to_product_A": 0.9458344273293059,
+      "rev_to_reactant_A": 1.3101940503882277,
+      "rev_to_product_A": 0.003915400486319582,
+      "matches_baker_reaction": true
     },
     {
       "label": "20_hconh3_cation",
