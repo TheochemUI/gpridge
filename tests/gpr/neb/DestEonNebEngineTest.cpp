@@ -36,6 +36,12 @@ private:
     Eigen::VectorXd x_;
 };
 
+class FailRefreshBand : public InteriorBand {
+public:
+    using InteriorBand::InteriorBand;
+    bool refresh(bool) override { return false; }
+};
+
 struct HarmonicCtx {
     long calls = 0;
     std::vector<int64_t> image_ids;
@@ -110,13 +116,9 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 
 TEST(DestEonNebEngineTest, ProductionGpnebConstructsInternalLbfgs)
 {
-    const std::string path =
-        std::string(__FILE__) + "/../../../gpr/neb/GPNEB.cpp";
-    std::ifstream in(path);
-    if (!in) {
-        in.open("../../../gpr/neb/GPNEB.cpp");
-    }
-    ASSERT_TRUE(in.good()) << "cannot read GPNEB.cpp from " << path;
+    std::ifstream in("gpr/neb/GPNEB.cpp");
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
+                              "project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"), std::string::npos);
@@ -326,6 +328,74 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
         EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm) << "step " << i;
         EXPECT_EQ(host_seq[i].image, dest_seq[i].image) << "step " << i;
+    }
+}
+
+TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
+{
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
+    client->reset();
+    const long n_images = 7;
+    std::vector<double> pos;
+    std::vector<double> boxes;
+    std::vector<int32_t> z;
+    packHarmonicBand(pos, boxes, z, n_images);
+    eon_relax_band_t band{};
+    band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
+    band.n_images = n_images;
+    band.n_atoms = 1;
+    band.positions = pos.data();
+    band.atomic_nrs = z.data();
+    band.boxes = boxes.data();
+    HarmonicCtx ctx;
+    gpr::neb::detail::DestEonNebEngine engine;
+    ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
+    FailRefreshBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    const Eigen::VectorXd before = interiors.positions();
+    const std::vector<double> band_before = pos;
+    EXPECT_FALSE(engine.step(interiors, 0.2));
+    EXPECT_EQ(engine.iteration(), 0);
+    ASSERT_EQ(interiors.positions().size(), before.size());
+    EXPECT_TRUE(interiors.positions().isApprox(before));
+    for (std::size_t i = 0; i < pos.size(); ++i)
+        EXPECT_DOUBLE_EQ(pos[i], band_before[i]);
+}
+
+TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
+{
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
+    client->reset();
+    const long n_images = 7;
+    std::vector<double> pos;
+    std::vector<double> boxes;
+    std::vector<int32_t> z;
+    packHarmonicBand(pos, boxes, z, n_images);
+    for (long im = 0; im < n_images; ++im)
+        pos[static_cast<std::size_t>(im * 3)] = 2.0 - 4.0 * static_cast<double>(im) /
+                                                         static_cast<double>(n_images - 1);
+    eon_relax_band_t band{};
+    band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
+    band.n_images = n_images;
+    band.n_atoms = 1;
+    band.positions = pos.data();
+    band.atomic_nrs = z.data();
+    band.boxes = boxes.data();
+    HarmonicCtx ctx;
+    gpr::neb::detail::DestEonNebEngine engine;
+    ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
+    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    const Eigen::VectorXd before = interiors.positions();
+    const double max_move = 0.01;
+    ASSERT_TRUE(engine.step(interiors, max_move));
+    const Eigen::VectorXd after = interiors.positions();
+    ASSERT_EQ(after.size(), before.size());
+    for (Eigen::Index a = 0; a < after.size() / 3; ++a) {
+        const double n = (after.segment<3>(3 * a) - before.segment<3>(3 * a)).norm();
+        EXPECT_LE(n, max_move + 1e-12) << "atom " << a;
     }
 }
 

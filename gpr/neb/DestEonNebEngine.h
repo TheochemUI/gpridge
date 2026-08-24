@@ -54,19 +54,26 @@ public:
         if (client_ != nullptr) client_->reset();
     }
 
-    bool step(GlobalLBFGSObjective& objective, double,
+    bool step(GlobalLBFGSObjective& objective, double max_move,
               std::optional<double> = std::nullopt) override
     {
         if (client_ == nullptr || surface_ == nullptr) return false;
-        Eigen::VectorXd interiors = objective.positions();
-        if (interiors.size() != interior_dof_) return false;
-        packInteriors(interiors);
+        const Eigen::VectorXd before = objective.positions();
+        if (before.size() != interior_dof_) return false;
+        packInteriors(before);
         eon_relax_outcome_t out{};
-        const int rc =
-            client_->step(band_, surface_, user_, out);
+        const int rc = client_->step(band_, surface_, user_, out);
         if (rc != EON_RELAX_OK) return false;
-        objective.setPositions(unpackInteriors());
-        if (!objective.refresh(false)) return false;
+        Eigen::VectorXd after = unpackInteriors();
+        if (max_move > 0.0)
+            after = clipAtomMaxmove(before, after, max_move);
+        packInteriors(after);
+        objective.setPositions(after);
+        if (!objective.refresh(false)) {
+            packInteriors(before);
+            objective.setPositions(before);
+            return false;
+        }
         ++iteration_;
         last_status_ = out.status;
         last_max_force_ = out.max_force;
@@ -102,6 +109,28 @@ private:
         const Eigen::Index stride = 3 * band_.n_atoms;
         return Eigen::Map<const Eigen::VectorXd>(band_.positions + stride,
                                                  interior_dof_);
+    }
+
+    [[nodiscard]] Eigen::VectorXd clipAtomMaxmove(
+        const Eigen::VectorXd& before, const Eigen::VectorXd& after,
+        double max_move) const
+    {
+        Eigen::VectorXd clipped = after;
+        const Eigen::Index n_atoms = band_.n_atoms;
+        if (n_atoms <= 0 || max_move <= 0.0) return clipped;
+        const Eigen::Index n_images = interior_dof_ / (3 * n_atoms);
+        for (Eigen::Index im = 0; im < n_images; ++im) {
+            for (Eigen::Index a = 0; a < n_atoms; ++a) {
+                const Eigen::Index off = (im * n_atoms + a) * 3;
+                const Eigen::Vector3d d =
+                    after.segment<3>(off) - before.segment<3>(off);
+                const double n = d.norm();
+                if (n > max_move)
+                    clipped.segment<3>(off) =
+                        before.segment<3>(off) + d * (max_move / n);
+            }
+        }
+        return clipped;
     }
 
     EonRelaxClient* client_ = nullptr;
