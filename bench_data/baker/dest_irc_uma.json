@@ -467,5 +467,121 @@
       "rev_to_product_A": 1.1878352487587611,
       "matches_baker_reaction": false
     }
-  ]
+  ],
+  "baker_seed_from_refined_ts": [
+    {
+      "label": "20_hconh3_cation",
+      "kind": "gs2",
+      "charge": 1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "seed": "baker",
+      "refined_ts": {
+        "energy_eV": -4630.266338679034,
+        "fmax": 0.044417328760820496,
+        "curvature": -3.177652571087268,
+        "at_saddle": true,
+        "outer_steps": 10,
+        "calls": 112
+      },
+      "forward": {
+        "energy_eV": -4632.330097704625,
+        "arc": 5.399999999999997,
+        "fmax": 0.023258968948425718,
+        "at_minimum": true,
+        "outer_steps": 54,
+        "calls": 200
+      },
+      "reverse": {
+        "energy_eV": -4632.329013653331,
+        "arc": 5.1999999999999975,
+        "fmax": 0.02637023581522291,
+        "at_minimum": true,
+        "outer_steps": 53,
+        "calls": 197
+      },
+      "fwd_to_reactant_A": 0.031357382873910905,
+      "fwd_to_product_A": 1.0610175985234729,
+      "rev_to_reactant_A": 0.06139510558133182,
+      "rev_to_product_A": 1.0510461296304299,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "13_hf_abstraction",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "seed": "baker",
+      "refined_ts": {
+        "energy_eV": -4869.797205534951,
+        "fmax": 0.01507256234300769,
+        "curvature": -23.80679649853501,
+        "at_saddle": true,
+        "outer_steps": 4,
+        "calls": 46
+      },
+      "forward": {
+        "energy_eV": -4871.828800964428,
+        "arc": 4.300000000000001,
+        "fmax": 0.01476526887307017,
+        "at_minimum": true,
+        "outer_steps": 43,
+        "calls": 157
+      },
+      "reverse": {
+        "energy_eV": -4872.305708385699,
+        "arc": 2.1000000000000005,
+        "fmax": 0.04510816655067451,
+        "at_minimum": true,
+        "outer_steps": 21,
+        "calls": 91
+      },
+      "fwd_to_reactant_A": 1.3171110502762837,
+      "fwd_to_product_A": 1.7406084443456866,
+      "rev_to_reactant_A": 1.1875958391957098,
+      "rev_to_product_A": 1.618122191653211,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "16_h2po4_anion",
+      "kind": "gs2",
+      "charge": -1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "seed": "baker",
+      "refined_ts": {
+        "energy_eV": -17515.060718765715,
+        "fmax": 0.03688806622984586,
+        "curvature": -13.285565448770402,
+        "at_saddle": true,
+        "outer_steps": 3,
+        "calls": 35
+      },
+      "forward": {
+        "energy_eV": -17516.59973098222,
+        "arc": 3.4000000000000017,
+        "fmax": 0.05088813895150368,
+        "at_minimum": true,
+        "outer_steps": 35,
+        "calls": 140
+      },
+      "reverse": {
+        "energy_eV": -17515.899443091195,
+        "arc": 7.799999999999988,
+        "fmax": 0.05049966992082311,
+        "at_minimum": true,
+        "outer_steps": 79,
+        "calls": 215
+      },
+      "fwd_to_reactant_A": 1.4193039162928316,
+      "fwd_to_product_A": 0.5344193958710394,
+      "rev_to_reactant_A": 1.2975829580472964,
+      "rev_to_product_A": 1.1823754493391359,
+      "matches_baker_reaction": false
+    }
+  ],
+  "baker_seed_hcn": {
+    "note": "01_hcn --seed baker without refine matches Lanczos (dFP=0.0006 dRR=0.001)"
+  }
 }
