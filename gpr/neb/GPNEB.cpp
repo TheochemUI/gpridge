@@ -8413,28 +8413,34 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // to its prior, so a step there rides an artifact -- and
                 // it carries no free constant, unlike a configured EMD
                 // threshold.
+                //
+                // The gate reads the single global GP even where an
+                // image carries its own model. Per-image models keep
+                // serving predictions; they must not decide whether the
+                // band may move. Support is not monotone in the training
+                // set once a per-image model can answer: the row that
+                // gives an image its third local row flips it from the
+                // global set and global lengthscales to a three-row
+                // local set whose lengthscales are cold-reseeded from
+                // those three rows, so an image can lose support in the
+                // very outer that measures it, and the local sets are
+                // nearest-neighbour selections rebuilt every outer.
+                // A gate whose own predicate moves under the acquisition
+                // meant to satisfy it cannot terminate. Conditioning
+                // every band decision on the global model is the same
+                // argument this file already makes for the classic
+                // profiles: decisions compared across per-image models
+                // are compared across different probability spaces.
                 const gpr::FieldMatrixd& band_global_ls =
                     gp.getSexpAtCovarianceFunction().getLengthScaleRef();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const Eigen::Index offset =
                         static_cast<Eigen::Index>(i - 1) * image_dof;
-                    const gpr::Observation* local_observations = nullptr;
-                    const gpr::FieldMatrixd* local_ls_ref = nullptr;
-                    if (session && localEligible(i) &&
-                        i < static_cast<int>(
-                                session->image_models.size())) {
-                        const auto& image_model = session->image_models[i];
-                        if (const auto* local_gp = image_model.gp()) {
-                            local_observations = &image_model.observations();
-                            local_ls_ref =
-                                &local_gp->getSexpAtCovarianceFunction()
-                                     .getLengthScaleRef();
-                        }
-                    }
                     if (!detail::imageWithinPredictionKernelSupport(
                             positions.segment(offset, image_dof),
                             atoms_config, training_obs, band_global_ls,
-                            local_observations, local_ls_ref)) {
+                            /*local_observations=*/nullptr,
+                            /*local_length_scale=*/nullptr)) {
                         return false;
                     }
                 }
