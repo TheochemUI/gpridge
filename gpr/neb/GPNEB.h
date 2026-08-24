@@ -916,6 +916,13 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool shouldRequestOieSaddleForceConfirmation(
     double predicted_force, double convergence_force_tolerance);
 
+/// Lower confidence bound on the climbing image's force magnitude,
+/// used to ask whether its convergence is plausible under the
+/// posterior rather than asserted by the posterior mean. Returns the
+/// mean unchanged when no usable variance or kappa is supplied.
+[[nodiscard]] double oieSaddleForceLowerConfidenceBound(
+    double predicted_force, double gradient_variance_trace, double kappa);
+
 [[nodiscard]] double oieSaddleNeighborhoodCertificateDeficit(
     int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
