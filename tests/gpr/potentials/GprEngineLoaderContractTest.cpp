@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/// libgpr_engine.so against the contract eOn's loader actually applies.
+///
+/// eOn selects a backend by which library it dlopens
+/// (client/potentials/Rgpot/GenericEngineLoader.cpp), and it resolves a
+/// fixed four-symbol set, compares rgpot_engine_abi_version() against
+/// its own RGPOT_ENGINE_ABI_VERSION, then calls create. Anything less
+/// and it throws "engine C ABI missing/mismatch" before a single force
+/// is asked for.
+///
+/// That contract lives in another repository, so nothing here fails when
+/// it breaks. These pin it from this side: a change that drops a symbol,
+/// renames one, or moves the ABI version breaks this test rather than
+/// breaking eOn silently at load time.
+
+#include <gtest/gtest.h>
+
+#include <dlfcn.h>
+
+#include <cstdlib>
+#include <string>
+
+#include "gpr/potentials/rgpot_engine_c_abi.h"
+
+namespace {
+
+/// Where the built engine is. The test skips rather than passes when it
+/// is absent, since a vacuous pass here would be worse than no test.
+std::string enginePath()
+{
+    const char* env = std::getenv("GPR_ENGINE_LIBRARY");
+    return env != nullptr ? std::string(env) : std::string();
+}
+
+class GprEngineLoaderContract : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        const std::string path = enginePath();
+        if (path.empty()) {
+            GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built "
+                            "libgpr_engine.so";
+        }
+        // RTLD_NOW | RTLD_GLOBAL is what GenericEngineLoader passes, and
+        // RTLD_NOW is the part that matters: an unresolved symbol shows
+        // up here rather than at the first call.
+        handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        ASSERT_NE(handle_, nullptr) << dlerror();
+    }
+
+    void TearDown() override
+    {
+        if (handle_ != nullptr) dlclose(handle_);
+    }
+
+    void* handle_ = nullptr;
+};
+
+TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
+{
+    // Exactly the four GenericEngineLoader looks up, in its order.
+    for (const char* name: {"rgpot_engine_abi_version", "rgpot_engine_create",
+                            "rgpot_engine_destroy", "rgpot_engine_force"}) {
+        dlerror();
+        void* sym = dlsym(handle_, name);
+        EXPECT_NE(sym, nullptr)
+            << name << " is missing; eOn throws \"engine C ABI "
+                       "missing/mismatch\" on this: " << dlerror();
+    }
+}
+
+TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
+{
+    auto abi = reinterpret_cast<int (*)()>(
+        dlsym(handle_, "rgpot_engine_abi_version"));
+    ASSERT_NE(abi, nullptr);
+    EXPECT_EQ(abi(), RGPOT_ENGINE_ABI_VERSION)
+        << "eOn compares this against its own copy of the header and "
+           "refuses the library on a mismatch";
+}
+
+TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)
+{
+    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                          std::size_t);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
+                                                    "rgpot_engine_create"));
+    auto destroy = reinterpret_cast<destroy_fn>(dlsym(handle_,
+                                                      "rgpot_engine_destroy"));
+    ASSERT_NE(create, nullptr);
+    ASSERT_NE(destroy, nullptr);
+
+    // A host with no configured backend arm passes an empty blob, which
+    // must succeed: eOn treats a null return as a hard failure and never
+    // reaches set_callbacks, so a learning engine that refused an empty
+    // config could not be loaded by eOn at all.
+    char err[1024]{};
+    RgpotEnginePot* pot = create(nullptr, 0, err, sizeof err);
+    EXPECT_NE(pot, nullptr) << "create rejected an empty config: " << err;
+    if (pot != nullptr) destroy(pot);
+}
+
+TEST_F(GprEngineLoaderContract, AcceptsTheInterimGateConfig)
+{
+    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                          std::size_t);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
+                                                    "rgpot_engine_create"));
+    auto destroy = reinterpret_cast<destroy_fn>(dlsym(handle_,
+                                                      "rgpot_engine_destroy"));
+    ASSERT_NE(create, nullptr);
+
+    RgpotEngineGprGate gate{};
+    gate.magic = RGPOT_ENGINE_GPR_GATE_MAGIC;
+    gate.version = RGPOT_ENGINE_GPR_GATE_VERSION;
+    gate.sigmaLoFactor = 1.0;
+    gate.sigmaHiFactor = 20.0;
+    gate.certifyBelowForce = 0.05;
+    gate.refitTrainingRevisions = 5;
+
+    char err[1024]{};
+    RgpotEnginePot* pot = create(&gate, sizeof gate, err, sizeof err);
+    EXPECT_NE(pot, nullptr) << "gate config rejected: " << err;
+    if (pot != nullptr) destroy(pot);
+}
+
+TEST_F(GprEngineLoaderContract, RejectsAConfigItCannotRead)
+{
+    using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                          std::size_t);
+    auto create = reinterpret_cast<create_fn>(dlsym(handle_,
+                                                    "rgpot_engine_create"));
+    ASSERT_NE(create, nullptr);
+
+    // Silently ignoring an unreadable config is the failure mode that
+    // hurts: the caller believes the gate is set, the engine runs with
+    // the certificate off, and the driver's convergence goes unbacked.
+    const char junk[16] = {0};
+    char err[1024]{};
+    EXPECT_EQ(create(junk, sizeof junk, err, sizeof err), nullptr)
+        << "an unreadable config was accepted rather than reported";
+    EXPECT_NE(std::string(err).find("gpr engine"), std::string::npos)
+        << "failure did not name the engine: " << err;
+}
+
+}  // namespace
