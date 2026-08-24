@@ -21,8 +21,89 @@
 #include <vector>
 
 #include "ActiveGP.h"
+#include "NestedEngineOracle.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/neb/Session.h"
+
+
+#ifdef USE_CAPNP
+#include <capnp/message.h>
+#include <capnp/serialize.h>
+
+#include "rgpot/rpc/Potentials.capnp.h"
+
+namespace {
+
+/// Re-serialise one arm of a PotentialSpec as the standalone message the
+/// arm's own engine expects. Each engine parses its params struct as the
+/// root of a flat message, so a nested reader cannot be handed over
+/// directly; it has to be copied into a message of its own.
+template <typename Reader, typename Builder>
+std::vector<unsigned char> reserialise(Reader src)
+{
+    capnp::MallocMessageBuilder msg;
+    msg.setRoot(src);
+    const kj::Array<capnp::word> words = capnp::messageToFlatArray(msg);
+    const kj::ArrayPtr<const kj::byte> bytes = words.asBytes();
+    return std::vector<unsigned char>(bytes.begin(), bytes.end());
+}
+
+/// Which arm the spec carries, and the bytes that arm's engine wants.
+/// Returns false with `err` set when the arm has no engine plugin.
+bool oracleFromSpec(::PotentialSpec::Reader spec, std::string& library,
+                    std::vector<unsigned char>& config, std::string& err)
+{
+    switch (spec.which()) {
+        case ::PotentialSpec::UMA:
+            library = pot::engineLibraryForSpecArm("uma");
+            config = reserialise<::UmaParams::Reader, ::UmaParams::Builder>(
+                spec.getUma());
+            return true;
+        case ::PotentialSpec::METATOMIC:
+            library = pot::engineLibraryForSpecArm("metatomic");
+            config = reserialise<::MetatomicParams::Reader,
+                                 ::MetatomicParams::Builder>(
+                spec.getMetatomic());
+            return true;
+        case ::PotentialSpec::NWCHEM:
+            library = pot::engineLibraryForSpecArm("nwchem");
+            config =
+                reserialise<::NWChemParams::Reader, ::NWChemParams::Builder>(
+                    spec.getNwchem());
+            return true;
+        case ::PotentialSpec::CPMD:
+            library = pot::engineLibraryForSpecArm("cpmd");
+            config = reserialise<::CPMDParams::Reader, ::CPMDParams::Builder>(
+                spec.getCpmd());
+            return true;
+        case ::PotentialSpec::LAMMPS:
+            library = pot::engineLibraryForSpecArm("lammps");
+            config =
+                reserialise<::LammpsParams::Reader, ::LammpsParams::Builder>(
+                    spec.getLammps());
+            return true;
+        case ::PotentialSpec::BUILTIN: {
+            const auto b = spec.getBuiltin();
+            library = b.getLibrary().size() > 0
+                          ? std::string(b.getLibrary().cStr())
+                          : pot::engineLibraryForSpecArm(b.getName().cStr());
+            if (library.empty()) {
+                err = std::string("oracle arm 'builtin' names '") +
+                      b.getName().cStr() +
+                      "', which has no engine plugin; give it an explicit "
+                      "library path";
+                return false;
+            }
+            config.clear();
+            return true;
+        }
+    }
+    err = "oracle spec carries no arm";
+    return false;
+}
+
+}  // namespace
+#endif
 
 struct RgpotEnginePot {
     std::shared_ptr<gpr::neb::ActiveLearningSession> session;
@@ -32,6 +113,10 @@ struct RgpotEnginePot {
     pot::ActiveGP::Config config;
     bool session_configured = false;
     std::string reactant_path;
+    // Oracle named by the config rather than registered by the host. A
+    // host that cannot call set_callbacks -- eOn's loader does not --
+    // still gets a usable engine this way.
+    std::unique_ptr<pot::NestedEngineOracle> nested_oracle;
 };
 
 namespace {
@@ -116,6 +201,15 @@ bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen,
                       const int* atomic_nrs)
 {
     if (pot->surrogate) return true;
+    if (pot->nested_oracle != nullptr && !pot->callbacks_set) {
+        // Config-named oracle: build the surrogate against the engine the
+        // spec pointed at, with no host involvement at all.
+        if (pot->surrogate == nullptr) {
+            pot->surrogate = std::make_unique<pot::ActiveGP>(
+                pot->session, pot->nested_oracle->asOracle(), pot->config);
+        }
+        return true;
+    }
     if (!pot->callbacks_set || pot->callbacks.oracle == nullptr) {
         set_err(errbuf, errlen,
                 "gpr engine: no oracle; call rgpot_engine_set_callbacks first");
@@ -201,6 +295,62 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
         auto pot = std::make_unique<RgpotEnginePot>();
         pot->session = std::make_shared<gpr::neb::ActiveLearningSession>();
         if (config != nullptr && config_len > 0) {
+#ifdef USE_CAPNP
+            // A capnp message is word-aligned and a multiple of a word;
+            // the interim struct is neither, in general. Dispatch on that
+            // before the magic check so a GprParams message is read as
+            // one rather than rejected for the wrong size.
+            if (config_len % sizeof(capnp::word) == 0 &&
+                config_len != sizeof(RgpotEngineGprGate)) {
+                try {
+                    const kj::ArrayPtr<const capnp::word> words(
+                        reinterpret_cast<const capnp::word*>(config),
+                        config_len / sizeof(capnp::word));
+                    capnp::FlatArrayMessageReader reader(words);
+                    const auto params = reader.getRoot<::GprParams>();
+
+                    if (params.getSigmaLoFactor() > 0.0)
+                        pot->config.sigma_lo_factor = params.getSigmaLoFactor();
+                    if (params.getSigmaHiFactor() > 0.0)
+                        pot->config.sigma_hi_factor = params.getSigmaHiFactor();
+                    pot->config.certify_below_force =
+                        params.getCertifyBelowForce();
+                    pot->config.refit_training_revisions =
+                        params.getRefitTrainingRevisions();
+                    if (!(pot->config.sigma_hi_factor >=
+                          pot->config.sigma_lo_factor)) {
+                        set_err(errbuf, errlen,
+                                "gpr engine: need sigmaLoFactor <= "
+                                "sigmaHiFactor");
+                        return nullptr;
+                    }
+
+                    std::string library, oerr;
+                    std::vector<unsigned char> ocfg;
+                    if (!oracleFromSpec(params.getOracle(), library, ocfg,
+                                        oerr)) {
+                        set_err(errbuf, errlen,
+                                ("gpr engine: " + oerr).c_str());
+                        return nullptr;
+                    }
+                    pot->nested_oracle =
+                        pot::NestedEngineOracle::open(library, ocfg, oerr);
+                    if (pot->nested_oracle == nullptr) {
+                        set_err(errbuf, errlen,
+                                ("gpr engine: oracle " + oerr).c_str());
+                        return nullptr;
+                    }
+                    return pot.release();
+                } catch (const std::exception& e) {
+                    set_err(errbuf, errlen,
+                            (std::string("gpr engine: config is not a "
+                                         "GprParams message: ") +
+                             e.what())
+                                .c_str());
+                    return nullptr;
+                }
+            }
+#endif
             if (config_len != sizeof(RgpotEngineGprGate)) {
                 set_err(errbuf, errlen,
                         "gpr engine: config is neither an RgpotEngineGprGate "
