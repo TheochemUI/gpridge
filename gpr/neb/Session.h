@@ -1807,6 +1807,51 @@ struct ActiveLearningSession {
     /// pruned observations.
     int pruneTrainingObservationsAdaptive(const gpr::Coord& band_positions)
     {
+        return pruneLeastInfluentialRow(band_positions, /*ignore_noise=*/false);
+    }
+
+    /// Prune down to a row budget, least influential first.
+    ///
+    /// The threshold prune below removes a row only when it moves the band
+    /// by less than one likelihood sigma. On these runs that never holds:
+    /// no [prune] line appears in any campaign log while the training set
+    /// climbs past 150 observations. Nothing is redundant by that test, so
+    /// nothing is dropped, and the set grows without bound.
+    ///
+    /// That is what makes an outer iteration cost grow: the kernel order is
+    /// the observation count times (1 + 3 natoms), the append is two O(m^3)
+    /// steps, and summing that over a run is quartic in the outer count.
+    /// A budget converts it to linear.
+    ///
+    /// Influence is recomputed between removals for the reason the
+    /// threshold prune states: deleting a row changes what every other row
+    /// is worth, so a batch decided against one stale vector collapses
+    /// correlated groups. That costs an influence evaluation per removal,
+    /// which is cheap beside the factorisation it saves.
+    ///
+    /// @return rows removed.
+    int pruneTrainingObservationsToBudget(const gpr::Coord& band_positions,
+                                          Eigen::Index max_rows)
+    {
+        if (!initialised || max_rows <= 0) return 0;
+        int removed = 0;
+        while (training_obs.R.rows() > max_rows) {
+            const int dropped = pruneLeastInfluentialRow(band_positions,
+                                                         /*ignore_noise=*/true);
+            if (dropped == 0) break;  // floor reached, or no influence
+            removed += dropped;
+        }
+        if (removed > 0) recordTrainingMutation();
+        return removed;
+    }
+
+    /// Remove the single least influential row. `ignore_noise` drops it
+    /// regardless of the one-sigma test, which is what a budget needs: the
+    /// question there is not whether the row is redundant but whether it is
+    /// the least useful of the ones that no longer fit.
+    int pruneLeastInfluentialRow(const gpr::Coord& band_positions,
+                                 bool ignore_noise)
+    {
         if (!initialised || training_obs.R.rows() == 0) return 0;
         // Keep enough rows that the posterior stays determined; the
         // floor is the joint block size, not a tuning knob.
@@ -1838,7 +1883,7 @@ struct ActiveLearningSession {
                 r_min = r;
             }
         }
-        if (r_min >= 0 && v_min < noise_sigma) {
+        if (r_min >= 0 && (ignore_noise || v_min < noise_sigma)) {
             detail::eraseObservationRow(training_obs, r_min);
             if (static_cast<size_t>(r_min) < training_multiplicity.size()) {
                 training_multiplicity.erase(training_multiplicity.begin() +

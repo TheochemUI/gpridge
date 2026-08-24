@@ -7610,10 +7610,21 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     // its own band point.
                     const int image_dropped =
                         session->pruneImageModelsAdaptive(band_reference);
+                    // Budget after the threshold pass: the threshold asks
+                    // whether a row is redundant, the budget asks which
+                    // rows to give up when the count no longer fits.
+                    const int budget_dropped =
+                        config.adaptive_prune_max_observations > 0
+                            ? session->pruneTrainingObservationsToBudget(
+                                  band_reference,
+                                  config.adaptive_prune_max_observations)
+                            : 0;
                     last_prune_ntrain = training_obs.R.rows();
-                    if (dropped > 0 || image_dropped > 0) {
+                    if (dropped > 0 || image_dropped > 0 ||
+                        budget_dropped > 0) {
                         neb_log() << "[prune] outer=" << outer
                                   << " dropped=" << dropped
+                                  << " budget_dropped=" << budget_dropped
                                   << " image_dropped=" << image_dropped
                                   << " ntrain=" << training_obs.R.rows()
                                   << "\n";
