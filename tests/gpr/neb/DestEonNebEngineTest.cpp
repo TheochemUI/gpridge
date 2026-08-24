@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/neb/DestEonNebEngine.h"
@@ -82,24 +83,24 @@ void packHarmonicBand(std::vector<double>& pos, std::vector<double>& boxes,
     }
 }
 
-gpr::neb::EonRelaxClient* loadDestOrSkip()
+bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 {
     const char* path = std::getenv("GPR_EON_RELAX_ENGINE");
     if (path == nullptr) {
-        GTEST_SKIP() << "GPR_EON_RELAX_ENGINE not set";
+        why = "GPR_EON_RELAX_ENGINE not set";
+        return false;
     }
     static gpr::neb::EonRelaxClient client;
-    if (!client.loaded()) {
-        if (!client.load(path)) {
-            GTEST_SKIP() << client.lastMessage();
-        }
+    if (!client.loaded() && !client.load(path)) {
+        why = client.lastMessage();
+        return false;
     }
-    if (!client.created()) {
-        if (!client.create()) {
-            GTEST_SKIP() << client.lastMessage();
-        }
+    if (!client.created() && !client.create()) {
+        why = client.lastMessage();
+        return false;
     }
-    return &client;
+    out = &client;
+    return true;
 }
 
 }  // namespace
@@ -125,7 +126,9 @@ TEST(DestEonNebEngineTest, BindRefusesAShortBand)
 
 TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
 {
-    gpr::neb::EonRelaxClient* client = loadDestOrSkip();
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
     const long n_images = 7;
     std::vector<double> pos;
     std::vector<double> boxes;
@@ -156,7 +159,9 @@ TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
 
 TEST(DestEonNebEngineTest, ResetReinitializesTheDestStepper)
 {
-    gpr::neb::EonRelaxClient* client = loadDestOrSkip();
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
     client->reset();
     const long n_images = 7;
     std::vector<double> pos;
@@ -185,7 +190,9 @@ TEST(DestEonNebEngineTest, ResetReinitializesTheDestStepper)
 
 TEST(DestEonNebEngineTest, ClientStepRefusesAChangedSurface)
 {
-    gpr::neb::EonRelaxClient* client = loadDestOrSkip();
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
     client->reset();
     const long n_images = 7;
     std::vector<double> pos;
