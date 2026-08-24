@@ -632,6 +632,24 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
     EigenMatrix Ktemp;
 
+    // The per-block assembly below walks every (block_n, block_m) pair and
+    // recomputes dist_at plus its exp() for each one, over coordinates that
+    // assembleMatrixOfRepetitiveCoordinates replicated IDENTICALLY across
+    // all D+1 blocks -- only the appended dimension tag differs. The
+    // geometry route builds that shared content once and applies it
+    // elementwise per block, which is the same saving the hyperparameter
+    // sweep already takes through INLA and the gradient path. Leaving the
+    // rematerialize on the per-block route cost roughly a second of wall
+    // per training row on the Baker board, which is where the surrogate
+    // spent the time it saved on true forces.
+    TrainingKernelGeometry shared_geometry;
+    if (sexpat_cov_func != nullptr &&
+        prepareTrainingKernelGeometry(x, x_ind, shared_geometry) &&
+        evaluateTrainingCovarianceMatrixFromGeometry(
+            shared_geometry, x, x_ind, cov_matrix, serial_per_rank)) {
+        return;
+    }
+
     cov_matrix.resize(n, n);
     cov_matrix.setZero();
 
