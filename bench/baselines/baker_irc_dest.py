@@ -512,6 +512,29 @@ def uma_fairchem_eval_fn(atoms):
     return eval_eg
 
 
+def kabsch_rotate(mobile, target) -> np.ndarray:
+    """Rotate `mobile` onto `target` after removing both centroids."""
+    p = np.asarray(mobile, dtype=float)
+    q = np.asarray(target, dtype=float)
+    p0 = p - p.mean(axis=0)
+    q0 = q - q.mean(axis=0)
+    v, _s, w = np.linalg.svd(p0.T @ q0)
+    if (np.linalg.det(v) * np.linalg.det(w)) < 0.0:
+        v[:, -1] = -v[:, -1]
+    return p0 @ (v @ w) + q.mean(axis=0)
+
+
+def baker_reaction_mode(saddle, reac, prod) -> np.ndarray:
+    """Kabsch-aligned product minus reactant, as a 3N kick at the saddle."""
+    reac_al = kabsch_rotate(reac, saddle)
+    prod_al = kabsch_rotate(prod, saddle)
+    mode = (prod_al - reac_al).reshape(-1)
+    n = float(np.linalg.norm(mode))
+    if n < 1e-12:
+        raise RuntimeError("Baker reactant and product coincide after Kabsch")
+    return (mode / n).reshape(saddle.shape)
+
+
 def assign_baker(fwd_pos, rev_pos, reac, prod):
     d_f_r = kabsch_rmsd(fwd_pos, reac)
     d_f_p = kabsch_rmsd(fwd_pos, prod)
@@ -530,7 +553,7 @@ def assign_baker(fwd_pos, rev_pos, reac, prod):
 
 
 def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_steps,
-             refine_steps: int = 0):
+             refine_steps: int = 0, seed_kind: str = "lanczos"):
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -556,6 +579,9 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
 
     reac = read_con_positions(endpoints_dir / label / "reactant.con")
     prod = read_con_positions(endpoints_dir / label / "product.con")
+    from_surface = seed_kind == "lanczos"
+    if seed_kind == "baker":
+        seed = baker_reaction_mode(saddle, reac, prod)
     rows = []
     for kind_name in kinds:
         cfg = IrcConfig(
@@ -571,12 +597,12 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
         atoms.set_positions(saddle)
         fwd = roll(
             lib, cfg, eval_eg, len(atoms), saddle, masses, seed,
-            RGSADDLE_IRC_FORWARD, max_steps, from_surface=True,
+            RGSADDLE_IRC_FORWARD, max_steps, from_surface=from_surface,
         )
         atoms.set_positions(saddle)
         rev = roll(
             lib, cfg, eval_eg, len(atoms), saddle, masses, seed,
-            RGSADDLE_IRC_REVERSE, max_steps, from_surface=True,
+            RGSADDLE_IRC_REVERSE, max_steps, from_surface=from_surface,
         )
         rec = {
             "label": label,
@@ -584,6 +610,7 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
             "charge": charge,
             "spin": spin,
             "fmax_tol": FMAX,
+            "seed": seed_kind,
             "refined_ts": None if refine is None else {
                 "energy_eV": refine["energy"],
                 "fmax": refine["fmax"],
@@ -640,6 +667,12 @@ def main(argv=None) -> int:
         metavar="N",
         help="Dest MinMode Lanczos+LBFGS steps from the Baker XYZ before IRC",
     )
+    ap.add_argument(
+        "--seed",
+        choices=["lanczos", "baker"],
+        default="lanczos",
+        help="lanczos = dest from_surface imag mode; baker = Kabsch prod-reac",
+    )
     ap.add_argument("--model", default="uma-s-1p1")
     ap.add_argument("--task", default="omol")
     ap.add_argument(
@@ -695,6 +728,7 @@ def main(argv=None) -> int:
         rows.extend(run_cell(
             lib, label, xyz, args.endpoints_dir, eval_eg, kinds, args.dx, args.max_steps,
             refine_steps=args.refine_ts,
+            seed_kind=args.seed,
         ))
     payload = {"cells": rows, "model": args.model, "task": args.task, "fmax": FMAX}
     print(json.dumps(payload, indent=2))
