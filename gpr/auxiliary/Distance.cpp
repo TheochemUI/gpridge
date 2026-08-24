@@ -960,47 +960,56 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
     }
 }
 
-void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
-                                     const gpr::AtomsConfiguration& conf_info)
+bool InverseDistanceCache::describes(
+    const gpr::AtomsConfiguration& conf) const
 {
-    cache_.clear();
-    cache_.x1_cached = x1;
-    cache_.x2_cached = x2;
-    cache_.n1 = x1.rows();
-    cache_.n2 = x2.rows();
-    cache_.n_mov = conf_info.atoms_mov.type.size();
-    cache_.n_fro = conf_info.atoms_froz_active.type.size();
+    return n_mov == static_cast<Eigen::Index>(conf.atoms_mov.type.size()) &&
+           n_fro ==
+               static_cast<Eigen::Index>(conf.atoms_froz_active.type.size()) &&
+           n_pt == static_cast<Eigen::Index>(conf.n_pt);
+}
 
-    Eigen::Index N_mov = cache_.n_mov;
-    Eigen::Index N_fro = cache_.n_fro;
-    Eigen::Index n1 = cache_.n1;
-    Eigen::Index n2 = cache_.n2;
+void Distance::buildSlot(std::size_t slot, const gpr::Coord& x,
+                         const gpr::AtomsConfiguration& conf_info)
+{
+    InverseDistanceCache::Slot& sl = cache_.slots[slot];
+    const Eigen::Index n = x.rows();
+    const Eigen::Index N_mov = cache_.n_mov;
+    const Eigen::Index N_fro = cache_.n_fro;
+
+    // The first slot bound after a configuration change defines the pair
+    // ordering; later slots index the list it wrote.
+    const bool define_pairs = cache_.pair_types.empty();
+    std::size_t p = 0;
+
+    sl.invr.resize(define_pairs ? 0 : cache_.pair_types.size());
+
+    const auto emit = [&](gpr::Index_t pt, auto&& recip) {
+        if (define_pairs) {
+            cache_.pair_types.push_back(pt);
+            sl.invr.emplace_back(static_cast<std::size_t>(n));
+        } else {
+            sl.invr[p].resize(static_cast<std::size_t>(n));
+        }
+        double* out = sl.invr[p].data();
+        for (Eigen::Index r = 0; r < n; ++r) out[r] = 1.0 / recip(r);
+        ++p;
+    };
 
     // Moving-moving pairs
     if (N_mov > 1) {
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-                gpr::Index_t pt =
+                const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(
                         pt, static_cast<Eigen::Index>(conf_info.n_pt)))
                     continue;
-                cache_.pair_types.push_back(pt);
-
-                std::vector<double> ir1(n1), ir2(n2);
-                for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) -
-                                    gpr::coord::at(x1, n, i))
-                                       .norm();
-                }
-                for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) -
-                                    gpr::coord::at(x2, m, i))
-                                       .norm();
-                }
-                cache_.invr_x1.push_back(std::move(ir1));
-                cache_.invr_x2.push_back(std::move(ir2));
+                emit(pt, [&](Eigen::Index r) {
+                    return (gpr::coord::at(x, r, j) - gpr::coord::at(x, r, i))
+                        .norm();
+                });
             }
         }
     }
@@ -1009,54 +1018,89 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
     if (N_fro > 0) {
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos =
+                const Eigen::Vector3d froz_pos =
                     gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
-                gpr::Index_t pt =
+                const gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(
                         pt, static_cast<Eigen::Index>(conf_info.n_pt)))
                     continue;
-                cache_.pair_types.push_back(pt);
-
-                std::vector<double> ir1(n1), ir2(n2);
-                for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
-                }
-                for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
-                }
-                cache_.invr_x1.push_back(std::move(ir1));
-                cache_.invr_x2.push_back(std::move(ir2));
+                emit(pt, [&](Eigen::Index r) {
+                    return (gpr::coord::at(x, r, j) - froz_pos).norm();
+                });
             }
         }
     }
 
-    cache_.valid = true;
+    sl.coords = x;
+    sl.n = n;
+    sl.valid = true;
+    ++rebuilds_;
+}
+
+std::size_t Distance::bindSlot(const gpr::Coord& x,
+                               const gpr::AtomsConfiguration& conf_info)
+{
+    if (!cache_.describes(conf_info)) {
+        cache_.clear();
+        cache_.n_mov = static_cast<Eigen::Index>(conf_info.atoms_mov.type.size());
+        cache_.n_fro =
+            static_cast<Eigen::Index>(conf_info.atoms_froz_active.type.size());
+        cache_.n_pt = static_cast<Eigen::Index>(conf_info.n_pt);
+    }
+
+    ++cache_.clock;
+    for (std::size_t i = 0; i < InverseDistanceCache::kSlots; ++i) {
+        if (cache_.slots[i].holds(x)) {
+            cache_.slots[i].stamp = cache_.clock;
+            return i;
+        }
+    }
+
+    // Evict the least recently bound. An invalid slot has stamp 0 and so
+    // always wins, which is what fills an empty cache.
+    std::size_t victim = 0;
+    for (std::size_t i = 1; i < InverseDistanceCache::kSlots; ++i) {
+        if (cache_.slots[i].stamp < cache_.slots[victim].stamp) victim = i;
+    }
+    buildSlot(victim, x, conf_info);
+    cache_.slots[victim].stamp = cache_.clock;
+    return victim;
+}
+
+void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
+                                     const gpr::AtomsConfiguration& conf_info)
+{
+    // Bind x2 first: with both sides distinct and only two slots, binding
+    // the larger training side last would leave it the eviction candidate.
+    bindSlot(x2, conf_info);
+    bindSlot(x1, conf_info);
 }
 
 void Distance::accumulateCachedSquaredDistances(
-    const gpr::AtomsConfiguration& conf_info,
+    std::size_t s1, std::size_t s2, const gpr::AtomsConfiguration& conf_info,
     const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist)
 {
-    const Eigen::Index n1 = cache_.n1;
-    const Eigen::Index n2 = cache_.n2;
+    const InverseDistanceCache::Slot& sl1 = cache_.slots[s1];
+    const InverseDistanceCache::Slot& sl2 = cache_.slots[s2];
+    const Eigen::Index n1 = sl1.n;
+    const Eigen::Index n2 = sl2.n;
 
     dist.resize(n1, n2);
     dist.setZero();
 
-    gpr::FieldMatrixd s2;
-    buildInverseSquaredLengthscales(lengthscale, conf_info.n_pt, s2);
+    gpr::FieldMatrixd s2w;
+    buildInverseSquaredLengthscales(lengthscale, conf_info.n_pt, s2w);
 
-    // Accumulate from cached inverse distances. The cache was filled against
-    // conf_info.n_pt; an ARD lengthscale can be shorter, so bound against s2
-    // here too rather than indexing it blind.
+    // The pair list was built against conf_info.n_pt; an ARD lengthscale can
+    // be shorter, so bound against s2w here too rather than indexing blind.
     for (std::size_t p = 0; p < cache_.pair_types.size(); ++p) {
         const gpr::Index_t pt = cache_.pair_types[p];
-        if (!isActivePairtype(pt, s2.cols())) continue;
-        const double two_s2 = 2.0 * s2(0, pt);
-        const double* ir1 = cache_.invr_x1[p].data();
-        const double* ir2 = cache_.invr_x2[p].data();
+        if (!isActivePairtype(pt, s2w.cols())) continue;
+        const double two_s2 = 2.0 * s2w(0, pt);
+        const double* ir1 = sl1.invr[p].data();
+        const double* ir2 = sl2.invr[p].data();
 
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -1085,12 +1129,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::FieldMatrixd& lengthscale,
                               gpr::FieldMatrixd& dist)
 {
-    if (!cache_.matches(x1, x2)) {
-        dist_at(x1, x2, conf_info, lengthscale, dist);
-        return;
-    }
-
-    accumulateCachedSquaredDistances(conf_info, lengthscale, dist);
+    dist_at_cached_sq(x1, x2, conf_info, lengthscale, dist);
     Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()) =
         Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()).sqrt();
 }
@@ -1100,12 +1139,9 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  const gpr::FieldMatrixd& lengthscale,
                                  gpr::FieldMatrixd& dist_sq)
 {
-    if (!cache_.matches(x1, x2)) {
-        dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
-        return;
-    }
-
-    // No sqrt -- returns squared distances
-    accumulateCachedSquaredDistances(conf_info, lengthscale, dist_sq);
+    // x2 first, as in cacheInverseDistances: it is the side that repeats.
+    const std::size_t s2 = bindSlot(x2, conf_info);
+    const std::size_t s1 = bindSlot(x1, conf_info);
+    accumulateCachedSquaredDistances(s1, s2, conf_info, lengthscale, dist_sq);
 }
 } /* namespace aux */
