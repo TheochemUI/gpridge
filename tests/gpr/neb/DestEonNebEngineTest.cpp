@@ -60,9 +60,12 @@ int twoAtomPerpWellSurface(void* user, eon_relax_surface_request_t* req)
         const double* p = req->positions + s * 3 * n_atoms;
         double* f = req->forces + s * 3 * n_atoms;
         for (long k = 0; k < 3 * n_atoms; ++k) f[k] = 0.0;
+        const double x0 = p[0];
         const double y0 = p[1] - 1.0;
         const double y1 = n_atoms > 1 ? p[4] : 0.0;
-        req->energies[s] = 0.5 * (y0 * y0 + y1 * y1);
+        const double xs = x0 * x0 - 1.0;
+        req->energies[s] = 0.5 * xs * xs + 0.5 * (y0 * y0 + y1 * y1);
+        f[0] = -2.0 * x0 * xs;
         f[1] = -y0;
         if (n_atoms > 1) f[4] = -y1;
         if (req->variances != nullptr) req->variances[s] = 0.0;
@@ -244,11 +247,17 @@ void applyTwoAtomPerpWell(gpr::neb::NEBPath& path)
     for (int i = 0; i < path.numImages(); ++i) {
         const Eigen::VectorXd& x = path.image(i).positions;
         Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
+        const double x0 = x(0);
         const double y0 = x(1) - 1.0;
         const double y1 = x.size() > 4 ? x(4) : 0.0;
+        const double xs = x0 * x0 - 1.0;
+        g(0) = 2.0 * x0 * xs;
         g(1) = y0;
-        if (x.size() > 4) g(4) = y1;
-        path.image(i).energy = 0.5 * (y0 * y0 + y1 * y1);
+        if (x.size() > 4) {
+            g(3) = g(0);
+            g(4) = y1;
+        }
+        path.image(i).energy = 0.5 * xs * xs + 0.5 * (y0 * y0 + y1 * y1);
         path.image(i).gradient = g;
         path.image(i).evaluated = true;
     }
