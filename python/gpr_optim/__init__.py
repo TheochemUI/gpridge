@@ -51,78 +51,102 @@ The low-level nanobind objects (``GaussianProcessRegression``,
 who need direct C++ access; see the ``_core`` module.
 """
 
-from gpr_optim.baker_board import (
-    production_baker_gpneb_config,
-    production_baker_high_level_kwargs,
-    production_baker_nimages,
-)
-from gpr_optim._core import (
-    AtomicDimer,
-    AtomsConfiguration,
-    AcquisitionType,
-    DebugLevels,
-    DistanceMetricType,
-    FrozenAndMovingAtoms,
-    GaussianProcessRegression,
-    GPNEBConfig,
-    HyperparameterObjectiveMode,
-    HyperparameterOptimizationMode,
-    GPModelProfile,
-    Image,
-    NEBMode,
-    NEBPath,
-    OCINEBConfig,
-    Observation,
-    OptimizationAlgorithms,
-    PotentialWrapper,
-    PriorBase,
-    StudentTProcessRegression,
-    PriorGaussian,
-    PriorLogNormal,
-    PriorLogUnif,
-    PriorSqrtt,
-    PriorT,
-    PriorUnif,
-    UncertaintyMode,
-    _validate_parameters,
-    initialize_atoms_config,
-    neb_idpp_collective_path,
-    neb_idpp_path,
-    neb_linear_path,
-    neb_sidpp_geodesic_path,
-    neb_sidpp_path,
-)
-from gpr_optim._api import (
-    default_parameters,
-    default_gpr_parameters,
-    from_rgpot,
-    preset_parameters,
-    run_dimer,
-)
-from gpr_optim._adapters import (
-    ase_potential,
-    atoms_config_from_ase,
-    observation_from_ase,
-)
-from gpr_optim.ase_bridge import (
-    apply_gpneb_result,
-    apply_path_matrix,
-    images_from_endpoints,
-    make_atoms_configuration,
-    neb_oracle_from_calculator,
-    path_matrix_from_images,
-)
-from gpr_optim.session import GPNEBSession, map_acquisition
+# Everything below reaches the compiled _core extension, directly or
+# through a submodule. The learning engine does not: gpr_optim.engine
+# and gpr_optim.ase_active_gp talk to libgpr_engine.so over ctypes, and
+# an ASE or eOn user who only wants the surrogate should not have to
+# build a nanobind extension to import it. Hold the failure instead of
+# raising it at import, and re-raise the original on first use of a name
+# that needed it, so a genuinely broken build still says why.
+_core_import_error = None
+try:
+    from gpr_optim.baker_board import (
+        production_baker_gpneb_config,
+        production_baker_high_level_kwargs,
+        production_baker_nimages,
+    )
+    from gpr_optim._core import (
+        AtomicDimer,
+        AtomsConfiguration,
+        AcquisitionType,
+        DebugLevels,
+        DistanceMetricType,
+        FrozenAndMovingAtoms,
+        GaussianProcessRegression,
+        GPNEBConfig,
+        HyperparameterObjectiveMode,
+        HyperparameterOptimizationMode,
+        GPModelProfile,
+        Image,
+        NEBMode,
+        NEBPath,
+        OCINEBConfig,
+        Observation,
+        OptimizationAlgorithms,
+        PotentialWrapper,
+        PriorBase,
+        StudentTProcessRegression,
+        PriorGaussian,
+        PriorLogNormal,
+        PriorLogUnif,
+        PriorSqrtt,
+        PriorT,
+        PriorUnif,
+        UncertaintyMode,
+        _validate_parameters,
+        initialize_atoms_config,
+        neb_idpp_collective_path,
+        neb_idpp_path,
+        neb_linear_path,
+        neb_sidpp_geodesic_path,
+        neb_sidpp_path,
+    )
+    from gpr_optim._api import (
+        default_parameters,
+        default_gpr_parameters,
+        from_rgpot,
+        preset_parameters,
+        run_dimer,
+    )
+    from gpr_optim._adapters import (
+        ase_potential,
+        atoms_config_from_ase,
+        observation_from_ase,
+    )
+    from gpr_optim.ase_bridge import (
+        apply_gpneb_result,
+        apply_path_matrix,
+        images_from_endpoints,
+        make_atoms_configuration,
+        neb_oracle_from_calculator,
+        path_matrix_from_images,
+    )
+    from gpr_optim.session import GPNEBSession, map_acquisition
 
-# Public class-based API
-from gpr_optim.surrogate import Surrogate
-from gpr_optim.gp import GaussianProcess, Prediction
-from gpr_optim.neb import GPNEB
-from gpr_optim.dimer import GPDimer
+    # Public class-based API
+    from gpr_optim.surrogate import Surrogate
+    from gpr_optim.gp import GaussianProcess, Prediction
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.dimer import GPDimer
 
-# Legacy GPRCalculator stays for now (some code paths still reference
-# it). New code should construct GaussianProcess directly.
-from gpr_optim._calculator import GPRCalculator
+    # Legacy GPRCalculator stays for now (some code paths still reference
+    # it). New code should construct GaussianProcess directly.
+    from gpr_optim._calculator import GPRCalculator
+except ImportError as exc:  # pragma: no cover - depends on the build
+    _core_import_error = exc
+
+
+def __getattr__(name):
+    """Report the missing extension against the name that wanted it."""
+    if _core_import_error is not None and name in __all__:
+        raise AttributeError(
+            f"gpr_optim.{name} needs the compiled _core extension, "
+            "which failed to import; build the package with "
+            "-Dwith_python=true. The engine and ASE calculator do not "
+            "need it."
+        ) from _core_import_error
+    raise AttributeError(f"module 'gpr_optim' has no attribute '{name}'")
+
 
 __all__ = [
     # New class-based API (preferred)
