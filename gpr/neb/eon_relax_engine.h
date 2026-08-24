@@ -22,6 +22,10 @@
  *
  * Units: positions Angstrom, energy eV, forces eV/Angstrom.
  *
+ * Plugin Matters use the Matter default (PBC on for a non-isolated
+ * pot). fill and endpoint dirty write positions with PBC off so the
+ * caller frame is kept (a 10 A box must not map x=-0.3 to 9.7).
+ *
  * Layout discipline (dlpack.h is the model):
  *
  * - Every wire struct opens with an eon_relax_version_t and a uint64
@@ -33,7 +37,9 @@
  * - The surface callback takes ONE request struct, so the callback
  *   contract can grow without a new function symbol.
  * - Return values are three-valued: 0 success (read the outcome),
- *   positive recoverable, negative fatal (the instance is unusable).
+ *   positive recoverable, negative a named fail. SURFACE_FATAL makes
+ *   the instance unusable. Every other named fail leaves the handle
+ *   reusable.
  * - Closed enums. Unknown kind is EON_RELAX_UNKNOWN_KIND; other
  *   unknown enumerants are EON_RELAX_INVALID_PARAMETER. Never a
  *   silent fallback.
@@ -62,7 +68,7 @@ extern "C" {
 typedef struct EonRelaxEngine EonRelaxEngine;
 
 #define EON_RELAX_ABI_MAJOR 2u
-#define EON_RELAX_ABI_MINOR 0u
+#define EON_RELAX_ABI_MINOR 1u
 
 /** Version head carried by every wire struct (dlpack DLPackVersion). */
 typedef struct {
@@ -82,7 +88,9 @@ typedef enum {
 #define EON_RELAX_KIND_IS_KNOWN(k)                                             \
   ((k) == EON_RELAX_KIND_NEB || (k) == EON_RELAX_KIND_SADDLE)
 
-/** Call rc: 0 success (read outcome), positive recoverable, negative fatal. */
+/** Call rc: 0 success (read outcome), positive recoverable, negative a
+ *  named fail. SURFACE_FATAL makes the instance unusable. Every other
+ *  named fail leaves the handle reusable. */
 typedef enum {
   EON_RELAX_OK = 0,
   EON_RELAX_NULL_ENGINE = -1,
@@ -121,11 +129,17 @@ typedef enum {
 /**
  * Caller-owned band. The caller stamps version (EON_RELAX_VERSION_INIT)
  * and zeroes flags. positions is 3*n_atoms*n_images (image stride
- * 3*n_atoms) and is written on a successful run or step. atomic_nrs is
- * n_atoms (shared composition), boxes is 9*n_images (row-major, the
- * Matter::getCell().data() order). is_fixed may be NULL (all free) or
+ * 3*n_atoms). A successful NEB run or step writes interior images only;
+ * endpoints stay in the caller frame. atomic_nrs is n_atoms (shared
+ * composition), boxes is 9*n_images in Matter::getCell().data()
+ * order (eOn Matrix3d is RowMajor). is_fixed may be NULL (all free) or
  * n_atoms (1 = fixed atom). mode may be NULL; required for
- * kind=saddle (3*n_atoms). image_ids may be NULL. positions layout
+ * kind=saddle (3*n_atoms). image_ids may be NULL; dest run/step
+ * emits dest path[] slots on the surface request (pointer identity)
+ * and does not read this field. masses may be NULL (each atom mass
+ * 1.0) or n_atoms (amu); readers honor masses only when
+ * version.minor >= 1. For kind=NEB, n_images must equal
+ * Parameters.neb_options.image_count + 2 (NSDMI 7). positions layout
  * matches Matter AtomMatrix (row-major xyz per atom).
  */
 typedef struct {
@@ -139,6 +153,7 @@ typedef struct {
   const int32_t *is_fixed;
   const double *mode;
   const int64_t *image_ids;
+  const double *masses;
 } eon_relax_band_t;
 
 /** Engine-written result. The engine stamps version and flags. */
@@ -192,9 +207,12 @@ EON_RELAX_API const char *eon_relax_version_hash_str(void);
 EON_RELAX_API uint64_t eon_relax_version_hash(void);
 
 /**
- * Create from a Cap'n Proto flat-array RelaxEngineParams message.
- * config may be NULL (documented defaults, kind=NEB). Returns NULL on
- * failure with a message in errbuf.
+ * Create. NULL config && config_len==0 selects Parameters NSDMI
+ * defaults and kind=NEB. A non-empty buffer is a Cap'n Proto
+ * flat-array whose root is RelaxEngineParams. kind tokens are
+ * "neb" and "saddle"; any other token fails closed
+ * (EON_RELAX_UNKNOWN_KIND). An unparseable buffer is
+ * EON_RELAX_CAPNP_ROOT. config!=NULL && config_len==0 is refused.
  */
 EON_RELAX_API EonRelaxEngine *eon_relax_create(const void *config,
                                                size_t config_len, char *errbuf,
@@ -202,14 +220,17 @@ EON_RELAX_API EonRelaxEngine *eon_relax_create(const void *config,
 
 EON_RELAX_API int eon_relax_set_surface_epoch(EonRelaxEngine *eng,
                                               uint64_t epoch);
-/** Last named run/create rc on this handle. 0 if none. */
+/** Last named create/run/step/reset/set_epoch rc on this handle. 0 if none. */
 EON_RELAX_API int eon_relax_last_error(const EonRelaxEngine *eng);
 
 /**
- * Run the bound engine to completion. Writes updated coordinates into
- * band->positions (caller-owned). surface may not be NULL. Kind is
- * bound at create (NULL config => NEB). Returns eon_relax_rc_t;
- * on 0, out->status is the dest NEB or saddle table.
+ * Run the bound engine to completion. Writes updated interior
+ * coordinates into band->positions (caller-owned); endpoints stay in
+ * the caller frame. Endpoint minimization stays with the host
+ * (NudgedElasticBand::compute does not minimize endpoints).
+ * surface may not be NULL. Kind is bound at create (NULL config =>
+ * NEB). Returns eon_relax_rc_t; on 0, out->status is the dest NEB
+ * or saddle table.
  */
 EON_RELAX_API int eon_relax_run(EonRelaxEngine *eng, eon_relax_band_t *band,
                                 eon_relax_surface_fn surface, void *user,
@@ -221,12 +242,16 @@ EON_RELAX_API int eon_relax_run(EonRelaxEngine *eng, eon_relax_band_t *band,
  * positions and captures the baseline force; every call syncs
  * band->positions in (the host may have moved images between steps),
  * assembles NEB forces on the host surface, takes ONE optimizer step,
- * and writes the stepped positions back. Climbing-image activation
+ * and writes the stepped INTERIOR positions back (endpoints are the
+ * caller's and are never rewritten, so the caller's frame survives
+ * eOn's own cell wrapping). Climbing-image activation
  * follows the engine's own trigger rule; saddle POLICY (MMF bursts,
  * resampling, acquisition) stays with the host. outcome.status is
- * RUNNING until convergenceForce() reaches the configured tolerance,
- * then GOOD. surface and user must not change across steps without an
- * eon_relax_reset.
+ * RUNNING until convergenceForce() reaches the configured tolerance
+ * (GOOD), host variance exceeds the GP-surrogate threshold
+ * (MAX_UNCERTAINTY), or neb.max_iterations is hit
+ * (BAD_MAX_ITERATIONS). surface and user must not change across
+ * steps without an eon_relax_reset.
  */
 EON_RELAX_API int eon_relax_step(EonRelaxEngine *eng, eon_relax_band_t *band,
                                  eon_relax_surface_fn surface, void *user,
