@@ -2545,22 +2545,26 @@ bool SexpatCF::prepareAlphaK(
         return alpha_G_flat(idx);
     };
 
-    // Per-pair x_train side scratch:
-    //   inv_r_train[p][i] = 1 / ||x_train[i, a] - x_train[i, b] (or frozen)||
-    //   c_p_train[p][i] = Sum over 6 slots of alpha_G_at(...) * du
+    // Per-pair x_train side scratch, stored train-point major:
+    //   inv_r_train[i * n_pairs + p] = 1 / ||x_train[i, a] - x_train[i, b]
+    //                                        (or frozen)||
+    //   c_p_train[i * n_pairs + p] = Sum over 6 slots of alpha_G_at(...) * du
+    //
+    // The prediction hot loop walks p innermost for a fixed train point i, so
+    // point-major keeps that walk contiguous. This fill is the transposed
+    // access, run once per model refresh against once per predicted point.
     prepared.inv_r_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
     prepared.c_p_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
+    double* const invr_base = prepared.inv_r_train.data();
+    double* const cp_base = prepared.c_p_train.data();
 
     for (Eigen::Index p = 0; p < n_pairs; ++p) {
         const AlphaKPairInfo& pinfo = pairs[static_cast<size_t>(p)];
         const Eigen::Index off_a = 3 * pinfo.atom_a;
         const Eigen::Index off_b = 3 * pinfo.atom_b;
-        double* invrp =
-            prepared.inv_r_train.data() + static_cast<size_t>(p * num_train);
-        double* cp =
-            prepared.c_p_train.data() + static_cast<size_t>(p * num_train);
 
         for (Eigen::Index i = 0; i < num_train; ++i) {
+            const size_t slot = static_cast<size_t>(i * n_pairs + p);
             const double* pa = x_train_data + i * x_train_cols + off_a;
             double bx, by, bz;
             if (pinfo.is_frozen) {
@@ -2580,7 +2584,7 @@ bool SexpatCF::prepareAlphaK(
             const double r2 = dx * dx + dy * dy + dz * dz;
             const double r = std::sqrt(r2);
             const double inv_r = 1.0 / r;
-            invrp[i] = inv_r;
+            invr_base[slot] = inv_r;
             const double inv_r3 = inv_r * inv_r * inv_r;
             // du/dx_a = -(x_a - x_b) * inv_r3
             const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
@@ -2595,7 +2599,7 @@ bool SexpatCF::prepareAlphaK(
                 c -= alpha_G_at(pinfo.atom_b, 1, i) * da[1];
                 c -= alpha_G_at(pinfo.atom_b, 2, i) * da[2];
             }
-            cp[i] = c;
+            cp_base[slot] = c;
         }
     }
 
@@ -2639,6 +2643,9 @@ void SexpatCF::predictMeanAlphaKPrepared(
 
     // Per-test-point loop.
     std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
+    // Pair differences for one train point, shared by the two pair passes:
+    // the second needs scalar_i, which only the first can finish.
+    std::vector<double> uv_scratch(static_cast<size_t>(n_pairs));
     // Compensated accumulators (see CompSum above): A_p and mu_E sum
     // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
     // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
@@ -2698,34 +2705,33 @@ void SexpatCF::predictMeanAlphaKPrepared(
             // compensation so the cancelled low-order bits survive.
             CompSum scalar_acc;
             scalar_acc.add(prepared.alpha_E[static_cast<size_t>(i)]);
+            // Row base for this train point; p is contiguous from here.
+            const double* const invr_row =
+                prepared.inv_r_train.data() + static_cast<size_t>(i * n_pairs);
+            const double* const cp_row =
+                prepared.c_p_train.data() + static_cast<size_t>(i * n_pairs);
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const AlphaKPairInfo& pinfo =
                     prepared.pairs[static_cast<size_t>(p)];
                 const double uv =
-                    prepared
-                        .inv_r_train[static_cast<size_t>(p * num_train + i)] -
+                    invr_row[static_cast<size_t>(p)] -
                     inv_r_test[static_cast<size_t>(p)];
+                // Held for the A_p pass below, which needs the same
+                // difference once scalar_i is known.
+                uv_scratch[static_cast<size_t>(p)] = uv;
                 dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
-                scalar_acc.add(
-                    -(2.0 * pinfo.inv_l2 * uv *
-                      prepared
-                          .c_p_train[static_cast<size_t>(p * num_train + i)]));
+                scalar_acc.add(-(2.0 * pinfo.inv_l2 * uv *
+                                 cp_row[static_cast<size_t>(p)]));
             }
             const double scalar_i = scalar_acc.value();
             const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
             mu_E_acc.add(k_i_m * scalar_i);
 
-            // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
+            // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[i][p]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const double uv =
-                    prepared
-                        .inv_r_train[static_cast<size_t>(p * num_train + i)] -
-                    inv_r_test[static_cast<size_t>(p)];
                 A_p[static_cast<size_t>(p)].add(
-                    k_i_m *
-                    (scalar_i * uv +
-                     prepared
-                         .c_p_train[static_cast<size_t>(p * num_train + i)]));
+                    k_i_m * (scalar_i * uv_scratch[static_cast<size_t>(p)] +
+                             cp_row[static_cast<size_t>(p)]));
             }
         }
         mu_E_out(m) += mu_E_acc.value();
