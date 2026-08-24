@@ -3,4 +3,4 @@ url = https://github.com/HaoZeke/potlib.git
 # feat/uma-engine-abi: AOTI .pt2 UmaPot with the molecular-box sidecar
 # convention merged in, plus the generic engine plugin ABI
 # (libuma_engine.so, capnp UmaParams config) for dlopen hosts like eOn.
-revision = e05935145693978e467bd9fcd01ae01d9c23f94a
+revision = e823d04e94439b1b99bf678b65a5a2d589c9f048
