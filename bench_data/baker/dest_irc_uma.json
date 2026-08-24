@@ -1,0 +1,303 @@
+{
+  "model": "uma-s-1p1",
+  "task": "omol",
+  "fmax": 0.0514221,
+  "backend": "aoti",
+  "pt2_dir": "bench_data/uma",
+  "env": "pixi -e scalapack (torch 2.8.0+cpu, vesin 0.3.8, ase 3.28.0)",
+  "lib": "rgsaddle feat/irc-session 379af19 GS2 / f0c44d0 Morokuma rewind",
+  "sources": {
+    "03_h2co/gs2": "03_h2co.json",
+    "04_ch3o/gs2": "04_ch3o.json",
+    "02_hcch/gs2": "gs2_batch_a.json",
+    "13_hf_abstraction/gs2": "gs2_batch_a.json",
+    "15_hocl/gs2": "gs2_batch_a.json",
+    "16_h2po4_anion/gs2": "gs2_batch_b.json",
+    "20_hconh3_cation/gs2": "gs2_batch_b.json",
+    "22_hconhoh/gs2": "gs2_batch_b.json",
+    "01_hcn/gs2": "01_hcn_rewind.json",
+    "01_hcn/morokuma": "01_hcn_rewind.json"
+  },
+  "cells": [
+    {
+      "label": "01_hcn",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -2541.8965618834773,
+        "arc": 2.3000000000000007,
+        "fmax": 0.015972053607597347,
+        "at_minimum": true,
+        "outer_steps": 23,
+        "calls": 105
+      },
+      "reverse": {
+        "energy_eV": -2542.4339827829363,
+        "arc": 1.8000000000000005,
+        "fmax": 0.004212403567769307,
+        "at_minimum": true,
+        "outer_steps": 18,
+        "calls": 79
+      },
+      "fwd_to_reactant_A": 0.9424418653521823,
+      "fwd_to_product_A": 0.0010840993364866183,
+      "rev_to_reactant_A": 0.0011154846767136733,
+      "rev_to_product_A": 0.9424616344744466,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "01_hcn",
+      "kind": "morokuma",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -2541.1964929061833,
+        "arc": 1.0999999999999999,
+        "fmax": 1.784519931227436,
+        "at_minimum": true,
+        "outer_steps": 12,
+        "calls": 46
+      },
+      "reverse": {
+        "energy_eV": -2542.4082663780155,
+        "arc": 1.7000000000000006,
+        "fmax": 0.5377053028312204,
+        "at_minimum": true,
+        "outer_steps": 18,
+        "calls": 64
+      },
+      "fwd_to_reactant_A": 0.8036654120722603,
+      "fwd_to_product_A": 0.39259519635064444,
+      "rev_to_reactant_A": 0.04260012960785677,
+      "rev_to_product_A": 0.9405000021358328,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "02_hcch",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -2104.10937944021,
+        "arc": 1.9000000000000006,
+        "fmax": 0.016294484334355985,
+        "at_minimum": true,
+        "outer_steps": 19,
+        "calls": 96
+      },
+      "reverse": {
+        "energy_eV": -2102.2376845479025,
+        "arc": 0.9999999999999999,
+        "fmax": 0.0003702014813877774,
+        "at_minimum": true,
+        "outer_steps": 10,
+        "calls": 76
+      },
+      "fwd_to_reactant_A": 0.976625197924165,
+      "fwd_to_product_A": 0.00033852232197918985,
+      "rev_to_reactant_A": 0.32446368312884616,
+      "rev_to_product_A": 0.7697267942140682,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "03_h2co",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -3115.942663787017,
+        "arc": 1.4000000000000001,
+        "fmax": 0.01606755535869553,
+        "at_minimum": true,
+        "outer_steps": 14,
+        "calls": 70
+      },
+      "reverse": {
+        "energy_eV": -3115.702026865692,
+        "arc": 2.400000000000001,
+        "fmax": 0.04972912497160564,
+        "at_minimum": true,
+        "outer_steps": 25,
+        "calls": 98
+      },
+      "fwd_to_reactant_A": 1.83222949164439,
+      "fwd_to_product_A": 0.001076467173996253,
+      "rev_to_reactant_A": 0.707108949122593,
+      "rev_to_product_A": 1.1772494907531792,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "04_ch3o",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 2,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -3130.620831997272,
+        "arc": 1.0999999999999999,
+        "fmax": 0.012843210983493059,
+        "at_minimum": true,
+        "outer_steps": 11,
+        "calls": 62
+      },
+      "reverse": {
+        "energy_eV": -3130.7518424052355,
+        "arc": 0.9999999999999999,
+        "fmax": 0.03081497016733792,
+        "at_minimum": true,
+        "outer_steps": 10,
+        "calls": 55
+      },
+      "fwd_to_reactant_A": 0.7575246507448241,
+      "fwd_to_product_A": 0.02959039158098143,
+      "rev_to_reactant_A": 0.3592336191392442,
+      "rev_to_product_A": 0.6091790725742153,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "13_hf_abstraction",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -4871.82879678452,
+        "arc": 4.300000000000001,
+        "fmax": 0.024989053236700087,
+        "at_minimum": true,
+        "outer_steps": 43,
+        "calls": 163
+      },
+      "reverse": {
+        "energy_eV": -4872.305640012266,
+        "arc": 2.0000000000000004,
+        "fmax": 0.044388353013741444,
+        "at_minimum": true,
+        "outer_steps": 21,
+        "calls": 106
+      },
+      "fwd_to_reactant_A": 1.3167237175773074,
+      "fwd_to_product_A": 1.7402097149662172,
+      "rev_to_reactant_A": 1.1871132962404596,
+      "rev_to_product_A": 1.618083459250083,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "15_hocl",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -15622.904281896455,
+        "arc": 4.799999999999999,
+        "fmax": 0.026879484835191647,
+        "at_minimum": true,
+        "outer_steps": 49,
+        "calls": 156
+      },
+      "reverse": {
+        "energy_eV": -15622.837987722267,
+        "arc": 2.700000000000001,
+        "fmax": 0.010955411375199953,
+        "at_minimum": true,
+        "outer_steps": 27,
+        "calls": 102
+      },
+      "fwd_to_reactant_A": 1.1143883907816012,
+      "fwd_to_product_A": 0.08645028649083403,
+      "rev_to_reactant_A": 0.0006835648205492449,
+      "rev_to_product_A": 1.1551871777852907,
+      "matches_baker_reaction": true
+    },
+    {
+      "label": "16_h2po4_anion",
+      "kind": "gs2",
+      "charge": -1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -17516.600526452883,
+        "arc": 3.4000000000000017,
+        "fmax": 0.047460450141210586,
+        "at_minimum": true,
+        "outer_steps": 35,
+        "calls": 149
+      },
+      "reverse": {
+        "energy_eV": -17515.901394904093,
+        "arc": 7.999999999999988,
+        "fmax": 0.05612502548757714,
+        "at_minimum": false,
+        "outer_steps": 80,
+        "calls": 227
+      },
+      "fwd_to_reactant_A": 1.4216570765088627,
+      "fwd_to_product_A": 0.5347699379177916,
+      "rev_to_reactant_A": 1.3000290666415166,
+      "rev_to_product_A": 1.187061622014068,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "20_hconh3_cation",
+      "kind": "gs2",
+      "charge": 1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -4632.330082776761,
+        "arc": 5.399999999999997,
+        "fmax": 0.048265346140752285,
+        "at_minimum": true,
+        "outer_steps": 54,
+        "calls": 212
+      },
+      "reverse": {
+        "energy_eV": -4632.330024167932,
+        "arc": 5.299999999999997,
+        "fmax": 0.011516168416846995,
+        "at_minimum": true,
+        "outer_steps": 54,
+        "calls": 218
+      },
+      "fwd_to_reactant_A": 0.03104847290968496,
+      "fwd_to_product_A": 1.0611883299343796,
+      "rev_to_reactant_A": 0.03879991681274016,
+      "rev_to_product_A": 1.0585844621800946,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "22_hconhoh",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "forward": {
+        "energy_eV": -6669.0719212338045,
+        "arc": 1.9000000000000006,
+        "fmax": 0.04969018317906215,
+        "at_minimum": true,
+        "outer_steps": 20,
+        "calls": 96
+      },
+      "reverse": {
+        "energy_eV": -6668.8696400246845,
+        "arc": 2.1000000000000005,
+        "fmax": 0.03423150018736365,
+        "at_minimum": true,
+        "outer_steps": 22,
+        "calls": 110
+      },
+      "fwd_to_reactant_A": 1.1351509049151207,
+      "fwd_to_product_A": 1.2243362400709799,
+      "rev_to_reactant_A": 1.3362413271972318,
+      "rev_to_product_A": 1.0824891514101382,
+      "matches_baker_reaction": true
+    }
+  ]
+}
