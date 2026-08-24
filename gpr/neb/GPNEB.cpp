@@ -7515,7 +7515,16 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // Adaptive pruning on the refit cadence: rows that
             // cannot move any band energy by one noise sigma are
             // dead weight in every later O(n^3) refit.
-            if (config.use_adaptive_prune) {
+            // The prune waits for a refit point. Between refits the
+            // rematerialize is a suffix append onto the cached
+            // factor, and dropping rows makes the training matrix
+            // stop being an extension of the one that factor was
+            // built on, which turns every later refresh back into a
+            // full O(n^3) rebuild (measured: 40 s of a 100 s outer on
+            // Baker 21 at inner=0). At a refit point the factor is
+            // rebuilt regardless, so the same prune is free there.
+            if (config.use_adaptive_prune &&
+                (session == nullptr || session->wouldRefitAtNextRefresh())) {
                 const Eigen::Index ntrain = training_obs.R.rows();
                 if (ntrain - last_prune_ntrain >=
                     static_cast<Eigen::Index>(
