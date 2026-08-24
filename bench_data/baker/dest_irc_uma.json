@@ -357,5 +357,115 @@
       "rev_to_product_A": 1.0824891514101382,
       "matches_baker_reaction": true
     }
+  ],
+  "refined_from_baker_xyz": [
+    {
+      "label": "20_hconh3_cation",
+      "kind": "gs2",
+      "charge": 1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "refined_ts": {
+        "energy_eV": -4630.266340672242,
+        "fmax": 0.04615831208604959,
+        "curvature": -3.1765667737193284,
+        "at_saddle": true,
+        "outer_steps": 10,
+        "calls": 112
+      },
+      "forward": {
+        "energy_eV": -4632.3279911370655,
+        "arc": 4.999999999999998,
+        "fmax": 0.03524471834364018,
+        "at_minimum": true,
+        "outer_steps": 51,
+        "calls": 199
+      },
+      "reverse": {
+        "energy_eV": -4632.330091173684,
+        "arc": 5.4999999999999964,
+        "fmax": 0.050267885148542746,
+        "at_minimum": true,
+        "outer_steps": 55,
+        "calls": 213
+      },
+      "fwd_to_reactant_A": 0.07414264050434159,
+      "fwd_to_product_A": 1.046258694490644,
+      "rev_to_reactant_A": 0.03174517449538669,
+      "rev_to_product_A": 1.0610684488624835,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "13_hf_abstraction",
+      "kind": "gs2",
+      "charge": 0,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "refined_ts": {
+        "energy_eV": -4869.797205935183,
+        "fmax": 0.015075191682662137,
+        "curvature": -23.805255748453053,
+        "at_saddle": true,
+        "outer_steps": 4,
+        "calls": 46
+      },
+      "forward": {
+        "energy_eV": -4871.828799048085,
+        "arc": 4.300000000000001,
+        "fmax": 0.0060481597444947965,
+        "at_minimum": true,
+        "outer_steps": 43,
+        "calls": 170
+      },
+      "reverse": {
+        "energy_eV": -4872.434917179144,
+        "arc": 4.000000000000002,
+        "fmax": 0.03335555900627174,
+        "at_minimum": true,
+        "outer_steps": 40,
+        "calls": 196
+      },
+      "fwd_to_reactant_A": 1.3168316049870366,
+      "fwd_to_product_A": 1.7409144749194214,
+      "rev_to_reactant_A": 1.1323191817075462,
+      "rev_to_product_A": 1.61170272205569,
+      "matches_baker_reaction": false
+    },
+    {
+      "label": "16_h2po4_anion",
+      "kind": "gs2",
+      "charge": -1,
+      "spin": 1,
+      "fmax_tol": 0.0514221,
+      "refined_ts": {
+        "energy_eV": -17515.060719309076,
+        "fmax": 0.036961857374986806,
+        "curvature": -13.28817876746966,
+        "at_saddle": true,
+        "outer_steps": 3,
+        "calls": 35
+      },
+      "forward": {
+        "energy_eV": -17516.602833478435,
+        "arc": 3.5000000000000018,
+        "fmax": 0.03520564932498438,
+        "at_minimum": true,
+        "outer_steps": 36,
+        "calls": 157
+      },
+      "reverse": {
+        "energy_eV": -17515.90214249533,
+        "arc": 7.999999999999988,
+        "fmax": 0.047610693577675,
+        "at_minimum": false,
+        "outer_steps": 80,
+        "calls": 232
+      },
+      "fwd_to_reactant_A": 1.4299249058569525,
+      "fwd_to_product_A": 0.5356674754972913,
+      "rev_to_reactant_A": 1.3013537145386447,
+      "rev_to_product_A": 1.1878352487587611,
+      "matches_baker_reaction": false
+    }
   ]
 }
