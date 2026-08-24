@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_NEB_DEST_MIN_MODE_H_
+#define GPR_NEB_DEST_MIN_MODE_H_
+
+#include <cstdint>
+
+#include "DestRgsaddleClient.h"
+
+namespace gpr {
+namespace neb {
+
+/// Dest MinMode (dimer / Lanczos) on a host surface (ActiveGP via
+/// activeGpRgsaddleSurface). Opt-in lowest-mode invert step.
+class DestMinMode {
+public:
+    enum class Kind { Dimer = 0, Lanczos = 1 };
+
+    DestMinMode() = default;
+    ~DestMinMode() { release(); }
+    DestMinMode(const DestMinMode&) = delete;
+    DestMinMode& operator=(const DestMinMode&) = delete;
+
+    bool bind(DestRgsaddleClient& client, int64_t n_atoms,
+              const double* position, const double* mode, double force_tol,
+              Kind kind = Kind::Dimer, int32_t force_gate = 2)
+    {
+        if (!client.hasMinMode() || n_atoms < 1 || position == nullptr ||
+            mode == nullptr) {
+            return false;
+        }
+        release();
+        gpr_rgsaddle_minmode_config_t cfg{};
+        cfg.version.major = GPR_RGSADDLE_ABI_MAJOR;
+        cfg.version.minor = 0;
+        cfg.kind = kind == Kind::Lanczos ? 1 : 0;
+        cfg.method = 0;
+        cfg.dr = 0.01;
+        cfg.rotation_tol = 1e-3;
+        cfg.max_rotations = 16;
+        cfg.krylov_dim = 8;
+        cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
+        cfg.force_gate = force_gate;
+        cfg.max_move = 0.1;
+        sess_ = client.minModeCreate(&cfg, n_atoms, position, mode);
+        if (sess_ == nullptr) return false;
+        client_ = &client;
+        n_atoms_ = n_atoms;
+        return true;
+    }
+
+    bool step(gpr_rgsaddle_surface_fn surface, void* user,
+              gpr_rgsaddle_report_t& report)
+    {
+        if (client_ == nullptr || sess_ == nullptr || surface == nullptr)
+            return false;
+        return client_->minModeStep(sess_, surface, user, &report) == 0;
+    }
+
+    bool position(double* out)
+    {
+        if (client_ == nullptr || sess_ == nullptr || out == nullptr)
+            return false;
+        return client_->minModePosition(sess_, out) == 0;
+    }
+
+    [[nodiscard]] int64_t nAtoms() const noexcept { return n_atoms_; }
+
+private:
+    void release()
+    {
+        if (client_ != nullptr && sess_ != nullptr) client_->minModeFree(sess_);
+        sess_ = nullptr;
+        client_ = nullptr;
+    }
+
+    DestRgsaddleClient* client_ = nullptr;
+    DestRgsaddleClient::MinMode sess_ = nullptr;
+    int64_t n_atoms_ = 0;
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif

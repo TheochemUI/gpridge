@@ -608,11 +608,44 @@ struct GPNEBConfig {
                                   // L-BFGS quadratic-model trust
                                   // region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
+
+    /// Inner-band stepper. Production constructs InternalLbfgsEngine.
+    /// DestLbfgs / DestFire sit on the same BandRelaxationEngine seam
+    /// (Accept::None: the NEB force is not a potential gradient).
+    /// DestFire is dest rgmin FIRE2, eOn's band default. The NEB
+    /// force is non-conservative, so FIRE is the first-order
+    /// replacement. Production default is InternalLbfgs.
+    enum class BandEngineKind {
+        InternalLbfgs,
+        DestLbfgs,
+        DestFire,
+    };
+    BandEngineKind band_engine = BandEngineKind::InternalLbfgs;
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
     bool lbfgs_distance_reset = true;
+
+    /// Parse --neb-band-engine. Empty and "internal-lbfgs" are the
+    /// production default. Unknown names return false.
+    static bool parseBandEngineKind(const std::string& name,
+                                    BandEngineKind& out) noexcept
+    {
+        if (name.empty() || name == "internal-lbfgs") {
+            out = BandEngineKind::InternalLbfgs;
+            return true;
+        }
+        if (name == "dest-lbfgs") {
+            out = BandEngineKind::DestLbfgs;
+            return true;
+        }
+        if (name == "dest-fire") {
+            out = BandEngineKind::DestFire;
+            return true;
+        }
+        return false;
+    }
 
     // Sketched L-BFGS history sub-sampling. Gower-Richtarik (2015)
     // sketch-and-project view: at each two-loop call, sub-sample
