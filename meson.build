@@ -3,7 +3,24 @@ project(
     'cpp',
     'c',
     version: '0.3.0',
-    default_options: ['warning_level=3', 'cpp_std=c++20'],
+    # buildtype: meson defaults to 'debug', i.e. -O0. The dense assembly
+    # and solve are the whole cost of a run, so an unoptimised default
+    # does not merely slow the benchmarks, it silently changes what they
+    # measure: a benchmark build was found running -O0 against an -O3
+    # reference. Release is the right default for a library whose
+    # workload is linear algebra; -Dbuildtype=debug still selects -O0.
+    #
+    # b_ndebug=if-release: meson's 'release' sets -O3 but leaves NDEBUG
+    # undefined, so eigen_assert (which forwards to assert) keeps a
+    # bounds check on every coefficient access inside the innermost
+    # kernels. if-release keeps assertions in debug builds, where they
+    # are the point, and drops them where the kernels run hot.
+    default_options: [
+        'warning_level=3',
+        'cpp_std=c++20',
+        'buildtype=release',
+        'b_ndebug=if-release',
+    ],
 )
 
 cmake = import('cmake')
