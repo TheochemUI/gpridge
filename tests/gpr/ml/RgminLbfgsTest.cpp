@@ -86,7 +86,7 @@ TEST(RgminLbfgsTest, BowlSolvesInFewOuterSteps)
     EXPECT_NEAR(w(0), 0.0, 1e-8);
     EXPECT_NEAR(w(1), 0.0, 1e-8);
     EXPECT_LE(opt.lastSteps, 5u);
-    EXPECT_LE(evals, 20);
+    EXPECT_LE(evals, 16);
 }
 #else
 TEST(RgminLbfgsTest, RequiresDestAbi)

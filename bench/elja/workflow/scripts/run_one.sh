@@ -147,7 +147,20 @@ LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
 LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
 export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export PATH="$ENV_DIR/bin${PATH:+:$PATH}"
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+# BLAS threads. Pinning these to 1 made sense while the belief was that
+# MPI ranks parallelise the hot path; a live profile says otherwise (np=4
+# put 92.8% of samples in MPI wait, and at np=1 dsymv alone is 56%).
+# dsymv and dgemm come from the THREADED OpenBLAS build, so one thread
+# per cell leaves the reduction on a single core of a 64-core node.
+# Default stays 1 so nothing changes unless a caller asks; the campaign
+# passes cpus_per_task and gets that many.
+GPR_BLAS_THREADS="${GPR_BLAS_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"
+export OMP_NUM_THREADS="$GPR_BLAS_THREADS"
+export OPENBLAS_NUM_THREADS="$GPR_BLAS_THREADS"
+export MKL_NUM_THREADS="$GPR_BLAS_THREADS"
+# libtorch stays single-threaded: the oracle is 5% of wall and its
+# threads would contend with the reduction that is not.
+export TORCH_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
 
 BIN="$REPO/$BUILD_DIR/$BIN_NAME"
@@ -495,6 +508,7 @@ setsid bash -c '
             OMPI_MCA_btl='\''^ofi'\'' "$MPI_RUN" -np "$RANKS" \
                 -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
                 -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS \
+                -x TORCH_NUM_THREADS -x GPR_BLAS_THREADS \
                 -x HDF5_USE_FILE_LOCKING \
                 -x GPR_NO_PC -x GPR_PC -x GPR_PC_ALPHA -x GPR_TRACE_LS \
                 -x GPR_FORCE_SERIAL_DUAL -x GPR_INTERNAL_TRUST -x GPR_COND_CAP \
