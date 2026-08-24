@@ -71,6 +71,17 @@ if dl_dep.found()
     gpr_optim_deps += dl_dep
 endif
 
+# rgpot ships its water and vesin potentials as Fortran static archives.
+# Meson links the Fortran runtime automatically only for a target that has
+# Fortran sources of its own, and every consumer here pins link_language to
+# 'cpp', so an executable that instantiates one of those potentials fails on
+# _gfortran_os_error_at and friends. Name the runtime rather than relax the
+# link language, which would change how every other target is linked.
+fortran_rt_dep = cpp_compiler.find_library('gfortran', required: false)
+if fortran_rt_dep.found()
+    gpr_optim_deps += fortran_rt_dep
+endif
+
 # Handle Eigen dependencies gracefully
 eigen = dependency(
     'Eigen3',
