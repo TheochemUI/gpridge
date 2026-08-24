@@ -14,14 +14,22 @@
 ///
 ///   stage 1   full -> band, blocked Householder      (this file, BLAS3)
 ///   stage 2   band -> eigenpairs                     (dsbevd)
-///   stage 3   back-transform Z through stage 1       (dormqr, BLAS3)
+///   stage 3   back-transform Z through stage 1       (dlarfb, BLAS3)
 ///
-/// The trailing update applies the block reflector from both sides with
-/// dormqr rather than the symmetric dsyr2k form. That costs about twice
+/// The trailing update applies the block reflector from both sides
+/// rather than using the symmetric dsyr2k form. That costs about twice
 /// the flops of the symmetry-exploiting update, and is still the right
-/// trade here because the point is to leave BLAS2 behind: dormqr is
-/// BLAS3 through dlarfb. The result is symmetrized explicitly, since
-/// applying the two sides separately leaves asymmetry at roundoff.
+/// trade here because the point is to leave BLAS2 behind. The result is
+/// symmetrized explicitly, since applying the two sides separately
+/// leaves asymmetry at roundoff.
+///
+/// The reflector block is built with dlarft and applied with dlarfb
+/// directly, not through dormqr. dormqr takes its blocked path only when
+/// ILAENV's block size is strictly smaller than the number of reflectors
+/// k; a panel k chosen to equal that block size sends every update to
+/// the unblocked dorm2r, which applies reflectors one at a time through
+/// dger. Calling dlarfb makes the panel width a property of this file
+/// rather than of a tuning table that can be equal to it.
 
 #include <dlfcn.h>
 
@@ -37,10 +45,14 @@ class TwoStageEigenLib {
 public:
     using dgeqrf_t = void (*)(const int*, const int*, double*, const int*,
                               double*, double*, const int*, int*);
-    using dormqr_t = void (*)(const char*, const char*, const int*,
-                              const int*, const int*, const double*,
-                              const int*, const double*, double*, const int*,
-                              double*, const int*, int*);
+    using dlarft_t = void (*)(const char*, const char*, const int*,
+                              const int*, double*, const int*, const double*,
+                              double*, const int*);
+    using dlarfb_t = void (*)(const char*, const char*, const char*,
+                              const char*, const int*, const int*, const int*,
+                              const double*, const int*, const double*,
+                              const int*, double*, const int*, double*,
+                              const int*);
     using dsbevd_t = void (*)(const char*, const char*, const int*,
                               const int*, double*, const int*, double*,
                               double*, const int*, double*, const int*, int*,
@@ -54,7 +66,8 @@ public:
 
     bool available() const noexcept
     {
-        return dgeqrf_ != nullptr && dormqr_ != nullptr && dsbevd_ != nullptr;
+        return dgeqrf_ != nullptr && dlarft_ != nullptr
+               && dlarfb_ != nullptr && dsbevd_ != nullptr;
     }
 
     /// Ascending eigenpairs of a symmetric matrix. Returns false when the
@@ -67,7 +80,8 @@ public:
 private:
     void* handle_ = nullptr;
     dgeqrf_t dgeqrf_ = nullptr;
-    dormqr_t dormqr_ = nullptr;
+    dlarft_t dlarft_ = nullptr;
+    dlarfb_t dlarfb_ = nullptr;
     dsbevd_t dsbevd_ = nullptr;
 
     TwoStageEigenLib()
@@ -80,7 +94,8 @@ private:
         }
         if (handle_ == nullptr) return;
         dgeqrf_ = reinterpret_cast<dgeqrf_t>(resolve("dgeqrf_", "dgeqrf"));
-        dormqr_ = reinterpret_cast<dormqr_t>(resolve("dormqr_", "dormqr"));
+        dlarft_ = reinterpret_cast<dlarft_t>(resolve("dlarft_", "dlarft"));
+        dlarfb_ = reinterpret_cast<dlarfb_t>(resolve("dlarfb_", "dlarfb"));
         dsbevd_ = reinterpret_cast<dsbevd_t>(resolve("dsbevd_", "dsbevd"));
     }
 
