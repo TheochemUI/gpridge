@@ -111,6 +111,7 @@ test_array = [  #
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
+    ['test_dest_eon_neb_engine', files('gpr/neb/DestEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
