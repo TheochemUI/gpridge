@@ -944,18 +944,27 @@ struct ActiveLearningSession {
         return std::isfinite(d) ? d : -1.0;
     }
 
-    /// Nearest training row to `positions`, and how far, in the Cartesian
-    /// norm the floor above is stated in.
+    /// Nearest training row to `positions`, in the metric the floor is
+    /// stated in.
+    ///
+    /// EMD, not a Cartesian norm. The floor above is the dimer's, and the
+    /// dimer compares it against dist_emd; the archive's own neighbourhood
+    /// selection uses dist_emd too. A Cartesian norm would be a different
+    /// metric wearing the same threshold, and it would also call two
+    /// configurations far apart when they differ only by relabelling
+    /// equivalent atoms.
     [[nodiscard]] double nearestTrainingDistance(
         const Eigen::VectorXd& positions) const
     {
-        double best = std::numeric_limits<double>::infinity();
-        for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
-            const double d =
-                (training_obs.R.row(r).transpose() - positions).norm();
-            if (d < best) best = d;
-        }
-        return best;
+        if (training_obs.R.rows() == 0)
+            return std::numeric_limits<double>::infinity();
+        gpr::Coord query(1, positions.size());
+        query.row(0) = positions.transpose();
+        aux::Distance distance;
+        gpr::FieldMatrixd d;
+        distance.dist_emd(query, training_obs.R, atoms_config, d);
+        if (d.size() == 0) return std::numeric_limits<double>::infinity();
+        return d.minCoeff();
     }
 
     /// Append one observation row to ~training_obs~. Mirrors the
