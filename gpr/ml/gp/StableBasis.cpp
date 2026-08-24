@@ -380,6 +380,33 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 /// band, not tuned. Smaller problems keep the one-stage path.
 constexpr Eigen::Index kMinTwoStageOrder = 4 * 64;
 
+/// Eigenpairs for a symmetric block, distributed when there is more than
+/// one rank and the block is big enough to pay for the collective.
+///
+/// The full-refactorize path had this and the append path did not, so the
+/// eigensolve that actually dominates a run -- the append one, since the
+/// projected block is near-full-size on a flat spectrum -- stayed on one
+/// rank however many were allocated. Both paths route through here now,
+/// so a rank count means the same thing whichever one is taken.
+bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
+                           Eigen::VectorXd& evals_asc,
+                           Eigen::MatrixXd& evecs_asc,
+                           const char** driver_name)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    if (st.nprocs() > 1 &&
+        sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
+        gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
+        if (driver_name != nullptr) *driver_name = "pdsyev";
+        return true;
+    }
+#endif
+    if (driver_name != nullptr) *driver_name = "serial_floor";
+    return false;
+}
+
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
@@ -879,12 +906,11 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int eigensystem_ok = 0;
-    last_kernel_factorize_driver_ = "serial_floor";
-    if (st.nprocs() > 1 &&
-        kernel.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
-        gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
+    const char* full_driver = "serial_floor";
+    last_kernel_factorize_driver_ = full_driver;
+    if (dispatchAllEigenpairs(sym, evals_asc, evecs_asc, &full_driver)) {
         eigensystem_ok = 1;
-        last_kernel_factorize_driver_ = "pdsyev";
+        last_kernel_factorize_driver_ = full_driver;
     }
     if (eigensystem_ok == 0) {
         if (st.is_root()) {
@@ -1317,11 +1343,16 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    // Same dispatch as the full-refactorize paths: cuSOLVER above the size
-    // floor, LAPACK below it or when the GPU is unavailable. The projected
-    // block is near-full-size on flat-spectrum kernels, so this eigensolve
-    // dominates the per-append cost.
-    if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
+    // Same dispatch as the full-refactorize paths: distributed across ranks
+    // when there is more than one, else cuSOLVER above the size floor and
+    // LAPACK below it. The projected block is near-full-size on
+    // flat-spectrum kernels, so this eigensolve dominates the per-append
+    // cost and is the one worth spreading.
+    const char* append_driver = "serial_floor";
+    if (dispatchAllEigenpairs(projected, evals_asc, evecs_asc,
+                              &append_driver)) {
+        last_kernel_factorize_driver_ = append_driver;
+    } else if (fastAllEigenpairs(projected, evals_asc, evecs_asc)) {
         fast_kernel_eigensolver_used_ = true;
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
