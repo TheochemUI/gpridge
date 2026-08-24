@@ -46,14 +46,23 @@ bool EonRelaxClient::load(const std::string& path)
         reinterpret_cast<available_fn>(dlsym(lib_, "eon_relax_available"));
     create_ = reinterpret_cast<create_fn>(dlsym(lib_, "eon_relax_create"));
     run_ = reinterpret_cast<run_fn>(dlsym(lib_, "eon_relax_run"));
+    step_ = reinterpret_cast<step_fn>(dlsym(lib_, "eon_relax_step"));
+    reset_ = reinterpret_cast<reset_fn>(dlsym(lib_, "eon_relax_reset"));
+    set_epoch_ = reinterpret_cast<set_epoch_fn>(
+        dlsym(lib_, "eon_relax_set_surface_epoch"));
+    last_error_ = reinterpret_cast<last_error_fn>(
+        dlsym(lib_, "eon_relax_last_error"));
     destroy_ = reinterpret_cast<destroy_fn>(dlsym(lib_, "eon_relax_destroy"));
     if (stamp == nullptr || available == nullptr || create_ == nullptr ||
-        run_ == nullptr || destroy_ == nullptr) {
+        run_ == nullptr || step_ == nullptr || reset_ == nullptr ||
+        set_epoch_ == nullptr || last_error_ == nullptr ||
+        destroy_ == nullptr) {
         message_ = "mandatory eon_relax symbols missing";
         run_ = nullptr;
         return false;
     }
-    if (stamp(&stamp_) != 0 || stamp_.major != EON_RELAX_ABI_MAJOR) {
+    if (stamp(&stamp_) != 0 || stamp_.major != EON_RELAX_ABI_MAJOR ||
+        stamp_.minor < EON_RELAX_ABI_MINOR) {
         message_ = "eon_relax ABI stamp mismatch";
         run_ = nullptr;
         return false;
@@ -92,6 +101,40 @@ int EonRelaxClient::run(eon_relax_band_t& band, eon_relax_surface_fn surface,
         return EON_RELAX_NULL_ENGINE;
     }
     return run_(engine_, &band, surface, user, &outcome);
+}
+
+int EonRelaxClient::step(eon_relax_band_t& band, eon_relax_surface_fn surface,
+                         void* user, eon_relax_outcome_t& outcome)
+{
+    if (!created()) {
+        message_ = "engine instance not created";
+        return EON_RELAX_NULL_ENGINE;
+    }
+    return step_(engine_, &band, surface, user, &outcome);
+}
+
+int EonRelaxClient::reset()
+{
+    if (!created()) {
+        message_ = "engine instance not created";
+        return EON_RELAX_NULL_ENGINE;
+    }
+    return reset_(engine_);
+}
+
+int EonRelaxClient::setSurfaceEpoch(std::uint64_t epoch)
+{
+    if (!created()) {
+        message_ = "engine instance not created";
+        return EON_RELAX_NULL_ENGINE;
+    }
+    return set_epoch_(engine_, epoch);
+}
+
+int EonRelaxClient::lastError() const
+{
+    if (!created() || last_error_ == nullptr) return EON_RELAX_NULL_ENGINE;
+    return last_error_(engine_);
 }
 
 void EonRelaxClient::destroy()

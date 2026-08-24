@@ -52,6 +52,15 @@ public:
     int run(eon_relax_band_t& band, eon_relax_surface_fn surface, void* user,
             eon_relax_outcome_t& outcome);
 
+    /// One dest NEB optimizer step. Surface and user must stay the
+    /// same across steps until reset().
+    int step(eon_relax_band_t& band, eon_relax_surface_fn surface, void* user,
+             eon_relax_outcome_t& outcome);
+
+    int reset();
+    int setSurfaceEpoch(std::uint64_t epoch);
+    [[nodiscard]] int lastError() const;
+
     void destroy();
 
     [[nodiscard]] const std::string& lastMessage() const noexcept
@@ -74,10 +83,19 @@ private:
     using create_fn = EonRelaxEngine* (*)(const void*, size_t, char*, size_t);
     using run_fn = int (*)(EonRelaxEngine*, eon_relax_band_t*,
                            eon_relax_surface_fn, void*, eon_relax_outcome_t*);
+    using step_fn = int (*)(EonRelaxEngine*, eon_relax_band_t*,
+                            eon_relax_surface_fn, void*, eon_relax_outcome_t*);
+    using reset_fn = int (*)(EonRelaxEngine*);
+    using set_epoch_fn = int (*)(EonRelaxEngine*, std::uint64_t);
+    using last_error_fn = int (*)(const EonRelaxEngine*);
     using destroy_fn = void (*)(EonRelaxEngine*);
 
     create_fn create_ = nullptr;
     run_fn run_ = nullptr;
+    step_fn step_ = nullptr;
+    reset_fn reset_ = nullptr;
+    set_epoch_fn set_epoch_ = nullptr;
+    last_error_fn last_error_ = nullptr;
     destroy_fn destroy_ = nullptr;
 };
 
