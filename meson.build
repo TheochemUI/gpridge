@@ -194,6 +194,7 @@ gpr_optim_sources = files(
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
+    'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/Gradient.cpp',
@@ -590,6 +591,20 @@ libgpr_optim = library(
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
     include_directories: gpr_optim_incdirs,
+)
+
+# libgpr_engine.so: the learning GP behind the generic rgpot engine C
+# ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
+# the surrogate as an ordinary potential (gpr_optim-trg7).
+libgpr_engine = shared_library(
+    'gpr_engine',
+    files('gpr/potentials/GprEngineAbi.cpp'),
+    dependencies: gpr_optim_deps,
+    cpp_args: gpr_optim_args,
+    link_with: [libgpr_optim] + gpr_optim_link_with,
+    link_language: 'cpp',
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
 )
 
 if get_option('with_python')
