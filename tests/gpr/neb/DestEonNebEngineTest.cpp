@@ -107,6 +107,24 @@ int harmonicSurface(void* user, eon_relax_surface_request_t* req)
     return 0;
 }
 
+void packTwoAtomSaddle(std::vector<double>& pos, std::vector<double>& boxes,
+                       std::vector<int32_t>& z, long n_images)
+{
+    const long n_atoms = 2;
+    pos.assign(static_cast<std::size_t>(n_images * 3 * n_atoms), 0.0);
+    boxes.assign(static_cast<std::size_t>(n_images * 9), 0.0);
+    z.assign(2, 1);
+    for (long im = 0; im < n_images; ++im) {
+        const double t =
+            static_cast<double>(im) / static_cast<double>(n_images - 1);
+        const double x = 2.0 - 4.0 * t;
+        pos[static_cast<std::size_t>(im * 6)] = x;
+        pos[static_cast<std::size_t>(im * 6 + 3)] = x;
+        double* b = boxes.data() + im * 9;
+        b[0] = b[4] = b[8] = 10.0;
+    }
+}
+
 void packHarmonicBand(std::vector<double>& pos, std::vector<double>& boxes,
                       std::vector<int32_t>& z, long n_images)
 {
@@ -181,29 +199,32 @@ TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
     if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
+    client->reset();
     const long n_images = 7;
     std::vector<double> pos;
     std::vector<double> boxes;
     std::vector<int32_t> z;
-    packHarmonicBand(pos, boxes, z, n_images);
+    packTwoAtomSaddle(pos, boxes, z, n_images);
     const double end0 = pos[0];
-    const double end6 = pos[18];
+    const double end6 = pos[36];
+    const double y0 = pos[7];
     eon_relax_band_t band{};
     band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
     band.n_images = n_images;
-    band.n_atoms = 1;
+    band.n_atoms = 2;
     band.positions = pos.data();
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine engine;
-    ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
-    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
+    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     ASSERT_TRUE(engine.step(interiors, 0.2));
     EXPECT_EQ(engine.iteration(), 1);
-    EXPECT_EQ(interiors.positions().size(), 15);
+    EXPECT_EQ(interiors.positions().size(), 30);
     EXPECT_DOUBLE_EQ(pos[0], end0);
-    EXPECT_DOUBLE_EQ(pos[18], end6);
+    EXPECT_DOUBLE_EQ(pos[36], end6);
+    EXPECT_GT(std::abs(pos[7] - y0), 1e-6);
     EXPECT_GT(ctx.calls, 0);
     EXPECT_FALSE(ctx.image_ids.empty());
 }
@@ -401,18 +422,18 @@ TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
     std::vector<double> pos;
     std::vector<double> boxes;
     std::vector<int32_t> z;
-    packHarmonicBand(pos, boxes, z, n_images);
+    packTwoAtomSaddle(pos, boxes, z, n_images);
     eon_relax_band_t band{};
     band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
     band.n_images = n_images;
-    band.n_atoms = 1;
+    band.n_atoms = 2;
     band.positions = pos.data();
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine engine;
-    ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
-    FailRefreshBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
+    FailRefreshBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     const Eigen::VectorXd before = interiors.positions();
     const std::vector<double> band_before = pos;
     EXPECT_FALSE(engine.step(interiors, 0.2));
@@ -433,21 +454,18 @@ TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
     std::vector<double> pos;
     std::vector<double> boxes;
     std::vector<int32_t> z;
-    packHarmonicBand(pos, boxes, z, n_images);
-    for (long im = 0; im < n_images; ++im)
-        pos[static_cast<std::size_t>(im * 3)] = 2.0 - 4.0 * static_cast<double>(im) /
-                                                         static_cast<double>(n_images - 1);
+    packTwoAtomSaddle(pos, boxes, z, n_images);
     eon_relax_band_t band{};
     band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
     band.n_images = n_images;
-    band.n_atoms = 1;
+    band.n_atoms = 2;
     band.positions = pos.data();
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine engine;
-    ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
-    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
+    ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
+    InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     const Eigen::VectorXd before = interiors.positions();
     const double max_move = 0.01;
     ASSERT_TRUE(engine.step(interiors, max_move));

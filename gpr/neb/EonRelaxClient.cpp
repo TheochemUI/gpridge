@@ -34,6 +34,17 @@ bool EonRelaxClient::load(const std::string& path)
         message_ = "no engine path: pass one or set GPR_EON_RELAX_ENGINE";
         return false;
     }
+    if (lib_ != nullptr) {
+        dlclose(lib_);
+        lib_ = nullptr;
+    }
+    run_ = nullptr;
+    step_ = nullptr;
+    reset_ = nullptr;
+    set_epoch_ = nullptr;
+    last_error_ = nullptr;
+    destroy_ = nullptr;
+    create_ = nullptr;
     lib_ = dlopen(resolved.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (lib_ == nullptr) {
         const char* err = dlerror();
@@ -58,17 +69,23 @@ bool EonRelaxClient::load(const std::string& path)
         set_epoch_ == nullptr || last_error_ == nullptr ||
         destroy_ == nullptr) {
         message_ = "mandatory eon_relax symbols missing";
+        dlclose(lib_);
+        lib_ = nullptr;
         run_ = nullptr;
         return false;
     }
     if (stamp(&stamp_) != 0 || stamp_.major != EON_RELAX_ABI_MAJOR ||
         stamp_.minor < EON_RELAX_ABI_MINOR) {
         message_ = "eon_relax ABI stamp mismatch";
+        dlclose(lib_);
+        lib_ = nullptr;
         run_ = nullptr;
         return false;
     }
     if (available() == 0) {
         message_ = "eon_relax reports unavailable";
+        dlclose(lib_);
+        lib_ = nullptr;
         run_ = nullptr;
         return false;
     }
