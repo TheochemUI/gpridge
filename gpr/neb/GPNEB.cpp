@@ -12831,6 +12831,29 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // support the same true-PES saddle.
                 const int fp_ci =
                     detail::selectOieClimbingImageIndex(ci_active, path);
+                // Recover the measurements this geometry already paid
+                // for. The saddle energy certificate reads
+                // Image::evaluated, and setPositions clears that flag on
+                // every active interior image on every accepted inner
+                // step -- tens of them in an outer. A band that returns
+                // to a geometry it has already oracled therefore arrives
+                // here holding no evidence, and the certificate refuses
+                // a saddle the run has in fact measured. Observed on the
+                // Baker board with the climbing image at a true force of
+                // 0.0104 and a predicted force of 0.0203, both inside a
+                // 0.0514 tolerance, rejected for want of a flag.
+                //
+                // This buys nothing and fabricates nothing: the restore
+                // matches a training row against the image's exact
+                // positions, so the certificate still rests on a real
+                // oracle evaluation of the geometry being certified.
+                for (int fp_i = (fp_ci > 0 ? fp_ci - 1 : -1);
+                     fp_ci > 0 && fp_i <= fp_ci + 1; ++fp_i) {
+                    if (fp_i <= 0 || fp_i >= path.numImages() - 1) continue;
+                    if (path.image(fp_i).evaluated) continue;
+                    (void)detail::restoreObservedImageIfPresent(
+                        training_obs, path.image(fp_i));
+                }
                 const double fp_ci_force =
                     (ci_active && fp_ci > 0 &&
                      fp_ci < path.numImages() - 1 &&
