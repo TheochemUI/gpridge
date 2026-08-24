@@ -47,7 +47,7 @@ struct HarmonicCtx {
     std::vector<int64_t> image_ids;
 };
 
-int offsetHarmonicSurface(void* user, eon_relax_surface_request_t* req)
+int perpWellSurface(void* user, eon_relax_surface_request_t* req)
 {
     auto* ctx = static_cast<HarmonicCtx*>(user);
     ++ctx->calls;
@@ -61,8 +61,8 @@ int offsetHarmonicSurface(void* user, eon_relax_surface_request_t* req)
         double* f = req->forces + s * 3 * n_atoms;
         double e = 0.0;
         for (long a = 0; a < n_atoms; ++a) {
-            const double x = p[3 * a] - 1.0;
-            const double y = p[3 * a + 1];
+            const double x = p[3 * a];
+            const double y = p[3 * a + 1] - 1.0;
             const double z = p[3 * a + 2];
             e += 0.5 * (x * x + y * y + z * z);
             f[3 * a] = -x;
@@ -244,12 +244,12 @@ struct AcquireRec {
     }
 };
 
-void applyOffsetHarmonic(gpr::neb::NEBPath& path)
+void applyPerpWell(gpr::neb::NEBPath& path)
 {
     for (int i = 0; i < path.numImages(); ++i) {
         const Eigen::VectorXd& x = path.image(i).positions;
         Eigen::VectorXd g = x;
-        g(0) -= 1.0;
+        g(1) -= 1.0;
         path.image(i).energy = 0.5 * g.squaredNorm();
         path.image(i).gradient = g;
         path.image(i).evaluated = true;
@@ -302,7 +302,7 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
 
     gpr::neb::NEBPath host_path(init, fin, n_interiors, spring);
     auto host_refresh = [&host_path]() {
-        applyOffsetHarmonic(host_path);
+        applyPerpWell(host_path);
         return true;
     };
     ASSERT_TRUE(host_refresh());
@@ -339,21 +339,22 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     band.boxes = boxes.data();
     HarmonicCtx ctx;
     gpr::neb::detail::DestEonNebEngine dest;
-    ASSERT_TRUE(dest.bind(*client, band, offsetHarmonicSurface, &ctx));
+    ASSERT_TRUE(dest.bind(*client, band, perpWellSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
     gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
     std::vector<AcquireRec> dest_seq;
     for (int k = 0; k < 3; ++k) {
         ASSERT_TRUE(dest.step(interiors, 0.2));
         copyBandIntoPath(dest_view, pos, n_images);
-        applyOffsetHarmonic(dest_view);
+        applyPerpWell(dest_view);
         dest_view.enableClimbingImage();
         dest_seq.push_back(recordAcquire(dest_view));
     }
     double moved = 0.0;
     for (std::size_t i = 3; i < 18; ++i)
         moved = std::max(moved, std::abs(pos[i] - pos0[i]));
-    EXPECT_GT(moved, 1e-6);
+    EXPECT_GT(moved, 1e-6) << "dest last_status=" << dest.lastStatus()
+                          << " surface_calls=" << ctx.calls;
     ASSERT_EQ(host_seq.size(), dest_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
         EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm) << "step " << i;
