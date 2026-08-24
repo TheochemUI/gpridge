@@ -497,6 +497,13 @@ struct GPNEBConfig {
     // quartic in outer iterations and a bounded one makes it linear.
     // --gp-adaptive-prune-max.
     int adaptive_prune_max_observations = 0;
+    // Admit an acquisition as a training row only when it is farther from
+    // every existing row than the model can resolve, d = l sqrt(noise/magn)/2.
+    // This is what the dimer path already does; the comment above says the
+    // band path needs it. Off by default: it declines data, and the cost in
+    // extra acquisitions has to be measured against the cost it removes.
+    // --gp-resolution-dedup.
+    bool use_resolution_dedup = false;
     // Chemistry-constrained factorized hyperparameter refits: pairtype
     // lengthscale ratios fixed from descriptor spreads, global scale +
     // noise + prefactor solved on a handful of eigendecompositions per

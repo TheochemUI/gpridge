@@ -426,6 +426,7 @@ struct CliArgs {
     std::string gp_observation_archive = "auto";
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
+    bool gp_resolution_dedup = false;     // --gp-resolution-dedup
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -795,6 +796,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"GP model", "--gp-resolution-dedup <bool>",
+     "Admit an acquisition as a training row only when it is farther from "
+     "every existing row than the model can resolve, d = l sqrt(noise/magn)/2. "
+     "The dimer path already bounds itself this way. Default false."},
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
@@ -1228,6 +1233,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--gp-observation-archive", a.gp_observation_archive);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
+    boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2232,6 +2238,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_adaptive_prune = cli.gp_adaptive_prune;
     config.adaptive_prune_growth = cli.gp_adaptive_prune_growth;
     config.adaptive_prune_max_observations = cli.gp_adaptive_prune_max;
+    config.use_resolution_dedup = cli.gp_resolution_dedup;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
