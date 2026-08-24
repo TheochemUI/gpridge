@@ -232,6 +232,8 @@ struct CliArgs {
     bool climbing_image = true;         // --climbing-image
     bool climbing_image_converged_only =
         true;                        // --climbing-image-converged-only
+    // --kernel-support-freezes-band
+    bool kernel_support_freezes_band = true;
     double ci_activation_tol = 0.5;  // --ci-activation-tol (eOn ci_after = 0.5)
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
@@ -1128,6 +1130,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--nebmode", a.nebmode);
     boolOpt("--climbing-image", a.climbing_image);
     boolOpt("--climbing-image-converged-only", a.climbing_image_converged_only);
+    boolOpt("--kernel-support-freezes-band", a.kernel_support_freezes_band);
     doubleOpt("--ci-activation-tol", a.ci_activation_tol);
     doubleOpt("--ci-activation-factor", a.ci_activation_factor);
     doubleOpt("--converged-force", a.converged_force);
@@ -1371,6 +1374,7 @@ void dumpCliArgs(const CliArgs& a)
     add("nebmode", a.nebmode);
     add("climbing_image", bstr(a.climbing_image));
     add("climbing_image_converged_only", bstr(a.climbing_image_converged_only));
+    add("kernel_support_freezes_band", bstr(a.kernel_support_freezes_band));
     add("ci_activation_tol", dstr(a.ci_activation_tol));
     add("ci_activation_factor", dstr(a.ci_activation_factor));
     add("converged_force", dstr(a.converged_force));
@@ -2142,6 +2146,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.eon_inner_mode = cli.eon_inner_mode;
     config.climbing_image = cli.climbing_image;
     config.climbing_image_converged_only = cli.climbing_image_converged_only;
+    config.kernel_support_freezes_band = cli.kernel_support_freezes_band;
     config.ci_activation_tol = cli.ci_activation_tol;
     config.ci_activation_factor = cli.ci_activation_factor;
     config.use_idpp = cli.use_idpp;
