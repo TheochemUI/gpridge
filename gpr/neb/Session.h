@@ -1941,6 +1941,28 @@ struct ActiveLearningSession {
         return true;
     }
 
+    /// True when the next ~refreshCovarianceCache~ would run a full
+    /// hyperparameter refit rather than a fixed-theta rematerialize.
+    ///
+    /// Pruning is only free at such a point. A refit rebuilds the
+    /// factorization from scratch anyway, so dropping rows costs
+    /// nothing extra there; dropping them between refits instead
+    /// turns the next rematerialize from a suffix append into a full
+    /// O(n^3) rebuild, because the training matrix is no longer an
+    /// extension of the one the cached factor was built on.
+    [[nodiscard]] bool wouldRefitAtNextRefresh() const noexcept
+    {
+        if (!initialised || training_obs.R.rows() == 0) return false;
+        if (!hyperparametersNeedRefit()) return false;
+        const bool never_fitted =
+            fitted_training_revision_ ==
+            std::numeric_limits<std::uint64_t>::max();
+        if (never_fitted) return true;
+        const std::uint64_t growth =
+            training_revision_ - fitted_training_revision_;
+        return growth >= refit_training_revisions_;
+    }
+
     /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
     /// energy_and_gradient, distributed Cholesky factor, posterior
     /// weights) from the current ~training_obs~ WITHOUT re-running
