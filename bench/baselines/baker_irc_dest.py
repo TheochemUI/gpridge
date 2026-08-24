@@ -34,15 +34,18 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from relax_baker_endpoints_uma import (  # noqa: E402
     BAKER_CHARGE_SPIN,
     DEFAULT_CHARGE_SPIN,
     kabsch_rmsd,
 )
-from bench.elja.workflow.materialize_systems import (  # noqa: E402
-    baker_uma_aoti_package_label,
-)
+
+# Only HCN keeps its historical package name (export_baker_uma_aoti).
+AOTI_PACKAGE_LABEL = {"01_hcn": "hcn"}
+
+
+def baker_uma_aoti_package_label(label: str) -> str:
+    return AOTI_PACKAGE_LABEL.get(str(label), str(label))
 
 RGSADDLE_OK = 0
 RGSADDLE_IRC_GS2 = 0
