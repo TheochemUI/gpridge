@@ -85,6 +85,25 @@ class IrcConfig(ctypes.Structure):
     ]
 
 
+class MinModeConfig(ctypes.Structure):
+    _fields_ = [
+        ("version", Version),
+        ("flags", c_uint64),
+        ("kind", c_int32),
+        ("method", c_int32),
+        ("dr", c_double),
+        ("rotation_tol", c_double),
+        ("max_rotations", c_int64),
+        ("krylov_dim", c_int64),
+        ("force_tol", c_double),
+        ("max_move", c_double),
+    ]
+
+
+RGSADDLE_MINMODE_LANCZOS = 1
+RGSADDLE_METHOD_LBFGS = 1
+
+
 class Report(ctypes.Structure):
     _fields_ = [
         ("version", Version),
@@ -131,6 +150,20 @@ def load_lib(path: Path):
     lib.rgsaddle_irc_reset.restype = c_int32
     lib.rgsaddle_irc_reset.argtypes = [c_void_p]
     lib.rgsaddle_irc_free.argtypes = [c_void_p]
+    lib.rgsaddle_minmode_create.restype = c_void_p
+    lib.rgsaddle_minmode_create.argtypes = [
+        POINTER(MinModeConfig),
+        c_int64,
+        POINTER(c_double),
+        POINTER(c_double),
+    ]
+    lib.rgsaddle_minmode_step.restype = c_int32
+    lib.rgsaddle_minmode_step.argtypes = [
+        c_void_p, SurfaceFn, c_void_p, POINTER(Report),
+    ]
+    lib.rgsaddle_minmode_position.restype = c_int32
+    lib.rgsaddle_minmode_position.argtypes = [c_void_p, POINTER(c_double)]
+    lib.rgsaddle_minmode_free.argtypes = [c_void_p]
     return lib
 
 
@@ -416,6 +449,59 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
     return eval_eg
 
 
+def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
+    """Dest MinMode Lanczos+LBFGS from the Baker XYZ onto the UMA TS."""
+    x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
+    mode = np.zeros_like(x)
+    mode[0] = 1.0
+    cfg = MinModeConfig(
+        version=Version(1, 0),
+        flags=0,
+        kind=RGSADDLE_MINMODE_LANCZOS,
+        method=RGSADDLE_METHOD_LBFGS,
+        dr=1e-3,
+        rotation_tol=1e-2,
+        max_rotations=20,
+        krylov_dim=8,
+        force_tol=FMAX,
+        max_move=0.2,
+    )
+    n_calls = {"n": 0}
+    surf = make_surface(eval_eg, n_calls)
+    sess = lib.rgsaddle_minmode_create(
+        ctypes.byref(cfg),
+        int(n_atoms),
+        x.ctypes.data_as(POINTER(c_double)),
+        mode.ctypes.data_as(POINTER(c_double)),
+    )
+    if not sess:
+        raise RuntimeError("rgsaddle_minmode_create returned NULL")
+    report = Report()
+    steps = 0
+    try:
+        for _ in range(max_steps):
+            rc = lib.rgsaddle_minmode_step(sess, surf, None, ctypes.byref(report))
+            if rc != RGSADDLE_OK:
+                raise RuntimeError(f"minmode_step rc={rc}")
+            steps += 1
+            if report.status == 1:
+                break
+        out = np.zeros(int(n_atoms) * 3, dtype=np.float64)
+        lib.rgsaddle_minmode_position(sess, out.ctypes.data_as(POINTER(c_double)))
+        energy, g = eval_eg(out)
+        return {
+            "positions": out.reshape(int(n_atoms), 3).copy(),
+            "energy": float(energy),
+            "fmax": float(np.max(np.abs(g))),
+            "curvature": float(report.curvature),
+            "at_saddle": bool(report.status),
+            "outer_steps": steps,
+            "calls": int(n_calls["n"]) + 1,
+        }
+    finally:
+        lib.rgsaddle_minmode_free(sess)
+
+
 def uma_fairchem_eval_fn(atoms):
     def eval_eg(pos):
         atoms.set_positions(np.asarray(pos).reshape(-1, 3))
@@ -443,7 +529,8 @@ def assign_baker(fwd_pos, rev_pos, reac, prod):
     }
 
 
-def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_steps):
+def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_steps,
+             refine_steps: int = 0):
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -454,7 +541,18 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
     saddle = atoms.get_positions().copy()
     seed = np.zeros_like(saddle)
     seed[0, 0] = 1.0
-    _ = (charge, spin)
+    refine = None
+    if refine_steps > 0:
+        refine = refine_ts(lib, eval_eg, len(atoms), saddle, refine_steps)
+        saddle = refine["positions"]
+        print(json.dumps({"label": label, "refine_ts": {
+            "energy_eV": refine["energy"],
+            "fmax": refine["fmax"],
+            "curvature": refine["curvature"],
+            "at_saddle": refine["at_saddle"],
+            "outer_steps": refine["outer_steps"],
+            "calls": refine["calls"],
+        }}, indent=2), flush=True)
 
     reac = read_con_positions(endpoints_dir / label / "reactant.con")
     prod = read_con_positions(endpoints_dir / label / "product.con")
@@ -486,6 +584,14 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
             "charge": charge,
             "spin": spin,
             "fmax_tol": FMAX,
+            "refined_ts": None if refine is None else {
+                "energy_eV": refine["energy"],
+                "fmax": refine["fmax"],
+                "curvature": refine["curvature"],
+                "at_saddle": refine["at_saddle"],
+                "outer_steps": refine["outer_steps"],
+                "calls": refine["calls"],
+            },
             "forward": {
                 "energy_eV": fwd["energy"],
                 "arc": fwd["arc"],
@@ -527,6 +633,13 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--dx", type=float, default=0.1)
     ap.add_argument("--max-steps", type=int, default=80)
+    ap.add_argument(
+        "--refine-ts",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Dest MinMode Lanczos+LBFGS steps from the Baker XYZ before IRC",
+    )
     ap.add_argument("--model", default="uma-s-1p1")
     ap.add_argument("--task", default="omol")
     ap.add_argument(
@@ -581,6 +694,7 @@ def main(argv=None) -> int:
         print(f"=== {label} backend={args.backend}", flush=True)
         rows.extend(run_cell(
             lib, label, xyz, args.endpoints_dir, eval_eg, kinds, args.dx, args.max_steps,
+            refine_steps=args.refine_ts,
         ))
     payload = {"cells": rows, "model": args.model, "task": args.task, "fmax": FMAX}
     print(json.dumps(payload, indent=2))
