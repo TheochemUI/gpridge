@@ -12183,23 +12183,13 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             : std::numeric_limits<double>::infinity();
                 }
             }
-            // climbing_image_converged_only means what it says: accept on
-            // the climbing image. bandPerpendicularForceConverged demands
-            // that EVERY interior image carry true-PES data, which a
-            // surrogate run never provides, and its cost scales with the
-            // image count. The adjacent perpendicular certificate is the
-            // image-count-independent MEP check the design calls for, and
-            // it still refutes a saddle the path does not run through.
-            // Runs that want the whole-band certificate leave
-            // climbing_image_converged_only false.
             const bool adj_perp_ok =
                 std::isfinite(ci_force_now) &&
                 ci_force_now < model_noise_tol &&
                 detail::ciAdjacentPerpendicularForceConverged(
                     path, conv_ci_idx, model_noise_tol) &&
-                (config.climbing_image_converged_only ||
-                 detail::bandPerpendicularForceConverged(path,
-                                                         model_noise_tol));
+                detail::bandPerpendicularForceConverged(path,
+                                                        model_noise_tol);
             ci_adjacent_mep_checked = true;
             ci_adjacent_mep_ok = adj_perp_ok;
             (void)refreshAdjacentMepRecovery();
