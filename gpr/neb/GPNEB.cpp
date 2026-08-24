@@ -705,6 +705,59 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
            max_variance <= threshold;
 }
 
+/// Is the band's posterior resolved, judged so that the answer does not
+/// depend on how many images the band has?
+///
+/// The absolute test above compares the worst image's variance against
+/// unc_convergence * magnSigma2. That ratio is scale-free, which is
+/// right, but the BAR IS FIXED while the design density is not: the
+/// initial design places a point at every image, so a longer band starts
+/// denser, its posterior variance is smaller everywhere, and the same bar
+/// is cleared by a model that has learned no more. Measured on
+/// baker_14_vinyl_alcohol at nimages 18, that stalls acquisition after
+/// about five points and reports a barrier of 3.9125 against a classical
+/// 2.96286; the same configuration acquiring normally reaches 2.95314.
+///
+/// The companion test asks a density-free question instead -- is the
+/// worst image much worse than the typical one? A band that is genuinely
+/// resolved is uniformly resolved, so its spread is small whatever its
+/// length, while a band with one badly-known region shows that region
+/// however many images surround it.
+///
+/// Both must hold. Requiring both can only make the gate acquire MORE
+/// than the absolute test alone, so a configuration that works today
+/// cannot be made worse by it.
+bool posteriorVarianceResolvedAcrossBand(double max_variance,
+                                         double median_variance,
+                                         double threshold,
+                                         double spread_factor)
+{
+    if (!posteriorVarianceConverged(max_variance, threshold)) return false;
+    if (!(spread_factor > 0.0) || !std::isfinite(spread_factor)) return true;
+    if (!(median_variance > 0.0) || !std::isfinite(median_variance)) {
+        // No usable typical value: the absolute test is all there is.
+        return true;
+    }
+    return max_variance <= spread_factor * median_variance;
+}
+
+/// Median of the per-image posterior variances, as the "typical image"
+/// the spread test needs. Median rather than mean because one badly-known
+/// image is exactly the case being detected and must not move the
+/// reference it is compared against.
+double medianPositive(std::vector<double> values)
+{
+    values.erase(std::remove_if(values.begin(), values.end(),
+                                [](double v) {
+                                    return !(v > 0.0) || !std::isfinite(v);
+                                }),
+                 values.end());
+    if (values.empty()) return -1.0;
+    const std::size_t mid = values.size() / 2;
+    std::nth_element(values.begin(), values.begin() + mid, values.end());
+    return values[mid];
+}
+
 OieBandPosteriorReadiness assessOieBandPosteriorReadiness(
     const std::vector<ObservationVariance>& per_image_variance,
     double energy_variance_threshold, double force_tolerance,
@@ -4167,8 +4220,17 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
             std::max(max_band_posterior_variance,
                      posterior_energy_variance[i]);
     }
-    const bool band_posterior_resolved = posteriorVarianceConverged(
-        max_band_posterior_variance, variance_ceiling);
+    // Resolved means resolved at any band length: the absolute bar, plus a
+    // spread test the design density cannot flatter. See
+    // posteriorVarianceResolvedAcrossBand.
+    std::vector<double> per_image_var;
+    per_image_var.reserve(static_cast<std::size_t>(path.numImages()));
+    for (int i = 0; i < path.numImages(); ++i) {
+        per_image_var.push_back(path.image(i).posterior_variance);
+    }
+    const bool band_posterior_resolved = posteriorVarianceResolvedAcrossBand(
+        max_band_posterior_variance, medianPositive(per_image_var),
+        variance_ceiling, config.variance_spread_factor);
     const bool activation_certified = oieClimbingImageActivationCertificate(
         band_force_gate_ready, saddle_exists);
     if (!ci_active && config.climbing_image && !activation_certified) {

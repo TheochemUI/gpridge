@@ -265,6 +265,15 @@ struct GPNEBConfig {
     // means and every recorded board was run under the absolute reading.
     // --gp-outer-budget-per-image.
     bool outer_budget_per_image = false;
+
+    // Spread factor for the density-free half of the band-resolved test.
+    // The band counts as resolved only when its worst image is within this
+    // multiple of its typical image, which is a question whose answer does
+    // not change with image count -- unlike the absolute variance bar,
+    // whose fixed threshold a denser design clears without having learned
+    // more. Non-positive disables the companion test and restores the
+    // absolute bar alone. --gp-variance-spread-factor.
+    double variance_spread_factor = 0.0;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
     double inner_step_size = 0.01;      // steepest descent step on GP surface
