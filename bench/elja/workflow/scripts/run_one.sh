@@ -149,11 +149,18 @@ export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export PATH="$ENV_DIR/bin${PATH:+:$PATH}"
 # BLAS threads. Pinning these to 1 made sense while the belief was that
 # MPI ranks parallelise the hot path; a live profile says otherwise (np=4
-# put 92.8% of samples in MPI wait, and at np=1 dsymv alone is 56%).
-# dsymv and dgemm come from the THREADED OpenBLAS build, so one thread
-# per cell leaves the reduction on a single core of a 64-core node.
+# put 92.8% of samples in MPI wait).
+#
+# The kernel that argument was measured against is gone. dsymv was 56% at
+# np=1 only while the eigenreduction ran one-stage; the two-stage path now
+# spends its time in dsbtrd's Givens rotations, and those thread poorly.
+# Measured on the stable-basis eigensolve at n=2500, one cell alone on the
+# node: 1 -> 3.47 s, 2 -> 2.96, 4 -> 6.05, 8 -> 7.62, 16 -> 9.67. Two
+# threads is the only setting that beats one, and not by much.
+#
 # Default stays 1 so nothing changes unless a caller asks; the campaign
-# passes cpus_per_task and gets that many.
+# passes cpus_per_task and gets that many, which is why cells are packed
+# at two to three CPUs rather than given a share of the node.
 GPR_BLAS_THREADS="${GPR_BLAS_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"
 export OMP_NUM_THREADS="$GPR_BLAS_THREADS"
 export OPENBLAS_NUM_THREADS="$GPR_BLAS_THREADS"
