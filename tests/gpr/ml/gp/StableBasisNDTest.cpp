@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <limits>
 #include <random>
+
+#include "gpr/linalg/TwoStageEigen.h"
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -1957,4 +1959,57 @@ TEST_CASE("StableBasisND: Cartesian factorization requires gradient channels",
             X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
             /*max_degree=*/3, missing_gradient),
         std::invalid_argument);
+}
+
+TEST_CASE("TwoStageEigen: reproduces the one-stage decomposition",
+          "[linalg][eigen][twostage]")
+{
+    // Above kMinTwoStageOrder so the two-stage path actually engages, and
+    // with a spectrum spanning several decades because that is the regime
+    // this kernel lives in; a well-conditioned toy would not exercise the
+    // reduction's accuracy at the small end.
+    constexpr int n = 320;
+    std::mt19937 rng(20260824);
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    Eigen::MatrixXd q(n, n);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) q(i, j) = gauss(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(q);
+    const Eigen::MatrixXd orth = qr.householderQ();
+    Eigen::VectorXd lam(n);
+    for (int i = 0; i < n; ++i)
+        lam(i) = std::pow(10.0, -6.0 * static_cast<double>(i) / (n - 1));
+    const Eigen::MatrixXd sym = orth * lam.asDiagonal() * orth.transpose();
+
+    Eigen::VectorXd ev2;
+    Eigen::MatrixXd evec2;
+    auto& lib = gpr::linalg::TwoStageEigenLib::instance();
+    if (!lib.available()) {
+        WARN("LAPACK dgeqrf/dormqr/dsbevd unavailable; two-stage not tested");
+        return;
+    }
+    REQUIRE(lib.allEigenpairs(sym, 4 * 64, ev2, evec2));
+    REQUIRE(ev2.size() == n);
+    REQUIRE(evec2.rows() == n);
+
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> ref(sym);
+    REQUIRE(ref.info() == Eigen::Success);
+
+    // Eigenvalues: both ascending, compared against the spectral norm so
+    // the tolerance means the same thing at both ends of six decades.
+    const double scale = std::max(1.0, ref.eigenvalues().cwiseAbs().maxCoeff());
+    const double eval_err =
+        (ev2 - ref.eigenvalues()).cwiseAbs().maxCoeff() / scale;
+    INFO("max eigenvalue error / ||A|| = " << eval_err);
+    CHECK(eval_err < 1e-10);
+
+    // Eigenvectors: signs and any degenerate subspace are arbitrary, so
+    // check the property that matters instead -- that they diagonalise A
+    // and are orthonormal.
+    const Eigen::MatrixXd resid =
+        sym * evec2 - evec2 * ev2.asDiagonal();
+    CHECK(resid.cwiseAbs().maxCoeff() / scale < 1e-10);
+    const Eigen::MatrixXd gram =
+        evec2.transpose() * evec2 - Eigen::MatrixXd::Identity(n, n);
+    CHECK(gram.cwiseAbs().maxCoeff() < 1e-10);
 }
