@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <Eigen/Dense>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -66,7 +67,10 @@ public:
         const xts_status_t st = xts_solver_step_fg(
             solver_, &stepEvalGrad, &ctx, xt, &report);
         rgmin_tensor_free(xt);
-        if (st != XTS_SUCCESS) return false;
+        if (st != XTS_SUCCESS || !std::isfinite(report.value)) {
+            objective.setPositions(pos);
+            return false;
+        }
         objective.setPositions(
             Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size()));
         ++iteration_;
