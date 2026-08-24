@@ -427,6 +427,7 @@ struct CliArgs {
     int gp_adaptive_prune_growth = 5;     // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;        // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;      // --gp-resolution-dedup
+    int gp_refit_cadence = 5;             // --gp-refit-cadence
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -796,6 +797,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"GP model", "--gp-refit-cadence <n>",
+     "Training-set appends between full hyperparameter refits. The refit "
+     "is about 91% of an outer iteration and is cubic in the kernel order, "
+     "so raising this trades hyperparameter freshness for wall without "
+     "dropping any observation. Default 5."},
     {"GP model", "--gp-resolution-dedup <bool>",
      "Admit an acquisition as a training row only when it is farther from "
      "every existing row than the model can resolve, d = l sqrt(noise/magn)/2. "
@@ -1237,6 +1243,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
+    intOpt("--gp-refit-cadence", a.gp_refit_cadence);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2242,6 +2249,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.adaptive_prune_growth = cli.gp_adaptive_prune_growth;
     config.adaptive_prune_max_observations = cli.gp_adaptive_prune_max;
     config.use_resolution_dedup = cli.gp_resolution_dedup;
+    config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;

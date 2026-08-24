@@ -515,6 +515,15 @@ struct GPNEBConfig {
     // information and only enlarge the factorisation.
     // --gp-resolution-dedup false restores the unbounded active set.
     bool use_resolution_dedup = true;
+
+    // Training-set appends between full hyperparameter refits. The refit
+    // is 91% of an outer iteration and its cost is cubic in the kernel
+    // order, so the cadence is the one speed lever that drops no data:
+    // every row stays, theta is simply re-fitted less often.
+    //
+    // Session defaults this to 5 and nothing ever set it, so it has never
+    // been varied. --gp-refit-cadence.
+    int refit_training_revisions = 5;
     // Chemistry-constrained factorized hyperparameter refits: pairtype
     // lengthscale ratios fixed from descriptor spreads, global scale +
     // noise + prefactor solved on a handful of eigendecompositions per
