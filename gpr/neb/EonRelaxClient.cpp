@@ -34,6 +34,7 @@ bool EonRelaxClient::load(const std::string& path)
         message_ = "no engine path: pass one or set GPR_EON_RELAX_ENGINE";
         return false;
     }
+    destroy();
     if (lib_ != nullptr) {
         dlclose(lib_);
         lib_ = nullptr;
