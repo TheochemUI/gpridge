@@ -498,12 +498,23 @@ struct GPNEBConfig {
     // --gp-adaptive-prune-max.
     int adaptive_prune_max_observations = 0;
     // Admit an acquisition as a training row only when it is farther from
-    // every existing row than the model can resolve, d = l sqrt(noise/magn)/2.
-    // This is what the dimer path already does; the comment above says the
-    // band path needs it. Off by default: it declines data, and the cost in
-    // extra acquisitions has to be measured against the cost it removes.
-    // --gp-resolution-dedup.
-    bool use_resolution_dedup = false;
+    // every existing row than the model can resolve,
+    // d = l sqrt(noise/magn) / 2. This is what the dimer path already does,
+    // and the comment above says in as many words that the band path needs
+    // the same.
+    //
+    // On by default, because it costs no information. Every acquisition
+    // reaches the observation archive before any admission decision is
+    // taken, pruning never touches the archive, and per-image models
+    // re-select archived rows into their neighbourhoods. What this bounds
+    // is the ACTIVE set the O(m^3) factorisation runs on, not the record
+    // of what was sampled.
+    //
+    // The rows it declines are the ones closer together than the model can
+    // tell apart at the live noise level, so they carry no curvature
+    // information and only enlarge the factorisation.
+    // --gp-resolution-dedup false restores the unbounded active set.
+    bool use_resolution_dedup = true;
     // Chemistry-constrained factorized hyperparameter refits: pairtype
     // lengthscale ratios fixed from descriptor spreads, global scale +
     // noise + prefactor solved on a handful of eigendecompositions per
