@@ -32,6 +32,7 @@ from ctypes import CFUNCTYPE, POINTER, c_double, c_int32, c_int64, c_uint32, c_u
 from pathlib import Path
 
 import numpy as np
+from rgsaddle import ForceGate
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from relax_baker_endpoints_uma import (  # noqa: E402
@@ -56,14 +57,6 @@ FMAX = 0.0514221
 KIND_CODE = {"gs2": RGSADDLE_IRC_GS2, "morokuma": RGSADDLE_IRC_MOROKUMA}
 
 
-class ForceGate(c_int32):
-    """C `rgsaddle_force_gate_t`. eOn / gpr ConvergenceForceNorm."""
-
-    L2 = 0
-    LINF = 1
-    MAX_ATOM = 2
-
-
 class Version(ctypes.Structure):
     _fields_ = [("major", c_uint32), ("minor", c_uint32)]
 
@@ -86,7 +79,7 @@ class IrcConfig(ctypes.Structure):
         ("flags", c_uint64),
         ("dx", c_double),
         ("force_tol", c_double),
-        ("force_gate", ForceGate),
+        ("force_gate", c_int32),
         ("max_move", c_double),
         ("max_inner", c_int64),
         ("kind", c_int32),
@@ -105,7 +98,7 @@ class MinModeConfig(ctypes.Structure):
         ("max_rotations", c_int64),
         ("krylov_dim", c_int64),
         ("force_tol", c_double),
-        ("force_gate", ForceGate),
+        ("force_gate", c_int32),
         ("max_move", c_double),
     ]
 
@@ -276,7 +269,7 @@ def self_test(lib) -> int:
             flags=0,
             dx=0.15,
             force_tol=0.05,
-            force_gate=ForceGate.LINF,
+            force_gate=int(ForceGate.LINF_NORM),
             max_move=0.2,
             max_inner=10,
             kind=kind,
@@ -319,7 +312,7 @@ def self_test(lib) -> int:
         flags=0,
         dx=0.15,
         force_tol=0.05,
-        force_gate=ForceGate.LINF,
+        force_gate=int(ForceGate.LINF_NORM),
         max_move=0.2,
         max_inner=10,
         kind=RGSADDLE_IRC_GS2,
@@ -476,7 +469,7 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
         max_rotations=20,
         krylov_dim=8,
         force_tol=FMAX,
-        force_gate=ForceGate.MAX_ATOM,
+        force_gate=int(ForceGate.MAX_FORCE_ON_ATOM),
         max_move=0.2,
     )
     n_calls = {"n": 0}
@@ -602,7 +595,7 @@ def run_cell(lib, label, saddle_path, endpoints_dir, eval_eg, kinds, dx, max_ste
             flags=0,
             dx=dx,
             force_tol=FMAX,
-            force_gate=ForceGate.MAX_ATOM,
+            force_gate=int(ForceGate.MAX_FORCE_ON_ATOM),
             max_move=0.2,
             max_inner=10,
             kind=KIND_CODE[kind_name],
