@@ -278,6 +278,7 @@ gpr_optim_sources = files(
     'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/EonRelaxClient.cpp',
+    'gpr/neb/DestRgsaddleClient.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
     'gpr/neb/OCINEBController.cpp',

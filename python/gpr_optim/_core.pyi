@@ -77,6 +77,11 @@ class AcquisitionType(IntEnum):
     TPE: AcquisitionType
     PSBAX: AcquisitionType
 
+class BandEngineKind(IntEnum):
+    InternalLbfgs: BandEngineKind
+    DestLbfgs: BandEngineKind
+    DestFire: BandEngineKind
+
 # ---------- NEB path steps (nanobind; pyeonclient-style) ------------
 
 class Image:
@@ -430,6 +435,7 @@ class GPNEBConfig:
     max_inner_iter_gp: int
     lbfgs_max_move: float
     lbfgs_memory: int
+    band_engine: BandEngineKind
     lbfgs_inverse_curvature: float
     lbfgs_finite_difference: float
     lbfgs_auto_scale: bool

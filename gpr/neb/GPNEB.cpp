@@ -8,6 +8,10 @@
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
 #include "oie/AcquisitionPolicy.h"
+#ifdef USE_RGMIN
+#include "DestFireEngine.h"
+#include "DestLbfgsEngine.h"
+#endif
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -7298,6 +7302,25 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
     detail::InternalLbfgsEngine band_optimizer(band_options);
+#ifdef USE_RGMIN
+    detail::DestFireEngine dest_fire_engine;
+    detail::DestLbfgsEngine dest_lbfgs_engine(static_cast<std::size_t>(
+        config.lbfgs_memory > 0 ? config.lbfgs_memory : 20));
+    detail::BandRelaxationEngine& band_stepper =
+        (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
+            ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
+            : (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs)
+                  ? static_cast<detail::BandRelaxationEngine&>(
+                        dest_lbfgs_engine)
+                  : static_cast<detail::BandRelaxationEngine&>(
+                        band_optimizer);
+#else
+    if (config.band_engine != GPNEBConfig::BandEngineKind::InternalLbfgs) {
+        neb_log() << "dest band engine requested without dest rgmin\n";
+        return result;
+    }
+    detail::BandRelaxationEngine& band_stepper = band_optimizer;
+#endif
     int active_oie_fixed_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
@@ -7865,7 +7888,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         };
         const int certified_ci_idx_at_outer_start =
             ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
-        band_optimizer.reset();
+        band_stepper.reset();
         trust.setTrainingData(training_obs.R);
         double trust_threshold =
             config.rho_trust
@@ -7993,7 +8016,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         (void)recovery_stencil_anchor.restore(path);
         if (fixed_image != active_oie_fixed_image ||
             recovery_stencil_changed) {
-            band_optimizer.reset();
+            band_stepper.reset();
             active_oie_fixed_image = fixed_image;
             if (config.verbose && log_rank == 0) {
                 neb_log() << "[gp_oie] fixed-image lease outer=" << outer
@@ -8065,7 +8088,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     ++phase_predict_count;
             }
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
-                ci_active, path, band_optimizer, protected_oie_ci_idx);
+                ci_active, path, band_stepper, protected_oie_ci_idx);
             path.computeNEBForces();
             {
                 // The CI's inverted tangent force poisons every
@@ -8079,11 +8102,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 const Eigen::Index dof_ex = path.image(1).positions.size();
                 if (ci_active && climb_idx > 0 &&
                     climb_idx < path.numImages() - 1 && dof_ex > 0) {
-                    band_optimizer.setCurvatureExclusion(
+                    band_stepper.setCurvatureExclusion(
                         static_cast<Eigen::Index>(climb_idx - 1) * dof_ex,
                         dof_ex);
                 } else {
-                    band_optimizer.setCurvatureExclusion(-1, 0);
+                    band_stepper.setCurvatureExclusion(-1, 0);
                 }
             }
             const int ci_inner_idx =
@@ -8403,7 +8426,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     pending_band_action.clear();
                     pending_band_action_acquisition.clear();
                     pending_band_action_applied = true;
-                    band_optimizer.reset();
+                    band_stepper.reset();
                 } else {
                     pending_band_action_acquisition.clear();
                     EigenMatrix action_covariance;
@@ -8744,7 +8767,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 band_objective.refresh(false);
                 return -(f_plus - f_minus) / (2.0 * eps);
             };
-            band_optimizer.rebuildSketchedH0(
+            band_stepper.rebuildSketchedH0(
                 hvp, static_cast<int>(x0_band.size()));
         }
         // Snapshot the chain positions at outer start; per-image
@@ -8909,7 +8932,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 band_objective.positions();
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
-            if (!band_optimizer.step(band_objective, band_max_step,
+            if (!band_stepper.step(band_objective, band_max_step,
                                      measured_inverse_curvature)) {
                 inner_exit = "optimizer_stop";
                 break;
@@ -8941,7 +8964,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     accepted_positions, proposal_positions)) {
                 band_objective.setPositions(accepted_positions);
                 (void)band_objective.refresh(false);
-                band_optimizer.reset();
+                band_stepper.reset();
                 inner_exit = "stationary";
                 break;
             }
@@ -9117,7 +9140,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 band_objective.setActiveImages(std::move(relaxable));
                 // The curvature history was built over a wider set of
                 // moving images and no longer describes this subspace.
-                band_optimizer.reset();
+                band_stepper.reset();
             }
             const bool drift_break =
                 !config.eon_inner_mode &&
@@ -9284,7 +9307,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         }
                         band_objective.setPositions(accepted_positions);
                         (void)band_objective.refresh(false);
-                        band_optimizer.reset();
+                        band_stepper.reset();
                         pending_band_action_waiting =
                             pending_band_action.active();
                         inner_exit = pending_band_action_acquisition
@@ -9327,7 +9350,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     certified, drift_break)) {
                 band_objective.setPositions(certified_drift_positions);
                 (void)band_objective.refresh(false);
-                band_optimizer.reset();
+                band_stepper.reset();
                 inner_exit = "drift";
                 break;
             }
@@ -9496,7 +9519,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 // A failed proposal remains outside the accepted band.
                 band_objective.setPositions(accepted_positions);
                 (void)band_objective.refresh(false);
-                band_optimizer.reset();
+                band_stepper.reset();
                 inner_exit = drift_break ? "drift" : "trust_cert";
                 break;
             }
@@ -11168,7 +11191,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 (void)recovery_stencil_anchor.reanchor(path,
                                                        fixed_image_lease);
-                band_optimizer.reset();
+                band_stepper.reset();
                 oracle_updates_current_path = true;
                 any_oracle_path_update = true;
                 current_ci_oracle_updates_path =
@@ -11871,7 +11894,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 path.computeNEBForces();
                 recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                  /*from_drift=*/false);
-                band_optimizer.reset();
+                band_stepper.reset();
                 frozen_sweep = false;
                 // The restore policy has already selected this snapshot
                 // as the certified best; the terminal check below runs
@@ -12094,7 +12117,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     // identical snapshot is checked once.
                     recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                      /*from_drift=*/false);
-                    band_optimizer.reset();
+                    band_stepper.reset();
                     frozen_sweep = false;
                     if (best_climb_ci_idx > 0 &&
                         best_climb_ci_idx < path.numImages() - 1 &&
@@ -12312,7 +12335,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         interiorPositionSignature(path);
                 }
                 frozen_sweep = false;
-                band_optimizer.reset();
+                band_stepper.reset();
             }
         }
         if (current_ci_oracle_updates_path &&
@@ -12623,7 +12646,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         /*preserve_climbing_marker=*/false)) {
                     (void)refreshAllGpPath();
                     path.computeNEBForces();
-                    band_optimizer.reset();
+                    band_stepper.reset();
                     frozen_sweep = false;
                     hook_moved_chain = true;
                     recordLatestClimbRestartSnapshot(
@@ -12715,7 +12738,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             interiorPositionSignature(path);
                     }
                     frozen_sweep = false;
-                    band_optimizer.reset();
+                    band_stepper.reset();
                 }
             }
             hook_left_chain_moved = !positions_match(
@@ -12833,7 +12856,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                 << " exit=" << inner_exit
                 << " asteps=" << accepted_inner_steps
                 << " bms=" << band_max_step
-                << " kappa=" << band_optimizer.lastCurvatureScale();
+                << " kappa=" << band_stepper.lastCurvatureScale();
             if (std::strcmp(inner_exit, "drift") == 0) {
                 neb_log() << " drift_img=" << drift_diagnostic_image
                           << " drift_d=" << drift_diagnostic_distance
@@ -13257,7 +13280,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     }
                     if (recovery_scheduled) {
                         fixed_point_signatures.push_back(signature);
-                        band_optimizer.reset();
+                        band_stepper.reset();
                         continue;
                     }
                     if (measured_reparam_restart_protected) {
@@ -13297,7 +13320,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             path, proposed_positions, reparam_support,
                             reparam_anchor);
                     fixed_point_signatures.push_back(signature);
-                    band_optimizer.reset();
+                    band_stepper.reset();
                     if (!launch_reparam) {
                         bool grant_mmf = static_cast<bool>(
                                              config.outer_iter_hook) &&
