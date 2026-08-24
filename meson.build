@@ -29,6 +29,26 @@ cpp_compiler = meson.get_compiler('cpp')
 if cpp_compiler.has_argument('-ffp-contract=off')
     gpr_optim_args += ['-ffp-contract=off']
 endif
+
+# Eigen picks its packet width from the ISA level the compiler advertises,
+# and the x86-64 default is plain SSE2, so every dense kernel runs 2-wide
+# doubles on hardware that offers four or eight. The assembly and solve
+# paths are where this code spends its time, so the baseline is raised
+# here rather than left to each caller's command line. Contraction stays
+# pinned off above, which is what makes the level free of reproducibility
+# consequences; see that comment.
+simd_baseline = get_option('simd_baseline')
+if simd_baseline != ''
+    simd_arg = '-march=' + simd_baseline
+    if cpp_compiler.has_argument(simd_arg)
+        gpr_optim_args += [simd_arg]
+    else
+        warning(
+            'Compiler rejects ' + simd_arg
+            + '; building at the default ISA level, where Eigen is limited to 2-wide doubles.',
+        )
+    endif
+endif
 dl_dep = cpp_compiler.find_library('dl', required: false)
 if dl_dep.found()
     gpr_optim_deps += dl_dep
