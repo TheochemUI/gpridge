@@ -11058,6 +11058,33 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                    /*force_stencil=*/false);
             }
         }
+        // CI-only acceptance requires a this-outer oracle at the climbing
+        // image (shouldAcceptOieCiOnlyConvergence), but an active climbing
+        // image is moved each outer and so carries no true gradient when the
+        // certificate is tested. The conjunction ci_active && saddle
+        // evaluated is then unsatisfiable, the certificate block never runs,
+        // and its default false denies a converged saddle. Spend one oracle
+        // call at the climbing image whenever the surrogate already places it
+        // inside the requested tolerance, so the criterion is evaluated on
+        // the true PES rather than skipped.
+        if (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1 &&
+            !path.image(ci_idx).evaluated) {
+            const auto ci_surrogate_force = path.nebForce(ci_idx);
+            const double ci_surrogate_linf =
+                ci_surrogate_force.size() > 0
+                    ? ci_surrogate_force.cwiseAbs().maxCoeff()
+                    : std::numeric_limits<double>::infinity();
+            if (std::isfinite(ci_surrogate_linf) &&
+                ci_surrogate_linf <
+                    detail::effectiveModelNoiseTolerance(config)) {
+                appendOracleTarget(ci_idx, path.image(ci_idx).positions,
+                                   /*rejected_position=*/false,
+                                   /*force_quality=*/true,
+                                   /*posterior_acquisition=*/false,
+                                   /*current_chain_certificate=*/true,
+                                   /*force_stencil=*/false);
+            }
+        }
         if (!oracle_positions_batch.empty()) {
             (void)detail::publishOracleSessionPathCheckpoint(config, path);
             // CGT fidelity probe: predict the gradient at the
