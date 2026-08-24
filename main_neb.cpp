@@ -3009,8 +3009,19 @@ int main(int argc, char** argv)
         gpr::neb::reduceOracleProviderCalls(oracle_calls));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
+    // A run is only converged if the transition state it REPORTS was
+    // evaluated on the true PES. Without this a band can stop on a
+    // climbing image whose energy is the surrogate's guess, and the
+    // barrier printed below is then a GP number wearing a converged
+    // label. A dimer-refined run passes by construction, since
+    // applyDimerSaddleSummary refuses an unevaluated saddle.
+    const bool saddle_oracled =
+        result.path != nullptr && result.max_energy_image > 0 &&
+        result.max_energy_image < result.path->numImages() &&
+        result.path->image(result.max_energy_image).evaluated;
     const bool overall_converged =
-        oci.dimer_ran ? oci.dimer_converged : result.converged;
+        (oci.dimer_ran ? oci.dimer_converged : result.converged)
+        && saddle_oracled;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -3081,6 +3092,16 @@ int main(int argc, char** argv)
                   << "  (E_saddle - E_product)\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
+        // The stopping point is that the FINAL TS estimate is oracled: the
+        // reported barrier is only a true-PES number if the image it comes
+        // from was evaluated. A dimer-refined run satisfies this by
+        // construction (applyDimerSaddleSummary refuses an unevaluated
+        // saddle); a band that ended on its climbing image does not
+        // necessarily. ci_energy_cert does not answer this on its own
+        // because it also demands a strict local maximum, so it reads 0 on
+        // cells whose saddle IS evaluated.
+        std::cout << "Saddle oracled: " << (saddle_oracled ? "yes" : "no")
+                  << "  (final TS estimate evaluated on the true PES)\n";
         std::cout << "Converged: "
                   << (overall_converged ? (neb_model_noise_converged
                                                ? "yes (model-noise floor)"
