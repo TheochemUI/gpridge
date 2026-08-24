@@ -69,6 +69,8 @@ if ticket == () || ticket == "" { pause("verification", "Pass args.ticket — a 
 if root == () || root == "" { pause("verification", "Pass args.root — rgmin or rgsaddle checkout."); }
 let branch = "feat/scg-c-abi";
 if args.branch != () && args.branch != "" { branch = args.branch; }
+let worktree = root;
+if args.worktree != () && args.worktree != "" { worktree = args.worktree; }
 
 fn hard() {
     let s = "";
@@ -84,11 +86,12 @@ fn hard() {
     s
 }
 
-fn impl_prompt(which, ticket, root, branch) {
+fn impl_prompt(which, ticket, root, branch, worktree) {
     let p = "";
     p += "You are implementer " + which + " of 2 for " + ticket + ".\n";
     p += hard();
-    p += "Checkout " + root + " on " + branch + ".\n";
+    p += "Work only in " + worktree + " on " + branch + ".\n";
+    p += "Do not write the shared checkout at " + root + " unless worktree equals root.\n";
     p += "vault_issue_show " + ticket + " and Read the org body. Claim the ticket STARTED if TODO.\n";
     p += "Read https://github.com/NicolasBoumal/manopt or /home/rgoswami/Git/Github/Python/sella as the ticket names.\n";
     p += "Read rgmin src/manifold and src/vecops.rs. Do not invent a second vector stack.\n";
@@ -101,14 +104,14 @@ fn impl_prompt(which, ticket, root, branch) {
 phase("Implement");
 let impl_jobs = [];
 impl_jobs.push(#{
-    prompt: impl_prompt("A", ticket, root, branch),
+    prompt: impl_prompt("A", ticket, root, branch, worktree),
     label: "impl-A",
     capability_mode: "read-write",
     isolation_worktree: true,
     output_schema: impl_schema,
 });
 impl_jobs.push(#{
-    prompt: impl_prompt("B", ticket, root, branch),
+    prompt: impl_prompt("B", ticket, root, branch, worktree),
     label: "impl-B",
     capability_mode: "read-write",
     isolation_worktree: true,
@@ -174,7 +177,7 @@ phase("Apply");
 let win_sum = sum_a;
 if winner == "B" { win_sum = sum_b; }
 let ap = "";
-ap += "Apply Borda winner " + winner + " for " + ticket + " into " + root + " on " + branch + ".\n";
+ap += "Apply Borda winner " + winner + " for " + ticket + " from " + worktree + " into " + root + " on " + branch + ".\n";
 ap += hard();
 ap += "Winner summary: " + json_encode(win_sum) + "\n";
 ap += "The implementers used isolation worktrees. Cherry-pick or copy their committed files into " + root + ".\n";
