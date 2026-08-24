@@ -1095,16 +1095,19 @@ bool shouldPrioritizeCurrentCiOracleForOciMmfHandoff(
     return true;
 }
 
-ObservationVariance jointObservationVariance(const gpr::Observation& variance)
+ObservationVariance jointObservationVariance(const gpr::Observation& variance,
+                                             Eigen::Index row)
 {
     ObservationVariance result;
-    if (variance.E.rows() > 0 && variance.E.cols() > 0) {
-        result.energy = sanitizePosteriorVariance(variance.E(0, 0));
+    if (row < 0) return result;
+    // E is one row of per-image energies; G is one row per image.
+    if (variance.E.rows() > 0 && row < variance.E.cols()) {
+        result.energy = sanitizePosteriorVariance(variance.E(0, row));
     }
-    if (variance.G.rows() > 0 && variance.G.cols() > 0) {
+    if (row < variance.G.rows() && variance.G.cols() > 0) {
         result.gradient.resize(variance.G.cols());
         for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
-            result.gradient(j) = sanitizePosteriorVariance(variance.G(0, j));
+            result.gradient(j) = sanitizePosteriorVariance(variance.G(row, j));
         }
     }
     return result;
@@ -6977,6 +6980,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         probe.R.row(0) = path.image(i).positions.transpose();
         return probe;
     };
+    // One probe carrying several images. The HS-SVD variance contracts the
+    // cross-covariance against the whole basis, so the basis is streamed once
+    // per call regardless of how many images the call covers: asking image by
+    // image re-streams it for every image of every relaxation step. The
+    // per-image results are identical either way; only the traffic differs.
+    auto makeProbeBatch = [&](const std::vector<int>& images) {
+        gpr::Observation probe;
+        if (images.empty()) return probe;
+        const Eigen::Index dof = path.image(images.front()).positions.size();
+        probe.R.resize(static_cast<Eigen::Index>(images.size()), dof);
+        for (std::size_t k = 0; k < images.size(); ++k) {
+            probe.R.row(static_cast<Eigen::Index>(k)) =
+                path.image(images[k]).positions.transpose();
+        }
+        return probe;
+    };
     auto observationEnergy = [](const gpr::Observation& obs) {
         return obs.E.size() > 0 ? obs.E(0, 0)
                                 : std::numeric_limits<double>::quiet_NaN();
@@ -7124,16 +7143,23 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             local_state.gradient = Eigen::MatrixXd::Zero(n_im, dof);
             auto compute_owned =
                 [&](gpr::GaussianProcessRegression& model) {
+                    std::vector<int> batch;
+                    batch.reserve(static_cast<std::size_t>(n_im));
                     for (int i = 1; i < n_im - 1; ++i) {
                         if (!required[i] || !ownsImageState(i)) {
                             continue;
                         }
-                        gpr::Observation probe = makeProbe(i);
-                        // Chain probes always return the complete joint
-                        // energy-and-gradient variance observation.
-                        model.calculateVarianceDispatched(probe);
-                        const auto variance =
-                            detail::jointObservationVariance(probe);
+                        batch.push_back(i);
+                    }
+                    if (batch.empty()) return;
+                    gpr::Observation probe = makeProbeBatch(batch);
+                    // Chain probes always return the complete joint
+                    // energy-and-gradient variance observation.
+                    model.calculateVarianceDispatched(probe);
+                    for (std::size_t k = 0; k < batch.size(); ++k) {
+                        const int i = batch[k];
+                        const auto variance = detail::jointObservationVariance(
+                            probe, static_cast<Eigen::Index>(k));
                         if (variance.gradient.size() != dof) {
                             throw std::logic_error(
                                 "GP variance probe did not return every "
@@ -7167,12 +7193,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             return;
         }
         auto compute_with = [&](gpr::GaussianProcessRegression& model) {
+            std::vector<int> batch;
+            batch.reserve(static_cast<std::size_t>(n_im));
             for (int i = 1; i < n_im - 1; ++i) {
-                if (!required[i]) continue;
-                gpr::Observation probe = makeProbe(i);
-                model.calculateVarianceDispatched(probe);
-                global_variances[i] =
-                    detail::jointObservationVariance(probe);
+                if (required[i]) batch.push_back(i);
+            }
+            if (batch.empty()) return;
+            gpr::Observation probe = makeProbeBatch(batch);
+            model.calculateVarianceDispatched(probe);
+            for (std::size_t k = 0; k < batch.size(); ++k) {
+                const int i = batch[k];
+                global_variances[i] = detail::jointObservationVariance(
+                    probe, static_cast<Eigen::Index>(k));
                 if (global_variances[i].gradient.size() != dof) {
                     throw std::logic_error(
                         "GP variance probe did not return every gradient "
