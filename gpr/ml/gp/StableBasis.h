@@ -330,6 +330,14 @@ public:
     // orthogonal noise solve, and is the primitive needed for Gaussian LOO
     // predictive scoring without a dense inverse.
     Eigen::VectorXd noisyInverseDiagonal(double sigma2) const;
+    // Same quantity as noisyInverseDiagonal restricted to selected rows.
+    // Each entry costs one pass over the Psi row rather than a pass over
+    // the whole basis, so a caller that reads a handful of training
+    // channels per query does not form the full observation-length
+    // diagonal. Rows outside [0, numObs) yield NaN, which the callers
+    // already treat as an unusable channel.
+    Eigen::VectorXd noisyInverseDiagonalEntries(const Eigen::VectorXi& rows,
+                                                double sigma2) const;
     // Exact Gaussian leave-one-out negative log predictive density for the
     // joint observation model. With alpha=(K+sigma2 I)^-1 y and
     // q_i=((K+sigma2 I)^-1)_ii,

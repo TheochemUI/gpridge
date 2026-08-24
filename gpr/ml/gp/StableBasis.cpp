@@ -2513,6 +2513,33 @@ Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
     return diag;
 }
 
+Eigen::VectorXd StableBasisND::noisyInverseDiagonalEntries(
+    const Eigen::VectorXi& rows, double sigma2) const
+{
+    // Floored identically to noisyInverseDiagonal; the two must describe
+    // the same posterior or a caller mixing them sees two noise models.
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
+        return Eigen::VectorXd();
+    }
+
+    const Eigen::ArrayXd shrink =
+        Sr_.array().square() / (Sr_.array().square() + sigma2);
+    const double inv_sigma2 = 1.0 / sigma2;
+    Eigen::VectorXd out(rows.size());
+    for (Eigen::Index r = 0; r < rows.size(); ++r) {
+        const Eigen::Index row = rows(r);
+        if (row < 0 || row >= Psi_.rows()) {
+            out(r) = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
+        const double projected =
+            (Psi_.row(row).transpose().array().square() * shrink).sum();
+        out(r) = inv_sigma2 * (1.0 - projected);
+    }
+    return out;
+}
+
 double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     const Eigen::VectorXd& y, double sigma2) const
 {

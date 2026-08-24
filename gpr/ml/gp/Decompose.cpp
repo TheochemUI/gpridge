@@ -1699,15 +1699,18 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
         VarEG_R.size() != training_channels.size()) {
         return;
     }
+    // Only the channels this query actually matched are read, so the
+    // diagonal is formed for those rows rather than for every observation.
     const Eigen::VectorXd inv_diag =
-        hssvd_basis_.noisyInverseDiagonal(likelihood_sigma2);
-    if (inv_diag.size() != hssvd_basis_.numObs()) return;
+        hssvd_basis_.noisyInverseDiagonalEntries(training_channels,
+                                                 likelihood_sigma2);
+    if (inv_diag.size() != training_channels.size()) return;
 
     for (Eigen::Index query_channel = 0;
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
-        if (train_channel < 0 || train_channel >= inv_diag.size()) continue;
-        const double q = inv_diag(train_channel);
+        if (train_channel < 0) continue;
+        const double q = inv_diag(query_channel);
         if (!(q > 0.0) || !std::isfinite(q)) continue;
         double latent = likelihood_sigma2 -
                         likelihood_sigma2 * likelihood_sigma2 * q;
