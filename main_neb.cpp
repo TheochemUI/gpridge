@@ -430,6 +430,7 @@ struct CliArgs {
     bool gp_resolution_dedup = true;      // --gp-resolution-dedup
     int gp_refit_cadence = 5;             // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
+    double gp_variance_spread_factor = 0.0;  // --gp-variance-spread-factor
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     int scalapack_block_size = 0;         // --scalapack-block-size
@@ -802,6 +803,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "band energy by one likelihood sigma. Default false."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
+    {"GP model", "--gp-variance-spread-factor <x>",
+     "Treat the band posterior as resolved only when its worst image is "
+     "within x times its typical image, alongside the absolute variance "
+     "bar. The absolute bar is fixed while design density is not, so a "
+     "longer band starts denser, has smaller variance everywhere, and "
+     "clears the same bar without having learned more; measured at nimages "
+     "18 that stalls acquisition after about five points. Default 0, which "
+     "disables the test and keeps the absolute bar alone."},
     {"NEB core", "--gp-outer-budget-per-image <bool>",
      "Read --max-iterations as a budget per image rather than per run. The "
      "acquisition oracles about one image per outer iteration, so a band of "
@@ -1258,6 +1267,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
     intOpt("--gp-refit-cadence", a.gp_refit_cadence);
     boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
+    doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
@@ -2161,6 +2171,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
 {
     config.max_outer_iter = cli.max_iterations;
     config.outer_budget_per_image = cli.gp_outer_budget_per_image;
+    config.variance_spread_factor = cli.gp_variance_spread_factor;
     config.band_refinement_max = cli.band_refinements;
     config.band_certificate_force_scale = cli.band_certificate_force_scale;
     config.first_attempt_wall_seconds = cli.first_attempt_wall_seconds;
