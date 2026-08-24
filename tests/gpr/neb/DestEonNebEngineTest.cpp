@@ -360,12 +360,21 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
         pos.data() + 6, (n_images - 2) * 3 * n_atoms));
     gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
     std::vector<AcquireRec> dest_seq;
+    std::vector<std::string> band_e;
     for (int k = 0; k < 3; ++k) {
         ASSERT_TRUE(dest.step(interiors, 0.2));
         copyBandIntoPath(dest_view, pos, n_images);
         applyTwoAtomPerpWell(dest_view);
         dest_view.enableClimbingImage();
         dest_seq.push_back(recordAcquire(dest_view));
+        std::string snap;
+        for (int im = 0; im < dest_view.numImages(); ++im) {
+            snap += " h" + std::to_string(im) + "=" +
+                    std::to_string(host_path.image(im).energy);
+            snap += " d" + std::to_string(im) + "=" +
+                    std::to_string(dest_view.image(im).energy);
+        }
+        band_e.push_back(std::move(snap));
     }
     double moved = 0.0;
     for (std::size_t i = 6; i < pos.size() - 6; ++i)
@@ -375,10 +384,10 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
                           << " surface_calls=" << ctx.calls;
     ASSERT_EQ(host_seq.size(), dest_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
-        EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm) << "step " << i;
+        EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm)
+            << "step " << i << band_e[i];
         EXPECT_EQ(host_seq[i].image, dest_seq[i].image)
-            << "step " << i << " host_hi=" << host_seq[i].image
-            << " dest_hi=" << dest_seq[i].image;
+            << "step " << i << band_e[i];
     }
 }
 
