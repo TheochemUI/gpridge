@@ -151,6 +151,7 @@ test_array = [  #
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
+    ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
 
