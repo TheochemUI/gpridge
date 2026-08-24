@@ -739,8 +739,16 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     EigenMatrix Ktemp;
 #ifdef GPR_LINALG_SCALAPACK
     auto& _st = linalg::DistributedState::instance();
-    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    _st.initialize(tile_size);
+    // serial_per_rank callers assemble rank-locally and must not touch
+    // BLACS: initialize() rebuilds the grid whenever the requested block
+    // size differs from the live one, and that drops the cached Cholesky
+    // factor. A query side carries one channel per configuration, so it
+    // requests a block size of 1 against a training grid tiled by D+1 and
+    // would destroy a factor the caller still needs.
+    if (!serial_per_rank) {
+        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        _st.initialize(tile_size);
+    }
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        serial_per_rank)) {
