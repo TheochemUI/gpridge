@@ -22,11 +22,14 @@
 #include <vector>
 
 #include "../../linalg/CusolverEigh.h"
+// The two-stage reduction dlopens its LAPACK entry points and needs nothing
+// from the distributed backend, so it stays outside the ScaLAPACK guard that
+// the call site in fastAllEigenpairs is also outside of.
+#include "../../linalg/TwoStageEigen.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
 #include "../../linalg/ScalapackBackend.h"  // distributed_symmetric_eigen
-#include "../../linalg/TwoStageEigen.h"
 #endif
 
 namespace gpr {
