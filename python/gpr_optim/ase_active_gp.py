@@ -52,12 +52,24 @@ class ActiveGPCalculator(_CALC_BASE):
     library : str, optional
         Path to ``libgpr_engine.so``; defaults to ``GPR_ENGINE_LIBRARY``
         and then to the loader search path.
+    certify_below_force : float, optional
+        Set this to the driver's own force convergence criterion, or a
+        little above it. An ASE optimizer stops when the forces it is
+        handed fall below `fmax`, and those forces come from the model;
+        the certificate is what turns that into a ground-truth call
+        before the driver is allowed to stop. Left unset, an optimizer
+        can and does converge to a minimum of the surrogate that is not
+        a minimum of `inner_calc`.
+    sigma_lo_factor, sigma_hi_factor, refit_training_revisions : optional
+        Gate and cadence, forwarded to the engine unchanged.
     """
 
     implemented_properties = ["energy", "forces"]
     name = "ActiveGPCalculator"
 
-    def __init__(self, inner_calc, library=None, **kwargs):
+    def __init__(self, inner_calc, library=None, sigma_lo_factor=None,
+                 sigma_hi_factor=None, certify_below_force=None,
+                 refit_training_revisions=None, **kwargs):
         if _CALC_BASE is not object:
             super().__init__(**kwargs)
         else:
@@ -65,7 +77,14 @@ class ActiveGPCalculator(_CALC_BASE):
             self.atoms = None
             self.parameters = {}
         self.inner_calc = inner_calc
-        self._engine = ActiveGPEngine(self._oracle, library=library)
+        self._engine = ActiveGPEngine(
+            self._oracle,
+            library=library,
+            sigma_lo_factor=sigma_lo_factor,
+            sigma_hi_factor=sigma_hi_factor,
+            certify_below_force=certify_below_force,
+            refit_training_revisions=refit_training_revisions,
+        )
 
     def _oracle(self, positions, atomic_numbers, box):
         """Ground truth from the inner calculator.
@@ -103,7 +122,7 @@ class ActiveGPCalculator(_CALC_BASE):
         target = atoms if atoms is not None else self.atoms
         box = np.array(target.get_cell()) if target.get_cell().any() else None
         energy, forces, variance = self._engine.force(
-            target.get_positions(), target.get_numbers(), box)
+            target.get_positions(), target.get_atomic_numbers(), box)
         self.results = {
             "energy": float(energy),
             "forces": np.asarray(forces, dtype=float),
