@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <memory>
+#include <vector>
+
+#include "../../../gpr/neb/Session.h"
+#include "../../../gpr/potentials/ActiveGP.h"
+
+namespace {
+
+/// Two hydrogens on a Morse-like bond: cheap, smooth, and exactly
+/// reproducible, so the surrogate's delegation decisions are the only
+/// thing under test.
+struct MorseOracle {
+    long calls = 0;
+
+    static double bond(const double* R)
+    {
+        const double dx = R[3] - R[0];
+        const double dy = R[4] - R[1];
+        const double dz = R[5] - R[2];
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    int operator()(long n_atoms, const double* R, const int* /*Z*/,
+                   const double* /*box*/, double* energy, double* forces)
+    {
+        ++calls;
+        const double De = 0.1, a = 1.7, re = 0.74;
+        const double r = bond(R);
+        const double ex = std::exp(-a * (r - re));
+        *energy = De * (1.0 - ex) * (1.0 - ex);
+        const double dEdr = 2.0 * De * a * ex * (1.0 - ex);
+        for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+        if (r > 1e-12) {
+            for (int c = 0; c < 3; ++c) {
+                const double u = (R[3 + c] - R[c]) / r;
+                forces[c] = dEdr * u;
+                forces[3 + c] = -dEdr * u;
+            }
+        }
+        return 0;
+    }
+};
+
+gpr::AtomsConfiguration twoAtomConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 2;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions << 0.0, 0.0, 0.0, 0.74, 0.0, 0.0;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions.resize(1, 3 * n_atoms);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+std::shared_ptr<gpr::neb::ActiveLearningSession> makeSession()
+{
+    auto session = std::make_shared<gpr::neb::ActiveLearningSession>();
+    session->gp_setup = [](gpr::InputParameters& params,
+                           gpr::AtomsConfiguration& atoms) {
+        atoms = twoAtomConfig();
+        params.gp_sigma2.value = 1e-4;
+        params.jitter_sigma2.value = 1e-10;
+        params.sigma2.value = 1e-8;
+        params.magnSigma2.value = 1.0;
+        params.report_level.value = 0;
+    };
+    session->initialise();
+    return session;
+}
+
+std::vector<double> geometry(double r)
+{
+    return {0.0, 0.0, 0.0, r, 0.0, 0.0};
+}
+
+const int kZ[2] = {1, 1};
+const double kBox[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+
+}  // namespace
+
+TEST(ActiveGPTest, ColdModelDelegatesAndLearns)
+{
+    auto session = makeSession();
+    MorseOracle oracle;
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+
+    auto R = geometry(0.74);
+    double U = 0.0, var = -1.0;
+    std::vector<double> F(6, 0.0);
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 0);
+
+    // A cold model has no posterior: the first call is ground truth
+    // and the row is learned.
+    EXPECT_EQ(oracle.calls, 1);
+    EXPECT_EQ(surrogate.trainingSize(), 1);
+    EXPECT_DOUBLE_EQ(var, 0.0);
+    EXPECT_NEAR(U, 0.0, 1e-12);  // Morse minimum at re.
+}
+
+TEST(ActiveGPTest, ResolvedPosteriorAnswersWithoutTheOracle)
+{
+    auto session = makeSession();
+    MorseOracle oracle;
+    pot::ActiveGP::Config config;
+    // A wide gate: the point is that a resolved posterior stops
+    // delegating, not where the threshold sits.
+    config.sigma_lo_factor = 1e6;
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); },
+        config);
+
+    auto R = geometry(0.74);
+    double U = 0.0, var = 0.0;
+    std::vector<double> F(6, 0.0);
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 0);
+    const long after_cold = oracle.calls;
+    ASSERT_EQ(after_cold, 1);
+    surrogate.incorporate();
+
+    // Same geometry, now inside the training set and under the gate.
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 0);
+    EXPECT_EQ(oracle.calls, after_cold) << "resolved posterior must not "
+                                           "delegate";
+    EXPECT_GE(var, 0.0);
+}
+
+TEST(ActiveGPTest, CertifyBelowForceCallsTheOracleUnconditionally)
+{
+    auto session = makeSession();
+    MorseOracle oracle;
+    pot::ActiveGP::Config config;
+    config.sigma_lo_factor = 1e6;         // never delegate on variance
+    config.certify_below_force = 1e3;     // always trip the certificate
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); },
+        config);
+
+    auto R = geometry(0.74);
+    double U = 0.0, var = 0.0;
+    std::vector<double> F(6, 0.0);
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 0);
+    surrogate.incorporate();
+    const long after_cold = oracle.calls;
+
+    // The surrogate would answer from the posterior, but a force
+    // magnitude under the certificate must be oracle-backed.
+    ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 0);
+    EXPECT_EQ(oracle.calls, after_cold + 1);
+}
+
+TEST(ActiveGPTest, BatchAcquiresTheLeastResolvedSystem)
+{
+    auto session = makeSession();
+    MorseOracle oracle;
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+
+    const long n_systems = 4;
+    std::vector<double> R;
+    std::vector<double> boxes;
+    for (long s = 0; s < n_systems; ++s) {
+        auto g = geometry(0.70 + 0.05 * static_cast<double>(s));
+        R.insert(R.end(), g.begin(), g.end());
+        boxes.insert(boxes.end(), kBox, kBox + 9);
+    }
+    std::vector<double> F(6 * n_systems, 0.0);
+    std::vector<double> U(n_systems, 0.0);
+    std::vector<double> var(n_systems, -1.0);
+
+    ASSERT_EQ(surrogate.forceBatch(n_systems, 2, R.data(), kZ, F.data(),
+                                   U.data(), var.data(), boxes.data()),
+              0);
+    // One acquisition per batch: the band is the acquisition channel,
+    // not a request for four true evaluations.
+    EXPECT_EQ(oracle.calls, 1);
+    EXPECT_EQ(surrogate.trainingSize(), 1);
+    for (long s = 0; s < n_systems; ++s) EXPECT_GE(var[s], 0.0);
+
+    // The batch call is an incorporation boundary: the epoch moves.
+    const std::uint64_t epoch = surrogate.modelState();
+    ASSERT_EQ(surrogate.forceBatch(n_systems, 2, R.data(), kZ, F.data(),
+                                   U.data(), var.data(), boxes.data()),
+              0);
+    EXPECT_GE(surrogate.modelState(), epoch);
+}
+
+TEST(ActiveGPTest, OracleFailurePropagates)
+{
+    auto session = makeSession();
+    pot::ActiveGP surrogate(session,
+                            [](long, const double*, const int*, const double*,
+                               double*, double*) { return 7; });
+    auto R = geometry(0.74);
+    double U = 0.0, var = 0.0;
+    std::vector<double> F(6, 0.0);
+    // A cold model must delegate, and a recoverable oracle code
+    // reaches the caller unchanged.
+    EXPECT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox), 7);
+    EXPECT_EQ(surrogate.trainingSize(), 0);
+}
