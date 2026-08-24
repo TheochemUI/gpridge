@@ -65,13 +65,20 @@ public:
         const int rc = client_->step(band_, surface_, user_, out);
         if (rc != EON_RELAX_OK) return false;
         Eigen::VectorXd after = unpackInteriors();
-        if (max_move > 0.0)
-            after = clipAtomMaxmove(before, after, max_move);
+        if (max_move > 0.0) {
+            const Eigen::VectorXd limited =
+                clipAtomMaxmove(before, after, max_move);
+            if ((limited - after).cwiseAbs().maxCoeff() > 0.0) {
+                after = limited;
+                client_->reset();
+            }
+        }
         packInteriors(after);
         objective.setPositions(after);
         if (!objective.refresh(false)) {
             packInteriors(before);
             objective.setPositions(before);
+            client_->reset();
             return false;
         }
         ++iteration_;
