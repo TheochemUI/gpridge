@@ -21,18 +21,6 @@ int queryGeqrfWork(TwoStageEigenLib::dgeqrf_t f, int m, int n, double* a,
     return std::max(1, static_cast<int>(q));
 }
 
-int queryOrmqrWork(TwoStageEigenLib::dormqr_t f, const char* side,
-                   const char* trans, int m, int n, int k, const double* a,
-                   int lda, const double* tau, double* c, int ldc)
-{
-    double q = 0.0;
-    int lwork = -1;
-    int info = 0;
-    f(side, trans, &m, &n, &k, a, &lda, tau, c, &ldc, &q, &lwork, &info);
-    if (info != 0) return -1;
-    return std::max(1, static_cast<int>(q));
-}
-
 }  // namespace
 
 bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
@@ -57,6 +45,7 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
     std::vector<double> tau(static_cast<std::size_t>(std::max(1, n)));
     std::vector<double> work;
+    std::vector<double> tfac;
 
     for (int j = 0; j + kd < n; j += kd) {
         const int rows = n - (j + kd);        // rows strictly below the band
@@ -75,25 +64,37 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
                 &info);
         if (info != 0) return false;
 
-        // Trailing symmetric block, updated from both sides.
-        double* trail = a.data() + static_cast<std::ptrdiff_t>(j + kd) * n
-                        + (j + kd);
-        const char L = 'L', R = 'R', T = 'T', N = 'N';
-        lw = queryOrmqrWork(dormqr_, &L, &T, rows, rows, cols, panel, lda,
-                            tau.data(), trail, lda);
-        if (lw < 0) return false;
-        work.resize(static_cast<std::size_t>(lw));
-        dormqr_(&L, &T, &rows, &rows, &cols, panel, &lda, tau.data(), trail,
-                &lda, work.data(), &lw, &info);
-        if (info != 0) return false;
+        // One triangular factor for the whole panel; both sides and the Q1
+        // accumulation reuse it.
+        tfac.assign(static_cast<std::size_t>(cols) * cols, 0.0);
+        const char F = 'F', C = 'C';
+        dlarft_(&F, &C, &rows, &cols, panel, &lda, tau.data(), tfac.data(),
+                &cols);
 
-        lw = queryOrmqrWork(dormqr_, &R, &N, rows, rows, cols, panel, lda,
-                            tau.data(), trail, lda);
-        if (lw < 0) return false;
-        work.resize(static_cast<std::size_t>(lw));
-        dormqr_(&R, &N, &rows, &rows, &cols, panel, &lda, tau.data(), trail,
-                &lda, work.data(), &lw, &info);
-        if (info != 0) return false;
+        // The reflector acts on index set S = [j+kd, n). The similarity
+        // A <- Q^T A Q therefore touches every entry with a row or a
+        // column in S. Columns left of j are already zero on those rows
+        // from earlier panels, and columns [j, j+cols) are the panel that
+        // dgeqrf just overwrote, so the update starts at j+cols -- NOT at
+        // j+kd. Those two differ whenever the panel is narrower than the
+        // semi-bandwidth, which is what the final panel is for any order
+        // that is not a multiple of it; skipping that gap leaves a block
+        // untransformed and the eigenvalues wrong in the third decimal.
+        const int off = j + cols;
+        const int span = n - off;  // columns (left apply) / rows (right)
+        double* lblk = a.data() + static_cast<std::ptrdiff_t>(off) * n
+                       + (j + kd);
+        double* rblk = a.data() + static_cast<std::ptrdiff_t>(j + kd) * n
+                       + off;
+        const char L = 'L', R = 'R', T = 'T', N = 'N';
+        // dlarfb's workspace is ldwork x k, ldwork being C's n for a left
+        // apply and its m for a right one. n x cols covers every call here.
+        work.resize(static_cast<std::size_t>(n) * cols);
+
+        dlarfb_(&L, &T, &F, &C, &rows, &span, &cols, panel, &lda, tfac.data(),
+                &cols, lblk, &lda, work.data(), &span);
+        dlarfb_(&R, &N, &F, &C, &span, &rows, &cols, panel, &lda, tfac.data(),
+                &cols, rblk, &lda, work.data(), &span);
 
         // Two one-sided applications leave asymmetry at roundoff; the
         // band extraction below reads one triangle, so make the two
@@ -103,13 +104,8 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
         // Carry the same reflectors into Q1.
         double* q1c = q1.data() + static_cast<std::ptrdiff_t>(j + kd) * n;
-        lw = queryOrmqrWork(dormqr_, &R, &N, n, rows, cols, panel, lda,
-                            tau.data(), q1c, lda);
-        if (lw < 0) return false;
-        work.resize(static_cast<std::size_t>(lw));
-        dormqr_(&R, &N, &n, &rows, &cols, panel, &lda, tau.data(), q1c, &lda,
-                work.data(), &lw, &info);
-        if (info != 0) return false;
+        dlarfb_(&R, &N, &F, &C, &n, &rows, &cols, panel, &lda, tfac.data(),
+                &cols, q1c, &lda, work.data(), &n);
     }
 
     // Lower-triangular band storage: AB(i - j, j) = A(i, j), j <= i <= j+kd.
