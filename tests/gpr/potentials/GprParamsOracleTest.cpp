@@ -30,11 +30,42 @@
 #include "gpr/potentials/rgpot_engine_c_abi.h"
 #include "rgpot/rpc/Potentials.capnp.h"
 
-extern "C" RgpotEnginePot* rgpot_engine_create(const void*, std::size_t, char*,
-                                               std::size_t);
-extern "C" void rgpot_engine_destroy(RgpotEnginePot*);
+#include <dlfcn.h>
+
+#include <cstdlib>
+#include <functional>
 
 namespace {
+
+using create_fn = RgpotEnginePot* (*)(const void*, std::size_t, char*,
+                                      std::size_t);
+using destroy_fn = void (*)(RgpotEnginePot*);
+
+/// The engine is reached the way a host reaches it, by dlopen, rather
+/// than linked: that is the surface under test and linking it would test
+/// a different one.
+struct Engine {
+    void* handle = nullptr;
+    create_fn create = nullptr;
+    destroy_fn destroy = nullptr;
+
+    bool open()
+    {
+        const char* path = std::getenv("GPR_ENGINE_LIBRARY");
+        if (path == nullptr) return false;
+        handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr) return false;
+        create = reinterpret_cast<create_fn>(dlsym(handle,
+                                                   "rgpot_engine_create"));
+        destroy = reinterpret_cast<destroy_fn>(dlsym(handle,
+                                                     "rgpot_engine_destroy"));
+        return create != nullptr && destroy != nullptr;
+    }
+    ~Engine()
+    {
+        if (handle != nullptr) dlclose(handle);
+    }
+};
 
 std::vector<unsigned char> buildGprParams(
     const std::function<void(::GprParams::Builder&)>& fill)
@@ -55,14 +86,16 @@ TEST(GprParamsOracle, ArmWithoutAPluginIsNamedInTheError)
         auto b = p.initOracle().initBuiltin();
         b.setName("lj");
     });
+    Engine eng;
+    if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
     RgpotEnginePot* pot =
-        rgpot_engine_create(cfg.data(), cfg.size(), err, sizeof err);
+        eng.create(cfg.data(), cfg.size(), err, sizeof err);
     EXPECT_EQ(pot, nullptr);
     const std::string msg(err);
     EXPECT_NE(msg.find("lj"), std::string::npos) << err;
     EXPECT_NE(msg.find("engine plugin"), std::string::npos) << err;
-    if (pot != nullptr) rgpot_engine_destroy(pot);
+    if (pot != nullptr) eng.destroy(pot);
 }
 
 TEST(GprParamsOracle, MissingPluginIsReportedAgainstTheLibrary)
@@ -72,16 +105,18 @@ TEST(GprParamsOracle, MissingPluginIsReportedAgainstTheLibrary)
         auto u = p.initOracle().initUma();
         u.setModelPath("/nonexistent/model.pt2");
     });
+    Engine eng;
+    if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
     RgpotEnginePot* pot =
-        rgpot_engine_create(cfg.data(), cfg.size(), err, sizeof err);
+        eng.create(cfg.data(), cfg.size(), err, sizeof err);
     // The uma plugin is not built into this test binary, so create must
     // fail -- but against the LIBRARY, which is what tells a user the
     // message was understood and the arm resolved.
     EXPECT_EQ(pot, nullptr);
     const std::string msg(err);
     EXPECT_NE(msg.find("libuma_engine.so"), std::string::npos) << err;
-    if (pot != nullptr) rgpot_engine_destroy(pot);
+    if (pot != nullptr) eng.destroy(pot);
 }
 
 TEST(GprParamsOracle, RejectsAGateThatIsNotOrdered)
@@ -92,12 +127,14 @@ TEST(GprParamsOracle, RejectsAGateThatIsNotOrdered)
         auto u = p.initOracle().initUma();
         u.setModelPath("/nonexistent/model.pt2");
     });
+    Engine eng;
+    if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
     RgpotEnginePot* pot =
-        rgpot_engine_create(cfg.data(), cfg.size(), err, sizeof err);
+        eng.create(cfg.data(), cfg.size(), err, sizeof err);
     EXPECT_EQ(pot, nullptr);
     EXPECT_NE(std::string(err).find("sigma"), std::string::npos) << err;
-    if (pot != nullptr) rgpot_engine_destroy(pot);
+    if (pot != nullptr) eng.destroy(pot);
 }
 
 TEST(GprParamsOracle, MapsArmsToPlugins)
