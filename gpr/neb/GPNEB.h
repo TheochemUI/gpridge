@@ -269,6 +269,21 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
+    // An image outside the prediction kernel's support has no posterior
+    // there, so it must not move on a GP mean that has reverted to its
+    // prior. That is a statement about THAT image. With this true the
+    // whole band stops instead, which is only the same thing when no
+    // image is left that could move: a fitted ARD length scale sits well
+    // below the band's own segment spacing (measured 8.6x below it on
+    // baker_15_hocl), so a single blocking image routinely freezes
+    // seventeen that are inside support. When false, blocking images are
+    // deactivated for the pass and the rest relax; the band still stops
+    // outright when EVERY interior image is blocked, since then no
+    // relaxation is available and only an oracle at the blocker helps.
+    // Length scales are not the knob here: raising them above chain
+    // spacing over-smooths and moves the saddle (see the deliberate
+    // exclusion documented on lengthscaleProjectionFloor).
+    bool kernel_support_freezes_band = true;
     // CI activation requires the live band to pass max(ci_activation_tol,
     // ci_activation_factor * F0) -- the eOn force gate, with the absolute
     // tolerance arm standing alone when F0 (the initial force baseline) is
@@ -2136,6 +2151,17 @@ public:
     [[nodiscard]] Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const override;
+
+    /// Replace the active-image mask. The optimisation vector is
+    /// n_interior * per whatever the mask holds, so narrowing it mid-relaxation
+    /// changes which images move, not the problem dimension. The caller owns
+    /// resetting the optimizer: the curvature history was accumulated over a
+    /// different set of moving images.
+    void setActiveImages(std::vector<char> active_images);
+    [[nodiscard]] const std::vector<char>& activeImages() const noexcept
+    {
+        return active_images_;
+    }
 
 private:
     NEBPath& path_;

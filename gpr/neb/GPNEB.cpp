@@ -4864,6 +4864,11 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
 {
 }
 
+void NEBBandObjective::setActiveImages(std::vector<char> active_images)
+{
+    active_images_ = std::move(active_images);
+}
+
 bool NEBBandObjective::imageIsActive(int image_idx) const
 {
     if (image_idx == fixed_image_index_) return false;
@@ -8993,6 +8998,11 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // rides artifacts (fast01 Baker 05 tore its band inside
             // one outer riding exactly such an excursion).
             int kernel_support_break_image = -1;
+            std::vector<char> kernel_blocked_images(
+                static_cast<std::size_t>(path.numImages()), 0);
+            int kernel_blocked_count = 0;
+            const int kernel_interior_count =
+                std::max(0, path.numImages() - 2);
             if (training_obs.R.rows() > 0) {
                 const gpr::FieldMatrixd& global_ls_ref =
                     gp.getSexpAtCovarianceFunction().getLengthScaleRef();
@@ -9015,11 +9025,30 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                             path.image(i).positions, atoms_config,
                             training_obs, global_ls_ref, local_observations,
                             local_ls_ref)) {
-                        kernel_support_break_image = i;
-                        break;
+                        if (kernel_support_break_image < 0) {
+                            kernel_support_break_image = i;
+                        }
+                        kernel_blocked_images[static_cast<std::size_t>(i)] = 1;
+                        ++kernel_blocked_count;
+                        // The whole scan runs even when the band-wide stop
+                        // is in force: the count decides whether any image
+                        // is left that could relax, which the first
+                        // blocking index alone cannot answer.
+                        continue;
                     }
                 }
             }
+            // Blocking images stop the band outright only under the
+            // band-wide rule, or when no interior image is left that could
+            // relax. Decided here because the drift bookkeeping below
+            // rewrites max_drift_image on the strength of it.
+            const bool kernel_blocks_everything =
+                kernel_blocked_count > 0 &&
+                kernel_blocked_count >= kernel_interior_count;
+            const bool kernel_stops_band =
+                kernel_support_break_image > 0 &&
+                (config.kernel_support_freezes_band ||
+                 kernel_blocks_everything);
             // Kernel support outranks EMD drift as the acquisition
             // target. An image outside the prediction kernel's support
             // has NO valid posterior there -- the model has reverted to
@@ -9030,7 +9059,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // nearest training row to the blocked image stayed frozen at
             // 0.237 (30 dof) while the training set grew past 120 rows
             // and every oracle went to the drift image.
-            if (kernel_support_break_image > 0) {
+            if (kernel_stops_band) {
                 max_drift_image = kernel_support_break_image;
                 max_cumulative_drift = trust_threshold;
             }
@@ -9041,13 +9070,33 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
             // remain the only trust gates, so relaxation is no
             // longer quantized into drift-radius installments of
             // one oracle each.
+            // Blocked images that are not stopping the band are held still
+            // for this pass while the supported ones carry on. The blocker
+            // keeps its acquisition priority either way, since
+            // kernel_support_break_image is still published.
+            if (!kernel_stops_band && kernel_blocked_count > 0) {
+                std::vector<char> relaxable = band_objective.activeImages();
+                if (relaxable.empty()) {
+                    relaxable.assign(
+                        static_cast<std::size_t>(path.numImages()), 1);
+                }
+                for (std::size_t bi = 0; bi < kernel_blocked_images.size() &&
+                                          bi < relaxable.size();
+                     ++bi) {
+                    if (kernel_blocked_images[bi]) relaxable[bi] = 0;
+                }
+                band_objective.setActiveImages(std::move(relaxable));
+                // The curvature history was built over a wider set of
+                // moving images and no longer describes this subspace.
+                band_optimizer.reset();
+            }
             const bool drift_break =
                 !config.eon_inner_mode &&
                 ((config.use_drift_budget && trust_threshold > 0.0 &&
                   max_cumulative_drift > trust_threshold &&
                   max_drift_image > 0) ||
                  (config.use_drift_budget && cumulative_travel_break) ||
-                 kernel_support_break_image > 0);
+                 kernel_stops_band);
             if (drift_break) {
                 drift_diagnostic_image = max_drift_image;
                 drift_diagnostic_distance = max_cumulative_drift;
@@ -9056,7 +9105,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
                 drift_diagnostic_cycle = cumulative_travel_break;
-                drift_diagnostic_kernel = kernel_support_break_image > 0;
+                drift_diagnostic_kernel = kernel_stops_band;
                 // Virtual conjugate constraint at the clip point: the
                 // drifted image's live geometry is the furthest point
                 // the band reached beyond internal trust, riding a GP
