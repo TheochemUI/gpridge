@@ -8,6 +8,7 @@
 
 #include "DistanceTest.h"
 
+#include <cstdint>
 #include <limits>
 #include <set>
 #include <vector>
@@ -980,6 +981,85 @@ TEST_F(DistanceTest, CacheIsBypassedWhenCoordinatesChange)
             EXPECT_DOUBLE_EQ(cached(n, m), direct(n, m))
                 << "stale cache answered for the moved geometry at (" << n
                 << ", " << m << ")";
+        }
+    }
+}
+
+TEST_F(DistanceTest, MovingQueryKeepsTrainingSideCached)
+{
+    gpr::Coord x2;
+    gpr::FieldMatrixd lengthscale, cached, direct;
+
+    lengthscale.resize(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    x2.resize(3, 2 * 3);
+    gpr::coord::set(x2, 0, 0, {8.982373, 9.937231, 7.894416});
+    gpr::coord::set(x2, 1, 0, {8.978563, 9.932116, 7.898828});
+    gpr::coord::set(x2, 2, 0, {8.976993, 9.935874, 7.894534});
+    gpr::coord::set(x2, 0, 1, {7.652483, 9.955905, 7.877880});
+    gpr::coord::set(x2, 1, 1, {7.648887, 9.955171, 7.872742});
+    gpr::coord::set(x2, 2, 1, {7.644177, 9.955573, 7.878194});
+
+    // One query row, displaced a little further each time: the prediction
+    // pattern, where the training side never moves and the query always does.
+    gpr::Coord query;
+    query.resize(1, 2 * 3);
+    gpr::coord::set(query, 0, 1, {7.652483, 9.955905, 7.877880});
+
+    distance.cacheInverseDistances(query, x2, conf_info);
+    const std::uint64_t after_first = distance.cacheRebuilds();
+    ASSERT_EQ(after_first, 2u) << "priming should build one slot per side";
+
+    aux::Distance reference;
+    for (int step = 1; step <= 5; ++step) {
+        gpr::coord::set(query, 0, 0,
+                        {8.982373 + 0.01 * step, 9.937231, 7.894416});
+        distance.dist_at_cached(query, x2, conf_info, lengthscale, cached);
+        reference.dist_at(query, x2, conf_info, lengthscale, direct);
+
+        ASSERT_EQ(cached.rows(), direct.rows());
+        ASSERT_EQ(cached.cols(), direct.cols());
+        for (Eigen::Index n = 0; n < direct.rows(); ++n) {
+            for (Eigen::Index m = 0; m < direct.cols(); ++m) {
+                EXPECT_DOUBLE_EQ(cached(n, m), direct(n, m))
+                    << "step " << step << " at (" << n << ", " << m << ")";
+            }
+        }
+    }
+
+    // Five moved queries cost five query-sided rebuilds and nothing else.
+    // Keying the cache on the (x1, x2) pair would show ten here, half of
+    // them re-deriving reciprocals for a training set that never moved.
+    EXPECT_EQ(distance.cacheRebuilds() - after_first, 5u)
+        << "a moving query rebuilt the fixed training side";
+}
+
+TEST_F(DistanceTest, SymmetricKernelBindsOneSlotTwice)
+{
+    gpr::Coord x;
+    gpr::FieldMatrixd lengthscale, cached, direct;
+
+    lengthscale.resize(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    x.resize(3, 2 * 3);
+    gpr::coord::set(x, 0, 0, {8.982, 9.937, 7.894});
+    gpr::coord::set(x, 1, 0, {8.979, 9.932, 7.899});
+    gpr::coord::set(x, 2, 0, {8.977, 9.936, 7.895});
+    gpr::coord::set(x, 0, 1, {7.652, 9.956, 7.878});
+    gpr::coord::set(x, 1, 1, {7.649, 9.955, 7.873});
+    gpr::coord::set(x, 2, 1, {7.644, 9.956, 7.878});
+
+    distance.dist_at_cached(x, x, conf_info, lengthscale, cached);
+    EXPECT_EQ(distance.cacheRebuilds(), 1u)
+        << "the training kernel stored its own geometry twice";
+
+    aux::Distance reference;
+    reference.dist_at(x, x, conf_info, lengthscale, direct);
+    for (Eigen::Index n = 0; n < direct.rows(); ++n) {
+        for (Eigen::Index m = 0; m < direct.cols(); ++m) {
+            EXPECT_DOUBLE_EQ(cached(n, m), direct(n, m));
         }
     }
 }
