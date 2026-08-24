@@ -11,6 +11,19 @@
 #   FLUX_SBATCH_TIME       (default: 04:00:00)
 #   FLUX_SBATCH_MEM        (default: 32G)
 #   FLUX_SNAKE_JOBS        (default: 4)  -- concurrent flux jobs
+#
+# Raising FLUX_SNAKE_JOBS past a handful buys nothing on the GP arm and
+# costs convergence. The stable-basis eigensolve is memory-bandwidth
+# bound, not CPU bound, so concurrent cells contend for bandwidth long
+# before they contend for cores. Measured on baker_08_formyloxyethyl,
+# mean pt_refit per outer, one cell alone against the same cell inside a
+# 24-wide run (node load 7.87 of 64, OPENBLAS_NUM_THREADS=1, and only
+# FOUR cells actually resident): ntrain 40-59 1.37 s vs 5.25, 60-79 3.96
+# vs 14.10, 80-99 7.68 vs 31.79, 100-119 14.05 vs 56.36. Four concurrent
+# cells each running about four times slower is flat throughput, so the
+# width is free only in the sense that it moves no work -- what it does
+# move is every cell past the per-cell budget in parity, turning results
+# into timeouts. Keep this small.
 #   FLUX_SNAKE_TARGET      (default: all) -- snakemake target rule
 set -euo pipefail
 
