@@ -12,13 +12,16 @@
 #define RGPOT_ENGINE_BUILD
 #include "rgpot_engine_c_abi.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "ActiveGP.h"
+#include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/neb/Session.h"
 
 struct RgpotEnginePot {
@@ -27,6 +30,7 @@ struct RgpotEnginePot {
     RgpotEngineCallbacks callbacks{};
     bool callbacks_set = false;
     pot::ActiveGP::Config config;
+    bool session_configured = false;
     std::string reactant_path;
 };
 
@@ -38,15 +42,99 @@ void set_err(char* errbuf, std::size_t errlen, const char* msg)
     std::snprintf(errbuf, errlen, "%s", msg != nullptr ? msg : "unknown");
 }
 
+/// Describe the host's system to the GP.
+///
+/// The session cannot be configured at create time: the ABI's create
+/// call is handed a configuration blob, not a geometry, and the host
+/// does not say what it is about to evaluate until it calls force.
+/// Every atom is treated as moving, which is what a host asking a
+/// potential for forces means by passing them.
+void configureSessionForSystem(gpr::neb::ActiveLearningSession& session,
+                               long n_atoms, const double* positions,
+                               const int* atomic_nrs)
+{
+    const gpr::Index_t n = static_cast<gpr::Index_t>(n_atoms);
+    std::vector<int> unique_species;
+    std::vector<int> species_index(static_cast<std::size_t>(n), 0);
+    for (gpr::Index_t i = 0; i < n; ++i) {
+        const int z = atomic_nrs != nullptr ? atomic_nrs[i] : 1;
+        auto found = std::find(unique_species.begin(), unique_species.end(), z);
+        if (found == unique_species.end()) {
+            species_index[i] = static_cast<int>(unique_species.size());
+            unique_species.push_back(z);
+        } else {
+            species_index[i] =
+                static_cast<int>(std::distance(unique_species.begin(), found));
+        }
+    }
+
+    gpr::AtomsConfiguration cfg;
+    cfg.positions.resize(1, 3 * n);
+    for (gpr::Index_t i = 0; i < 3 * n; ++i) {
+        cfg.positions(0, i) = positions != nullptr ? positions[i] : 0.0;
+    }
+    cfg.is_frozen.resize(1, n);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n);
+    cfg.atomicNrs.resize(1, n);
+    cfg.type.resize(1, n);
+    for (gpr::Index_t i = 0; i < n; ++i) {
+        cfg.id(0, i) = static_cast<int>(i);
+        cfg.atomicNrs(0, i) =
+            atomic_nrs != nullptr ? atomic_nrs[i] : 1;
+        cfg.type(0, i) = species_index[static_cast<std::size_t>(i)];
+    }
+    cfg.atoms_mov.resize(n);
+    cfg.atoms_mov.type.resize(1, n);
+    cfg.atoms_mov.type = cfg.type;
+    cfg.atoms_mov.positions.resize(1, 3 * n);
+    cfg.atoms_mov.positions = cfg.positions;
+
+    // One pairtype per unordered pair of species present, which is what
+    // the covariance function indexes its lengthscales by.
+    const gpr::Index_t n_species =
+        static_cast<gpr::Index_t>(unique_species.size());
+    cfg.pairtype.resize(n_species, n_species);
+    cfg.pairtype.setConstant(EMPTY);
+    cfg.n_pt = 0;
+    aux::ProblemSetUp problem;
+    problem.setPairtypeForMovingAtoms(cfg.atoms_mov.type, cfg.n_pt,
+                                      cfg.pairtype);
+
+    session.gp_setup = [cfg](gpr::InputParameters& params,
+                             gpr::AtomsConfiguration& atoms) {
+        atoms = cfg;
+        params.report_level.value = 0;
+    };
+    session.initialise();
+}
+
 /// Build the surrogate on first use: the oracle only exists once the
 /// host has registered its callbacks.
-bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen)
+bool ensure_surrogate(RgpotEnginePot* pot, char* errbuf, std::size_t errlen,
+                      long n_atoms, const double* positions,
+                      const int* atomic_nrs)
 {
     if (pot->surrogate) return true;
     if (!pot->callbacks_set || pot->callbacks.oracle == nullptr) {
         set_err(errbuf, errlen,
                 "gpr engine: no oracle; call rgpot_engine_set_callbacks first");
         return false;
+    }
+    if (!pot->session_configured) {
+        if (n_atoms <= 0) {
+            set_err(errbuf, errlen,
+                    "gpr engine: cannot configure the model without a system");
+            return false;
+        }
+        try {
+            configureSessionForSystem(*pot->session, n_atoms, positions,
+                                      atomic_nrs);
+            pot->session_configured = true;
+        } catch (const std::exception& e) {
+            set_err(errbuf, errlen, e.what());
+            return false;
+        }
     }
     RgpotEngineCallbacks cb = pot->callbacks;
     auto oracle = [cb](long n_atoms, const double* positions,
@@ -148,7 +236,8 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         return -1;
     }
     char err[512] = {0};
-    if (!ensure_surrogate(pot, err, sizeof err)) {
+    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions,
+                          atomicNrs)) {
         std::fprintf(stderr, "rgpot_engine_force(gpr): %s\n", err);
         return -1;
     }
@@ -181,7 +270,8 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
         return -1;
     }
     char err[512] = {0};
-    if (!ensure_surrogate(pot, err, sizeof err)) {
+    if (!ensure_surrogate(pot, err, sizeof err, nAtoms, positions,
+                          atomicNrs)) {
         std::fprintf(stderr, "rgpot_engine_force_batch(gpr): %s\n", err);
         return -1;
     }
