@@ -22,10 +22,6 @@
 #include <vector>
 
 #include "../../linalg/CusolverEigh.h"
-// The two-stage reduction dlopens its LAPACK entry points and needs nothing
-// from the distributed backend, so it stays outside the ScaLAPACK guard that
-// the call site in fastAllEigenpairs is also outside of.
-#include "../../linalg/TwoStageEigen.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
@@ -378,25 +374,28 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 /// with a semibandwidth of 64 it takes four panels before the blocked
 /// update has anything to amortise, so the crossover is derived from the
 /// band, not tuned. Smaller problems keep the one-stage path.
-constexpr Eigen::Index kMinTwoStageOrder = 4 * 64;
 
-/// Eigenpairs for a symmetric block through the best solver available.
+/// Eigenpairs for a symmetric block, distributed only when ranks exist
+/// to distribute across.
 ///
-/// Two things were wrong with how this was chosen. The dispatch lived
-/// only in factorizeKernel, so the eigensolve that actually dominates a
-/// run -- the append one, since the projected block is near-full-size on
-/// a flat spectrum -- stayed on one rank however many were allocated.
-/// And it was gated on having more than one rank, on the assumption that
-/// ScaLAPACK is the multi-rank option and LAPACK the single-rank one.
+/// Measured on one node, same matrices, OMP and OpenBLAS pinned to one
+/// thread, LAPACK's MRRR driver (dsyevr, which LapackRrrLib already
+/// wrapped) against pdsyev on a 1x1 grid and against the two-stage
+/// path in TwoStageEigen.h:
 ///
-/// pdsyev is faster at every size measured, one rank included. Same
-/// matrix, same process, OMP and OpenBLAS both pinned to one thread,
-/// pdsyev against the two-stage LAPACK path: n=400 1.29x, n=512 1.45x,
-/// n=800 1.47x, n=1500 1.55x, n=2500 2.18x, n=4400 3.30x, and the
-/// margin grows with order. There is no size at which the serial path
-/// wins, so it is the fallback for a build without ScaLAPACK rather
-/// than a choice. Ranks then compound it: at n=4400, 8.2 s on one rank,
-/// 5.8 on four, 4.0 on eight.
+///   n      dsyevr   pdsyev   two-stage
+///   512    0.023    0.026    0.041
+///   1240   0.232    0.267    0.420
+///   2000   0.861    0.992    1.816
+///   3000   2.632    2.963    8.931
+///   4400   8.407    9.183   30.682
+///   5200  13.193   14.281   51.785
+///
+/// dsyevr wins at every size, so nothing displaces it on one rank. What
+/// ranks buy is real though: pdsyev at n=4400 is 8.2 s on one, 5.8 on
+/// four and 4.0 on eight, so above a rank it beats the serial 8.4 s.
+/// Hence the gate is back on nprocs, which is what it was measuring all
+/// along.
 bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
                            Eigen::MatrixXd& evecs_asc,
@@ -405,7 +404,8 @@ bool dispatchAllEigenpairs(const Eigen::MatrixXd& sym,
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
-    if (sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
+    if (st.nprocs() > 1 &&
+        sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc)) {
         if (driver_name != nullptr) *driver_name = "pdsyev";
         return true;
@@ -421,15 +421,21 @@ bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     auto* cusolver = availableGpuEigensolver();
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs))
         return true;
-    // Two-stage before MRRR: one-stage reduction (dsytrd, reached through
-    // dsyevr) spends itself in dsymv, a matrix-vector product that a live
-    // profile put at 56% of a Baker cell. Reducing to a band first does
-    // that work with matrix-matrix products instead. Falls through on any
-    // failure, so MRRR remains the contract.
-    if (gpr::linalg::TwoStageEigenLib::instance().allEigenpairs(
-            sym, kMinTwoStageOrder, evals, evecs)) {
-        return true;
-    }
+    // MRRR, not the two-stage path in TwoStageEigen.h. The argument for
+    // two-stage was that one-stage reduction spends itself in dsymv, a
+    // matrix-vector product a profile put at 56% of a Baker cell, and
+    // that banding first replaces it with matrix-matrix work. The
+    // argument is sound and the implementation is correct; it simply
+    // loses to what OpenBLAS already does inside dsyevr. Same matrices,
+    // one thread, dsyevr against two-stage: 0.023 vs 0.041 s at n=512,
+    // 0.232 vs 0.420 at 1240, 2.632 vs 8.931 at 3000, 8.407 vs 30.682 at
+    // 4400, 13.193 vs 51.785 at 5200. Not a crossover anywhere in the
+    // range these kernels occupy, and the gap widens with order.
+    //
+    // TwoStageEigen stays built and tested rather than deleted: it is the
+    // fallback for a LAPACK whose dsyevr is not this good, and the
+    // numbers above are the reason it is not the default rather than a
+    // claim about every BLAS.
     return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
 }
 
