@@ -6913,6 +6913,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         if (!session->gp_setup) session->gp_setup = config.gp_setup;
         session->setLikelihoodNoiseFloorRms(
             detail::oracleEnergyNoiseRmsPtr(config));
+        session->setResolutionDedup(config.use_resolution_dedup);
         session->initialise();
         session->refreshLikelihoodNoiseFloor();
         applyConfigToGP(config, gp);
