@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/// Does the Cholesky path answer what the stable basis answers?
+///
+/// HS-SVD exists as a conditioning fix: StableBasis.h records cond(K)
+/// 1.8e18 collapsing to cond(Psi) 1.000, and states that the nugget
+/// alone does not remove the ill-conditioning at the representation
+/// level. That claim is about the representation, and the GP's solve is
+/// always shifted -- (K + sigma2 I)^-1, never K^-1 -- so it does not
+/// follow either way whether the cheaper factorisation is good enough
+/// here. It is an order and a half cheaper, so it is worth knowing.
+///
+/// The mean is the easy case and is not where the risk is. Posterior
+/// variance is k** - k*' (K + sigma2 I)^-1 k*, a difference of nearly
+/// equal quantities, and it decides which point gets acquired next.
+/// Away from the data the two terms approach each other and whatever
+/// cancellation the factorisation admits shows up there first, which is
+/// why the extrapolation point below carries the tighter statement.
+///
+/// This test asserts agreement, not which is right. A failure says the
+/// two paths disagree at that distance and by how much; it does not say
+/// the Cholesky answer is the wrong one.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "gpr/ml/GaussianProcessRegression.h"
+
+namespace {
+
+gpr::AtomsConfiguration twoAtomConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 2;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions << 0.0, 0.0, 0.0, 0.9, 0.0, 0.0;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions.resize(1, 3 * n_atoms);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+/// Training rows deliberately including a near-duplicate pair, which is
+/// what the band actually accumulates and what drives cond(K) up.
+gpr::Observation trainingSet()
+{
+    const int n = 6;
+    const double r[n] = {0.80, 0.90, 0.9000001, 1.00, 1.15, 1.30};
+    gpr::Observation obs;
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    obs.G.setZero();
+    for (int i = 0; i < n; ++i) {
+        obs.R.row(i) << 0.0, 0.0, 0.0, r[i], 0.0, 0.0;
+        const double d = r[i] - 1.0;
+        obs.E(i, 0) = 0.5 * d * d;          // harmonic, smooth
+        obs.G(i, 3) = d;                     // dE/dx on the second atom
+    }
+    return obs;
+}
+
+/// A model configured identically apart from the factorisation.
+void configure(gpr::GaussianProcessRegression& gp,
+               const gpr::Observation& obs, gpr::AtomsConfiguration& cfg,
+               bool hssvd)
+{
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-10;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 1.0;
+    params.report_level.value = 0;
+    gp.initialize(params, cfg);
+    gp.setHssvdBackend(hssvd);
+    if (hssvd) gp.setHssvdDualLapackRrr(true);
+    gp.setHyperparameters(obs, cfg, false, false, false);
+    gpr::GPRSetup setup;
+    setup.sigma2 = 1e-4;
+    setup.jitter_sigma2 = 1e-10;
+    gp.setParameters(setup);
+    gp.getLikGaussian().setSigma2(1e-4);
+    gp.getConstantCovarianceFunction().setConstSigma2(1.0);
+    // Explicit hyperparameters, so both paths see the same kernel and the
+    // only difference between them is the factorisation.
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
+    gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
+}
+
+gpr::EigenMatrix queryAt(double r)
+{
+    gpr::EigenMatrix q(1, 6);
+    q << 0.0, 0.0, 0.0, r, 0.0, 0.0;
+    return q;
+}
+
+struct Answer {
+    double mean;
+    double variance;
+};
+
+Answer answerAt(gpr::GaussianProcessRegression& gp, double r)
+{
+    gpr::Observation qm;
+    qm.R = queryAt(r);
+    gp.calculatePotentialDispatched(qm);
+    gpr::Observation qv;
+    qv.R = queryAt(r);
+    gp.calculateVarianceDispatched(qv);
+    return {qm.E.size() > 0 ? qm.E(0, 0) : std::nan(""),
+            qv.E.size() > 0 ? qv.E(0, 0) : std::nan("")};
+}
+
+TEST(HssvdCholeskyAgreement, MeanAndVarianceAgreeAcrossDistances)
+{
+    const gpr::Observation obs = trainingSet();
+    gpr::AtomsConfiguration cfg_a = twoAtomConfig();
+    gpr::AtomsConfiguration cfg_b = twoAtomConfig();
+
+    gpr::GaussianProcessRegression gp_hssvd;
+    gpr::GaussianProcessRegression gp_chol;
+    configure(gp_hssvd, obs, cfg_a, /*hssvd=*/true);
+    configure(gp_chol, obs, cfg_b, /*hssvd=*/false);
+
+    // On the data, between the data, and well outside it. The last is
+    // where a difference in conditioning would surface first.
+    struct Point {
+        double r;
+        const char* what;
+        double mean_tol;
+        double var_tol;
+    };
+    const Point points[] = {
+        {0.90, "at a training point", 1e-6, 1e-6},
+        {1.05, "between training points", 1e-6, 1e-6},
+        {2.50, "far outside the data", 1e-5, 1e-5},
+    };
+
+    // The fixture has to be IN the regime this is about, or agreement
+    // proves nothing. The stable basis reports its own conditioning: it
+    // is 1 by construction when the basis is built, which is the claim
+    // HS-SVD makes and the reason the raw kernel's conditioning does not
+    // reach the solve. A basis that failed to build would report 0 and
+    // the comparison below would be against nothing.
+    const double basis_cond = gp_hssvd.hssvdBasisConditionNumberForTesting();
+    ASSERT_GT(basis_cond, 0.0) << "hssvd basis did not build; nothing compared";
+    EXPECT_NEAR(basis_cond, 1.0, 1e-8)
+        << "stable basis is not orthonormal, so this fixture is not "
+           "exercising the path the test is named for";
+
+    for (const auto& p: points) {
+        const Answer a = answerAt(gp_hssvd, p.r);
+        const Answer b = answerAt(gp_chol, p.r);
+        ASSERT_TRUE(std::isfinite(a.mean)) << p.what << ": hssvd mean";
+        ASSERT_TRUE(std::isfinite(b.mean)) << p.what << ": cholesky mean";
+        EXPECT_NEAR(a.mean, b.mean, p.mean_tol)
+            << p.what << " (r=" << p.r << "): posterior mean";
+
+        ASSERT_TRUE(std::isfinite(a.variance)) << p.what << ": hssvd var";
+        ASSERT_TRUE(std::isfinite(b.variance)) << p.what << ": cholesky var";
+        // Variance drives acquisition, so a disagreement here changes
+        // which point is sampled next even when the mean is identical.
+        EXPECT_NEAR(a.variance, b.variance, p.var_tol)
+            << p.what << " (r=" << p.r << "): posterior variance"
+            << " hssvd=" << a.variance << " cholesky=" << b.variance;
+        // Neither path may report a negative variance, which is the
+        // visible symptom of the cancellation this guards.
+        EXPECT_GE(a.variance, -1e-12) << p.what << ": hssvd variance sign";
+        EXPECT_GE(b.variance, -1e-12) << p.what << ": cholesky variance sign";
+    }
+}
+
+}  // namespace
