@@ -1395,8 +1395,10 @@ enum class OracleSessionBootstrapScope {
     double ci_force, double conv_tol, double max_chain_energy_variance,
     double posterior_variance_threshold);
 
+/// Row selects the image when the variance observation carries a whole band
+/// rather than one probe; a single-row observation keeps the default.
 [[nodiscard]] ObservationVariance jointObservationVariance(
-    const gpr::Observation& variance);
+    const gpr::Observation& variance, Eigen::Index row = 0);
 
 /// Preserve reported energy uncertainty while recovering the latent gradient
 /// covariance used to certify force-driven band motion.
