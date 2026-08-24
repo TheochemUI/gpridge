@@ -7614,12 +7614,24 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                     // Budget after the threshold pass: the threshold asks
                     // whether a row is redundant, the budget asks which
                     // rows to give up when the count no longer fits.
-                    const int budget_dropped =
+                    // Budget after the threshold pass. The threshold asks
+                    // whether a row is redundant; the budget asks which
+                    // rows to give up when the count no longer fits.
+                    // Influence first, then distance from the band for
+                    // whatever influence left standing: influence is the
+                    // better question and the more expensive one, so it
+                    // runs while it still has something to say.
+                    int budget_dropped =
                         config.adaptive_prune_max_observations > 0
                             ? session->pruneTrainingObservationsToBudget(
                                   band_reference,
                                   config.adaptive_prune_max_observations)
                             : 0;
+                    if (config.adaptive_prune_max_observations > 0) {
+                        budget_dropped += session->boundActiveSetToBand(
+                            band_reference,
+                            config.adaptive_prune_max_observations);
+                    }
                     last_prune_ntrain = training_obs.R.rows();
                     if (dropped > 0 || image_dropped > 0 ||
                         budget_dropped > 0) {
