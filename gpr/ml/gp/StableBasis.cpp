@@ -26,6 +26,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"  // col_block_range
 #include "../../linalg/ScalapackBackend.h"  // distributed_symmetric_eigen
+#include "../../linalg/TwoStageEigen.h"
 #endif
 
 namespace gpr {
@@ -370,12 +371,27 @@ linalg::CusolverEighLib* availableGpuEigensolver()
 }
 }  // namespace
 
+/// Below this order the two-stage reduction is not worth its extra stage:
+/// with a semibandwidth of 64 it takes four panels before the blocked
+/// update has anything to amortise, so the crossover is derived from the
+/// band, not tuned. Smaller problems keep the one-stage path.
+constexpr Eigen::Index kMinTwoStageOrder = 4 * 64;
+
 bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs)
 {
     auto* cusolver = availableGpuEigensolver();
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs))
         return true;
+    // Two-stage before MRRR: one-stage reduction (dsytrd, reached through
+    // dsyevr) spends itself in dsymv, a matrix-vector product that a live
+    // profile put at 56% of a Baker cell. Reducing to a band first does
+    // that work with matrix-matrix products instead. Falls through on any
+    // failure, so MRRR remains the contract.
+    if (gpr::linalg::TwoStageEigenLib::instance().allEigenpairs(
+            sym, kMinTwoStageOrder, evals, evecs)) {
+        return true;
+    }
     return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
 }
 
