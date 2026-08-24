@@ -69,3 +69,14 @@ executable(
     link_language: 'cpp',
     install: false,
 )
+
+# Standalone: no google-benchmark harness, it prints one line per size and
+# is meant to be read rather than tracked.
+executable(
+    'bench_arrowhead_append',
+    'bench_arrowhead_append.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
