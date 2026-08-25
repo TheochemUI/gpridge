@@ -145,13 +145,20 @@ void Dimer::translateDimerForNegCurv(
         // step, so one atom cannot spend the entire budget. It refuses
         // a non-finite step instead of handing it back, which is what
         // the two-loop path cannot do.
+        // The session is stepped on the geometry itself, not on a
+        // displacement from the origin. An L-BFGS history is built from
+        // successive iterates, so restarting x at zero every call would
+        // pair curvature across unrelated points and leave every step a
+        // scaled steepest descent.
         const Eigen::Index n = F_trans.size();
-        Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
+        Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);
+        const Eigen::VectorXd x_before = x;
         const Eigen::VectorXd g =
             -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
         if (rgmin_trans_neg_.step(x, g, param_trans.max_step_length)) {
-            // The session moved from the origin, so x is the displacement.
-            r_raw = -x;
+            // The caller applies R -= r_raw, so hand back the negated
+            // displacement the session took.
+            r_raw = x_before - x;
             have_step = true;
         }
     }
@@ -237,27 +244,7 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 
     // L-BFGS supplies the rotation-plane direction for the modified Newton
     // angle step.
-    bool have_dir = false;
-#ifdef USE_RGMIN
-    if (use_rgmin_translation_) {
-        // The rotation plane only needs a direction, so the session is
-        // asked for an unbounded step from the origin and the result is
-        // read as that direction. It refuses a non-finite one, which is
-        // what keeps a degenerate surrogate from steering the angle
-        // step instead of stopping it.
-        const Eigen::Index n = F_rot.size();
-        Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
-        const Eigen::VectorXd g =
-            -Eigen::Map<const Eigen::VectorXd>(F_rot.data(), n);
-        if (rgmin_rot_.step(x, g, 0.0)) {
-            r = -x;
-            have_dir = true;
-        }
-    }
-#endif
-    if (!have_dir) {
-        lbfgs.execute(F_rot, rotinfo, r);
-    }
+    lbfgs.execute(F_rot, rotinfo, r);
 
     const RotationStepResult result = optimizeRotationAngle(
         R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
