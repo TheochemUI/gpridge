@@ -27,22 +27,14 @@ namespace optim {
 /// shorter than that but wrong, and a non-finite direction reaches the
 /// geometry before anything checks it.
 ///
-/// The session is given a real evaluator and accepts on energy. A
-/// bounded step with acceptance off takes the clipped two-loop step
-/// every time, and a step clipped to a fixed length cannot shrink as
-/// the gradient falls: driven that way on a quadratic bowl the iterate
-/// oscillates at the clip radius and never converges, while the same
-/// solver with true values reaches the minimum in 26 iterations. The
-/// evaluator walks the surrogate, so the retries a line search asks for
-/// cost model evaluations rather than oracle calls.
+/// The caller owns the curvature pairs. A dimer supplies one gradient
+/// per outer iteration, and a stepping entry that evaluates a trial
+/// point is handed that same frozen gradient, so it records y = 0 and
+/// the two-loop degenerates. push_pair takes the pair the caller
+/// already knows from its own previous outer, and search_direction
+/// returns d = -H g without evaluating anything.
 class RgminStep {
 public:
-    /// Evaluate the objective and its gradient at a trial geometry.
-    /// Returning false marks the point unusable and the step is refused.
-    using Evaluator = std::function<bool(const Eigen::VectorXd& x,
-                                         double& value,
-                                         Eigen::VectorXd& gradient)>;
-
     RgminStep() = default;
     ~RgminStep() { release(); }
     RgminStep(const RgminStep&) = delete;
@@ -53,6 +45,7 @@ public:
     void forget()
     {
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
+        resetHistory();
     }
 
     [[nodiscard]] bool ready() const noexcept { return solver_ != nullptr; }
@@ -68,73 +61,57 @@ public:
     /// Returns false and leaves x untouched when the session refuses
     /// the step, so the caller can fall back rather than propagate a
     /// non-finite geometry.
-    bool step(Eigen::VectorXd& x, const Evaluator& evaluate, double max_move)
+    /// One bounded quasi-Newton step from the gradient at x.
+    ///
+    /// x is the geometry, read and written in place. `empty_scale`
+    /// scales the first step taken on empty memory, where the two-loop
+    /// is plain steepest descent: an unscaled -g overshoots the move
+    /// bound on every outer and the search cycles instead of settling.
+    ///
+    /// Returns false and leaves x untouched when the direction is
+    /// unusable, so the caller falls back rather than propagating a
+    /// non-finite geometry.
+    bool step(Eigen::VectorXd& x, const Eigen::VectorXd& gradient,
+              double max_move, double empty_scale)
     {
-        if (x.size() <= 0 || !evaluate || !x.allFinite()) return false;
+        if (x.size() <= 0 || gradient.size() != x.size()) return false;
+        if (!x.allFinite() || !gradient.allFinite()) return false;
         ensure(static_cast<std::size_t>(x.size()));
         if (solver_ == nullptr) return false;
+        const std::size_t n = static_cast<std::size_t>(x.size());
 
-        std::vector<double> buf(static_cast<std::size_t>(x.size()));
-        Eigen::Map<Eigen::VectorXd>(buf.data(), x.size()) = x;
-        DLManagedTensorVersioned* xt =
-            rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
-        if (xt == nullptr) return false;
+        // The pair from the caller's own previous outer. Recording it
+        // here rather than letting the session evaluate for it is what
+        // keeps a frozen gradient from writing y = 0.
+        if (have_previous_) {
+            const Eigen::VectorXd s_vec = x - previous_x_;
+            const Eigen::VectorXd y_vec = gradient - previous_g_;
+            rgmin_solver_push_pair(solver_, s_vec.data(), y_vec.data(), n);
+        }
 
-        rgmin_solver_set_maxmove(solver_, max_move > 0.0 ? max_move : 0.0);
-        rgmin_solver_set_atom_maxmove(solver_, 0.0);
-        rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_ENERGY);
+        Eigen::VectorXd direction(x.size());
+        const rgmin_status_t st = rgmin_solver_search_direction(
+            solver_, gradient.data(), direction.data(), n);
+        if (st != RGMIN_SUCCESS || !direction.allFinite()) return false;
 
-        Ctx ctx{&evaluate, x.size(), true};
-        rgmin_report_t report{};
-        const rgmin_status_t st =
-            rgmin_solver_step_fg(solver_, &evalGrad, &ctx, xt, &report);
-        rgmin_tensor_free(xt);
-        if (st != RGMIN_SUCCESS || !ctx.ok) return false;
+        if (!have_pairs_) direction *= empty_scale;
 
-        Eigen::Map<Eigen::VectorXd> out(buf.data(), x.size());
-        if (!out.allFinite()) return false;
-        x = out;
-        return true;
+        const double length = direction.norm();
+        if (!std::isfinite(length) || !(length > 0.0)) return false;
+        if (max_move > 0.0 && length > max_move) {
+            direction *= max_move / length;
+        }
+
+        previous_x_ = x;
+        previous_g_ = gradient;
+        have_previous_ = true;
+        have_pairs_ = true;
+
+        x += direction;
+        return x.allFinite();
     }
 
 private:
-    struct Ctx {
-        const Evaluator* evaluate;
-        Eigen::Index n;
-        bool ok;
-    };
-
-    static rgmin_status_t evalGrad(void* user,
-                                   const DLManagedTensorVersioned* xin,
-                                   double* value_out,
-                                   DLManagedTensorVersioned* grad_out)
-    {
-        auto* ctx = static_cast<Ctx*>(user);
-        if (ctx == nullptr || ctx->evaluate == nullptr || xin == nullptr ||
-            grad_out == nullptr) {
-            return RGMIN_INTERNAL_ERROR;
-        }
-        const auto* xp = reinterpret_cast<const double*>(
-            static_cast<const uint8_t*>(xin->dl_tensor.data) +
-            static_cast<std::size_t>(xin->dl_tensor.byte_offset));
-        Eigen::Map<const Eigen::VectorXd> trial(xp, ctx->n);
-
-        double value = 0.0;
-        Eigen::VectorXd gradient;
-        if (!(*ctx->evaluate)(trial, value, gradient) ||
-            gradient.size() != ctx->n || !gradient.allFinite() ||
-            !std::isfinite(value)) {
-            ctx->ok = false;
-            return RGMIN_INTERNAL_ERROR;
-        }
-        if (value_out != nullptr) *value_out = value;
-        auto* gp = reinterpret_cast<double*>(
-            static_cast<uint8_t*>(grad_out->dl_tensor.data) +
-            static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
-        Eigen::Map<Eigen::VectorXd>(gp, ctx->n) = gradient;
-        return RGMIN_SUCCESS;
-    }
-
     void ensure(std::size_t n)
     {
         if (solver_ != nullptr && n_ == n) return;
@@ -157,9 +134,19 @@ private:
         n_ = 0;
     }
 
+    void resetHistory()
+    {
+        have_previous_ = false;
+        have_pairs_ = false;
+    }
+
     rgmin_solver_t* solver_ = nullptr;
     std::size_t n_ = 0;
     std::size_t memory_ = 20;
+    Eigen::VectorXd previous_x_;
+    Eigen::VectorXd previous_g_;
+    bool have_previous_ = false;
+    bool have_pairs_ = false;
 };
 
 }  // namespace optim
