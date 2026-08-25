@@ -10817,7 +10817,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
 #endif
             if (log_rank_dbg == 0) {
                 std::cerr
-                    << "[oie-pick] outer=" << outer
+                    << "[acq-pick] outer=" << outer
                     << " sweep=" << (frozen_sweep ? 1 : 0)
                     << " ci_active=" << ci_active << " worst=" << worst_idx
                     << " arm="
