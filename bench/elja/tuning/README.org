@@ -44,3 +44,15 @@ inspected without re-running. Per-trial cell records land in
 
 Pick the panel to mix failures with known-good cells. A panel of only
 failures rewards configurations that trade working cells for broken ones.
+
+*Order the panel cheapest cell first.* The pruner compares a trial's
+running mean against the median at the same cell index, so it can only
+act once several trials have reached that index. Putting the hardest
+cell first means every trial pays the worst case before the study learns
+anything: a first run with =singlet_169= leading the panel sat in trial 0
+for half an hour and completed no trials at all. With the cheap cells
+first, a configuration that fails them is pruned in minutes.
+
+Cap =--timeout= per cell well below the campaign budget. The study is
+comparing configurations, not certifying cells, and a configuration that
+needs the full campaign budget on a panel cell has already lost.
