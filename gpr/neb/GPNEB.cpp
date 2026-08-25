@@ -1971,6 +1971,18 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
     return true;
 }
 
+/// Energy margin a rival image must clear to take the climbing marker
+/// from the incumbent. Set once per run from the convergence tolerance:
+/// two maxima closer than the tolerance are not distinguishable as the
+/// higher saddle, and swapping between them prevents the band from
+/// converging at all. Zero restores the strict comparison.
+double g_ci_reassign_margin = 0.0;
+
+void setClimbingImageReassignMargin(double margin) noexcept
+{
+    g_ci_reassign_margin = margin > 0.0 ? margin : 0.0;
+}
+
 int activeClimbingMarkerIndex(const NEBPath& path)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -2407,7 +2419,8 @@ bool bandBracketsSaddle(const NEBPath& path)
     return any_evaluated && imax > std::max(e0, en);
 }
 
-int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path)
+int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
+                                         double reassign_margin)
 {
     // Activation follows the GP mean maximum. Active reassignment follows the
     // highest current exact energy and retains the marker when no exact
@@ -2415,9 +2428,39 @@ int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path)
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
     const int evaluated = highestEvaluatedInteriorImageIndex(path);
-    if (evaluated > 0) return evaluated;
     const int active_marker = activeClimbingMarkerIndex(path);
+    if (evaluated > 0) {
+        // A band with two comparable maxima flips the marker between them
+        // on every acquisition when the test is a strict comparison: each
+        // new exact energy makes one side momentarily higher, the climb
+        // restarts there, and the previous side overtakes on the next
+        // outer. The band cannot converge because it is never climbing the
+        // same barrier twice running.
+        //
+        // The incumbent is kept unless a rival beats it by more than the
+        // margin, which is the tolerance the climb is being converged to:
+        // below that the two are not distinguishable as the higher saddle,
+        // and picking either one and staying is what lets the search
+        // finish. Above it the rival is genuinely higher and takes over.
+        if (active_marker > 0 && active_marker != evaluated &&
+            reassign_margin > 0.0) {
+            const auto& incumbent = path.image(active_marker);
+            const auto& rival = path.image(evaluated);
+            if (incumbent.evaluated && std::isfinite(incumbent.energy) &&
+                std::isfinite(rival.energy) &&
+                rival.energy - incumbent.energy <= reassign_margin) {
+                return active_marker;
+            }
+        }
+        return evaluated;
+    }
     return active_marker > 0 ? active_marker : fallback;
+}
+
+int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path)
+{
+    return selectOieClimbingImageCandidateIndex(ci_active, path,
+                                                g_ci_reassign_margin);
 }
 
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
@@ -7366,6 +7409,20 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
+    // Two maxima closer in energy than the oracle's own energy noise
+    // are not distinguishable as the higher saddle. Without a margin the
+    // marker swaps between them on every acquisition and the band climbs
+    // a different barrier each outer, which is why a two-maximum cell
+    // runs to its budget instead of converging.
+    {
+        double ci_margin = 0.0;
+        if (config.oracle_energy_noise_rms != nullptr &&
+            std::isfinite(*config.oracle_energy_noise_rms) &&
+            *config.oracle_energy_noise_rms > 0.0) {
+            ci_margin = *config.oracle_energy_noise_rms;
+        }
+        detail::setClimbingImageReassignMargin(ci_margin);
+    }
     detail::InternalLbfgsEngine band_optimizer(band_options);
 #ifdef USE_RGMIN
     detail::DestFireEngine dest_fire_engine;

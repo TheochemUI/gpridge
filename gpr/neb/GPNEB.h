@@ -1323,6 +1323,9 @@ struct OieClimbingImageMarkerRefreshState {
     bool changed = false;
 };
 
+/// Energy margin a rival must clear to take the climbing marker.
+void setClimbingImageReassignMargin(double margin) noexcept;
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 void refreshOieClimbingImageMarker(
