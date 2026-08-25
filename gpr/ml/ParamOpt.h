@@ -9,11 +9,30 @@
 
 #include "MapLBFGS.h"
 #include "SCG.h"
-#ifdef USE_CERES
-#include "Ceres.h"
+#ifdef USE_RGMIN
+// Same MAP penalty as SCG.inl with the loop in rgmin. Carried in the
+// variant so the mode can select it; the in-tree SCG stays the default.
+#include "RgminScg.h"
+#endif
+
+// The variant spells out every combination rather than composing, because
+// std::variant has no way to append an alternative conditionally.
+#if defined(USE_CERES) && defined(USE_RGMIN)
+
+namespace funcmin {
+using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres, RgminScg>;
+}
+
+#elif defined(USE_CERES)
 
 namespace funcmin {
 using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres>;
+}
+
+#elif defined(USE_RGMIN)
+
+namespace funcmin {
+using ParamOptimizer = std::variant<SCG, MapLBFGS, RgminScg>;
 }
 
 #else
@@ -22,6 +41,6 @@ namespace funcmin {
 using ParamOptimizer = std::variant<SCG, MapLBFGS>;
 }
 
-#endif  // USE_CERES
+#endif
 
 #endif  // GPR_ML_PARAMOPT_H_

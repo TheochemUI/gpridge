@@ -757,8 +757,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "bma. Default map when unset. Unknown non-null values exit with an "
      "error."},
     {"GP model", "--hyperparameter-mode <mode>",
-     "One of map_lbfgs (or lbfgs, bb), scg, inla. Default inla when "
-     "unset."},
+     "One of map_lbfgs (or lbfgs, bb), scg, inla, and rgmin_scg in a "
+     "build that links rgmin. Default inla when unset."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
@@ -1710,6 +1710,11 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strcmp(s, "scg") == 0) {
         return gpr::HyperparameterOptimizationMode::SCG;
     }
+#ifdef USE_RGMIN
+    if (std::strcmp(s, "rgmin_scg") == 0) {
+        return gpr::HyperparameterOptimizationMode::RGMIN_SCG;
+    }
+#endif
     if (std::strcmp(s, "inla") == 0) {
         return gpr::HyperparameterOptimizationMode::INLA;
     }

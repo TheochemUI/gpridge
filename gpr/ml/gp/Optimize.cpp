@@ -29,6 +29,21 @@
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
 
+
+namespace {
+// The rgmin SCG carries the same settings, MAP objective and
+// exhausted-budget flag as the in-tree one, so every site that keys on
+// "is this an SCG" must accept both. A single trait keeps the four
+// call sites from drifting as alternatives are added to the variant.
+template <typename T>
+inline constexpr bool kIsScgLike =
+    std::is_same_v<T, funcmin::SCG>
+#ifdef USE_RGMIN
+    || std::is_same_v<T, funcmin::RgminScg>
+#endif
+    ;
+}  // namespace
+
 namespace gpr {
 namespace {
 
@@ -870,7 +885,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     std::visit(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
-            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+            if constexpr (kIsScgLike<OptType>) {
                 opt.setAlgorithmSettings(scg_opt_settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
                 opt.setAlgorithmSettings(scg_opt_settings);
@@ -970,7 +985,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     // Ceres::optimize has no rho0 parameter (it does not
                     // route through the shared MapObjective lengthscale
                     // prior); only SCG/MapLBFGS take the scale-free anchor.
-                    if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
+                    if constexpr (kIsScgLike<OptType> ||
                                   std::is_same_v<OptType, funcmin::MapLBFGS>) {
                         _popt.optimize(
                             opt_R_matrix, opt_R_indices,
@@ -993,7 +1008,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::visit(
             [&](auto& _popt) {
                 using OptType = std::decay_t<decltype(_popt)>;
-                if constexpr (std::is_same_v<OptType, funcmin::SCG> ||
+                if constexpr (kIsScgLike<OptType> ||
                               std::is_same_v<OptType, funcmin::MapLBFGS>) {
                     _popt.optimize(
                         opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
@@ -1016,7 +1031,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     std::visit(
         [&](auto& _popt) {
             using OptType = std::decay_t<decltype(_popt)>;
-            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+            if constexpr (kIsScgLike<OptType>) {
                 last_scg_exhausted_iteration_budget_ =
                     _popt.exhaustedIterationBudget;
             }

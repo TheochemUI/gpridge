@@ -382,7 +382,7 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;  // --radius-only disables radius-seeded NN default
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
-    std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla
+    std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg
     std::string
         hyperparameter_objective;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
@@ -661,7 +661,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--hyperparameter-mode")
                    .argName("MODE")
-                   .help("hyperparameter-mode scg|inla")
+                   .help("hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg (rgmin_scg needs a build with rgmin)")
                    .handler([&](std::string_view value) {
                        args.hyperparameter_mode = value;
                    }));
@@ -950,6 +950,11 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     } else if (cli.hyperparameter_mode == "scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::SCG);
+#ifdef USE_RGMIN
+    } else if (cli.hyperparameter_mode == "rgmin_scg") {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_SCG);
+#endif
     } else {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::INLA);
