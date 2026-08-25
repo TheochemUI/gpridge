@@ -49,7 +49,9 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 
 namespace gpr {
 
-enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS };
+// RGMIN_SCG carries the same MAP penalty as the in-tree SCG with the
+// loop in rgmin, and is only selectable in a build that links it.
+enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS, RGMIN_SCG };
 // NLML: global marginal likelihood over the full training kernel.
 // LOO: global leave-one-out predictive density (HS-SVD Woodbury shortcut,
 //      one joint factorization of the full (K+sigma2 I)).

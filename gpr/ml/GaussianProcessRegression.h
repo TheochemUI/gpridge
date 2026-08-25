@@ -1164,6 +1164,13 @@ public:
         } else if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
             optimization_alg = SCG_opt;
             popt.emplace<funcmin::MapLBFGS>();
+#ifdef USE_RGMIN
+        } else if (mode == HyperparameterOptimizationMode::RGMIN_SCG) {
+            // Same objective and settings as the in-tree SCG; the descent
+            // loop runs in rgmin.
+            optimization_alg = SCG_opt;
+            popt.emplace<funcmin::RgminScg>();
+#endif
         } else {
             optimization_alg = SCG_opt;
             popt.emplace<funcmin::SCG>();
