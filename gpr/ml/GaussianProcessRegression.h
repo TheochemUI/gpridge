@@ -2271,17 +2271,12 @@ private:
                                      Observation& mean_out,
                                      Observation* variance_out);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
-    // INLA is the default hyperparameter optimiser: BFGS-Newton with
-    // a warm-started inverse Hessian inside a rank-local inner loop,
-    // which keeps the dimer trajectory rank-count-deterministic and
-    // converges in roughly half the outer iterations of SCG on the
-    // d016 cyclopentadienyl PET-MAD bench (15 vs 19-22 phases at
-    // np=1/8/16; 8.81 s vs 18.73 s wall at np=16; 11.8x speedup vs
-    // SCG-at-np=1). SCG remains available via setHyperparameter
-    // OptimizationMode / --hyperparameter-mode scg for backwards
-    // comparison and for systems where the BFGS Newton mode-finder
-    // diverges (rare; falls back automatically on
-    // computeInlaPosteriorMode failure).
+    // INLA is the default hyperparameter optimiser. With USE_RGMIN the
+    // posterior mode is dest Newton/RFO (step_hess_fg) under set_box on
+    // the existing log-box; the box is not squashed. Without dest the
+    // in-tree BFGS-Newton finder remains. SCG remains available via
+    // setHyperparameterOptimizationMode / --hyperparameter-mode scg.
+    // computeInlaPosteriorMode failure falls back to the seed.
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
@@ -2420,11 +2415,10 @@ private:
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
-    // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
-    // exit of a successful computeInlaPosteriorMode and reused as the
-    // seed (theta + inverse-Hessian) on the next call so the loop
-    // converges in a few BFGS steps rather than re-doing the full cold
-    // start from theta_seed + identity Hessian on each outer dimer iter.
+    // Warm-start cache for the INLA mode finder. Saved at the exit of a
+    // successful computeInlaPosteriorMode and reused as the dest Newton/RFO
+    // seed on the next call. Dest rebuilds the Hessian each step; the
+    // inverse-Hessian slot is the last exact H^{-1} when that factor exists.
     Eigen::VectorXd inla_warm_theta_;
     Eigen::MatrixXd inla_warm_inverse_hessian_;
     bool inla_warm_valid_ = false;

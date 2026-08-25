@@ -1822,6 +1822,37 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 }
 
 #ifdef USE_RGMIN
+TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd seed =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+    data.model.calculateInlaModeLogBounds(seed, 1.0e-6, lower, upper);
+    ASSERT_EQ(lower.size(), seed.size());
+    ASSERT_EQ(upper.size(), seed.size());
+    for (Eigen::Index i = 0; i < lower.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(lower(i)));
+        ASSERT_TRUE(std::isfinite(upper(i)));
+        ASSERT_LT(lower(i), upper(i));
+    }
+
+    Eigen::VectorXd theta_mode;
+    ASSERT_TRUE(data.model.computeInlaPosteriorMode(
+        data.x, data.x_ind, data.y, theta_mode, nullptr));
+    ASSERT_EQ(theta_mode.size(), seed.size());
+    ASSERT_TRUE(theta_mode.allFinite());
+    for (Eigen::Index i = 0; i < theta_mode.size(); ++i) {
+        EXPECT_GT(theta_mode(i), -50.0);
+        EXPECT_LT(theta_mode(i), 50.0);
+    }
+}
+#endif
+
+#ifdef USE_RGMIN
 namespace {
 // Consecutive-identical w is one visit: dest eval+grad is two callbacks
 // at the same point; SCG.inl is one evaluate_penalized.

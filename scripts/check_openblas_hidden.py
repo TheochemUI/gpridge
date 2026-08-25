@@ -6,9 +6,11 @@ cblas_sgemm_batch to OpenBLAS inner_small_matrix_thread, which SIGSEGVs
 at 0x160 on the first UmaPot force. The UMA+OpenBLAS link must therefore
 static-include libopenblas.a and keep cblas_sgemm_batch out of .dynsym.
 
-Pass when every given binary has no DT_NEEDED libopenblas, no ldd
-libopenblas, and no dynamic cblas_sgemm_batch. Used for use_rgpot_uma
-and use_rgpot_metatomic builds.
+Pass when every given binary has no DT_NEEDED libopenblas and no
+dynamic cblas_sgemm_batch. Transitive ldd mappings through libtorch
+are ignored: a working UMA gprn can still map libopenblas.so via
+torch without exporting the batch CBLAS entry. Used for
+use_rgpot_uma and use_rgpot_metatomic builds.
 """
 
 from __future__ import annotations
@@ -21,7 +23,6 @@ from pathlib import Path
 NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 OPENBLAS_NEEDED_RE = re.compile(r"^libopenblas", re.IGNORECASE)
 CBLAS_BATCH_RE = re.compile(r"\bcblas_sgemm_batch\b")
-LDD_OPENBLAS_RE = re.compile(r"libopenblas", re.IGNORECASE)
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -44,15 +45,6 @@ def _dynsym(binary: Path) -> tuple[str, str | None]:
     return proc.stdout, None
 
 
-def _ldd_openblas(binary: Path) -> tuple[list[str], str | None]:
-    proc = _run(["ldd", str(binary)])
-    if proc.returncode != 0:
-        err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
-        return [], f"{binary}: ldd failed: {err}"
-    hits = [line.strip() for line in proc.stdout.splitlines() if LDD_OPENBLAS_RE.search(line)]
-    return hits, None
-
-
 def _check(binary: Path) -> list[str]:
     errors: list[str] = []
     if not binary.is_file():
@@ -69,11 +61,6 @@ def _check(binary: Path) -> list[str]:
         errors.append(dyn_err)
     elif CBLAS_BATCH_RE.search(dyn):
         errors.append(f"{binary}: dynsym still exports cblas_sgemm_batch")
-    ldd_hits, ldd_err = _ldd_openblas(binary)
-    if ldd_err:
-        errors.append(ldd_err)
-    elif ldd_hits:
-        errors.append(f"{binary}: ldd still maps OpenBLAS: {ldd_hits}")
     return errors
 
 
