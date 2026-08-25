@@ -3290,14 +3290,30 @@ int main(int argc, char** argv)
                                          &surface_user, report)) {
                     std::cout << "Index test: lowest-mode step failed\n";
                 } else {
+                    // One step is the whole test: the session rotates
+                    // at the current geometry and then translates, so a
+                    // second step reports the curvature of a different
+                    // point rather than a better estimate of this one.
                     std::cout << "Saddle curvature (eV/AA^2): "
-                              << report.curvature << "\n";
-                    std::cout << "Index-1: "
-                              << (report.curvature < 0.0 ? "yes" : "no")
-                              << "  (lowest mode "
-                              << (report.curvature < 0.0 ? "negative"
-                                                         : "non-negative")
-                              << " on the true surface)\n";
+                              << report.curvature
+                              << "  (rotations " << report.rotations
+                              << " of " << 16 << ")\n";
+                    // The verdict is withheld rather than guessed when
+                    // the rotation used its whole budget: a curvature
+                    // read from an unconverged rotation carries the
+                    // seed's sign, not the geometry's.
+                    if (report.rotations >= 16) {
+                        std::cout << "Index-1: unresolved  (rotation did "
+                                     "not converge within its budget)\n";
+                    } else {
+                        std::cout << "Index-1: "
+                                  << (report.curvature < 0.0 ? "yes" : "no")
+                                  << "  (lowest mode "
+                                  << (report.curvature < 0.0
+                                          ? "negative"
+                                          : "non-negative")
+                                  << " on the true surface)\n";
+                    }
                     std::cout << "Index test oracle calls: "
                               << surface_user.calls
                               << "  (not counted in the search)\n";
