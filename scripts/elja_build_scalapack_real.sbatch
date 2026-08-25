@@ -63,6 +63,14 @@ else
   export LIBRARY_PATH="${VESIN_LIB}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
   export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
+  if [[ -d "$REPO/subprojects/rgmin/.git" ]]; then
+    rev=$(grep -oE 'revision = [0-9a-f]{40}' "$REPO/subprojects/rgmin.wrap" | awk '{print $3}')
+    url=$(grep -oE 'url = [^ ]+' "$REPO/subprojects/rgmin.wrap" | awk '{print $3}')
+    if [[ -n "$rev" ]]; then
+      git -C "$REPO/subprojects/rgmin" fetch -q "$url" "$rev" || git -C "$REPO/subprojects/rgmin" fetch -q "$url"
+      git -C "$REPO/subprojects/rgmin" checkout -q --detach "$rev"
+    fi
+  fi
   MESON_SETUP=(meson setup)
   if [[ -d "$BUILD_DIR/meson-private" ]]; then
     MESON_SETUP+=( --reconfigure )
@@ -71,6 +79,7 @@ else
     --native-file .scalapack-native.ini \
     -Duse_capnp=true -Dwith_tests=true -Dlinalg_backend=scalapack \
     -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
+    -Duse_rgmin=enabled \
     -Ddeterministic_reductions=true -Dwith_ira=true
   ninja -C "$BUILD_DIR" -j "$JOBS" gprd gprn
 fi
@@ -82,9 +91,10 @@ import json
 from pathlib import Path
 p = Path("$BUILD_DIR/meson-info/intro-buildoptions.json")
 opts = {x["name"]: x["value"] for x in json.loads(p.read_text())}
-print("build_options", {k: opts[k] for k in ("linalg_backend", "deterministic_reductions") if k in opts})
+print("build_options", {k: opts[k] for k in ("linalg_backend", "deterministic_reductions", "use_rgmin") if k in opts})
 assert opts.get("linalg_backend") == "scalapack", opts.get("linalg_backend")
 assert opts.get("deterministic_reductions") is True, opts.get("deterministic_reductions")
+assert opts.get("use_rgmin") == "enabled", opts.get("use_rgmin")
 PY
 # Identity of the SCG-budget, saddle-energy, and distributed dual-eigen
 # fixes. Those literals live in libgpr_optim.so, not the thin gprd

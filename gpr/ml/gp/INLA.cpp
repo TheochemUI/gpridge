@@ -10,7 +10,9 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
@@ -18,10 +20,128 @@
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
 
+#ifdef USE_RGMIN
+#if defined(__has_include)
+#if !__has_include(<rgmin.h>)
+#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#endif
+#endif
+#include <rgmin.h>
+#include <rgmin/optimize.hpp>
+#endif
+
 namespace gpr {
 
 using detail::inlaClipToLogBox;
 using detail::kInlaMaxLogMagnSigma2;
+
+#ifdef USE_RGMIN
+namespace {
+
+inline Eigen::Map<const Eigen::VectorXd> destTensorToVec(
+    const DLManagedTensorVersioned* t)
+{
+    const int64_t n = (t && t->dl_tensor.shape) ? t->dl_tensor.shape[0] : 0;
+    const auto* p = reinterpret_cast<const double*>(
+        static_cast<const uint8_t*>(t->dl_tensor.data) +
+        static_cast<std::size_t>(t->dl_tensor.byte_offset));
+    return Eigen::Map<const Eigen::VectorXd>(p, static_cast<Eigen::Index>(n));
+}
+
+inline double* destTensorData(DLManagedTensorVersioned* t)
+{
+    return reinterpret_cast<double*>(
+        static_cast<uint8_t*>(t->dl_tensor.data) +
+        static_cast<std::size_t>(t->dl_tensor.byte_offset));
+}
+
+struct InlaDestCtx {
+    GaussianProcessRegression* gp = nullptr;
+    const EigenMatrix* x = nullptr;
+    const Eigen::VectorXd* x_ind = nullptr;
+    const Eigen::VectorXd* y = nullptr;
+    const TrainingKernelGeometry* geom = nullptr;
+    int p = 0;
+    Eigen::VectorXd cached_theta;
+    Eigen::VectorXd cached_grad;
+    Eigen::MatrixXd cached_hessian;
+    double cached_energy = 0.0;
+    bool cache_ok = false;
+    bool factor_ok = false;
+    bool hessian_ok = false;
+
+    void evalAt(const Eigen::VectorXd& theta)
+    {
+        if (cache_ok && cached_theta.size() == theta.size() &&
+            (cached_theta - theta).lpNorm<Eigen::Infinity>() == 0.0) {
+            return;
+        }
+        cached_theta = theta;
+        cached_grad.resize(theta.size());
+        cached_energy = 0.0;
+        hessian_ok = false;
+        EnergyAndGradient eg(cached_energy, cached_grad);
+        if (geom != nullptr) {
+            gp->evaluateEnergyAndGradientFromGeometry(theta, *geom, *x, *x_ind,
+                                                      *y, eg);
+        } else {
+            gp->evaluateEnergyAndGradient(theta, *x, *x_ind, *y, eg);
+        }
+        cached_grad = eg.gradient;
+        cache_ok = true;
+        factor_ok = std::isfinite(cached_energy) &&
+                    gp->is_decomposed_succesfully &&
+                    cached_grad.size() == theta.size() &&
+                    cached_grad.allFinite();
+    }
+};
+
+rgmin_status_t inlaEvalGrad(void* user, const DLManagedTensorVersioned* x,
+                            double* value_out,
+                            DLManagedTensorVersioned* grad_out)
+{
+    auto* ctx = static_cast<InlaDestCtx*>(user);
+    const Eigen::VectorXd theta = destTensorToVec(x);
+    ctx->evalAt(theta);
+    Eigen::Map<Eigen::VectorXd> gout(destTensorData(grad_out), theta.size());
+    if (!ctx->factor_ok) {
+        *value_out = std::numeric_limits<double>::infinity();
+        gout.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return RGMIN_SUCCESS;
+    }
+    *value_out = ctx->cached_energy;
+    gout = ctx->cached_grad;
+    return RGMIN_SUCCESS;
+}
+
+rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
+                        DLManagedTensorVersioned* hess_out)
+{
+    auto* ctx = static_cast<InlaDestCtx*>(user);
+    const Eigen::VectorXd theta = destTensorToVec(x);
+    ctx->evalAt(theta);
+    Eigen::MatrixXd H;
+    const bool assembled =
+        ctx->factor_ok &&
+        ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x, *ctx->y, ctx->p,
+                                      H) &&
+        H.rows() == ctx->p && H.cols() == ctx->p && H.allFinite();
+    if (assembled) {
+        ctx->cached_hessian = H;
+        ctx->hessian_ok = true;
+    } else {
+        H = Eigen::MatrixXd::Identity(ctx->p, ctx->p);
+        ctx->hessian_ok = false;
+    }
+    Eigen::Map<
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+        hout(destTensorData(hess_out), ctx->p, ctx->p);
+    hout = H;
+    return RGMIN_SUCCESS;
+}
+
+}  // namespace
+#endif
 
 void GaussianProcessRegression::calculateInlaModeLogBounds(
     const Eigen::VectorXd& theta_seed, const double min_lengthscale,
@@ -107,19 +227,21 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return inlaClipToLogBox(theta, lower, upper);
     };
 
-    // Warm-start: if the previous successful call left a feasible
-    // (theta_star, H^{-1}) pair, seed the BFGS loop from it. Subsequent
-    // outer dimer iters add at most a handful of observations; the mode
-    // moves only slightly, so a near-optimal seed lets the gradient-norm
-    // check exit in one or two iterations instead of paying the full
-    // cold-start budget. Falls back to theta_seed + identity if cached
-    // state is unusable.
+    // Warm-start from the last successful mode. Dest Newton/RFO rebuilds
+    // H each step; the inverse-Hessian cache is only required by the
+    // !USE_RGMIN BFGS arm.
+#ifdef USE_RGMIN
+    const bool can_warm_start = inla_warm_valid_ &&
+                                inla_warm_theta_.size() == p &&
+                                inla_warm_theta_.allFinite();
+#else
     const bool can_warm_start = inla_warm_valid_ &&
                                 inla_warm_theta_.size() == p &&
                                 inla_warm_theta_.allFinite() &&
                                 inla_warm_inverse_hessian_.rows() == p &&
                                 inla_warm_inverse_hessian_.cols() == p &&
                                 inla_warm_inverse_hessian_.allFinite();
+#endif
     Eigen::VectorXd theta =
         clip_to_bounds(can_warm_start ? inla_warm_theta_ : theta_seed);
     if (theta.size() != p || !theta.allFinite()) return false;
@@ -129,6 +251,76 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         ++inla_warm_start_misses_for_testing_;
     }
 
+#ifdef USE_RGMIN
+    constexpr int kMaxIterations = 10;
+    constexpr double kGradientTolerance = 1.0e-4;
+    constexpr double kTrustRadius = 3.0;
+
+    std::vector<double> wbuf(static_cast<std::size_t>(p));
+    Eigen::Map<Eigen::VectorXd>(wbuf.data(), p) = theta;
+    DLManagedTensorVersioned* xt =
+        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size());
+    if (xt == nullptr) return false;
+
+    InlaDestCtx ctx;
+    ctx.gp = this;
+    ctx.x = &x;
+    ctx.x_ind = &x_ind;
+    ctx.y = &y;
+    ctx.geom = training_geom;
+    ctx.p = p;
+
+    rgmin::Control ctrl;
+    ctrl.maxiter = static_cast<std::size_t>(kMaxIterations);
+    ctrl.gtol = kGradientTolerance;
+    ctrl.istep = 1.0;
+    ctrl.memory = 0;
+    ctrl.maxmove = 0.0;
+
+    Eigen::VectorXd best_theta = theta;
+    double best_phi = std::numeric_limits<double>::infinity();
+    Eigen::MatrixXd inverse_hessian = Eigen::MatrixXd::Identity(p, p);
+    ctx.evalAt(theta);
+    if (!ctx.factor_ok) {
+        rgmin_tensor_free(xt);
+        return false;
+    }
+    best_phi = ctx.cached_energy;
+    try {
+        rgmin::Solver session(rgmin::Method::Rfo, ctrl,
+                              static_cast<std::size_t>(p));
+        session.set_accept(RGMIN_ACCEPT_ENERGY);
+        if (session.set_highs(true) != 0 ||
+            session.set_box(lower.data(), upper.data(),
+                            static_cast<std::size_t>(p)) != 0) {
+            rgmin_tensor_free(xt);
+            return false;
+        }
+        session.set_trust(kTrustRadius);
+
+        rgmin::Report report{};
+        for (int iter = 0; iter < kMaxIterations; ++iter) {
+            report = session.step_hess_fg(&inlaEvalGrad, &inlaHess, &ctx, xt);
+            Eigen::Map<const Eigen::VectorXd> walked(wbuf.data(), p);
+            if (walked.size() == p && walked.allFinite() &&
+                std::isfinite(report.value) && report.value < best_phi) {
+                best_phi = report.value;
+                best_theta = walked;
+            }
+            if (report.grad_norm <=
+                kGradientTolerance * (1.0 + std::abs(report.value))) {
+                break;
+            }
+        }
+    } catch (...) {
+        rgmin_tensor_free(xt);
+        return false;
+    }
+    rgmin_tensor_free(xt);
+    if (best_theta.size() == p && best_theta.allFinite()) {
+        best_theta = clip_to_bounds(best_theta);
+    }
+#else
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd inverse_hessian = can_warm_start
@@ -266,6 +458,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             trust_radius = std::max(kMinTrustRadius, 0.5 * trust_radius);
         }
     }
+#endif
 
     if (!std::isfinite(best_phi) || best_theta.size() != p ||
         !best_theta.allFinite()) {
@@ -311,26 +504,26 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     standardizeTargets(opt_energy_and_gradient,
                        optimization_observation.E.size());
 
-    // The BFGS-Newton mode-finder (computeInlaPosteriorMode) walks
-    // through ~5-15 NLML evaluations per outer dimer iter on the
-    // optimisation subset. Each evaluateEnergyLocalOnly rebuilds the
-    // training covariance matrix; without a distance cache, every
-    // rebuild recomputes the per-pair inverse distances even though
-    // the subset coordinates are fixed across the inner loop. Mirror
-    // the SCG path's cacheDistances / clearDistanceCache discipline
-    // (see performHyperparameterOptimization in Optimize.cpp) so the
-    // inner NLML evals hit the dist_calculator_ cache. Only the
+    // The dest Newton/RFO mode-finder (computeInlaPosteriorMode) walks
+    // through NLML + Hessian evaluations per outer dimer iter on the
+    // optimisation subset. Each evaluateEnergy rebuilds the training
+    // covariance matrix; without a distance cache, every rebuild
+    // recomputes the per-pair inverse distances even though the subset
+    // coordinates are fixed across the inner loop. Mirror the SCG
+    // path's cacheDistances / clearDistanceCache discipline (see
+    // performHyperparameterOptimization in Optimize.cpp) so the inner
+    // NLML evals hit the dist_calculator_ cache. Only the
     // hyperparameters change between inner iters; positions are
-    // constant.
+    // constant. SCG.inl stays the SCG waist.
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->cacheDistances(optimization_observation.R,
                                         optimization_observation.R);
     }
 
     // Build the same per-outer-iter geometry handle the SCG driver uses
-    // (Optimize.cpp). The INLA BFGS-Newton mode finder also evaluates the
-    // marginal log likelihood + gradient repeatedly at fixed training inputs,
-    // so the K-assembly and dK/dtheta geometry path applies identically.
+    // (Optimize.cpp). The INLA dest Newton/RFO mode finder also evaluates
+    // the marginal log likelihood + gradient + Hessian at fixed training
+    // inputs, so the K-assembly and dK/dtheta geometry path applies.
     TrainingKernelGeometry inla_geom;
     const bool inla_geom_ready =
         canUseTrainingGeometryObjective() &&
