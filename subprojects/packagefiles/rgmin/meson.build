@@ -31,48 +31,22 @@ _cargo_shared = 'librgmin' + _so
 _cargo_static = 'librgmin.a'
 _profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 
+# Every dest src/**/*.rs the cargo target compiles. A hand list omitted
+# lowest_mode.rs and the newer manifold factories, so a Dimer=14 change
+# left librgmin.so stale inside a gpr_optim meson tree.
+_rgmin_rs_raw = run_command(
+    _py,
+    '-c',
+    'import pathlib, sys; r = pathlib.Path(sys.argv[1]); print("\\n".join(sorted(str(p.relative_to(r)) for p in r.glob("src/**/*.rs"))))',
+    _msproot,
+    check: true,
+).stdout().strip()
+_rgmin_rs = _rgmin_rs_raw.split('\n') if _rgmin_rs_raw != '' else []
+
 rgmin_cargo = custom_target(
     'rgmin-cargo',
     input: files('Cargo.toml', 'src/lib.rs'),
-    depend_files: files(
-        'Cargo.lock',
-        'src/accept.rs',
-        'src/adam.rs',
-        'src/bb.rs',
-        'src/control.rs',
-        'src/error.rs',
-        'src/ffi.rs',
-        'src/fire.rs',
-        'src/hvp.rs',
-        'src/lbfgs.rs',
-        'src/lbfgs_qp.rs',
-        'src/linesearch/conditions.rs',
-        'src/linesearch/mod.rs',
-        'src/linesearch/zoom.rs',
-        'src/manifold/euclidean.rs',
-        'src/manifold/mod.rs',
-        'src/manifold/mw_rigid.rs',
-        'src/manifold/rigid_quotient.rs',
-        'src/manifold/se3.rs',
-        'src/manifold/so3.rs',
-        'src/manifold/sphere.rs',
-        'src/manifold/stiefel.rs',
-        'src/method.rs',
-        'src/minimize.rs',
-        'src/newton.rs',
-        'src/nlcg/mod.rs',
-        'src/oracle.rs',
-        'src/pso.rs',
-        'src/qn.rs',
-        'src/qn_step.rs',
-        'src/report.rs',
-        'src/rigid.rs',
-        'src/scg.rs',
-        'src/session.rs',
-        'src/step.rs',
-        'src/trust.rs',
-        'src/vecops.rs',
-    ),
+    depend_files: files('Cargo.lock') + files(_rgmin_rs),
     output: [_cargo_shared, _cargo_static],
     command: [
         _py,
@@ -85,7 +59,7 @@ rgmin_cargo = custom_target(
         _cargo_static,
         '@OUTPUT0@',
         '@OUTPUT1@',
-        'capi',
+        'capi,highs',
     ],
     console: true,
 )
