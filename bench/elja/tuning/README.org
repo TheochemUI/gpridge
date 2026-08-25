@@ -53,6 +53,14 @@ anything: a first run with =singlet_169= leading the panel sat in trial 0
 for half an hour and completed no trials at all. With the cheap cells
 first, a configuration that fails them is pruned in minutes.
 
+*Only clean up stale trials when no job is attached to the study.*
+Marking a trial =FAIL= while a worker is still running it makes that
+worker crash when it reports its result, with
+=ValueError: Cannot tell a FAIL trial=. Cleaning up mid-flight killed a
+study here and cost the trials that were in progress. Stop the workers,
+then clean, then resume; or start a new study name and leave the old one
+alone.
+
 *Clean up stale trials after cancelling a job.* The study is resumable
 through its SQLite storage, so a cancelled job leaves its in-flight
 trials in =RUNNING= forever. =MedianPruner= computes its median over
