@@ -253,7 +253,7 @@ trace-product, log-determinant) are abstracted behind `gpr::linalg` free
 functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
-    meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true; incompatible with -Duse_rgpot_uma=true / -Duse_rgpot_metatomic=true: gprn SIGSEGVs at 0x160)
+    meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true; incompatible with -Duse_rgpot_uma=true / -Duse_rgpot_metatomic=true: DT_NEEDED libopenblas interposes torch AOTI cblas_sgemm_batch and gprn SIGSEGVs at 0x160 in inner_small_matrix_thread; configure errors if both are set; campaigns stay use_openblas=false)
     meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
     meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
     meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
