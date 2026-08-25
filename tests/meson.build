@@ -570,4 +570,28 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_check_openblas_hidden',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_check_openblas_hidden.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_strip_openblas_needed',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_strip_openblas_needed.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_openblas_uma_refuse',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_openblas_uma_refuse.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
