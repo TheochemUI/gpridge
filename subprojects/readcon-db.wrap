@@ -1,9 +1,14 @@
 [wrap-git]
 directory = readcon-db
 url = https://github.com/lode-org/readcon-db.git
-# main at c865a19: Corpus + archive + rkrdb_extend_trajectory.
+# v0.1.5. Adds unit-aware trajectory entry points
+# (rkrdb_extend_trajectory_units, rkrdb_append_trajectory_frame/_str/_units,
+# rkrdb_set_units), frame accessors (rkrdb_get_frame/_positions/_forces/
+# _velocities), rkrdb_open_readonly, and an MPI header. Every symbol this
+# project calls is unchanged: the rkrdb_archive_* surface and
+# rkrdb_extend_trajectory keep their signatures.
 # Headers shipped, no cbindgen at build time.
-revision = c865a19bd490dee648e0e3d10ddf55018b81aba8
+revision = 4a83671d82e25450f916304d102c1f2aaf57a6d2
 depth = 1
 
 [provide]
