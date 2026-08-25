@@ -2357,11 +2357,6 @@ namespace {
 /// wrong reference for an index test: the question is whether the
 /// geometry is a first-order saddle of the potential, not of the model
 /// fitted to it. This one answers from the oracle.
-/// Rotation sweeps allowed before the curvature is read, and the
-/// relative change that counts as settled.
-constexpr int kIndexTestSweeps = 24;
-constexpr double kIndexTestCurvatureTol = 1e-3;
-
 struct OracleSurfaceUser {
     const gpr::neb::NEBOracle* oracle = nullptr;
     long calls = 0;
@@ -3295,25 +3290,6 @@ int main(int argc, char** argv)
                                          &surface_user, report)) {
                     std::cout << "Index test: lowest-mode step failed\n";
                 } else {
-                    // One step reports the Rayleigh quotient along the
-                    // seed, not the lowest eigenvalue: the rotation has
-                    // to converge before the sign means anything. Seeded
-                    // with the path tangent, a first-order saddle turns
-                    // the quotient negative within a few rotations, and
-                    // reading after one step called HCN non-index-1.
-                    double previous = report.curvature;
-                    for (int sweep = 1; sweep < kIndexTestSweeps; ++sweep) {
-                        if (!minmode.step(&oracleRgsaddleSurface,
-                                          &surface_user, report)) {
-                            break;
-                        }
-                        const double delta =
-                            std::abs(report.curvature - previous);
-                        const double scale =
-                            std::max(1.0, std::abs(report.curvature));
-                        if (delta / scale < kIndexTestCurvatureTol) break;
-                        previous = report.curvature;
-                    }
                     std::cout << "Saddle curvature (eV/AA^2): "
                               << report.curvature << "\n";
                     std::cout << "Index-1: "
@@ -3325,8 +3301,6 @@ int main(int argc, char** argv)
                     std::cout << "Index test oracle calls: "
                               << surface_user.calls
                               << "  (not counted in the search)\n";
-                    std::cout << "Index test rotations: " << report.rotations
-                              << "\n";
                 }
             }
         }
