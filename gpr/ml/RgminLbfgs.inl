@@ -37,7 +37,7 @@ struct RgminLbfgsCtx {
 };
 
 template <typename Ctx>
-xts_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
+rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
                        double* value_out)
 {
     auto* ctx = static_cast<Ctx*>(user);
@@ -49,14 +49,14 @@ xts_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
     ctx->evalAt(xv);
     if (!std::isfinite(ctx->cached_e)) {
         *value_out = std::numeric_limits<double>::infinity();
-        return XTS_SUCCESS;
+        return RGMIN_SUCCESS;
     }
     *value_out = ctx->cached_e;
-    return XTS_SUCCESS;
+    return RGMIN_SUCCESS;
 }
 
 template <typename Ctx>
-xts_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
+rgmin_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
                        DLManagedTensorVersioned* grad_out)
 {
     auto* ctx = static_cast<Ctx*>(user);
@@ -75,7 +75,7 @@ xts_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
     } else {
         gout = ctx->cached_g;
     }
-    return XTS_SUCCESS;
+    return RGMIN_SUCCESS;
 }
 
 }  // namespace
@@ -103,22 +103,22 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     Ctx ctx;
     ctx.eval_grad = &eval_grad;
 
-    xts_control_t ctrl{};
+    rgmin_control_t ctrl{};
     ctrl.maxiter = maxiter == 0 ? 1 : maxiter;
     ctrl.gtol = gtol;
     ctrl.istep = 1.0;
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
 
-    xts_report_t report{};
-    const xts_status_t st = rgmin_minimize(
-        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl, XTS_LBFGS, &report);
+    rgmin_report_t report{};
+    const rgmin_status_t st = rgmin_minimize(
+        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl, RGMIN_LBFGS, &report);
     rgmin_tensor_free(xt);
     x = Eigen::Map<Eigen::VectorXd>(buf.data(), x.size());
     lastSteps = report.steps;
     lastValue = report.value;
     lastGradNorm = report.grad_norm;
-    if (st != XTS_SUCCESS) failedOptim = true;
+    if (st != RGMIN_SUCCESS) failedOptim = true;
 }
 
 }  // namespace funcmin

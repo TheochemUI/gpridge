@@ -71,7 +71,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
-    xts::optimize::OptimizeControl ctrl;
+    rgmin::OptimizeControl ctrl;
     ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
     if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
     ctrl.gtol = gtol;
@@ -79,8 +79,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
 
-    xts::optimize::Solver session(method, ctrl.to_control(),
-                                  static_cast<std::size_t>(w.size()));
+    rgmin::Solver session(method, ctrl.to_control(),
+                          static_cast<std::size_t>(w.size()));
     session.set_highs(true);
     if (maxmove > 0.0) session.set_maxmove(maxmove);
     if (box_lo.size() == static_cast<Eigen::Index>(w.size()) ||
@@ -90,7 +90,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         static_cast<std::size_t>(w.size()));
     }
 
-    xts::optimize::Report report{};
+    rgmin::Report report{};
     try {
         report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
     } catch (...) {
