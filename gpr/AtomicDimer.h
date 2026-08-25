@@ -35,6 +35,9 @@
 #include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
 #include "neb/ObservationArchive.h"
+#ifdef USE_RGMIN
+#include "optimization/RgminStep.h"
+#endif
 #include "potentials/PotentialWrapper.h"
 
 namespace gpr {
@@ -1158,6 +1161,9 @@ private:
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
     bool use_rgmin_translation_ = false;
+#ifdef USE_RGMIN
+    gpr::optim::RgminStep rgmin_trans_;
+#endif
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
         HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
@@ -1486,6 +1492,9 @@ public:
     void setUseRgminTranslation(bool enabled) noexcept
     {
         use_rgmin_translation_ = enabled;
+#ifdef USE_RGMIN
+        if (!enabled) rgmin_trans_.forget();
+#endif
     }
     [[nodiscard]] bool usesRgminTranslation() const noexcept
     {

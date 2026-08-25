@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace gpr {
@@ -23,28 +24,32 @@ namespace optim {
 /// The in-tree LBFGS returns a direction from its own two-loop and the
 /// caller applies it as the step, rescaling afterwards only when the
 /// result is longer than max_step_length. Nothing bounds a step that is
-/// shorter than that but still wrong, and a non-finite direction reaches
-/// the geometry before anything checks it.
+/// shorter than that but wrong, and a non-finite direction reaches the
+/// geometry before anything checks it.
 ///
-/// This keeps the same contract, one step per outer iteration from the
-/// force at the current point, and moves the history and the bound into
-/// rgmin: the session owns the curvature pairs and clips per atom rather
-/// than by the norm of the whole displacement, so one atom cannot take
-/// the whole step budget.
-///
-/// The session is asked for a raw bounded step rather than a line
-/// search. The dimer supplies one force per outer iteration and cannot
-/// answer the extra evaluations a search would ask for without pulling
-/// the surrogate underneath itself.
+/// The session is given a real evaluator and accepts on energy. A
+/// bounded step with acceptance off takes the clipped two-loop step
+/// every time, and a step clipped to a fixed length cannot shrink as
+/// the gradient falls: driven that way on a quadratic bowl the iterate
+/// oscillates at the clip radius and never converges, while the same
+/// solver with true values reaches the minimum in 26 iterations. The
+/// evaluator walks the surrogate, so the retries a line search asks for
+/// cost model evaluations rather than oracle calls.
 class RgminStep {
 public:
+    /// Evaluate the objective and its gradient at a trial geometry.
+    /// Returning false marks the point unusable and the step is refused.
+    using Evaluator = std::function<bool(const Eigen::VectorXd& x,
+                                         double& value,
+                                         Eigen::VectorXd& gradient)>;
+
     RgminStep() = default;
     ~RgminStep() { release(); }
     RgminStep(const RgminStep&) = delete;
     RgminStep& operator=(const RgminStep&) = delete;
 
     /// Drop the curvature history; the next step starts from steepest
-    /// descent. Called when the caller invalidates its own pairs.
+    /// descent.
     void forget()
     {
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
@@ -52,18 +57,20 @@ public:
 
     [[nodiscard]] bool ready() const noexcept { return solver_ != nullptr; }
 
-    /// x is read and written in place. `gradient` is the gradient at x,
-    /// not the force. `max_move` bounds the per-atom displacement; a
-    /// non-positive value leaves it unbounded.
+    /// x is the geometry, read and written in place: an L-BFGS history
+    /// is built from successive iterates, so restarting x at a fixed
+    /// point would pair curvature across unrelated geometries.
     ///
-    /// Returns false and leaves x untouched when the session refuses the
-    /// step, so the caller can fall back rather than propagate a
+    /// `max_move` bounds the norm of the displacement, matching what
+    /// the dimer's max_step_length means; a per-atom bound lets the
+    /// total exceed it. Non-positive leaves it unbounded.
+    ///
+    /// Returns false and leaves x untouched when the session refuses
+    /// the step, so the caller can fall back rather than propagate a
     /// non-finite geometry.
-    bool step(Eigen::VectorXd& x, const Eigen::VectorXd& gradient,
-              double max_move)
+    bool step(Eigen::VectorXd& x, const Evaluator& evaluate, double max_move)
     {
-        if (x.size() <= 0 || gradient.size() != x.size()) return false;
-        if (!x.allFinite() || !gradient.allFinite()) return false;
+        if (x.size() <= 0 || !evaluate || !x.allFinite()) return false;
         ensure(static_cast<std::size_t>(x.size()));
         if (solver_ == nullptr) return false;
 
@@ -73,20 +80,16 @@ public:
             rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
         if (xt == nullptr) return false;
 
-        // A norm bound, not a per-atom one. The dimer's
-        // max_step_length is the length of the whole displacement, and
-        // a per-atom clip lets the total exceed it, which trips the
-        // caller's overlong-step branch and wipes the history.
         rgmin_solver_set_maxmove(solver_, max_move > 0.0 ? max_move : 0.0);
         rgmin_solver_set_atom_maxmove(solver_, 0.0);
-        rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_NONE);
+        rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_ENERGY);
 
-        Ctx ctx{&gradient};
+        Ctx ctx{&evaluate, x.size(), true};
         rgmin_report_t report{};
         const rgmin_status_t st =
             rgmin_solver_step_fg(solver_, &evalGrad, &ctx, xt, &report);
         rgmin_tensor_free(xt);
-        if (st != RGMIN_SUCCESS) return false;
+        if (st != RGMIN_SUCCESS || !ctx.ok) return false;
 
         Eigen::Map<Eigen::VectorXd> out(buf.data(), x.size());
         if (!out.allFinite()) return false;
@@ -96,33 +99,39 @@ public:
 
 private:
     struct Ctx {
-        const Eigen::VectorXd* gradient;
+        const Evaluator* evaluate;
+        Eigen::Index n;
+        bool ok;
     };
 
-    /// The caller already evaluated the surrogate, so the session is
-    /// handed that one pair. The value is unused by a bounded step with
-    /// acceptance off, and reporting zero keeps it from being read as a
-    /// decrease.
-    /// The caller already evaluated the surrogate, so the session is
-    /// handed that one pair. With acceptance off the value is not read
-    /// as a decrease, and reporting zero keeps a flat energy from being
-    /// mistaken for a stalled step.
     static rgmin_status_t evalGrad(void* user,
-                                   const DLManagedTensorVersioned*,
+                                   const DLManagedTensorVersioned* xin,
                                    double* value_out,
                                    DLManagedTensorVersioned* grad_out)
     {
         auto* ctx = static_cast<Ctx*>(user);
-        if (ctx == nullptr || ctx->gradient == nullptr ||
+        if (ctx == nullptr || ctx->evaluate == nullptr || xin == nullptr ||
             grad_out == nullptr) {
             return RGMIN_INTERNAL_ERROR;
         }
-        if (value_out != nullptr) *value_out = 0.0;
+        const auto* xp = reinterpret_cast<const double*>(
+            static_cast<const uint8_t*>(xin->dl_tensor.data) +
+            static_cast<std::size_t>(xin->dl_tensor.byte_offset));
+        Eigen::Map<const Eigen::VectorXd> trial(xp, ctx->n);
+
+        double value = 0.0;
+        Eigen::VectorXd gradient;
+        if (!(*ctx->evaluate)(trial, value, gradient) ||
+            gradient.size() != ctx->n || !gradient.allFinite() ||
+            !std::isfinite(value)) {
+            ctx->ok = false;
+            return RGMIN_INTERNAL_ERROR;
+        }
+        if (value_out != nullptr) *value_out = value;
         auto* gp = reinterpret_cast<double*>(
             static_cast<uint8_t*>(grad_out->dl_tensor.data) +
             static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
-        Eigen::Map<Eigen::VectorXd>(gp, ctx->gradient->size()) =
-            *ctx->gradient;
+        Eigen::Map<Eigen::VectorXd>(gp, ctx->n) = gradient;
         return RGMIN_SUCCESS;
     }
 
