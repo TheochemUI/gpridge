@@ -213,7 +213,7 @@ functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
 #+begin_src bash
-meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true)
+meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true; incompatible with -Duse_rgpot_uma=true / -Duse_rgpot_metatomic=true: gprn SIGSEGVs at 0x160)
 meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
 meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
 meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU

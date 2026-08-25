@@ -149,53 +149,27 @@ if get_option('use_openblas')
     # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
     # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
     # first UmaPot force. A DT_NEEDED libopenblas is enough; Eigen
-    # LAPACKE_dpotrf/dgesvd is not the faulting call. use_rgpot_uma and
+    # LAPACKE is not the faulting call. use_rgpot_uma and
     # use_rgpot_metatomic both pull torch via with_metatomic.
-    #
-    # -lopenblas prefers libopenblas.so even when a .a exists, which
-    # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
-    # builds therefore static-include the archive by path and hide
-    # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
+    # A static-include + version-script leaves LapackRrr
+    # dlopening libopenblas.so (StableBasis.cpp) and can
+    # DT_NEED the shared DSO, so the combination is refused.
+    if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+        error(
+            'use_openblas=true is incompatible with use_rgpot_uma/'
+            + 'use_rgpot_metatomic: gprn UmaPot/AOTI resolves '
+            + 'cblas_sgemm_batch to OpenBLAS inner_small_matrix_thread '
+            + 'and SIGSEGVs at 0x160. Keep use_openblas=false for '
+            + 'UMA/metatomic campaigns.',
+        )
+    endif
+    openblas_dep = dependency('openblas', required: true)
+    gpr_optim_deps += openblas_dep
     add_project_arguments(
         '-DEIGEN_USE_BLAS',
         '-DEIGEN_USE_LAPACKE',
         language: 'cpp',
     )
-    if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
-        _ob_a = ''
-        if env_libdir != ''
-            foreach _cand : ['libopenblas.a', 'libopenblasp-r0.3.33.a']
-                if _ob_a == '' and fs.is_file(env_libdir / _cand)
-                    _ob_a = env_libdir / _cand
-                endif
-            endforeach
-        endif
-        if _ob_a == ''
-            error(
-                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic '
-                + 'needs static libopenblas.a so cblas_sgemm_batch is not '
-                + 'exported ahead of libtorch_cpu. Shared libopenblas '
-                + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the '
-                + 'first UmaPot force. Install libopenblas.a under '
-                + (env_libdir != '' ? env_libdir : '$CONDA_PREFIX/lib')
-                + ' or keep use_openblas=false.',
-            )
-        endif
-        # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/
-        # dgemm_ as well, and those Fortran LAPACK symbols are referenced
-        # by libgpr_optim.so. Hide only the CBLAS batch entry that torch
-        # AOTI binds (cblas_sgemm_batch).
-        _ob_map = meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map'
-        gpr_optim_deps += declare_dependency(
-            link_args: [
-                _ob_a,
-                '-Wl,--version-script=' + _ob_map,
-            ],
-        )
-    else
-        openblas_dep = dependency('openblas', required: true)
-        gpr_optim_deps += openblas_dep
-    endif
 endif
 
 linalg_backend = get_option('linalg_backend')
@@ -779,17 +753,6 @@ gpr_optim_dep = declare_dependency(
     include_directories: gpr_optim_incdirs,
 )
 
-if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
-    test(
-        'openblas_cblas_hidden',
-        find_program('python3'),
-        args: [
-            meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
-            libgpr_optim,
-        ],
-    )
-endif
-
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential (gpr_optim-trg7).
@@ -1038,18 +1001,6 @@ if get_option('with_tests')
         install_rpath: gprn_rpath,
         install: true,
     )
-    if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
-        test(
-            'gprn_openblas_cblas_hidden',
-            find_program('python3'),
-            args: [
-                meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
-                gprn,
-                gprd,
-                libgpr_optim,
-            ],
-        )
-    endif
 
     gprn_cli_test = executable(
         'test_gprn_cli',
