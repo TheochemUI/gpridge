@@ -15,6 +15,7 @@ def test_build_slate_task_owns_cargo_rustflags():
     assert command.index(cargo_home_export) < command.index(meson_setup)
     assert rustflags_export in command
     assert command.index(rustflags_export) < command.index(meson_setup)
+    assert "-Duse_rgmin=enabled" in command
 
 
 def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
@@ -36,6 +37,7 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "SLATE_ROOT" not in command
     assert "ninja -C build-scalapack-real" in command
     assert "gprd gprn" in command
+    assert "-Duse_rgmin=enabled" in command
     assert "SLURM_CPUS_PER_TASK" in command
     assert "${HOME}/.cargo/bin" in command
     meson = (repo / "meson.build").read_text()
