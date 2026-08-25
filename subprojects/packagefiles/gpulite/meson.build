@@ -4,9 +4,16 @@ project('gpulite', 'cpp',
 )
 
 # gpulite is header-only: single header gpulite/gpulite.hpp
-# Needs threads (pthread) and dl (dlopen) at link time
+# Needs threads (pthread) and dl (dlopen) at link time.
+# Use -ldl rather than find_library('dl'): a pixi gcc resolves
+# /usr/lib/libdl.so and Meson then records /usr/lib in DT_RPATH.
 thread_dep = dependency('threads')
-dl_dep = meson.get_compiler('cpp').find_library('dl', required: false)
+cpp = meson.get_compiler('cpp')
+if cpp.has_link_argument('-ldl')
+    dl_dep = declare_dependency(link_args: ['-ldl'])
+else
+    dl_dep = cpp.find_library('dl', required: false)
+endif
 
 gpulite_dep = declare_dependency(
     include_directories: include_directories('.'),
