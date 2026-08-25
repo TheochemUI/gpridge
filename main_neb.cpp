@@ -3260,7 +3260,7 @@ int main(int argc, char** argv)
             gpr::neb::DestRgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
-                          << rgsaddle.message() << ")\n";
+                          << rgsaddle.lastMessage() << ")\n";
             } else if (result.path == nullptr ||
                        result.max_energy_image <= 0 ||
                        result.max_energy_image >=
