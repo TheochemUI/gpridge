@@ -12,6 +12,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace gpr {
@@ -99,19 +100,27 @@ private:
     /// handed that one pair. The value is unused by a bounded step with
     /// acceptance off, and reporting zero keeps it from being read as a
     /// decrease.
-    static int evalGrad(void* user, const double*, std::size_t n,
-                        double* value, double* grad)
+    /// The caller already evaluated the surrogate, so the session is
+    /// handed that one pair. With acceptance off the value is not read
+    /// as a decrease, and reporting zero keeps a flat energy from being
+    /// mistaken for a stalled step.
+    static rgmin_status_t evalGrad(void* user,
+                                   const DLManagedTensorVersioned*,
+                                   double* value_out,
+                                   DLManagedTensorVersioned* grad_out)
     {
         auto* ctx = static_cast<Ctx*>(user);
-        if (ctx == nullptr || ctx->gradient == nullptr || grad == nullptr) {
-            return -1;
+        if (ctx == nullptr || ctx->gradient == nullptr ||
+            grad_out == nullptr) {
+            return RGMIN_INTERNAL_ERROR;
         }
-        if (static_cast<Eigen::Index>(n) != ctx->gradient->size()) return -1;
-        if (value != nullptr) *value = 0.0;
-        for (std::size_t i = 0; i < n; ++i) {
-            grad[i] = (*ctx->gradient)[static_cast<Eigen::Index>(i)];
-        }
-        return 0;
+        if (value_out != nullptr) *value_out = 0.0;
+        auto* gp = reinterpret_cast<double*>(
+            static_cast<uint8_t*>(grad_out->dl_tensor.data) +
+            static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
+        Eigen::Map<Eigen::VectorXd>(gp, ctx->gradient->size()) =
+            *ctx->gradient;
+        return RGMIN_SUCCESS;
     }
 
     void ensure(std::size_t n)
