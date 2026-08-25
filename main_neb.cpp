@@ -2357,6 +2357,13 @@ namespace {
 /// wrong reference for an index test: the question is whether the
 /// geometry is a first-order saddle of the potential, not of the model
 /// fitted to it. This one answers from the oracle.
+/// Rotation budget for the index test, and the tolerance that ends it.
+/// The library default of 16 rotations did not converge the lowest mode
+/// at a known index-1 saddle, and an unconverged rotation reports the
+/// seed's curvature rather than the geometry's.
+constexpr int kIndexTestRotations = 400;
+constexpr double kIndexTestRotationTol = 1e-5;
+
 struct OracleSurfaceUser {
     const gpr::neb::NEBOracle* oracle = nullptr;
     long calls = 0;
@@ -3284,7 +3291,10 @@ int main(int argc, char** argv)
                     std::cout << "Index test: tangent undefined\n";
                 } else if ((mode /= mode_norm).size() == 0 ||
                            !minmode.bind(rgsaddle, n_atoms, x.data(),
-                                         mode.data(), cli.converged_force)) {
+                                         mode.data(), cli.converged_force,
+                                         gpr::neb::DestMinMode::Kind::Dimer,
+                                         2, kIndexTestRotations,
+                                         kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
                 } else if (!minmode.step(&oracleRgsaddleSurface,
                                          &surface_user, report)) {
@@ -3297,12 +3307,13 @@ int main(int argc, char** argv)
                     std::cout << "Saddle curvature (eV/AA^2): "
                               << report.curvature
                               << "  (rotations " << report.rotations
-                              << " of " << 16 << ")\n";
+                              << " of " << kIndexTestRotations
+                              << ")\n";
                     // The verdict is withheld rather than guessed when
                     // the rotation used its whole budget: a curvature
                     // read from an unconverged rotation carries the
                     // seed's sign, not the geometry's.
-                    if (report.rotations >= 16) {
+                    if (report.rotations >= kIndexTestRotations) {
                         std::cout << "Index-1: unresolved  (rotation did "
                                      "not converge within its budget)\n";
                     } else {

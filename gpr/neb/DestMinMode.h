@@ -25,7 +25,8 @@ public:
 
     bool bind(DestRgsaddleClient& client, int64_t n_atoms,
               const double* position, const double* mode, double force_tol,
-              Kind kind = Kind::Dimer, int32_t force_gate = 2)
+              Kind kind = Kind::Dimer, int32_t force_gate = 2,
+              int32_t max_rotations = 16, double rotation_tol = 1e-3)
     {
         if (!client.hasMinMode() || n_atoms < 1 || position == nullptr ||
             mode == nullptr) {
@@ -38,8 +39,8 @@ public:
         cfg.kind = kind == Kind::Lanczos ? 1 : 0;
         cfg.method = 0;
         cfg.dr = 0.01;
-        cfg.rotation_tol = 1e-3;
-        cfg.max_rotations = 16;
+        cfg.rotation_tol = rotation_tol;
+        cfg.max_rotations = max_rotations;
         cfg.krylov_dim = 8;
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
         cfg.force_gate = force_gate;
