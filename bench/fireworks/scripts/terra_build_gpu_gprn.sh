@@ -34,4 +34,11 @@ pixi run -e scalapack bash -lc "
   ninja -C build-terra-gpu gprn
 "
 test -x build-terra-gpu/gprn
+python3 - <<'PY'
+import json
+from pathlib import Path
+p = Path("build-terra-gpu/meson-info/intro-buildoptions.json")
+opts = {x["name"]: x["value"] for x in json.loads(p.read_text())}
+assert opts.get("use_rgmin") == "enabled", opts.get("use_rgmin")
+PY
 echo "OK build-terra-gpu/gprn (use --device cuda with gpu-scalapack torch on LD_LIBRARY_PATH)"

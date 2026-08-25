@@ -102,6 +102,7 @@ meson setup "$build_dir" "${setup_args[@]}" \
     -Duse_capnp=true \
     -Dwith_tests=true \
     -Duse_hdf5=true \
+    -Duse_rgmin=enabled \
     -Ddo_install=false
 
 case "$mode" in
