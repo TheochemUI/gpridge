@@ -1,0 +1,105 @@
+#+TITLE: Baker 24 and Hermes 500 on UMA, 2026-08-24
+#+OPTIONS: toc:nil
+
+What was run, what it produced, and what had to be fixed to get there.
+Scripts are in =baker24-uma/=, comparison tooling in =analysis/=, the
+configuration search in =tuning/=.
+
+* Results
+
+** Baker--Chan 24
+
+| mode   | converged | mean calls | max outers |
+|--------+-----------+------------+------------|
+| GP-AIE | *24 / 24*   | 80         | 134        |
+| GP-OIE | 21 / 24   | --         | 1000 (cap) |
+
+Same binary, same flags, tolerance 0.0514221 eV/A, nimages 18, 2700 s per
+cell. GP-AIE is =--nebmode gp_aie=.
+
+No GP-AIE cell approaches the iteration cap. Every GP-OIE failure runs to
+it or grinds near it. The three GP-OIE failures have three unrelated
+causes:
+
+- =03_h2co= settles on a symmetric out-of-plane structure that is *not a
+  critical point*: a dimer started there fails to converge and moves away
+  (-3110.36 to -3108.96 eV), while a dimer started at the GP-AIE
+  structure holds it at -3112.19 eV, the classical reference value
+  exactly. Under GP-AIE the cell reaches 3.51578 against a classical
+  3.51533.
+- =12_ethane_h2_abstraction= is a flat ridge, peak wandering over three
+  adjacent images, minimum ci force 0.0585 against a 0.0514 tolerance.
+  The classical reference generator has been frozen on this same cell for
+  thirty hours. GP-AIE converges it in 74 outers.
+- =25_hcnh2= has two competing maxima; the peak index jumps between
+  =hi=2..5= and =hi=13,14=, which is a two-step path a single band cannot
+  represent. GP-AIE converges it in 38 outers.
+
+** Hermes 500
+
+468 converged of 498 results at a mean of 48.8 oracle calls (median 43,
+range 16 to 161). Failures: 20 timeout, 8 =SIGABRT= all on one node
+(=compute-59=), 2 genuine non-convergence.
+
+The released =data_otgp.csv= from the published campaign reproduces
+exactly: 469 GOOD at mean 31.3 calls, 25 =Timeout=, 6 =Error=. The
+failure *counts* agree closely; the failing *cells* do not. Intersecting
+the two failure sets gives *one* system, =singlet_169=. A failure rate
+near six percent landing on arbitrary cells between runs is a property of
+the loop and its configuration, not of the chemistry.
+
+* Defects found
+
+| what                                                        | where            |
+|-------------------------------------------------------------+------------------|
+| CI-only acceptance required a this-outer oracle the schedule never issued | =5f0162cf6=, guard =a200cef68= |
+| classic acquisition had both routes closed at once          | =46ecac3de=      |
+| the length-scale prior was never reachable from the dimer   | =c27e370e1=      |
+| the board enumerated model filenames, so =01_hcn= never ran   | =gpr_optim-wsym=   |
+| the classical reference campaign froze at 9/24 in an OCINEB gate | =gpr_optim-6ybq= |
+| Hermes cells exceed a 5400 s budget against a 14400 s runner default | =gpr_optim-xs25= |
+
+The dimer campaign also runs with the ZBL prior mean off and no model
+profile, both of which the band production stack sets. See =tuning/=.
+
+* Traps
+
+- Compare *absolute saddle energies*, not barriers. A barrier subtracts an
+  endpoint each code relaxes separately: =04_ch3o= agrees to 0.55 percent
+  forward while its reverse differs by 30 percent, and its saddle is
+  0.010 eV *below* the reference.
+- Check *both* barrier directions. Forward-only agreement passed a cell
+  whose reverse was 30 percent wrong.
+- RMSD alone is not a verdict. =10_tetrazine= sits 0.85 A from the
+  reference with an *identical* saddle energy, which is a symmetry
+  equivalent. Pair IRA RMSD with absolute energy, and prefer an index
+  test where it matters.
+- A Hermes cell directory holding only =torch-scratch= means the driver
+  is *still running*: =argv.txt= is written after the subprocess returns.
+  Directory mtime is not a liveness signal.
+- Counting =result.json= files does not measure progress. A timed-out cell
+  writes =ok: false, reason: timeout= and no =converged= key, so testing
+  =converged == false= scores it as fine. Doing that understated the
+  failure count as zero when it was thirty.
+- Match per-cell timeouts across modes being compared. A 1200 s cap cut
+  off two GP-AIE cells while GP-OIE had 2700 s.
+- Results files are truncated by each board on start, so two boards
+  sharing one results file lose the first one's rows. Rebuild from the
+  per-cell =run.log= with =analysis/regen_aie.sh=.
+
+* Reproducing
+
+Build with Cap'n Proto for the dimer: the Hermes =params.bin= is a capnp
+config and a build without =-Duse_capnp=true= refuses it. The band boards
+do not need it.
+
+Cell list comes from =bench_data/baker/endpoints-irc/=, never from the UMA
+model filenames.
+
+#+begin_src sh
+sbatch baker24-uma/fixboard.sbatch      # GP-OIE board
+sbatch baker24-uma/aie.sbatch           # GP-AIE board
+sbatch baker24-uma/hcn.sbatch           # 01_hcn, model mapped by hand
+bash   analysis/final_table.sh          # both modes, IRA RMSD, references
+uv run --script tuning/hermes_optuna.py --panel <labels> --trials 16
+#+end_src
