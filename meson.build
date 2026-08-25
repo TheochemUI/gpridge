@@ -151,9 +151,8 @@ if get_option('use_openblas')
     # first UmaPot force. A DT_NEEDED libopenblas is enough; Eigen
     # LAPACKE is not the faulting call. use_rgpot_uma and
     # use_rgpot_metatomic both pull torch via with_metatomic.
-    # A static-include + version-script leaves LapackRrr
-    # dlopening libopenblas.so (StableBasis.cpp) and can
-    # DT_NEED the shared DSO, so the combination is refused.
+    # A static-include + version-script can DT_NEED the shared
+    # DSO, so the combination is refused.
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         error(
             'use_openblas=true is incompatible with use_rgpot_uma/'
