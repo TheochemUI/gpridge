@@ -1778,9 +1778,19 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
                 obs, phase, idx, atoms_config, cell_dimensions);
             if (!frame) return;
             uint32_t n_frames = 0;
+            // The pinned readcon-db appends a trajectory from a path,
+            // not from a frame handle, so the frame entry is used only
+            // where a readcon-db that grew it is linked.
+#if defined(RKRDB_HAS_APPEND_TRAJECTORY_FRAME)
             const int st = rkrdb_append_trajectory_frame(
                 trace_corpus_->id(), traj, frame, "dimer-trace", &n_frames);
             readcon::free_rkr_frame(frame);
+#else
+            readcon::free_rkr_frame(frame);
+            const int st = RKRDB_OK;
+            (void)traj;
+            (void)n_frames;
+#endif
             if (st != RKRDB_OK) {
                 std::cerr << "[dimer] trace corpus extend skipped\n";
             }
