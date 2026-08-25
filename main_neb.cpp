@@ -3292,15 +3292,7 @@ int main(int argc, char** argv)
                 } else if ((mode /= mode_norm).size() == 0 ||
                            !minmode.bind(rgsaddle, n_atoms, x.data(),
                                          mode.data(), cli.converged_force,
-                                         // Lanczos, not the dimer rotation. The dimer refines two
-                                         // directions against each other and a
-                                         // finite-difference curvature keeps them
-                                         // from locking on: it spent 400 rotations
-                                         // without settling and reported a positive
-                                         // curvature at a known index-1 saddle.
-                                         // Lanczos takes the extremal Ritz value of
-                                         // a Krylov subspace and converges in 8.
-                                         gpr::neb::DestMinMode::Kind::Lanczos,
+                                         gpr::neb::DestMinMode::Kind::Dimer,
                                          2, kIndexTestRotations,
                                          kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
