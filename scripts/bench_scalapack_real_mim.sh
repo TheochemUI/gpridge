@@ -149,6 +149,7 @@ configure_build() {
         -Duse_capnp=true \
         -Duse_readcon=true \
         -Duse_rgpot_metatomic=true \
+        -Duse_rgmin=enabled \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
@@ -162,6 +163,7 @@ configure_build() {
         -Duse_capnp=true \
         -Duse_readcon=true \
         -Duse_rgpot_metatomic=true \
+        -Duse_rgmin=enabled \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
