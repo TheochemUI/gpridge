@@ -34,6 +34,7 @@ meson setup --reconfigure "$BUILD_DIR" \
   -Dira_includedir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
   -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
   -Ddeterministic_reductions=True \
+  -Duse_rgmin=enabled \
   -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False \
   -Dreadcon-core:with_tests=False \
@@ -44,6 +45,7 @@ meson setup --reconfigure "$BUILD_DIR" \
     -Dira_includedir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
     -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
     -Ddeterministic_reductions=True \
+    -Duse_rgmin=enabled \
     -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
     -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False \
     -Dreadcon-core:with_tests=False \
