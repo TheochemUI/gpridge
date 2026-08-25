@@ -19,6 +19,7 @@
 #include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 #include "../ml/GaussianProcessRegression.h"
+#include "../optimization/RgminStep.h"
 
 namespace dimer {
 
@@ -184,7 +185,28 @@ public:
                                    const gpr::Coord& G01,
                                    const gpr::Coord& F_rot_oriented);
 
+public:
+    /// Take the translation step from a bounded rgmin session instead of
+    /// the in-tree two-loop. Off by default: the in-tree path is what
+    /// the published campaigns measured, and the two do not produce the
+    /// same trajectory.
+    void setUseRgminTranslation(bool on) noexcept
+    {
+        use_rgmin_translation_ = on;
+    }
+
+    [[nodiscard]] bool usesRgminTranslation() const noexcept
+    {
+        return use_rgmin_translation_;
+    }
+
 private:
+    bool use_rgmin_translation_ = false;
+#ifdef USE_RGMIN
+    gpr::optim::RgminStep rgmin_trans_neg_;
+    gpr::optim::RgminStep rgmin_trans_pos_;
+#endif
+
     /**
      * @brief Translate dimer for negative curvature.
      *
