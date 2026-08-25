@@ -17,6 +17,7 @@
 
 #include <Eigen/Dense>
 #include <cstddef>
+#include <string_view>
 #include <vector>
 
 #include "../../structures/Structures.h"
@@ -51,6 +52,52 @@ public:
     [[nodiscard]] rgmin::Method getMethod() const noexcept
     {
         return method;
+    }
+
+    /// Map a `rgmin:<method>` spelling onto the solver enum.
+    ///
+    /// Newton and RFO are absent on purpose: both need an analytic
+    /// Hessian of the marginal likelihood, which the MAP objective
+    /// does not supply. Accepting their names here would build a
+    /// session that cannot take a step.
+    [[nodiscard]] static bool methodFromName(const char* name,
+                                             rgmin_method_t& out) noexcept
+    {
+        if (name == nullptr) return false;
+        const std::string_view n{name};
+        struct Entry {
+            std::string_view name;
+            rgmin_method_t method;
+        };
+        static constexpr Entry table[] = {
+            {"lbfgs", RGMIN_LBFGS},
+            {"bfgs", RGMIN_BFGS},
+            {"sr1", RGMIN_SR1},
+            {"sr2", RGMIN_SR2},
+            {"steepest", RGMIN_STEEPEST},
+            {"adam", RGMIN_ADAM},
+            {"bb", RGMIN_BB},
+            {"fire", RGMIN_FIRE},
+            {"fire2", RGMIN_FIRE2},
+            {"dogleg", RGMIN_DOGLEG},
+            {"pso", RGMIN_PSO},
+            // Nonlinear conjugate gradient rules.
+            {"polak-ribiere", RGMIN_POLAK_RIBIERE},
+            {"fletcher-reeves", RGMIN_FLETCHER_REEVES},
+            {"hestenes-stiefel", RGMIN_HESTENES_STIEFEL},
+            {"dai-yuan", RGMIN_DAI_YUAN},
+            {"conjugate-descent", RGMIN_CONJUGATE_DESCENT},
+            {"hager-zhang", RGMIN_HAGER_ZHANG},
+            {"liu-storey", RGMIN_LIU_STOREY},
+            {"fr-pr", RGMIN_FR_PR},
+        };
+        for (const auto& e : table) {
+            if (e.name == n) {
+                out = e.method;
+                return true;
+            }
+        }
+        return false;
     }
 
     void setMemory(std::size_t m) noexcept { memory = m; }
