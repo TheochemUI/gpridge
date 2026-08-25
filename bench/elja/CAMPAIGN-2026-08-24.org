@@ -48,6 +48,36 @@ the two failure sets gives *one* system, =singlet_169=. A failure rate
 near six percent landing on arbitrary cells between runs is a property of
 the loop and its configuration, not of the chemistry.
 
+** Hermes re-run with the length-scale prior
+
+Same configuration plus =--ls-prior true=, written to
+=cells/gp_dimer_lsprior/=. State at 417 of 500:
+
+| outcome            | original | re-run |
+|--------------------+----------+--------|
+| converged          |      466 |    403 |
+| timeout            |       25 |      0 |
+| abort, =exit -6=     |        8 |      9 |
+| OOM, =exit -9= / MemoryError |    0 |      5 |
+
+Of the original timeout cells the re-run has resolved, *eight of eight
+converged*, in 36 to 88 oracle calls: =doublet_070=, =078=, =150=,
+=singlet_009=, =033=, =058=, =088=, =134=. None is a marginal save at a
+budget boundary. One more, =doublet_136=, failed by OOM rather than
+timeout.
+
+*Two qualifiers the numbers above must carry.*
+
+Eleven of the original timeout cells were still in flight at this count
+and are undecided. The zero in the timeout row holds only because none
+of them had reached its 13800 s budget yet, so this is not yet evidence
+that the prior converts the whole timeout population.
+
+The total is not comparable to the original. This run was submitted 48
+cells wide on 180 GB, against the original's 16, and the resulting
+memory pressure produced a failure class the original never had. A
+matched 16-wide re-run is the one to quote.
+
 * Defects found
 
 | what                                                        | where            |
