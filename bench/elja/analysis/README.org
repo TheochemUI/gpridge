@@ -1,0 +1,48 @@
+#+TITLE: Saddle comparison tooling
+#+OPTIONS: toc:nil
+
+* IRA alignment
+
+=iracmp.c= builds against the vendored =libira.so= and reports the
+Hausdorff distance and the post-alignment RMSD between two xyz files,
+after rotation, translation and permutation.
+
+#+begin_src sh
+gcc -O2 -o iracmp iracmp.c -I<ira>/interface -L<ira>/lib -lira -lm
+LD_LIBRARY_PATH=<ira>/lib ./iracmp reference.xyz found.xyz
+#+end_src
+
+Take the calling convention from =gpr/auxiliary/IRAAlign.cpp= and not
+from the header: the candidate arrays are =nat= zeros with =cand[0] =
+-1=, the =rmat=, =tr= and =perm= output pointers must reference
+caller-allocated buffers of 9, 3 and =nat=, and the returned permutation
+is used raw as a 0-based index. Null output pointers or Fortran-style
+1-based candidate lists segfault.
+
+* Extraction
+
+| tool           | what                                                      |
+|----------------+-----------------------------------------------------------|
+| =iradump.py=     | max-energy image out of each =gpr_neb_out.h5= as xyz     |
+| =mkcon.py=       | that geometry as =.con=, templated from the cell's reactant |
+| =esaddle.py=     | absolute saddle energies from the stored band            |
+| =look.py=        | one cell's geometry and bond lengths against its reference |
+| =structcmp.py=   | sorted interatomic distance spectrum                     |
+| =final_table.sh= | both modes, barriers, IRA RMSD and classical reference   |
+
+=structcmp.py= is superseded by =iracmp=. The distance spectrum is
+invariant under reflection and so scores a mirror-image saddle as
+identical, and it proved too lenient in practice: it called
+=10_tetrazine= a match at 0.033 A where IRA gives 0.848 A.
+
+* Scoring
+
+A barrier is not a property of the saddle; it subtracts an endpoint each
+code relaxes separately. Compare absolute saddle energies, and check
+both directions when comparing barriers: =04_ch3o= agrees to 0.55 percent
+forward while its reverse differs by 30 percent, which is a product
+endpoint and not a wrong saddle.
+
+Validity is the index of the accepted point, obtainable by starting the
+dimer there (=curv.sbatch=). A structure the dimer holds without moving
+is a stationary point; one it moves away from is not.
