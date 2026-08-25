@@ -73,9 +73,12 @@ public:
             rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
         if (xt == nullptr) return false;
 
-        rgmin_solver_set_maxmove(solver_, 0.0);
-        rgmin_solver_set_atom_maxmove(solver_,
-                                      max_move > 0.0 ? max_move : 0.0);
+        // A norm bound, not a per-atom one. The dimer's
+        // max_step_length is the length of the whole displacement, and
+        // a per-atom clip lets the total exceed it, which trips the
+        // caller's overlong-step branch and wipes the history.
+        rgmin_solver_set_maxmove(solver_, max_move > 0.0 ? max_move : 0.0);
+        rgmin_solver_set_atom_maxmove(solver_, 0.0);
         rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_NONE);
 
         Ctx ctx{&gradient};
