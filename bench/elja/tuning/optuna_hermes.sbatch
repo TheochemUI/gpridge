@@ -8,6 +8,7 @@ H=$HOME/var/scratch/2026-08/hermes-uma
 source $H/env.sh
 R=/users/home/rog32/wt/gpr_optim/elja-final
 export LD_LIBRARY_PATH="$R/build-diag2:$R/build-diag2/subprojects/readcon-core/cargo-target/release:$R/build-diag2/subprojects/readcon-db/cargo-target/release:$H_LIBS:${LD_LIBRARY_PATH:-}"
-$H/fcenv/bin/python $HOME/hermes_optuna.py \
+export PATH="$HOME/.local/bin:$PATH"
+uv run --script $HOME/hermes_optuna.py \
   --panel singlet_169,singlet_236,singlet_252,singlet_009,doublet_070,singlet_254 \
   --trials 16 --timeout 1800
