@@ -594,4 +594,12 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_campaign_dest_rgmin',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_campaign_dest_rgmin.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif

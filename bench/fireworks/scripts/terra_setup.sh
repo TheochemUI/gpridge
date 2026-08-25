@@ -29,21 +29,43 @@ if [[ ! -d .pixi/envs/gpu-scalapack ]]; then
 fi
 # Prefer GPU-linked build tree for PET-MAD on RTX 5070.
 BUILD_DIR="${BUILD_DIR:-build-terra-gpu}"
-if [[ ! -x $BUILD_DIR/gprn ]]; then
-  # Fall back to scalapack CPU build with --device cuda (torch may still use GPU for MLIP).
-  if [[ -x build-slate-real/gprn ]]; then
-    BUILD_DIR=build-slate-real
-  elif [[ -x build-local-readcon-release/gprn ]]; then
-    BUILD_DIR=build-local-readcon-release
-  else
-    echo "No gprn binary; run pixi build on Terra first (see RunGuide)." >&2
-    # Minimal meson release with MPI for metatomic path
-    pixi run -e scalapack meson setup "$BUILD_DIR" --buildtype release \
-      -Dlinalg_backend=scalapack -Duse_mpi=true -Ddeterministic_reductions=true \
-      -Duse_hdf5=true -Duse_capnp=true -Dwith_tests=true \
-      -Duse_rgmin=enabled || true
-    pixi run -e scalapack ninja -C "$BUILD_DIR" gprn
+
+dest_rgmin_enabled() {
+  local build="$1"
+  python3 - "$REPO/$build" <<'PY'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1]) / "meson-info" / "intro-buildoptions.json"
+if not p.is_file():
+    sys.exit(1)
+opts = {x["name"]: x["value"] for x in json.loads(p.read_text())}
+sys.exit(0 if opts.get("use_rgmin") == "enabled" else 2)
+PY
+}
+
+# An existing gprn without dest is the in-tree INLA BFGS arm (w486).
+# Prefer a dest-linked fallback; otherwise build dest into BUILD_DIR.
+if [[ -x $BUILD_DIR/gprn ]] && dest_rgmin_enabled "$BUILD_DIR"; then
+  :
+elif [[ -x build-slate-real/gprn ]] && dest_rgmin_enabled build-slate-real; then
+  BUILD_DIR=build-slate-real
+elif [[ -x build-local-readcon-release/gprn ]] && dest_rgmin_enabled build-local-readcon-release; then
+  BUILD_DIR=build-local-readcon-release
+else
+  echo "No dest-linked gprn; meson setup $BUILD_DIR with -Duse_rgmin=enabled" >&2
+  if [[ -d subprojects/rgmin/.git ]]; then
+    rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')
+    url=$(grep -oE 'url = [^ ]+' subprojects/rgmin.wrap | awk '{print $3}')
+    if [[ -n "$rev" ]]; then
+      git -C subprojects/rgmin fetch -q "$url" "$rev" || git -C subprojects/rgmin fetch -q "$url"
+      git -C subprojects/rgmin checkout -q --detach "$rev"
+    fi
   fi
+  pixi run -e scalapack meson setup "$BUILD_DIR" --buildtype release \
+    -Dlinalg_backend=scalapack -Duse_mpi=true -Ddeterministic_reductions=true \
+    -Duse_hdf5=true -Duse_capnp=true -Dwith_tests=true \
+    -Duse_rgmin=enabled
+  pixi run -e scalapack ninja -C "$BUILD_DIR" gprn
 fi
 
 # Point fworker at resolved binary
@@ -53,11 +75,11 @@ python3 - <<PY
 import json
 from pathlib import Path
 p = Path("$REPO/$BUILD_DIR/meson-info/intro-buildoptions.json")
-if p.is_file():
-    o = json.loads(p.read_text())
-    d = {x["name"]: x["value"] for x in o if x["name"] in ("deterministic_reductions", "linalg_backend")}
-    print("build_options", d)
-    assert d.get("deterministic_reductions") is True, d
+opts = {x["name"]: x["value"] for x in json.loads(p.read_text())}
+d = {k: opts.get(k) for k in ("deterministic_reductions", "linalg_backend", "use_rgmin")}
+print("build_options", d)
+assert d.get("deterministic_reductions") is True, d
+assert d.get("use_rgmin") == "enabled", d
 PY
 
 export FW_CONFIG_FILE
