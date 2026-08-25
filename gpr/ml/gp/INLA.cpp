@@ -317,8 +317,16 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return false;
     }
     rgmin_tensor_free(xt);
-    if (best_theta.size() == p && best_theta.allFinite()) {
-        best_theta = clip_to_bounds(best_theta);
+    // dest set_box owns the log-box. A walk that leaves it is a dest
+    // failure, not a reason to clip the iterate after the fact.
+    if (best_theta.size() != p || !best_theta.allFinite()) {
+        return false;
+    }
+    for (int i = 0; i < p; ++i) {
+        if (best_theta(i) < lower(i) - 1.0e-12 ||
+            best_theta(i) > upper(i) + 1.0e-12) {
+            return false;
+        }
     }
 #else
     Eigen::VectorXd best_theta = theta;
