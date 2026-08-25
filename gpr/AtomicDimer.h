@@ -1157,6 +1157,7 @@ private:
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
+    bool use_rgmin_translation_ = false;
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
         HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
@@ -1478,6 +1479,17 @@ public:
     void setUncertaintyAwareRotation(bool enabled) noexcept
     {
         uncertainty_aware_rotation_ = enabled;
+    }
+
+    /// Take the dimer translation step from a bounded rgmin session
+    /// instead of the in-tree two-loop.
+    void setUseRgminTranslation(bool enabled) noexcept
+    {
+        use_rgmin_translation_ = enabled;
+    }
+    [[nodiscard]] bool usesRgminTranslation() const noexcept
+    {
+        return use_rgmin_translation_;
     }
     [[nodiscard]] const std::string& getHdf5TracePath() const noexcept
     {
