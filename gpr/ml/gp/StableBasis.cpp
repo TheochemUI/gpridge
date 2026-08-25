@@ -317,21 +317,29 @@ private:
     void* handle_ = nullptr;
     dsyevr_t dsyevr_ = nullptr;
 
+    static dsyevr_t resolveDsyevr(void* handle) noexcept
+    {
+        auto* s = reinterpret_cast<dsyevr_t>(dlsym(handle, "dsyevr_"));
+        if (s != nullptr) return s;
+        return reinterpret_cast<dsyevr_t>(dlsym(handle, "dsyevr"));
+    }
+
     LapackRrrLib()
     {
-        const char* libs[] = {"liblapack.so", "liblapack.so.3",
-                              "libopenblas.so", "libopenblas.so.0", nullptr};
+        // Linked LAPACK first (OpenBLAS, MKL, or system). Do not
+        // dlopen libopenblas.so: torch AOTI then binds
+        // cblas_sgemm_batch to inner_small_matrix_thread and UmaPot
+        // SIGSEGVs at 0x160 on the first force.
+        dsyevr_ = resolveDsyevr(RTLD_DEFAULT);
+        if (dsyevr_ != nullptr) return;
+
+        const char* libs[] = {"liblapack.so", "liblapack.so.3", nullptr};
         for (int i = 0; libs[i] != nullptr; ++i) {
             handle_ = dlopen(libs[i], RTLD_NOW | RTLD_LOCAL);
             if (handle_ != nullptr) break;
         }
         if (handle_ == nullptr) return;
-
-        const char* symbols[] = {"dsyevr_", "dsyevr", nullptr};
-        for (int i = 0; symbols[i] != nullptr; ++i) {
-            dsyevr_ = reinterpret_cast<dsyevr_t>(dlsym(handle_, symbols[i]));
-            if (dsyevr_ != nullptr) break;
-        }
+        dsyevr_ = resolveDsyevr(handle_);
     }
 };
 
