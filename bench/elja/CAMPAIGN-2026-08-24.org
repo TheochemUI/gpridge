@@ -78,6 +78,37 @@ cells wide on 180 GB, against the original's 16, and the resulting
 memory pressure produced a failure class the original never had. A
 matched 16-wide re-run is the one to quote.
 
+** Farming: prefer HyperQueue over the xargs farm
+
+=hermes_farm.sbatch= feeds its manifest through =xargs -P $H_WIDTH=,
+which holds a fixed worker count and starts a new cell only as one
+finishes. Once the fast cells are done the effective parallelism
+collapses to the number of unfinished cells, and the rest of the
+manifest waits. Measured on the 48-wide re-run: 442 cells dispatched, 13
+running, 58 never started, so 35 cores idle with work outstanding. The
+Hermes runtime distribution is exactly the shape that provokes this,
+most cells in seconds to minutes and a dozen in hours.
+
+=hermes_hq.sh= submits one HyperQueue task per cell against the whole
+allocation, so a slow tail does not strand the remainder and workers
+backfill automatically. HyperQueue 0.19 is already installed. Add
+workers with =hq alloc add slurm=, which also lets the allocation grow
+or shrink without touching the task list.
+
+** Linear algebra: the dimer builds link no optimised BLAS
+
+All three dimer builds report =linalg_backend=scalapack= with
+=use_openblas=false=, =use_mkl=false= and =use_openmp=false=, and each
+cell runs single-threaded, so ScaLAPACK distributes nothing. The dense
+GP work therefore runs on Eigen's own kernels with no BLAS behind them.
+
+That sits directly on top of the cubic cost: at 16 atoms the
+gradient-enhanced design reaches 2646 rows by 49 columns and the
+decomposition scales as $((3N+1)n)^3$. OpenBLAS 0.3.33 is present in the
+campaign environment and simply not linked. A =build-blas= variant with
+=-Duse_openblas=true= is the first thing to measure; SLATE is not
+installed in that environment and is a larger change.
+
 * Defects found
 
 | what                                                        | where            |
