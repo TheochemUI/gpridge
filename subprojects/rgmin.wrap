@@ -3,7 +3,7 @@ directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
 # feat/abi-highs-box: rgmin.h is the C ABI and xts.h an alias for old
 # hosts; carries the HiGHS box, trust and equalities on the C waist.
-revision = 95260a78f1a1e91fd1f843523c8f4161fab4db7f
+revision = dac0675b1ebeedd791de8a045a1148ab277148c9
 patch_directory = rgmin
 
 [provide]
