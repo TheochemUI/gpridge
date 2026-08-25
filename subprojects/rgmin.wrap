@@ -1,8 +1,9 @@
 [wrap-git]
 directory = rgmin
-url = https://github.com/OmniPotentRPC/rgmin.git
-# feat/scg-c-abi: xts_conjugacy_t on scg params (Liu-Storey is a consumer select)
-revision = adb46b688536f51832e22a0517fbcdd630b54cb2
+url = https://github.com/HaoZeke/rgmin.git
+# feat/abi-highs-box: rgmin.h is the C ABI and xts.h an alias for old
+# hosts; carries the HiGHS box, trust and equalities on the C waist.
+revision = 61dc2c3e74c9cfdab39ec0dc8f17d77657e1fb2d
 patch_directory = rgmin
 
 [provide]
