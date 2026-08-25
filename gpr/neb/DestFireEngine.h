@@ -8,11 +8,11 @@
 #ifdef USE_RGMIN
 
 #if defined(__has_include)
-#if !__has_include(<xts.h>)
-#error "USE_RGMIN requires dest rgmin include/xts.h"
+#if !__has_include(<rgmin.h>)
+#error "USE_RGMIN requires dest rgmin include/rgmin.h"
 #endif
 #endif
-#include <xts.h>
+#include <rgmin.h>
 
 #include <cstdint>
 #include <Eigen/Dense>
@@ -44,7 +44,7 @@ public:
     void reset() override
     {
         iteration_ = 0;
-        if (solver_ != nullptr) xts_solver_forget(solver_);
+        if (solver_ != nullptr) rgmin_solver_forget(solver_);
     }
 
     bool step(GlobalLBFGSObjective& objective, double max_move,
@@ -61,17 +61,17 @@ public:
             rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
         if (xt == nullptr) return false;
 
-        xts_solver_set_maxmove(solver_, 0.0);
-        xts_solver_set_atom_maxmove(solver_,
+        rgmin_solver_set_maxmove(solver_, 0.0);
+        rgmin_solver_set_atom_maxmove(solver_,
                                     max_move > 0.0 ? max_move : 0.0);
-        xts_solver_set_accept(solver_, XTS_ACCEPT_NONE);
+        rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_NONE);
 
         StepCtx ctx{&objective};
-        xts_report_t report{};
-        const xts_status_t st = xts_solver_step_fg(
+        rgmin_report_t report{};
+        const rgmin_status_t st = rgmin_solver_step_fg(
             solver_, &stepEvalGrad, &ctx, xt, &report);
         rgmin_tensor_free(xt);
-        if (st != XTS_SUCCESS || !std::isfinite(report.value)) {
+        if (st != RGMIN_SUCCESS || !std::isfinite(report.value)) {
             objective.setPositions(pos);
             return false;
         }
@@ -109,26 +109,26 @@ private:
         return obj->refresh(false);
     }
 
-    static xts_status_t stepEvalGrad(void* user,
+    static rgmin_status_t stepEvalGrad(void* user,
                                      const DLManagedTensorVersioned* x,
                                      double* value_out,
                                      DLManagedTensorVersioned* grad_out)
     {
         auto* ctx = static_cast<StepCtx*>(user);
-        if (!applyX(ctx->objective, x)) return XTS_INTERNAL_ERROR;
+        if (!applyX(ctx->objective, x)) return RGMIN_INTERNAL_ERROR;
         *value_out = 0.0;
         const Eigen::VectorXd g = -ctx->objective->force();
         auto* gp = reinterpret_cast<double*>(
             static_cast<uint8_t*>(grad_out->dl_tensor.data) +
             static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
         Eigen::Map<Eigen::VectorXd>(gp, g.size()) = g;
-        return XTS_SUCCESS;
+        return RGMIN_SUCCESS;
     }
 
     void release()
     {
         if (solver_ != nullptr) {
-            xts_solver_free(solver_);
+            rgmin_solver_free(solver_);
             solver_ = nullptr;
             dim_ = 0;
         }
@@ -138,17 +138,17 @@ private:
     {
         if (solver_ != nullptr && dim_ == dim) return;
         release();
-        xts_control_t ctrl{};
+        rgmin_control_t ctrl{};
         ctrl.maxiter = 1;
         ctrl.gtol = 0.0;
         ctrl.istep = 1.0;
         ctrl.memory = 0;
         ctrl.maxmove = 0.0;
-        solver_ = xts_solver_create(XTS_FIRE2, &ctrl, dim);
+        solver_ = rgmin_solver_create(RGMIN_FIRE2, &ctrl, dim);
         dim_ = dim;
     }
 
-    xts_solver_t* solver_ = nullptr;
+    rgmin_solver_t* solver_ = nullptr;
     std::size_t dim_ = 0;
     int iteration_ = 0;
 };

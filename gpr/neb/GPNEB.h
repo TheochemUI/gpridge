@@ -599,7 +599,7 @@ struct GPNEBConfig {
 #ifdef USE_RGMIN
     // Solver axis for hyperparameter_mode == RGMIN_OPT. Ignored
     // otherwise. Set from --hyperparameter-mode rgmin:<method>.
-    xts_method_t rgmin_method = XTS_LBFGS;
+    rgmin_method_t rgmin_method = RGMIN_LBFGS;
     bool rgmin_method_set = false;
 #endif
     gpr::HyperparameterOptimizationMode hyperparameter_mode =

@@ -8,11 +8,11 @@
 #ifdef USE_RGMIN
 
 #if defined(__has_include)
-#if !__has_include(<xts.h>)
-#error "USE_RGMIN requires dest rgmin include/xts.h"
+#if !__has_include(<rgmin.h>)
+#error "USE_RGMIN requires dest rgmin include/rgmin.h"
 #endif
 #endif
-#include <xts.h>
+#include <rgmin.h>
 
 #include <Eigen/Dense>
 #include <cstddef>
