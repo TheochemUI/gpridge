@@ -168,13 +168,17 @@ if get_option('use_openblas')
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
+            # A conda/pixi prefix without libopenblas.a must not fall
+            # through to a host archive (often non-PIC, or a different
+            # OpenBLAS). That is the shared-DSO interpose path again.
             _ob_search_dirs += [env_libdir]
+        else
+            _ob_search_dirs += [
+                '/usr/lib',
+                '/usr/lib64',
+                '/usr/lib/x86_64-linux-gnu',
+            ]
         endif
-        _ob_search_dirs += [
-            '/usr/lib',
-            '/usr/lib64',
-            '/usr/lib/x86_64-linux-gnu',
-        ]
         _ob_a = ''
         foreach _dir : _ob_search_dirs
             foreach _cand : ['libopenblas.a', 'libopenblasp-r0.3.33.a']
@@ -899,6 +903,7 @@ if get_option('with_tests')
     ira_enabled = false
     ira_libdir_used = ''
     if get_option('with_ira')
+        ira_includes = []
         ira_dep = dependency('ira', required: false)
         if not ira_dep.found()
             ira_libdir = get_option('ira_libdir')
@@ -977,6 +982,58 @@ if get_option('with_tests')
             )
         endif
         ira_enabled = true
+        # Campaign libira.so DT_NEEDs libopenblas.so.0. That maps
+        # cblas_sgemm_batch into gprn after libgpr_optim static-includes
+        # the archive, and torch AOTI SIGSEGVs at 0x160. Copy into the
+        # build dir and drop that NEEDED; dgemm_ resolves from the
+        # static-included archive in libgpr_optim (cblas_* stay hidden).
+        if (
+            get_option('use_openblas')
+            and (
+                get_option('use_rgpot_uma')
+                or get_option('use_rgpot_metatomic')
+            )
+        )
+            _ira_so = ''
+            if ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
+                _ira_so = ira_libdir_used / 'libira.so'
+            endif
+            if _ira_so == ''
+                error(
+                    'use_openblas=true with UMA/metatomic and IRA needs '
+                    + 'libira.so so DT_NEEDED libopenblas can be dropped. '
+                    + 'Pass -Dira_libdir=... or keep use_openblas=false.',
+                )
+            endif
+            _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
+            _ira_patch_so = _ira_patch_dir / 'libira.so'
+            _ira_strip = run_command(
+                find_program('python3'),
+                meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
+                _ira_so,
+                _ira_patch_so,
+                check: false,
+            )
+            if _ira_strip.returncode() != 0
+                error(
+                    'use_openblas=true with UMA/IRA cannot drop libira '
+                    + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at '
+                    + '0x160 in inner_small_matrix_thread). '
+                    + _ira_strip.stderr().strip()
+                    + ' Keep use_openblas=false.',
+                )
+            endif
+            ira_libdir_used = _ira_patch_dir
+            ira_lib = cpp_compiler.find_library(
+                'ira',
+                dirs: [_ira_patch_dir],
+                required: true,
+            )
+            ira_dep = declare_dependency(
+                dependencies: ira_lib,
+                compile_args: ira_includes,
+            )
+        endif
     endif
 
     # IRAAlign / ChainRealign compile in both configurations: without
