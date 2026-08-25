@@ -26,7 +26,7 @@
 namespace funcmin {
 
 /// Gradient-only dest rgmin session on the same MAP objective the
-/// in-tree SCG minimises. The solver axis is xts::optimize::Method.
+/// in-tree SCG minimises. The solver axis is rgmin::optimize::Method.
 /// The C ABI is the hourglass; this class drives the RAII wrap.
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
 /// and a curvature callback the generic entry does not carry.
