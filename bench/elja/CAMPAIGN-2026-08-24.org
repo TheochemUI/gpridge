@@ -105,8 +105,12 @@ GP work therefore runs on Eigen's own kernels with no BLAS behind them.
 That sits directly on top of the cubic cost: at 16 atoms the
 gradient-enhanced design reaches 2646 rows by 49 columns and the
 decomposition scales as $((3N+1)n)^3$. OpenBLAS 0.3.33 is present in the
-campaign environment and simply not linked. A =build-blas= variant with
-=-Duse_openblas=true= is the first thing to measure; SLATE is not
+campaign environment and simply not linked. Do not flip
+=-Duse_openblas=true= on a UMA/AOTI =gprn= campaign: the process then
+DT_NEEDs =libopenblas=, torch AOTI binds =cblas_sgemm_batch= there, and
+=inner_small_matrix_thread= SIGSEGVs at address 0x160 on the first
+UmaPot force (empty stdout). Campaigns stay =use_openblas=false= until
+a private-OpenBLAS link survives =gprn --potential uma=. SLATE is not
 installed in that environment and is a larger change.
 
 * Defects found

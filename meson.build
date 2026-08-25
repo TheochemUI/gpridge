@@ -145,6 +145,21 @@ endif
 gpr_optim_deps += eigen_dep
 
 if get_option('use_openblas')
+    # Shared libopenblas exports cblas_sgemm_batch. Torch AOTI
+    # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
+    # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
+    # first UmaPot force. A DT_NEEDED libopenblas is enough; Eigen
+    # LAPACKE is not the faulting call. use_rgpot_uma and
+    # use_rgpot_metatomic both pull torch via with_metatomic.
+    if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+        error(
+            'use_openblas=true is incompatible with use_rgpot_uma/'
+            + 'use_rgpot_metatomic: gprn UmaPot/AOTI resolves '
+            + 'cblas_sgemm_batch to OpenBLAS inner_small_matrix_thread '
+            + 'and SIGSEGVs at 0x160. Keep use_openblas=false for '
+            + 'UMA/metatomic campaigns.',
+        )
+    endif
     openblas_dep = dependency('openblas', required: true)
     gpr_optim_deps += openblas_dep
     add_project_arguments(
