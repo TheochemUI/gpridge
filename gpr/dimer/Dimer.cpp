@@ -137,7 +137,28 @@ void Dimer::translateDimerForNegCurv(
                                gpr::FieldMatrixd(F_trans - transinfo.F_old));
     }
 
-    lbfgs.execute(F_trans, transinfo, r_raw);
+    bool have_step = false;
+#ifdef USE_RGMIN
+    if (use_rgmin_translation_) {
+        // The session takes the gradient, not the force, and bounds the
+        // displacement per atom rather than by the norm of the whole
+        // step, so one atom cannot spend the entire budget. It refuses
+        // a non-finite step instead of handing it back, which is what
+        // the two-loop path cannot do.
+        const Eigen::Index n = F_trans.size();
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
+        const Eigen::VectorXd g =
+            -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
+        if (rgmin_trans_neg_.step(x, g, param_trans.max_step_length)) {
+            // The session moved from the origin, so x is the displacement.
+            r_raw = -x;
+            have_step = true;
+        }
+    }
+#endif
+    if (!have_step) {
+        lbfgs.execute(F_trans, transinfo, r_raw);
+    }
     Eigen::VectorXd r_final;
 
     if (this->is_subsystem) {
