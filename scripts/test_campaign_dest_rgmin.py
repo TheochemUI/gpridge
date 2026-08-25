@@ -22,6 +22,7 @@ FILES = (
     "scripts/elja_build_scalapack_real.sbatch",
     "bench/terra/build_gate_53b5.sbatch",
     "bench/terra/build_tip.sbatch",
+    "scripts/setup_gprn_external.sh",
     "pixi.toml",
 )
 
@@ -39,6 +40,9 @@ def main() -> int:
     setup_text = setup.read_text()
     if 'opts.get("use_rgmin") == "enabled"' not in setup_text:
         missing.append("terra_setup.sh: no use_rgmin intro-buildoptions assert")
+    gpu = ROOT / "bench/fireworks/scripts/terra_build_gpu_gprn.sh"
+    if 'opts.get("use_rgmin") == "enabled"' not in gpu.read_text():
+        missing.append("terra_build_gpu_gprn.sh: no use_rgmin intro-buildoptions assert")
     if missing:
         print("campaign dest use_rgmin lock failed:", file=sys.stderr)
         for line in missing:

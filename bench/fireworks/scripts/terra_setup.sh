@@ -61,7 +61,11 @@ else
       git -C subprojects/rgmin checkout -q --detach "$rev"
     fi
   fi
-  pixi run -e scalapack meson setup "$BUILD_DIR" --buildtype release \
+  MESON_SETUP=(meson setup)
+  if [[ -d $BUILD_DIR/meson-private ]]; then
+    MESON_SETUP+=(--reconfigure)
+  fi
+  pixi run -e scalapack "${MESON_SETUP[@]}" "$BUILD_DIR" --buildtype release \
     -Dlinalg_backend=scalapack -Duse_mpi=true -Ddeterministic_reductions=true \
     -Duse_hdf5=true -Duse_capnp=true -Dwith_tests=true \
     -Duse_rgmin=enabled

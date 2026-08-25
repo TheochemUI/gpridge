@@ -66,6 +66,8 @@ def test_campaign_meson_setups_enable_dest_rgmin():
     setup = (repo / "bench/fireworks/scripts/terra_setup.sh").read_text()
     assert 'opts.get("use_rgmin") == "enabled"' in setup
     assert "|| true" not in setup.split("use_rgmin=enabled", 1)[1][:80]
+    gpu = (repo / "bench/fireworks/scripts/terra_build_gpu_gprn.sh").read_text()
+    assert 'opts.get("use_rgmin") == "enabled"' in gpu
 
 
 def test_flux_launcher_merges_multiple_configfiles():
