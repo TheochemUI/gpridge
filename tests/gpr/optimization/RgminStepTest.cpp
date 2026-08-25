@@ -33,4 +33,16 @@ TEST(RgminStepTest, ForgetRestartsEmptyScale)
         << "empty dest direction is -g; 0.01 scale from (1,0) with g=(2,0) "
            "moves 0.02";
 }
+
+TEST(RgminStepTest, DimChangeDropsThePreviousPair)
+{
+    gpr::optim::RgminStep stepper;
+    Eigen::VectorXd x2(2);
+    x2 << 1.0, 0.0;
+    ASSERT_TRUE(stepper.step(x2, 2.0 * x2, 10.0, 0.01));
+    Eigen::VectorXd x3(3);
+    x3 << 1.0, 0.0, 0.0;
+    ASSERT_TRUE(stepper.step(x3, 2.0 * x3, 10.0, 0.01));
+    EXPECT_NEAR(x3.norm(), 0.98, 1e-8);
+}
 #endif

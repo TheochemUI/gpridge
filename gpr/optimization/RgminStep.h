@@ -13,7 +13,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <vector>
 
 namespace gpr {
@@ -132,12 +131,15 @@ private:
             solver_ = nullptr;
         }
         n_ = 0;
+        resetHistory();
     }
 
     void resetHistory()
     {
         have_previous_ = false;
         have_pairs_ = false;
+        previous_x_.resize(0);
+        previous_g_.resize(0);
     }
 
     rgmin_solver_t* solver_ = nullptr;
