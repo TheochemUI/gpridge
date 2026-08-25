@@ -63,7 +63,7 @@ rgmin_cargo = custom_target(
         _cargo_static,
         '@OUTPUT0@',
         '@OUTPUT1@',
-        'capi,highs',
+        get_option('rgmin_features'),
     ],
     console: true,
 )
