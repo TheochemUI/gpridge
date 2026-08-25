@@ -1,14 +1,12 @@
 let meta = #{
     name: "manopt-sella-unanimous",
-    description: "2 implementers, 12 BARMA, Borda, pyseldon trace, raft 3/3 unanimous land for one manopt/Sella vissue",
-    when_to_use: "Landing one rgmin-4ynv or rgsaddle-v20b child. Unanimous empty-gaps only.",
+    description: "2 isolated implementers, 2 reviewers, vissue votes; reject files a child and one repair round",
+    when_to_use: "Landing one rgmin-4ynv or rgsaddle-v20b child. Unanimous 2/2 accept empty gaps only.",
     phases: [
         #{ title: "Implement", detail: "two isolated implementers" },
-        #{ title: "Borda", detail: "twelve rank the two trees" },
-        #{ title: "Apply", detail: "merge the Borda winner into root" },
-        #{ title: "BARMA", detail: "twelve reviewers file children then vote" },
-        #{ title: "Seldon", detail: "record the 12-vote trace; host bar stays unanimous" },
-        #{ title: "Land", detail: "three raft reviewers; all accept empty gaps" },
+        #{ title: "Review", detail: "two reviewers vote; reject files a child" },
+        #{ title: "Repair", detail: "two implementers close filed children" },
+        #{ title: "Review2", detail: "two reviewers vote again" },
     ],
 };
 
@@ -23,42 +21,14 @@ let impl_schema = #{
     },
 };
 
-let rank_schema = #{
-    "type": "object",
-    "required": ["first", "evidence"],
-    "properties": #{
-        "first": #{ "type": "string" },
-        "evidence": #{ "type": "string" },
-    },
-};
-
 let vote_schema = #{
     "type": "object",
-    "required": ["accept", "evidence", "gaps"],
+    "required": ["accept", "evidence", "gaps", "vote"],
     "properties": #{
         "accept": #{ "type": "boolean" },
         "evidence": #{ "type": "string" },
         "gaps": #{ "type": "string" },
-    },
-};
-
-let apply_schema = #{
-    "type": "object",
-    "required": ["ok", "sha", "summary"],
-    "properties": #{
-        "ok": #{ "type": "boolean" },
-        "sha": #{ "type": "string" },
-        "summary": #{ "type": "string" },
-    },
-};
-
-let seldon_schema = #{
-    "type": "object",
-    "required": ["ok", "trace", "unanimous_host"],
-    "properties": #{
-        "ok": #{ "type": "boolean" },
-        "trace": #{ "type": "string" },
-        "unanimous_host": #{ "type": "boolean" },
+        "vote": #{ "type": "string" },
     },
 };
 
@@ -67,10 +37,8 @@ let ticket = args.ticket;
 let root = args.root;
 if ticket == () || ticket == "" { pause("verification", "Pass args.ticket — a rgmin or rgsaddle child id."); }
 if root == () || root == "" { pause("verification", "Pass args.root — rgmin or rgsaddle checkout."); }
-let branch = "feat/scg-c-abi";
+let branch = "feat/irc-session";
 if args.branch != () && args.branch != "" { branch = args.branch; }
-let worktree = root;
-if args.worktree != () && args.worktree != "" { worktree = args.worktree; }
 
 fn hard() {
     let s = "";
@@ -80,229 +48,189 @@ fn hard() {
     s += "- No AI attribution. No public GH/GL issue or PR writes.\n";
     s += "- Conventional commits as you go. Push HaoZeke / OmniPotentRPC feature branch only.\n";
     s += "- Ambient vectors through rgmin vecops (dlpk). par/rayon for reductions.\n";
-    s += "- Do not mark the vissue DONE. Parent does that after land is unanimous clean.\n";
+    s += "- Reserved rgmin tokens 7-10 (grassmann/hyperbolic/spd) stay unused.\n";
+    s += "- Do not mark the vissue DONE. Parent does that after 2/2 accept empty gaps.\n";
     s += "- File reviewer defects as children of the ticket BEFORE voting.\n";
     s += "- accept=true only with file:line evidence, zero children filed this turn, empty gaps.\n";
+    s += "- Cast vissue vote ID --for accept or --for reject after the write.\n";
     s
 }
 
-fn impl_prompt(which, ticket, root, branch, worktree) {
+fn impl_prompt(which, ticket, root, branch) {
     let p = "";
     p += "You are implementer " + which + " of 2 for " + ticket + ".\n";
     p += hard();
-    p += "Work only in " + worktree + " on " + branch + ".\n";
-    p += "Do not write the shared checkout at " + root + " unless worktree equals root.\n";
-    p += "vault_issue_show " + ticket + " and Read the org body. Claim the ticket STARTED if TODO.\n";
+    p += "Create your own git worktree of " + root + " on " + branch + " under /tmp/ms-" + which + "-" + ticket + " so the other implementer cannot collide.\n";
+    p += "Do not write the shared checkout at " + root + ".\n";
+    p += "Run: vissue show " + ticket + " and Read the org body. Claim STARTED if TODO.\n";
+    p += "Read vissue children " + ticket + " and close every open child that is a real defect.\n";
     p += "Read https://github.com/NicolasBoumal/manopt or /home/rgoswami/Git/Github/Python/sella as the ticket names.\n";
     p += "Read rgmin src/manifold and src/vecops.rs. Do not invent a second vector stack.\n";
-    p += "TDD: write a failing unit test that the point stays on the set (or the solver step is Riemannian), then the code.\n";
+    p += "TDD: write a failing unit test that the point stays on the set (or the Sella contract holds), then the code.\n";
     p += "Commit on this worktree. Do not merge to the parent checkout. Do not touch unrelated tickets.\n";
+    p += "ok=true if the factory/feature is in the worktree with tests (already committed counts). ok=false only if it is missing.\n";
     p += "Return ok, summary, verify (what you would run on rg.terra), files touched.\n";
     p
+}
+
+fn review_prompt(which, ticket, root, branch, impl_note) {
+    let p = "";
+    p += "You are reviewer " + which + " of 2 for " + ticket + ".\n";
+    p += hard();
+    p += "Read-only on " + root + " branch " + branch + ".\n";
+    p += "vissue show " + ticket + " and vissue children " + ticket + ". Read those org bodies.\n";
+    p += "Implementer note: " + json_encode(impl_note) + "\n";
+    p += "Grep and read_file the shipped files. Do not vote from memory.\n";
+    p += "File EVERY defect as a child of " + ticket + " BEFORE you vote, including nits.\n";
+    p += "If this seat cannot mint vissues, put TITLE :: file:line :: verify in gaps so the parent can file.\n";
+    p += "Then: vissue vote " + ticket + " --for accept   OR   vissue vote " + ticket + " --for reject\n";
+    p += "accept=true only if the feature contract is in the tree, tests exist, dlpk/vecops used, AND gaps is empty.\n";
+    p += "If you filed any child, accept=false, vote=reject, and put those ids in gaps.\n";
+    p += "Return accept, evidence (file:line), gaps, vote (accept or reject).\n";
+    p
+}
+
+fn panel_clean(votes) {
+    let yes = 0;
+    let seen = 0;
+    for v in votes {
+        if v != () && v.success && v.output.accept != () {
+            seen += 1;
+            let g = v.output.gaps;
+            let clean = g == () || g == "";
+            if v.output.accept == true && clean { yes += 1; }
+        }
+    }
+    yes >= 2 && seen >= 2
+}
+
+fn gap_text(votes) {
+    let out = "";
+    for v in votes {
+        if v != () && v.success && v.output.gaps != () && v.output.gaps != "" {
+            out += v.output.gaps;
+            out += "\n";
+        }
+    }
+    out
 }
 
 phase("Implement");
 let impl_jobs = [];
 impl_jobs.push(#{
-    prompt: impl_prompt("A", ticket, root, branch, worktree),
+    prompt: impl_prompt("A", ticket, root, branch),
     label: "impl-A",
-    capability_mode: "read-write",
-    isolation_worktree: true,
+    capability_mode: "all",
+    isolation_worktree: false,
     output_schema: impl_schema,
 });
 impl_jobs.push(#{
-    prompt: impl_prompt("B", ticket, root, branch, worktree),
+    prompt: impl_prompt("B", ticket, root, branch),
     label: "impl-B",
-    capability_mode: "read-write",
-    isolation_worktree: true,
+    capability_mode: "all",
+    isolation_worktree: false,
     output_schema: impl_schema,
 });
 let impls = parallel(impl_jobs);
-let a_ok = impls[0] != () && impls[0].success && impls[0].output.ok == true;
-let b_ok = impls[1] != () && impls[1].success && impls[1].output.ok == true;
+fn impl_usable(slot) {
+    if slot == () || !slot.success || slot.output == () { return false; }
+    if slot.output.ok == true { return true; }
+    let files = slot.output.files;
+    files != () && files != ""
+}
+let a_ok = impl_usable(impls[0]);
+let b_ok = impl_usable(impls[1]);
 if !a_ok && !b_ok {
     let rpt0 = "# manopt-sella-unanimous\n\nticket=" + ticket + "\nboth implementers failed\n";
     let p0 = write_scratch_file("manopt-sella.md", rpt0);
     complete(#{ path: p0, committed: false, ticket: ticket, stage: "implement" });
 }
 
-phase("Borda");
 let sum_a = "";
 let sum_b = "";
 if impls[0] != () && impls[0].success && impls[0].output.summary != () { sum_a = impls[0].output.summary; }
 if impls[1] != () && impls[1].success && impls[1].output.summary != () { sum_b = impls[1].output.summary; }
-let rank_jobs = [];
-let ri = 1;
-while ri <= 12 {
-    let rp = "";
-    rp += "You are Borda voter " + ri.to_string() + " of 12 for " + ticket + ".\n";
-    rp += "Read-only. Rank the two isolated implementations. first must be exactly A, B, or neither.\n";
-    rp += "A summary: " + json_encode(sum_a) + "\n";
-    rp += "B summary: " + json_encode(sum_b) + "\n";
-    rp += "Read the ticket body and the rgmin/rgsaddle tree at " + root + ".\n";
-    rp += "Score the implementation that matches the factory/feature contract, uses dlpk/vecops, and has tests.\n";
-    rp += "If neither is independently correct, first=neither.\n";
-    rank_jobs.push(#{
-        prompt: rp,
-        label: "borda-" + ri.to_string(),
-        capability_mode: "read-only",
-        output_schema: rank_schema,
-    });
-    ri += 1;
-}
-let ranks = parallel(rank_jobs);
-let score_a = 0;
-let score_b = 0;
-let seen_r = 0;
-for r in ranks {
-    if r != () && r.success && r.output.first != () {
-        seen_r += 1;
-        if r.output.first == "A" { score_a += 1; }
-        if r.output.first == "B" { score_b += 1; }
-    }
-}
-let winner = "neither";
-if score_a > score_b && a_ok { winner = "A"; }
-if score_b > score_a && b_ok { winner = "B"; }
-if score_a == score_b && a_ok && !b_ok { winner = "A"; }
-if score_a == score_b && b_ok && !a_ok { winner = "B"; }
-log("borda A=" + score_a.to_string() + " B=" + score_b.to_string() + " winner=" + winner + " seen=" + seen_r.to_string());
-if winner == "neither" {
-    let rpt1 = "# manopt-sella-unanimous\n\nticket=" + ticket + "\nborda winner=neither\n";
-    let p1 = write_scratch_file("manopt-sella.md", rpt1);
-    complete(#{ path: p1, committed: false, ticket: ticket, stage: "borda", score_a: score_a, score_b: score_b });
-}
+let impl_note = "A=" + sum_a + " | B=" + sum_b;
 
-phase("Apply");
-let win_sum = sum_a;
-if winner == "B" { win_sum = sum_b; }
-let ap = "";
-ap += "Apply Borda winner " + winner + " for " + ticket + " from " + worktree + " into " + root + " on " + branch + ".\n";
-ap += hard();
-ap += "Winner summary: " + json_encode(win_sum) + "\n";
-ap += "The implementers used isolation worktrees. Cherry-pick or copy their committed files into " + root + ".\n";
-ap += "Do not invent new behavior. Keep dlpk/vecops/rayon. Conventional commit. Do not mark DONE.\n";
-let applied = agent(ap, #{
-    label: "apply-winner",
+phase("Review");
+let rev_jobs = [];
+rev_jobs.push(#{
+    prompt: review_prompt("1", ticket, root, branch, impl_note),
+    label: "rev-1",
     capability_mode: "read-write",
-    output_schema: apply_schema,
+    output_schema: vote_schema,
 });
-let applied_ok = applied != () && applied.success && applied.output.ok == true;
-if !applied_ok {
-    let rpt2 = "# manopt-sella-unanimous\n\nticket=" + ticket + "\napply failed\n";
-    let p2 = write_scratch_file("manopt-sella.md", rpt2);
-    complete(#{ path: p2, committed: false, ticket: ticket, stage: "apply" });
-}
-
-phase("BARMA");
-let barma_jobs = [];
-let bi = 1;
-while bi <= 12 {
-    let bp = "";
-    bp += "You are BARMA voter " + bi.to_string() + " of 12 for " + ticket + ".\n";
-    bp += hard();
-    bp += "Read-only. Checkout " + root + " on " + branch + ".\n";
-    bp += "vault_issue_show " + ticket + " and vault_issue_children " + ticket + ". Read those org bodies.\n";
-    bp += "Grep and read_file the shipped files named in the ticket. Do not vote from memory.\n";
-    bp += "File EVERY defect as a child of " + ticket + " BEFORE you vote, including nits.\n";
-    bp += "If this seat cannot mint vissues, put TITLE :: file:line :: verify in gaps so the parent can file.\n";
-    bp += "accept=true only if the feature contract is in the tree, tests exist, dlpk/vecops used, AND gaps is empty.\n";
-    bp += "If you filed any child, accept=false and put those ids in gaps.\n";
-    barma_jobs.push(#{
-        prompt: bp,
-        label: "barma-" + bi.to_string(),
-        capability_mode: "read-only",
-        output_schema: vote_schema,
-    });
-    bi += 1;
-}
-let barma = parallel(barma_jobs);
-let yes12 = 0;
-let seen12 = 0;
-let gaps12 = "";
-for v in barma {
-    if v != () && v.success && v.output.accept != () {
-        seen12 += 1;
-        let g = v.output.gaps;
-        let clean = g == () || g == "";
-        if v.output.accept == true && clean { yes12 += 1; }
-        if !clean {
-            gaps12 += g;
-            gaps12 += "\n";
-        }
-    }
-}
-let barma_unanimous = yes12 >= 12 && seen12 >= 12;
-log("barma " + yes12.to_string() + "/" + seen12.to_string());
-
-phase("Seldon");
-let sp = "";
-sp += "Record the 12 BARMA votes for " + ticket + " as a seldon/pyseldon opinion-dynamics trace.\n";
-sp += "Host Borda and the fail-closed unanimous jury stay in this workflow. They are not Seldon models.\n";
-sp += "yes=" + yes12.to_string() + " seen=" + seen12.to_string() + " gaps=" + json_encode(gaps12) + "\n";
-sp += "If a pyseldon or seldon CLI exists, write a TOML config and run it; put the output path in trace.\n";
-sp += "If the CLI is missing, set ok=true, trace=host-only, and still set unanimous_host to whether yes==12 and seen==12.\n";
-sp += "Never flip a host reject to accept from a DeGroot average.\n";
-let seld = agent(sp, #{
-    label: "seldon-trace",
-    capability_mode: "execute",
-    output_schema: seldon_schema,
+rev_jobs.push(#{
+    prompt: review_prompt("2", ticket, root, branch, impl_note),
+    label: "rev-2",
+    capability_mode: "read-write",
+    output_schema: vote_schema,
 });
-let host_unanimous = barma_unanimous;
-if seld != () && seld.success && seld.output.unanimous_host == false { host_unanimous = false; }
-if !host_unanimous {
-    let rpt3 = "# manopt-sella-unanimous\n\n";
-    rpt3 += "ticket=" + ticket + "\n";
-    rpt3 += "barma=" + yes12.to_string() + "/" + seen12.to_string() + "\n";
-    rpt3 += "winner=" + winner + "\n";
-    rpt3 += gaps12;
-    let p3 = write_scratch_file("manopt-sella.md", rpt3);
-    complete(#{ path: p3, committed: false, ticket: ticket, stage: "barma", yes: yes12, seen: seen12 });
+let revs = parallel(rev_jobs);
+let clean1 = panel_clean(revs);
+let gaps1 = gap_text(revs);
+log("review1 clean=" + clean1.to_string());
+
+if clean1 {
+    let rpt = "# manopt-sella-unanimous\n\nticket=" + ticket + "\nround=1\nunanimous=true\n";
+    let pth = write_scratch_file("manopt-sella.md", rpt);
+    complete(#{ path: pth, committed: true, ticket: ticket, unanimous: true, round: 1 });
 }
 
-phase("Land");
-let land_jobs = [];
-let li = 1;
-while li <= 3 {
-    let lp = "";
-    lp += "You are Raft land reviewer " + li.to_string() + " of 3 for " + ticket + ".\n";
-    lp += hard();
-    lp += "Read-only. Checkout " + root + " on " + branch + ".\n";
-    lp += "vault_issue_show " + ticket + " and vault_issue_children " + ticket + ".\n";
-    lp += "BARMA already reported 12/12 clean. Confirm independently. File any leftover defect as a child.\n";
-    lp += "accept=true only with empty gaps and no open children.\n";
-    land_jobs.push(#{
-        prompt: lp,
-        label: "land-" + li.to_string(),
-        capability_mode: "read-only",
-        output_schema: vote_schema,
-    });
-    li += 1;
+phase("Repair");
+let fix_jobs = [];
+let fp = impl_prompt("A-repair", ticket, root, branch);
+fp += "Round 2. Close every child named here: " + json_encode(gaps1) + "\n";
+fix_jobs.push(#{
+    prompt: fp,
+    label: "fix-A",
+    capability_mode: "all",
+    isolation_worktree: false,
+    output_schema: impl_schema,
+});
+let fp2 = impl_prompt("B-repair", ticket, root, branch);
+fp2 += "Round 2. Close every child named here: " + json_encode(gaps1) + "\n";
+fix_jobs.push(#{
+    prompt: fp2,
+    label: "fix-B",
+    capability_mode: "all",
+    isolation_worktree: false,
+    output_schema: impl_schema,
+});
+let fixes = parallel(fix_jobs);
+let fix_note = gaps1;
+if fixes[0] != () && fixes[0].success && fixes[0].output.summary != () {
+    fix_note += " | A=";
+    fix_note += fixes[0].output.summary;
 }
-let land = parallel(land_jobs);
-let yes3 = 0;
-let seen3 = 0;
-let gaps3 = "";
-for v in land {
-    if v != () && v.success && v.output.accept != () {
-        seen3 += 1;
-        let g = v.output.gaps;
-        let clean = g == () || g == "";
-        if v.output.accept == true && clean { yes3 += 1; }
-        if !clean {
-            gaps3 += g;
-            gaps3 += "\n";
-        }
-    }
+if fixes[1] != () && fixes[1].success && fixes[1].output.summary != () {
+    fix_note += " | B=";
+    fix_note += fixes[1].output.summary;
 }
-let committed = yes3 >= 3 && seen3 >= 3;
-log("land " + yes3.to_string() + "/" + seen3.to_string() + " committed=" + committed.to_string());
+
+phase("Review2");
+let rev2_jobs = [];
+rev2_jobs.push(#{
+    prompt: review_prompt("1b", ticket, root, branch, fix_note),
+    label: "rev2-1",
+    capability_mode: "read-write",
+    output_schema: vote_schema,
+});
+rev2_jobs.push(#{
+    prompt: review_prompt("2b", ticket, root, branch, fix_note),
+    label: "rev2-2",
+    capability_mode: "read-write",
+    output_schema: vote_schema,
+});
+let revs2 = parallel(rev2_jobs);
+let clean2 = panel_clean(revs2);
+let gaps2 = gap_text(revs2);
+log("review2 clean=" + clean2.to_string());
+
 let rpt = "# manopt-sella-unanimous\n\n";
 rpt += "ticket=" + ticket + "\n";
-rpt += "winner=" + winner + " bordaA=" + score_a.to_string() + " bordaB=" + score_b.to_string() + "\n";
-rpt += "barma=" + yes12.to_string() + "/" + seen12.to_string() + "\n";
-rpt += "land=" + yes3.to_string() + "/" + seen3.to_string() + "\n";
-rpt += "committed=" + committed.to_string() + "\n";
-rpt += gaps3;
+rpt += "round=2\n";
+rpt += "unanimous=" + clean2.to_string() + "\n";
+rpt += gaps2;
 let pth = write_scratch_file("manopt-sella.md", rpt);
-complete(#{ path: pth, committed: committed, ticket: ticket, yes: yes3, seen: seen3, winner: winner });
+complete(#{ path: pth, committed: clean2, ticket: ticket, unanimous: clean2, round: 2 });

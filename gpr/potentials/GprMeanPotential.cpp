@@ -87,6 +87,10 @@ void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
             for (long i = 0; i < 3 * N; ++i)
                 F[b * static_cast<std::size_t>(3 * N) +
                   static_cast<std::size_t>(i)] = -queries[b].G(0, i);
+        } else {
+            for (long i = 0; i < 3 * N; ++i)
+                F[b * static_cast<std::size_t>(3 * N) +
+                  static_cast<std::size_t>(i)] = 0.0;
         }
     }
 }
