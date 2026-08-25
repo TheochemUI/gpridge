@@ -53,6 +53,20 @@ anything: a first run with =singlet_169= leading the panel sat in trial 0
 for half an hour and completed no trials at all. With the cheap cells
 first, a configuration that fails them is pruned in minutes.
 
+*Clean up stale trials after cancelling a job.* The study is resumable
+through its SQLite storage, so a cancelled job leaves its in-flight
+trials in =RUNNING= forever. =MedianPruner= computes its median over
+*completed* trials, so a study whose only trials are stale =RUNNING= ones
+prunes nothing and every later trial pays the full panel. Mark them
+failed before resuming:
+
+#+begin_src python
+from optuna.trial import TrialState
+for t in study.trials:
+    if t.state == TrialState.RUNNING:
+        study._storage.set_trial_state_values(t._trial_id, TrialState.FAIL)
+#+end_src
+
 Cap =--timeout= per cell well below the campaign budget. The study is
 comparing configurations, not certifying cells, and a configuration that
 needs the full campaign budget on a panel cell has already lost.
