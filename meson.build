@@ -41,6 +41,18 @@ gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 
+# Meson compiles gpr/<module> only. A second tree at the repo root with the
+# same module name is an unbuilt leftover: quoted includes from files
+# outside gpr/ resolve against -I. and silently pick the stale copy.
+_single_tree = run_command(
+    find_program('python3', required: true),
+    meson.current_source_dir() / 'scripts' / 'check_single_source_tree.py',
+    check: false,
+)
+if _single_tree.returncode() != 0
+    error(_single_tree.stderr().strip())
+endif
+
 # Build-to-build FP reproducibility. GCC and Clang default to
 # -ffp-contract=fast for C++, which fuses a*b+c into a single FMA whenever
 # the target ISA exposes one. Whether a given expression gets contracted
