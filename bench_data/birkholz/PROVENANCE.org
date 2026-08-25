@@ -57,3 +57,52 @@ The reference =ts.xyz= also makes single-ended runs possible on the same
 set: displace from the reference and measure recovery, which is the
 protocol behind the Sella 500 set without repeating a benchmark already
 published on.
+
+* Generated staging
+
+Three scripts under =bench/elja/analysis/= turn the deposit into what the
+existing workflow consumes. Everything they emit is derived; the vendored
+system directories are the only primary data here.
+
+| script                      | emits                                    |
+|-----------------------------+------------------------------------------|
+| =birkholz_census.py=          | =census.json=, =geom/<label>.xyz=            |
+| =birkholz_single_ended.py=    | =single_ended/<label>/= for gprd           |
+| =birkholz_stage.py=           | =staged/<label>/= reactant/product con for gprn |
+
+=census.json= and =geom/= are shaped for the existing
+=mint_uma_package= rule, which needs a label to charge and spin mapping
+plus one xyz per label to trace the neighbour graph at. The Birkholz set
+therefore mints through the same path as the campaigns rather than
+acquiring a parallel one.
+
+The geometry handed to the exporter is the *reference transition state*,
+not the displaced start, so the whole recovery trajectory stays inside
+the graph the package was traced for.
+
+* Single-ended protocol
+
+gprd is a single-ended search, so the test is recovery: displaced off the
+known saddle, does the search return to it. Starting from a reactant
+minimum would measure how far that basin sits from any ridge instead.
+
+Displacement is a seeded random direction with the net translation
+removed, at *0.25 A RMS*, seed 20260825, one random stream per cell so
+adding or reordering systems does not change any other cell. The initial
+mode defaults to the direction back toward the saddle
+(=--mode antidisplacement=); =--mode random= gives an independent
+direction and is the harder test.
+
+Both knobs are explicit because a displacement magnitude chosen quietly
+becomes an invisible parameter: too small and every method looks
+perfect, too large and the reference saddle stops being the nearest one.
+
+* Two things to check before minting
+
+=11_grignard= is C19H15BrMgO at 37 atoms, the largest here and the only
+one carrying Mg and Br. The mint rule notes a molecule stretching past
+=0.4 * molecular_box= aborts inside the compiled kernel, so the default
+box of 25 wants checking for this system specifically.
+
+=16_oxirane= and =19_sn2= carry charge -1. The rest are neutral
+singlets.

@@ -1,0 +1,168 @@
+{
+ "n_systems": 20,
+ "set": "birkholz-schlegel",
+ "reference_level": "wB97X-V/def2-TZVP",
+ "provenance": "doi:10.5281/zenodo.12735424 (MIT); set from doi:10.1002/jcc.23910",
+ "systems": [
+  {
+   "label": "01_c2no2",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C2H4N2O",
+   "natoms": 9,
+   "source": "birkholz/01_c2no2/ts.xyz"
+  },
+  {
+   "label": "02_c5ht",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C5H8",
+   "natoms": 13,
+   "source": "birkholz/02_c5ht/ts.xyz"
+  },
+  {
+   "label": "03_hcn",
+   "charge": 0,
+   "spin": 1,
+   "formula": "CHN",
+   "natoms": 3,
+   "source": "birkholz/03_hcn/ts.xyz"
+  },
+  {
+   "label": "04_cope",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C6H10",
+   "natoms": 16,
+   "source": "birkholz/04_cope/ts.xyz"
+  },
+  {
+   "label": "05_cpht",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C5H6",
+   "natoms": 11,
+   "source": "birkholz/05_cpht/ts.xyz"
+  },
+  {
+   "label": "06_cycbut",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C4H6",
+   "natoms": 10,
+   "source": "birkholz/06_cycbut/ts.xyz"
+  },
+  {
+   "label": "07_dacp2",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C10H12",
+   "natoms": 22,
+   "source": "birkholz/07_dacp2/ts.xyz"
+  },
+  {
+   "label": "08_dacp_eth",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C7H10",
+   "natoms": 17,
+   "source": "birkholz/08_dacp_eth/ts.xyz"
+  },
+  {
+   "label": "09_dfcp",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C3H4F2",
+   "natoms": 9,
+   "source": "birkholz/09_dfcp/ts.xyz"
+  },
+  {
+   "label": "10_ene",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C5H10",
+   "natoms": 15,
+   "source": "birkholz/10_ene/ts.xyz"
+  },
+  {
+   "label": "11_grignard",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C19H15BrMgO",
+   "natoms": 37,
+   "source": "birkholz/11_grignard/ts.xyz"
+  },
+  {
+   "label": "12_h2co",
+   "charge": 0,
+   "spin": 1,
+   "formula": "CH2O",
+   "natoms": 4,
+   "source": "birkholz/12_h2co/ts.xyz"
+  },
+  {
+   "label": "13_hf_eth",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C2H5F",
+   "natoms": 8,
+   "source": "birkholz/13_hf_eth/ts.xyz"
+  },
+  {
+   "label": "14_hydro",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C4H12O4",
+   "natoms": 20,
+   "source": "birkholz/14_hydro/ts.xyz"
+  },
+  {
+   "label": "15_meoh",
+   "charge": 0,
+   "spin": 1,
+   "formula": "CH4O",
+   "natoms": 6,
+   "source": "birkholz/15_meoh/ts.xyz"
+  },
+  {
+   "label": "16_oxirane",
+   "charge": -1,
+   "spin": 1,
+   "formula": "C11H13O3",
+   "natoms": 27,
+   "source": "birkholz/16_oxirane/ts.xyz"
+  },
+  {
+   "label": "17_oxycope",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C5H8O",
+   "natoms": 14,
+   "source": "birkholz/17_oxycope/ts.xyz"
+  },
+  {
+   "label": "18_silane",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C2H8Si",
+   "natoms": 11,
+   "source": "birkholz/18_silane/ts.xyz"
+  },
+  {
+   "label": "19_sn2",
+   "charge": -1,
+   "spin": 1,
+   "formula": "CH3ClF",
+   "natoms": 6,
+   "source": "birkholz/19_sn2/ts.xyz"
+  },
+  {
+   "label": "20_sulfolene",
+   "charge": 0,
+   "spin": 1,
+   "formula": "C4H6O2S",
+   "natoms": 13,
+   "source": "birkholz/20_sulfolene/ts.xyz"
+  }
+ ]
+}
