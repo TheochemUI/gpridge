@@ -134,25 +134,17 @@ void Dimer::translateDimerForNegCurv(
 
     bool have_step = false;
 #ifdef USE_RGMIN
-    if (use_rgmin_translation_) {
-        // The session takes the gradient, not the force, and bounds the
-        // displacement per atom rather than by the norm of the whole
-        // step, so one atom cannot spend the entire budget. It refuses
-        // a non-finite step instead of handing it back, which is what
-        // the two-loop path cannot do.
-        // The session is stepped on the geometry itself, not on a
-        // displacement from the origin. An L-BFGS history is built from
-        // successive iterates, so restarting x at zero every call would
-        // pair curvature across unrelated points and leave every step a
-        // scaled steepest descent.
+    if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {
+        // Persistent session on AtomicDimer, one gradient per outer.
+        // empty_scale 0.01 is the in-tree two-loop H0. A full -g first
+        // step (dest empty memory) overshoots max_step_length every
+        // outer and the search cycles for hundreds of phases.
         const Eigen::Index n = F_trans.size();
         Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);
         const Eigen::VectorXd x_before = x;
         const Eigen::VectorXd g =
             -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
-        if (rgmin_trans_neg_.step(x, g, param_trans.max_step_length)) {
-            // The caller applies R -= r_raw, so hand back the negated
-            // displacement the session took.
+        if (rgmin_trans_->step(x, g, param_trans.max_step_length, 0.01)) {
             r_raw = x_before - x;
             have_step = true;
         }
@@ -296,6 +288,9 @@ void Dimer::updateLBFGSInfoStructTrans(
         transinfo.F_old.setZero();
         transinfo.deltaOrient.resize(0, 0);
         transinfo.deltaF.resize(0, 0);
+#ifdef USE_RGMIN
+        if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
+#endif
     } else {
         Eigen::VectorXd tmp(F_trans.cols());
         tmp = -r;
