@@ -1,9 +1,9 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
-# feat/abi-highs-box: rgmin.h is the C ABI and xts.h an alias for old
-# hosts; carries the HiGHS box, trust and equalities on the C waist.
-revision = dac0675b1ebeedd791de8a045a1148ab277148c9
+# 20832fd: C++ Solver::set_box, step_hess, step_hess_fg on the HiGHS box
+# waist. INLA mode finder walks dest Newton/RFO under that box.
+revision = 20832fd169932a1cd0d47ac84dc77fa9b435f940
 patch_directory = rgmin
 
 [provide]

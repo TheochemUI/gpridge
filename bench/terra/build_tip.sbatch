@@ -33,7 +33,7 @@ cd $WT
 BUILD_DIR="${BUILD_DIR:-build-tip}"
 # wrap-git dirs persist at their first-cloned revision; pin them to the
 # wraps before configure so a wrap bump actually takes effect.
-for sp in readcon-db rgpot; do
+for sp in readcon-db rgpot rgmin; do
   rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/$sp.wrap 2>/dev/null | awk '{print $3}')
   [ -n "$rev" ] || continue
   url=$(grep -oE 'url = [^ ]*' subprojects/$sp.wrap | awk '{print $3}')
@@ -50,6 +50,7 @@ meson setup "$BUILD_DIR" \
   -Dira_libdir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/lib \
   -Dira_includedir=/home/rgoswami/Git/Github/TheochemUI/gpr_optim/subprojects/ira/interface \
   -Duse_rgpot_metatomic=True -Duse_rgpot_uma=True -Duse_readcon_db=enabled \
+  -Duse_rgmin=enabled \
   -Ddeterministic_reductions=True \
   -Drgpot:pure_lib=True -Drgpot:with_eigen=True -Drgpot:with_metatomic=True \
   -Dreadcon-core:with_cpp=False -Dreadcon-core:with_examples=False -Dreadcon-core:with_tests=False \
