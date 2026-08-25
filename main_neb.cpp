@@ -2960,6 +2960,25 @@ int main(int argc, char** argv)
         return session;
     };
     auto session_owner = make_session();
+#ifndef USE_READCON_DB
+    // Without readcon-db there is no archive, so a pruned row is gone
+    // rather than re-selectable and --gp-observation-archive is a
+    // no-op. Silently accepting it lets a campaign report an archived,
+    // non-destructively pruned search that it did not run.
+    if (cli.gp_observation_archive != "off") {
+        std::cerr << "--gp-observation-archive requested but this build "
+                     "has no readcon-db: the archive would be a no-op and "
+                     "adaptive pruning would be destructive. Rebuild with "
+                     "-Duse_readcon_db=enabled, or pass "
+                     "--gp-observation-archive off to accept that.\n";
+        return 2;
+    }
+    if (cli.gp_adaptive_prune) {
+        std::cerr << "--gp-adaptive-prune requested without readcon-db: "
+                     "pruned rows cannot be re-selected in this build.\n";
+        return 2;
+    }
+#endif
 #ifdef USE_READCON_DB
     // Every sampled configuration outlives the active training sets:
     // the archive records each oracle acquisition so pruning stays
