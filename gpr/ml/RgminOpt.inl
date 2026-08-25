@@ -71,28 +71,37 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
-    rgmin_control_t ctrl{};
-    ctrl.maxiter = static_cast<size_t>(settings.common.max_iter);
-    if (ctrl.maxiter == 0) ctrl.maxiter = 1;
+    xts::optimize::OptimizeControl ctrl;
+    ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
+    if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
     ctrl.gtol = gtol;
     ctrl.istep = 1.0;
     ctrl.memory = memory;
     ctrl.maxmove = maxmove;
 
-    rgmin_report_t report{};
-    const rgmin_status_t st = rgmin_minimize(&rgminEval<Ctx>, &rgminGrad<Ctx>,
-                                             &ctx, xt, &ctrl, method, &report);
-    rgmin_tensor_free(xt);
-    w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
+    xts::optimize::Solver session(method, ctrl.to_control(),
+                                  static_cast<std::size_t>(w.size()));
+    session.set_highs(true);
+    if (maxmove > 0.0) session.set_maxmove(maxmove);
+    if (box_lo.size() == static_cast<Eigen::Index>(w.size()) ||
+        box_hi.size() == static_cast<Eigen::Index>(w.size())) {
+        session.set_box(box_lo.size() ? box_lo.data() : nullptr,
+                        box_hi.size() ? box_hi.data() : nullptr,
+                        static_cast<std::size_t>(w.size()));
+    }
 
-    if (st != RGMIN_SUCCESS) {
+    xts::optimize::Report report{};
+    try {
+        report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
+    } catch (...) {
+        rgmin_tensor_free(xt);
         failedOptim = true;
         return;
     }
-    // Same reading as the SCG waist: a run that stops on the iteration
-    // cap has not converged, and the caller distinguishes that from a
-    // numerical failure.
-    if (report.steps >= ctrl.maxiter) {
+    rgmin_tensor_free(xt);
+    w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
+
+    if (report.steps >= ctrl.max_iterations) {
         failedOptim = true;
         exhaustedIterationBudget = true;
     }

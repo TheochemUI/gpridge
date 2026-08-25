@@ -13,10 +13,10 @@
 #endif
 #endif
 #include <xts.h>
+#include <xts/optimize.hpp>
 
 #include <Eigen/Dense>
 #include <cstddef>
-#include <string_view>
 #include <vector>
 
 #include "../../structures/Structures.h"
@@ -25,16 +25,14 @@
 
 namespace funcmin {
 
-/// Any gradient-only rgmin method on the same MAP objective the in-tree
-/// SCG minimises. RgminScg exists separately because
-/// rgmin_minimize_scg takes SCG parameters and an optional curvature
-/// callback that the generic entry point has no place for; everything
-/// reachable through rgmin_minimize(eval, grad, ...) lives here instead
-/// of gaining a class each.
+/// Gradient-only dest rgmin session on the same MAP objective the
+/// in-tree SCG minimises. The solver axis is xts::optimize::Method.
+/// The C ABI is the hourglass; this class drives the RAII wrap.
+/// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
+/// and a curvature callback the generic entry does not carry.
 ///
-/// Newton and RFO are deliberately absent. They need xts_minimize_hess
-/// and an analytic Hessian of the marginal likelihood, which the
-/// objective does not supply.
+/// Newton and RFO need an analytic Hessian of the marginal
+/// likelihood, which this objective does not supply.
 class RgminOpt {
 public:
     bool failedOptim = false;
@@ -45,44 +43,25 @@ public:
         settings = s;
     }
 
-    /// Solver axis. Defaults to the production choice named in xts.h.
-    void setMethod(xts_method_t m) noexcept { method = m; }
-    [[nodiscard]] xts_method_t getMethod() const noexcept { return method; }
+    void setMethod(xts::optimize::Method m) noexcept { method = m; }
+    void setMethod(xts_method_t m) noexcept
+    {
+        method = static_cast<xts::optimize::Method>(m);
+    }
+    [[nodiscard]] xts::optimize::Method getMethod() const noexcept
+    {
+        return method;
+    }
 
-    /// L-BFGS history length. Zero leaves rgmin's own default.
     void setMemory(std::size_t m) noexcept { memory = m; }
-
-    /// Per-step cap. Zero disables it.
     void setMaxMove(double m) noexcept { maxmove = m; }
-
-    /// Gradient-norm stop. Zero leaves the objective's own tolerances
-    /// as the only exit, matching how RgminScg drives the SCG entry.
     void setGradTol(double g) noexcept { gtol = g; }
 
-    /// Names accepted on the command line, mapped to the solver axis.
-    /// Returns false for a name this build does not expose, leaving the
-    /// current method untouched.
-    static bool methodFromName(std::string_view name, xts_method_t& out) noexcept
+    /// Coordinate box on x + p. Empty is unbounded on that side.
+    void setBox(Eigen::VectorXd lower, Eigen::VectorXd upper)
     {
-        if (name == "lbfgs") { out = XTS_LBFGS; return true; }
-        if (name == "bfgs") { out = XTS_BFGS; return true; }
-        if (name == "sr1") { out = XTS_SR1; return true; }
-        if (name == "sr2") { out = XTS_SR2; return true; }
-        if (name == "steepest") { out = XTS_STEEPEST; return true; }
-        if (name == "adam") { out = XTS_ADAM; return true; }
-        if (name == "bb") { out = XTS_BB; return true; }
-        if (name == "fire") { out = XTS_FIRE; return true; }
-        if (name == "fire2") { out = XTS_FIRE2; return true; }
-        if (name == "dogleg") { out = XTS_DOGLEG; return true; }
-        if (name == "polak_ribiere") { out = XTS_POLAK_RIBIERE; return true; }
-        if (name == "fletcher_reeves") { out = XTS_FLETCHER_REEVES; return true; }
-        if (name == "hestenes_stiefel") { out = XTS_HESTENES_STIEFEL; return true; }
-        if (name == "dai_yuan") { out = XTS_DAI_YUAN; return true; }
-        if (name == "conjugate_descent") { out = XTS_CONJUGATE_DESCENT; return true; }
-        if (name == "hager_zhang") { out = XTS_HAGER_ZHANG; return true; }
-        if (name == "liu_storey") { out = XTS_LIU_STOREY; return true; }
-        if (name == "fr_pr") { out = XTS_FR_PR; return true; }
-        return false;
+        box_lo = std::move(lower);
+        box_hi = std::move(upper);
     }
 
     template <typename ClassName, typename FuncName>
@@ -93,10 +72,12 @@ public:
 
 private:
     gpr::ScgOptimizationSettings settings;
-    xts_method_t method = XTS_LBFGS;
+    xts::optimize::Method method = xts::optimize::Method::Lbfgs;
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;
+    Eigen::VectorXd box_lo;
+    Eigen::VectorXd box_hi;
 };
 
 }  // namespace funcmin
