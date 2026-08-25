@@ -41,7 +41,11 @@ _rgmin_rs_raw = run_command(
     _msproot,
     check: true,
 ).stdout().strip()
-_rgmin_rs = _rgmin_rs_raw.split('\n') if _rgmin_rs_raw != '' else []
+if _rgmin_rs_raw != ''
+    _rgmin_rs = _rgmin_rs_raw.split('\n')
+else
+    _rgmin_rs = []
+endif
 
 rgmin_cargo = custom_target(
     'rgmin-cargo',
