@@ -200,13 +200,18 @@ def main() -> int:
         cpp_args.insert(0, f"-D_GLIBCXX_USE_CXX11_ABI={torch_info.cxx11_abi}")
 
     link_args: list[str] = []
+    # The env prefix holds OpenMPI / gfortran. Putting it first in the
+    # native-file rpath is not enough on its own (Meson emits its own
+    # -rpath earlier), but it is the runtime dir those DSOs live in.
+    env_lib = _env_lib_dir(sp)
+    if env_lib is not None:
+        link_args.extend([f"-L{env_lib}", f"-Wl,-rpath,{env_lib}"])
     for path in library_dirs:
         link_args.extend([f"-L{path}", f"-Wl,-rpath,{path}"])
 
     # Shared libraries the link pulls in transitively (libfortcuh2 -> libgfortran)
     # are looked up through -rpath-link, not -L, and the toolchain runtime lives
     # in the environment prefix rather than in any of the library_dirs above.
-    env_lib = _env_lib_dir(sp)
     if env_lib is not None:
         link_args.append(f"-Wl,-rpath-link,{env_lib}")
 

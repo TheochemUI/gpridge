@@ -20,10 +20,18 @@ _py = find_program('python3', 'python')
 
 _rust_sys_deps = [dependency('threads')]
 if host_machine.system() == 'linux'
-    _rust_sys_deps += [
-        cc.find_library('dl', required: true),
-        cc.find_library('m', required: true),
-    ]
+    # Name-only: find_library('dl') against a pixi gcc is /usr/lib/libdl.so
+    # and Meson records that host dir in the consumer's DT_RPATH.
+    if cc.has_link_argument('-ldl')
+        _rust_sys_deps += declare_dependency(link_args: ['-ldl'])
+    else
+        _rust_sys_deps += cc.find_library('dl', required: true)
+    endif
+    if cc.has_link_argument('-lm')
+        _rust_sys_deps += declare_dependency(link_args: ['-lm'])
+    else
+        _rust_sys_deps += cc.find_library('m', required: true)
+    endif
 endif
 
 _so = host_machine.system() == 'darwin' ? '.dylib' : '.so'

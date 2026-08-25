@@ -64,6 +64,7 @@ def test_native_file_uses_torch_abi_and_exact_extension_tag(
     assert str(site_packages / "metatomic" / "torch" / "torch-2.7") in native
     assert str(site_packages / "metatomic" / "torch" / "torch-2.6") not in native
     assert f"-Wl,-rpath,{site_packages / 'torch' / 'lib'}" in native
+    # Fake layout has no <prefix>/lib parent, so no env-prefix rpath.
 
     library_paths = proc.stdout.splitlines()
     assert str(site_packages / "torch" / "lib") in library_paths
@@ -76,6 +77,37 @@ def test_native_file_uses_torch_abi_and_exact_extension_tag(
         in library_paths
     )
     assert str(site_packages / "vesin" / "lib") in library_paths
+
+
+def test_native_file_rpaths_env_prefix_before_torch_libs(tmp_path: Path) -> None:
+    prefix = tmp_path / "env"
+    site_packages = prefix / "lib" / "python3.12" / "site-packages"
+    _make_fake_torch_env(site_packages)
+    native_file = tmp_path / "native.ini"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            str(native_file),
+            "--site-packages",
+            str(site_packages),
+            "--torch-version",
+            "2.7.1+cpu",
+            "--torch-cxx11-abi",
+            "0",
+            "--require-metatomic",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    native = native_file.read_text()
+    env_rpath = f"-Wl,-rpath,{prefix / 'lib'}"
+    torch_rpath = f"-Wl,-rpath,{site_packages / 'torch' / 'lib'}"
+    assert env_rpath in native
+    assert native.index(env_rpath) < native.index(torch_rpath)
 
 
 def test_native_file_fails_fast_when_required_paths_are_missing(
