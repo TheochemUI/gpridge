@@ -1,0 +1,42 @@
+#+TITLE: Dimer configuration search
+#+OPTIONS: toc:nil
+
+The Hermes campaign ships with two priors off and a third lever unused,
+and the failure population is a few percent of cells that differs between
+runs. That is a configuration question rather than a per-cell one, so it
+is searched rather than bisected by hand.
+
+* What is searched
+
+| parameter          | values                      | why                                   |
+|--------------------+-----------------------------+---------------------------------------|
+| =ls_prior=           | true, false                 | never reachable from the dimer before it was wired; length scales collapse without it |
+| =zbl_prior_mean=     | true, false                 | wired but defaults false, and the campaign argv does not pass it |
+| =model_profile=      | none, gprd_zbl, chemgp      | the band production stack uses gprd_zbl; the dimer campaign sets none |
+| =active_set=         | 0, 32, 64, 128              | caps the gradient-enhanced design; cost grows as ((3N+1)n)^3 |
+| =archive=            | true, false                 | LMDB writes on shared storage, suspected in the timeout population |
+
+* Objective
+
+Every cell that fails to converge is charged =FAIL_PENALTY= calls, above
+any plausible converged cost, and every cell that converges is charged
+its oracle calls. Minimising the mean therefore orders configurations by
+convergence first and by cost second, without needing a second objective
+or a hand-chosen weight.
+
+A median pruner stops a trial once its running mean is worse than the
+median at the same cell index, so a configuration that fails the first
+two cells does not pay for the rest of the panel.
+
+* Running
+
+#+begin_src sh
+python hermes_optuna.py --panel <labels> --trials 16 --timeout 1800
+#+end_src
+
+Storage is SQLite at =~/hermes_study.db=, so the study resumes and can be
+inspected without re-running. Per-trial cell records land in
+=~/optuna_runs/trial_NNN/cells.json=.
+
+Pick the panel to mix failures with known-good cells. A panel of only
+failures rewards configurations that trade working cells for broken ones.
