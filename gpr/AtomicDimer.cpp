@@ -790,6 +790,7 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
     gpr::Coord G01_loc;
     bool is_convergence_rached = false;
@@ -820,6 +821,7 @@ bool AtomicDimer::isApproximateRotationalConvergenceReached(
     if (!orient.allFinite() || !approx_obs.G.allFinite()) return false;
 
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
     dimer.rotateForce(approx_obs.G, orient, F_rot);
     const double omega =
@@ -834,6 +836,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& approx_obs)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    dimer.setUseRgminTranslation(use_rgmin_translation_);
     // UA-Dimer: hand the rotation the surrogate's per-degree-of-freedom force
     // variance at THIS geometry, so it removes the axial component in the
     // Sigma^{-1} metric. Probed fresh rather than reusing the gate's scratch:
@@ -1020,6 +1023,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord G01_approx_negative;
 
     gpr::field::appendRow(G01_approx_negative, approx_obs.G, 0);

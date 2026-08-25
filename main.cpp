@@ -427,6 +427,7 @@ struct CliArgs {
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
+    bool dimer_rgmin_translation = false;  // --dimer-rgmin-translation
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
@@ -732,6 +733,15 @@ CliArgs parseCli(int argc, char** argv)
                     if (s == "false" || s == "0")
                         args.dimer_pre_oracle_emd_near_skip = false;
                 }
+            }));
+    parser.add(
+        Option("--dimer-rgmin-translation")
+            .argName("BOOL")
+            .help("take the dimer translation step from a bounded rgmin "
+                  "session instead of the in-tree two-loop (default false)")
+            .handler([&](std::string_view value) {
+                args.dimer_rgmin_translation =
+                    value == "true" || value == "1";
             }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
@@ -1155,6 +1165,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
+    dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 
