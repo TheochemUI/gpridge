@@ -1,7 +1,0 @@
-{
-  local:
-    cblas_*;
-    openblas_*;
-    sgemm_batch*;
-    dgemm_batch*;
-};
