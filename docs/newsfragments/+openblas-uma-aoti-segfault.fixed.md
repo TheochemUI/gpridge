@@ -1,0 +1,1 @@
+`use_openblas=true` with `use_rgpot_uma=true` or `use_rgpot_metatomic=true` is a configure error. Linking libopenblas makes torch AOTI resolve `cblas_sgemm_batch` to OpenBLAS `inner_small_matrix_thread`, which SIGSEGVs at address 0x160 on the first `UmaPot` force, so `gprn` dies before any stdout. Campaigns stay `use_openblas=false`.
