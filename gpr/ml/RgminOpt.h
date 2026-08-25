@@ -8,12 +8,12 @@
 #ifdef USE_RGMIN
 
 #if defined(__has_include)
-#if !__has_include(<xts.h>)
-#error "USE_RGMIN requires dest rgmin include/xts.h"
+#if !__has_include(<rgmin.h>)
+#error "USE_RGMIN requires dest rgmin include/rgmin.h"
 #endif
 #endif
-#include <xts.h>
-#include <xts/optimize.hpp>
+#include <rgmin.h>
+#include <rgmin/optimize.hpp>
 
 #include <Eigen/Dense>
 #include <cstddef>
@@ -43,12 +43,12 @@ public:
         settings = s;
     }
 
-    void setMethod(xts::optimize::Method m) noexcept { method = m; }
-    void setMethod(xts_method_t m) noexcept
+    void setMethod(rgmin::Method m) noexcept { method = m; }
+    void setMethod(rgmin_method_t m) noexcept
     {
-        method = static_cast<xts::optimize::Method>(m);
+        method = static_cast<rgmin::Method>(m);
     }
-    [[nodiscard]] xts::optimize::Method getMethod() const noexcept
+    [[nodiscard]] rgmin::Method getMethod() const noexcept
     {
         return method;
     }
@@ -72,7 +72,7 @@ public:
 
 private:
     gpr::ScgOptimizationSettings settings;
-    xts::optimize::Method method = xts::optimize::Method::Lbfgs;
+    rgmin::Method method = rgmin::Method::Lbfgs;
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;

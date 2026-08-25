@@ -1188,7 +1188,7 @@ public:
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
-    void setRgminMethod(xts_method_t m) noexcept
+    void setRgminMethod(rgmin_method_t m) noexcept
     {
         rgmin_method_ = m;
         rgmin_method_set_ = true;
@@ -2777,7 +2777,7 @@ private:
 
     funcmin::ParamOptimizer popt;
 #ifdef USE_RGMIN
-    xts_method_t rgmin_method_ = XTS_LBFGS;
+    rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
 #endif
     ScgOptimizationSettings scg_opt_settings;

@@ -2306,7 +2306,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
 #ifdef USE_RGMIN
     if (cli.hyperparameter_mode != nullptr &&
         std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
-        xts_method_t m{};
+        rgmin_method_t m{};
         if (!funcmin::RgminOpt::methodFromName(cli.hyperparameter_mode + 6,
                                                m)) {
             throw std::runtime_error(
