@@ -45,6 +45,7 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/neb/DestMinMode.h"
+#include "gpr/neb/DestSellaSaddle.h"
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
@@ -388,6 +389,7 @@ struct CliArgs {
     const char* uncertainty_mode = nullptr;     // --uncertainty-mode
     const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;     // --rgsaddle-library
+    bool rgsaddle_refine = false;              // --rgsaddle-refine
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
     bool use_psis_laplace = false;       // --use-psis-laplace
@@ -768,6 +770,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
      "curvature is reported. Unset leaves the test off."},
+    {"GP model", "--rgsaddle-refine <bool>",
+     "After the band converges, refine its maximum with a partitioned "
+     "rational function optimisation on the true surface (dest rgsaddle "
+     "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
+     "is reported apart from the search. Default false."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
@@ -1256,6 +1263,7 @@ CliArgs parseCli(int argc, char** argv)
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
+    boolOpt("--rgsaddle-refine", a.rgsaddle_refine);
     cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
@@ -2344,6 +2352,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_ls_prior = cli.ls_prior;
     if (cli.rgsaddle_library != nullptr)
         config.rgsaddle_library = cli.rgsaddle_library;
+    config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
     config.kappa_max = cli.kappa_max;
 }
@@ -2362,6 +2371,8 @@ namespace {
 /// at a known index-1 saddle, and an unconverged rotation reports the
 /// seed's curvature rather than the geometry's.
 constexpr int kIndexTestRotations = 400;
+/// P-RFO refinement budget after the band has converged.
+constexpr int kRefineMaxSteps = 200;
 constexpr double kIndexTestRotationTol = 1e-5;
 
 struct OracleSurfaceUser {
@@ -3328,6 +3339,54 @@ int main(int argc, char** argv)
                     std::cout << "Index test oracle calls: "
                               << surface_user.calls
                               << "  (not counted in the search)\n";
+
+                    // Partitioned rational function optimisation from
+                    // the same geometry, on the same surface. The band
+                    // stops at its own force criterion; P-RFO follows
+                    // the mode the index test just certified and can
+                    // tighten a saddle the band left loose.
+                    //
+                    // Unit masses: this is a saddle search in the
+                    // Cartesian metric the band and dimer already use,
+                    // not a mass-weighted rate calculation, and the
+                    // library carries no mass table to make it one.
+                    if (config.rgsaddle_refine) {
+                        gpr::neb::DestSellaSaddle prfo;
+                        const std::vector<double> masses(
+                            static_cast<std::size_t>(n_atoms), 1.0);
+                        OracleSurfaceUser refine_user;
+                        refine_user.oracle = &oracle;
+                        gpr_rgsaddle_report_t prfo_report{};
+                        if (!prfo.bind(rgsaddle, n_atoms, x.data(),
+                                       masses.data(), cli.converged_force)) {
+                            std::cout << "P-RFO refine: session refused\n";
+                        } else {
+                            int taken = 0;
+                            for (; taken < kRefineMaxSteps; ++taken) {
+                                if (!prfo.step(&oracleRgsaddleSurface,
+                                               &refine_user, prfo_report)) {
+                                    break;
+                                }
+                                if (prfo_report.max_force <=
+                                    cli.converged_force) {
+                                    break;
+                                }
+                            }
+                            Eigen::VectorXd refined(x.size());
+                            const bool have_pos = prfo.position(refined.data());
+                            std::cout << "P-RFO refined max force: "
+                                      << prfo_report.max_force << "\n";
+                            std::cout << "P-RFO steps: " << taken << " of "
+                                      << kRefineMaxSteps << "\n";
+                            if (have_pos && refined.allFinite()) {
+                                std::cout << "P-RFO displacement (AA): "
+                                          << (refined - x).norm() << "\n";
+                            }
+                            std::cout << "P-RFO oracle calls: "
+                                      << refine_user.calls
+                                      << "  (not counted in the search)\n";
+                        }
+                    }
                 }
             }
         }

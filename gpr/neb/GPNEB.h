@@ -571,6 +571,9 @@ struct GPNEBConfig {
     // an env toggle; naming it here keeps the selection in the config
     // layer with every other knob. Empty leaves the test off.
     std::string rgsaddle_library;
+    /// Refine the converged band maximum with order-1 P-RFO on
+    /// the true surface. Needs rgsaddle_library.
+    bool rgsaddle_refine = false;
     bool use_ls_prior = true;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
