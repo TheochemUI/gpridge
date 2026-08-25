@@ -237,7 +237,27 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 
     // L-BFGS supplies the rotation-plane direction for the modified Newton
     // angle step.
-    lbfgs.execute(F_rot, rotinfo, r);
+    bool have_dir = false;
+#ifdef USE_RGMIN
+    if (use_rgmin_translation_) {
+        // The rotation plane only needs a direction, so the session is
+        // asked for an unbounded step from the origin and the result is
+        // read as that direction. It refuses a non-finite one, which is
+        // what keeps a degenerate surrogate from steering the angle
+        // step instead of stopping it.
+        const Eigen::Index n = F_rot.size();
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
+        const Eigen::VectorXd g =
+            -Eigen::Map<const Eigen::VectorXd>(F_rot.data(), n);
+        if (rgmin_rot_.step(x, g, 0.0)) {
+            r = -x;
+            have_dir = true;
+        }
+    }
+#endif
+    if (!have_dir) {
+        lbfgs.execute(F_rot, rotinfo, r);
+    }
 
     const RotationStepResult result = optimizeRotationAngle(
         R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
