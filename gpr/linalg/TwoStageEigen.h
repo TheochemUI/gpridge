@@ -86,23 +86,39 @@ private:
 
     TwoStageEigenLib()
     {
-        const char* libs[] = {"liblapack.so", "liblapack.so.3",
-                              "libopenblas.so", "libopenblas.so.0", nullptr};
+        // Prefer already-linked LAPACK. Do not dlopen libopenblas.so:
+        // torch AOTI then binds cblas_sgemm_batch to
+        // inner_small_matrix_thread and UmaPot SIGSEGVs at 0x160.
+        bindFrom(RTLD_DEFAULT);
+        if (available()) return;
+
+        const char* libs[] = {"liblapack.so", "liblapack.so.3", nullptr};
         for (int i = 0; libs[i] != nullptr; ++i) {
             handle_ = dlopen(libs[i], RTLD_NOW | RTLD_LOCAL);
             if (handle_ != nullptr) break;
         }
-        if (handle_ == nullptr) return;
-        dgeqrf_ = reinterpret_cast<dgeqrf_t>(resolve("dgeqrf_", "dgeqrf"));
-        dlarft_ = reinterpret_cast<dlarft_t>(resolve("dlarft_", "dlarft"));
-        dlarfb_ = reinterpret_cast<dlarfb_t>(resolve("dlarfb_", "dlarfb"));
-        dsbevd_ = reinterpret_cast<dsbevd_t>(resolve("dsbevd_", "dsbevd"));
+        if (handle_ == nullptr) {
+            dgeqrf_ = nullptr;
+            dlarft_ = nullptr;
+            dlarfb_ = nullptr;
+            dsbevd_ = nullptr;
+            return;
+        }
+        bindFrom(handle_);
     }
 
-    void* resolve(const char* a, const char* b) const
+    void bindFrom(void* handle) noexcept
     {
-        void* s = dlsym(handle_, a);
-        return s != nullptr ? s : dlsym(handle_, b);
+        dgeqrf_ = reinterpret_cast<dgeqrf_t>(resolve(handle, "dgeqrf_", "dgeqrf"));
+        dlarft_ = reinterpret_cast<dlarft_t>(resolve(handle, "dlarft_", "dlarft"));
+        dlarfb_ = reinterpret_cast<dlarfb_t>(resolve(handle, "dlarfb_", "dlarfb"));
+        dsbevd_ = reinterpret_cast<dsbevd_t>(resolve(handle, "dsbevd_", "dsbevd"));
+    }
+
+    static void* resolve(void* handle, const char* a, const char* b) noexcept
+    {
+        void* s = dlsym(handle, a);
+        return s != nullptr ? s : dlsym(handle, b);
     }
 };
 
