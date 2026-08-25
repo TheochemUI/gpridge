@@ -1846,8 +1846,8 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
     ASSERT_EQ(theta_mode.size(), seed.size());
     ASSERT_TRUE(theta_mode.allFinite());
     for (Eigen::Index i = 0; i < theta_mode.size(); ++i) {
-        EXPECT_GT(theta_mode(i), -50.0);
-        EXPECT_LT(theta_mode(i), 50.0);
+        EXPECT_GE(theta_mode(i), lower(i) - 1.0e-12);
+        EXPECT_LE(theta_mode(i), upper(i) + 1.0e-12);
     }
 }
 #endif

@@ -172,6 +172,19 @@ configure_build() {
         export PKG_CONFIG_PATH="${_pixi_pkgconfig}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
     fi
 
+    # wrap-git dest persists across --wipe. Pin the wrap revision so
+    # set_box / step_hess_fg land, and pass enabled so wipe cannot drop dest.
+    if [[ -d "${ROOT}/subprojects/rgmin/.git" ]]; then
+        local dest_rev dest_url
+        dest_rev=$(grep -oE 'revision = [0-9a-f]{40}' "${ROOT}/subprojects/rgmin.wrap" | awk '{print $3}')
+        dest_url=$(grep -oE 'url = [^ ]+' "${ROOT}/subprojects/rgmin.wrap" | awk '{print $3}')
+        if [[ -n "$dest_rev" ]]; then
+            git -C "${ROOT}/subprojects/rgmin" fetch -q "$dest_url" "$dest_rev" \
+                || git -C "${ROOT}/subprojects/rgmin" fetch -q "$dest_url"
+            git -C "${ROOT}/subprojects/rgmin" checkout -q --detach "$dest_rev"
+        fi
+    fi
+
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
         meson setup "${BUILD_DIR}" \
@@ -182,6 +195,7 @@ configure_build() {
         -Duse_capnp=true \
         -Duse_readcon=true \
         -Duse_rgpot_metatomic=true \
+        -Duse_rgmin=enabled \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
@@ -196,6 +210,7 @@ configure_build() {
         -Duse_capnp=true \
         -Duse_readcon=true \
         -Duse_rgpot_metatomic=true \
+        -Duse_rgmin=enabled \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
