@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["optuna>=4.0"]
+# ///
 """Search the dimer configuration space on a Hermes cell panel.
 
 Objective is two-term and reported as a single scalar: every cell that
