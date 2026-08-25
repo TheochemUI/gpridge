@@ -12,6 +12,7 @@
 #ifdef USE_RGMIN
 // Same MAP penalty as SCG.inl with the loop in rgmin. Carried in the
 // variant so the mode can select it; the in-tree SCG stays the default.
+#include "RgminOpt.h"
 #include "RgminScg.h"
 #endif
 
@@ -20,7 +21,7 @@
 #if defined(USE_CERES) && defined(USE_RGMIN)
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres, RgminScg>;
+using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres, RgminScg, RgminOpt>;
 }
 
 #elif defined(USE_CERES)
@@ -32,7 +33,7 @@ using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres>;
 #elif defined(USE_RGMIN)
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS, RgminScg>;
+using ParamOptimizer = std::variant<SCG, MapLBFGS, RgminScg, RgminOpt>;
 }
 
 #else

@@ -51,7 +51,8 @@ namespace gpr {
 
 // RGMIN_SCG carries the same MAP penalty as the in-tree SCG with the
 // loop in rgmin, and is only selectable in a build that links it.
-enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS, RGMIN_SCG };
+enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS, RGMIN_SCG,
+                                            RGMIN_OPT };
 // NLML: global marginal likelihood over the full training kernel.
 // LOO: global leave-one-out predictive density (HS-SVD Woodbury shortcut,
 //      one joint factorization of the full (K+sigma2 I)).

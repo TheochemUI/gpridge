@@ -757,8 +757,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "bma. Default map when unset. Unknown non-null values exit with an "
      "error."},
     {"GP model", "--hyperparameter-mode <mode>",
-     "One of map_lbfgs (or lbfgs, bb), scg, inla, and rgmin_scg in a "
-     "build that links rgmin. Default inla when unset."},
+     "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
+     "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
+     "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
+     "an NLCG rule. Default inla when unset."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
@@ -1714,6 +1716,11 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
     if (std::strcmp(s, "rgmin_scg") == 0) {
         return gpr::HyperparameterOptimizationMode::RGMIN_SCG;
     }
+    // rgmin:<method> selects the solver axis; the method itself is
+    // applied by the caller through setRgminMethod.
+    if (std::strncmp(s, "rgmin:", 6) == 0) {
+        return gpr::HyperparameterOptimizationMode::RGMIN_OPT;
+    }
 #endif
     if (std::strcmp(s, "inla") == 0) {
         return gpr::HyperparameterOptimizationMode::INLA;
@@ -2296,6 +2303,20 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
     config.hyperparameter_mode =
         parseHyperparameterMode(cli.hyperparameter_mode);
+#ifdef USE_RGMIN
+    if (cli.hyperparameter_mode != nullptr &&
+        std::strncmp(cli.hyperparameter_mode, "rgmin:", 6) == 0) {
+        xts_method_t m{};
+        if (!funcmin::RgminOpt::methodFromName(cli.hyperparameter_mode + 6,
+                                               m)) {
+            throw std::runtime_error(
+                std::string("unknown rgmin method in --hyperparameter-mode: ") +
+                (cli.hyperparameter_mode + 6));
+        }
+        config.rgmin_method = m;
+        config.rgmin_method_set = true;
+    }
+#endif
     config.hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.trust_metric = parseTrustMetric(cli.trust_metric);

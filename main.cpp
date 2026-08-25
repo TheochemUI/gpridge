@@ -661,7 +661,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--hyperparameter-mode")
                    .argName("MODE")
-                   .help("hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg (rgmin_scg needs a build with rgmin)")
+                   .help("hyperparameter-mode scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a build that links it; methods: lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg and the NLCG family)")
                    .handler([&](std::string_view value) {
                        args.hyperparameter_mode = value;
                    }));
@@ -954,6 +954,19 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     } else if (cli.hyperparameter_mode == "rgmin_scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_SCG);
+    } else if (cli.hyperparameter_mode.rfind("rgmin:", 0) == 0) {
+        // rgmin:<method>, e.g. rgmin:lbfgs or rgmin:sr1. Unknown names
+        // are rejected rather than silently falling back, so a typo does
+        // not quietly benchmark a different solver.
+        xts_method_t m{};
+        const std::string name = cli.hyperparameter_mode.substr(6);
+        if (!funcmin::RgminOpt::methodFromName(name, m)) {
+            throw std::runtime_error(
+                "unknown rgmin method in --hyperparameter-mode: " + name);
+        }
+        dimer.getGPRModel()->setRgminMethod(m);
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
 #endif
     } else {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
