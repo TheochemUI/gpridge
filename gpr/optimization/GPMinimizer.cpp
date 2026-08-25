@@ -10,6 +10,9 @@
 
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
+#ifdef USE_RGMIN
+#include "RgminStep.h"
+#endif
 #include "LBFGS.h"
 
 namespace gpr {
@@ -67,6 +70,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     }
 
     Eigen::VectorXd x_curr = x_init;
+#ifdef USE_RGMIN
+    RgminStep gp_stepper;
+#endif
 
     // Step 2: Main outer loop
     for (int outer = 0; outer < config.max_iter; ++outer) {
@@ -132,7 +138,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             break;
         }
 
-        // Simple steepest descent step on GP surface, clipped to max_move
+        Eigen::VectorXd x_new = x_curr;
+#ifdef USE_RGMIN
+        if (!gp_stepper.step(x_new, g_pred, config.max_move, 1.0)) {
+            break;
+        }
+#else
         Eigen::VectorXd step = -g_pred;
         double step_norm = step.norm();
         if (!step.allFinite() || !std::isfinite(step_norm)) {
@@ -141,8 +152,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         if (step_norm > config.max_move) {
             step *= config.max_move / step_norm;
         }
-
-        Eigen::VectorXd x_new = x_curr + step;
+        x_new = x_curr + step;
+#endif
 
         // Check if within trust region (distance to nearest training point)
         double min_dist = std::numeric_limits<double>::infinity();

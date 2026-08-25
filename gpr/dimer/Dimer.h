@@ -189,11 +189,29 @@ public:
     /// Take the translation step from a bounded rgmin session instead of
     /// the in-tree two-loop. Off by default: the in-tree path is what
     /// the published campaigns measured, and the two do not produce the
-    /// same trajectory.
+    /// same trajectory. The session must outlive this Dimer: a stack
+    /// Dimer is built per translate call, and a session that dies with
+    /// it never keeps L-BFGS pairs.
     void setUseRgminTranslation(bool on) noexcept
     {
         use_rgmin_translation_ = on;
     }
+
+    /// Walk the surrogate at a trial geometry. The rgmin session needs
+    /// this to accept on energy: a line search has to be able to retry
+    /// a shortened step, which a single cached force cannot answer.
+    /// Without it the rgmin translation stays off.
+    void setSurrogateEvaluator(gpr::optim::RgminStep::Evaluator eval)
+    {
+        surrogate_eval_ = std::move(eval);
+    }
+
+#ifdef USE_RGMIN
+    void bindRgminTranslation(gpr::optim::RgminStep* session) noexcept
+    {
+        rgmin_trans_ = session;
+    }
+#endif
 
     [[nodiscard]] bool usesRgminTranslation() const noexcept
     {
@@ -202,9 +220,9 @@ public:
 
 private:
     bool use_rgmin_translation_ = false;
+    gpr::optim::RgminStep::Evaluator surrogate_eval_;
 #ifdef USE_RGMIN
-    gpr::optim::RgminStep rgmin_trans_neg_;
-    gpr::optim::RgminStep rgmin_trans_pos_;
+    gpr::optim::RgminStep* rgmin_trans_ = nullptr;
 #endif
 
     /**
