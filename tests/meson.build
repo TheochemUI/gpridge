@@ -562,4 +562,12 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_single_source_tree',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_single_source_tree.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
