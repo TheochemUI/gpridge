@@ -82,20 +82,32 @@ the graph the package was traced for.
 
 * Single-ended protocol
 
-gprd is a single-ended search, so the test is recovery: displaced off the
-known saddle, does the search return to it. Starting from a reactant
-minimum would measure how far that basin sits from any ridge instead.
+The start is *the peak image of a double-ended run*, not a synthetic
+displacement.
 
-Displacement is a seeded random direction with the net translation
-removed, at *0.25 A RMS*, seed 20260825, one random stream per cell so
-adding or reordering systems does not change any other cell. The initial
-mode defaults to the direction back toward the saddle
-(=--mode antidisplacement=); =--mode random= gives an independent
-direction and is the harder test.
+That is the convention the literature uses. OptBench states its TS-opt
+starts are "structures taken from the highest energy image in a DNEB
+run", and Baker's original starts are published geometries chosen close
+to the transition state. A seeded random displacement off the reference
+saddle, which an earlier version of this staging used, is a protocol
+nobody else runs: it makes the numbers incomparable, and the
+displacement magnitude silently decides the difficulty.
 
-Both knobs are explicit because a displacement magnitude chosen quietly
-becomes an invisible parameter: too small and every method looks
-perfect, too large and the reference saddle stops being the nearest one.
+It also matches what the comparison target does. FSM-RIC builds a string
+guess and then optimises it, and Marks and Gomes price the whole chain,
+102 gradient calls for FSM-RIC and 142 for FSM-LST over the 18 cases
+unique to this set. The equivalent here is gprn producing the guess and
+gprd refining it, priced end to end rather than pretending the guess was
+free.
+
+So the pipeline is:
+
+1. =gprn= on =staged/<label>/{reactant,product}.con= produces a band.
+2. Its highest-energy image becomes =pos.con= for =gprd=.
+3. The band tangent at that image becomes =direction.dat=.
+4. =ts.xyz= stays the reference for IRA and for the index test.
+
+Nothing about the start is then chosen by hand.
 
 * Two things to check before minting
 
