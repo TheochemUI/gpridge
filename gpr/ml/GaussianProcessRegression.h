@@ -1170,6 +1170,13 @@ public:
             // loop runs in rgmin.
             optimization_alg = SCG_opt;
             popt.emplace<funcmin::RgminScg>();
+        } else if (mode == HyperparameterOptimizationMode::RGMIN_OPT) {
+            // Solver axis chosen separately; see setRgminMethod.
+            optimization_alg = SCG_opt;
+            popt.emplace<funcmin::RgminOpt>();
+            if (rgmin_method_set_) {
+                std::get<funcmin::RgminOpt>(popt).setMethod(rgmin_method_);
+            }
 #endif
         } else {
             optimization_alg = SCG_opt;
@@ -1177,6 +1184,17 @@ public:
         }
         ++laplace_model_revision_;
     }
+#ifdef USE_RGMIN
+    /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
+    /// the next mode selection as well as the live optimizer, so order
+    /// of configuration does not matter.
+    void setRgminMethod(xts_method_t m) noexcept
+    {
+        rgmin_method_ = m;
+        rgmin_method_set_ = true;
+        if (auto* o = std::get_if<funcmin::RgminOpt>(&popt)) o->setMethod(m);
+    }
+#endif
     [[nodiscard]] HyperparameterOptimizationMode
     getHyperparameterOptimizationMode() const noexcept
     {
@@ -2758,6 +2776,10 @@ private:
     io::LogManager log_man;
 
     funcmin::ParamOptimizer popt;
+#ifdef USE_RGMIN
+    xts_method_t rgmin_method_ = XTS_LBFGS;
+    bool rgmin_method_set_ = false;
+#endif
     ScgOptimizationSettings scg_opt_settings;
     CeresOptimizationSettings ceres_opt_settings;
 

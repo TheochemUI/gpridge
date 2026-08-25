@@ -596,6 +596,12 @@ struct GPNEBConfig {
     // Use the GP optimizer's displacement tolerance as the fixed-theta
     // stationarity threshold.
     bool theta_shift_skip_auto = false;
+#ifdef USE_RGMIN
+    // Solver axis for hyperparameter_mode == RGMIN_OPT. Ignored
+    // otherwise. Set from --hyperparameter-mode rgmin:<method>.
+    xts_method_t rgmin_method = XTS_LBFGS;
+    bool rgmin_method_set = false;
+#endif
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =

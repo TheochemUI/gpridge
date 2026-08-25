@@ -39,7 +39,8 @@ template <typename T>
 inline constexpr bool kIsScgLike =
     std::is_same_v<T, funcmin::SCG>
 #ifdef USE_RGMIN
-    || std::is_same_v<T, funcmin::RgminScg>
+    || std::is_same_v<T, funcmin::RgminScg> ||
+    std::is_same_v<T, funcmin::RgminOpt>
 #endif
     ;
 }  // namespace
