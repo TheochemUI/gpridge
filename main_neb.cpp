@@ -385,6 +385,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;     // --uncertainty-mode
     const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
+    const char* rgsaddle_library = nullptr;     // --rgsaddle-library
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
     bool use_psis_laplace = false;       // --use-psis-laplace
@@ -761,6 +762,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
      "an NLCG rule. Default inla when unset."},
+    {"GP model", "--rgsaddle-library <FILE>",
+     "Path to librgsaddle.so. When set, the converged saddle is tested "
+     "for index 1 by a lowest-mode session on the true surface and the "
+     "curvature is reported. Unset leaves the test off."},
     {"GP model", "--hyperparameter-objective <mode>",
      "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. "
      "Default nlml when unset."},
@@ -1248,6 +1253,7 @@ CliArgs parseCli(int argc, char** argv)
         }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
+    cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
     strOpt("--trust-metric", a.trust_metric);
     boolOpt("--seed-full-chain", a.seed_full_chain);
@@ -1499,6 +1505,7 @@ void dumpCliArgs(const CliArgs& a)
     add("metatomic_uncertainty", dstr(a.metatomic_uncertainty));
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
+    add("rgsaddle_library", cstr(a.rgsaddle_library));
     add("hyperparameter_objective", cstr(a.hyperparameter_objective));
     add("use_psis_laplace", bstr(a.use_psis_laplace));
     add("use_psis_deterministic", bstr(a.use_psis_deterministic));
@@ -2333,6 +2340,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.scalefree_trust = cli.scalefree_trust;
     config.scalefree_tau = cli.scalefree_tau;
     config.use_ls_prior = cli.ls_prior;
+    if (cli.rgsaddle_library != nullptr)
+        config.rgsaddle_library = cli.rgsaddle_library;
     config.principled_nugget = cli.principled_nugget;
     config.kappa_max = cli.kappa_max;
 }

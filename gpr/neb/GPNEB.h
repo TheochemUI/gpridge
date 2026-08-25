@@ -566,6 +566,11 @@ struct GPNEBConfig {
     //   GPR_KAPPA_MAX).
     // Default ON: Karvonen–Oates (NLML ill-posed on noiseless stationary
     // kernels) + Baker trajectory audit (kappa thrash without prior).
+    // Path to librgsaddle.so for the post-convergence index test. The
+    // client resolves an empty path through RGSADDLE_LIBRARY, which is
+    // an env toggle; naming it here keeps the selection in the config
+    // layer with every other knob. Empty leaves the test off.
+    std::string rgsaddle_library;
     bool use_ls_prior = true;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
