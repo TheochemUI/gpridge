@@ -205,6 +205,7 @@ private:
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_neg_;
     gpr::optim::RgminStep rgmin_trans_pos_;
+    gpr::optim::RgminStep rgmin_rot_;
 #endif
 
     /**
