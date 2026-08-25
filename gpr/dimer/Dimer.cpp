@@ -132,11 +132,6 @@ void Dimer::translateDimerForNegCurv(
     Eigen::VectorXd r_raw;
     translateForce(F, orient, F_trans);
 
-    if (m > 0) {
-        gpr::field::appendRows(transinfo.deltaF,
-                               gpr::FieldMatrixd(F_trans - transinfo.F_old));
-    }
-
     bool have_step = false;
 #ifdef USE_RGMIN
     if (use_rgmin_translation_) {
@@ -164,6 +159,11 @@ void Dimer::translateDimerForNegCurv(
     }
 #endif
     if (!have_step) {
+        if (m > 0) {
+            gpr::field::appendRows(transinfo.deltaF,
+                                   gpr::FieldMatrixd(F_trans -
+                                                     transinfo.F_old));
+        }
         lbfgs.execute(F_trans, transinfo, r_raw);
     }
     Eigen::VectorXd r_final;
@@ -179,7 +179,13 @@ void Dimer::translateDimerForNegCurv(
         (void)project_out_rot_trans_with_feedback(R, r_final);
     }
 
-    updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
+    // The session keeps its own curvature pairs. Feeding its step to
+    // the in-tree memory as well drives the overlong-step branch, which
+    // rescales the step a second time and clears the history it just
+    // recorded.
+    if (!have_step) {
+        updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
+    }
     Eigen::Map<Eigen::VectorXd>(R.data(), R.size()) -= r_final;
 }
 
