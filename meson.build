@@ -40,6 +40,7 @@ gpr_optim_extra_sources = []
 gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
+fs = import('fs')
 
 # Meson compiles gpr/<module> only. A second tree at the repo root with the
 # same module name is an unbuilt leftover: quoted includes from files
@@ -51,6 +52,24 @@ _single_tree = run_command(
 )
 if _single_tree.returncode() != 0
     error(_single_tree.stderr().strip())
+endif
+
+# Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
+# embeds any later absolute /usr/lib/*.so (system HDF5 when pkg-config
+# misses the env copy, or find_library('dl') hitting the host) in
+# DT_RPATH/RUNPATH. That path is searched before $CONDA_PREFIX/lib, and
+# libmpi.so.40 then resolves to the distro Open MPI (opal_memchecker
+# abort). build_rpath is appended after those automatic dirs and cannot
+# fix the order; a project -rpath is prepended on the link line so the
+# env Open MPI wins without LD_PRELOAD.
+conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
+env_libdir = ''
+if conda_prefix != '' and fs.is_dir(conda_prefix / 'lib')
+    env_libdir = conda_prefix + '/lib'
+    add_project_link_arguments(
+        '-Wl,-rpath,' + env_libdir,
+        language: ['c', 'cpp'],
+    )
 endif
 
 # Build-to-build FP reproducibility. GCC and Clang default to
@@ -87,9 +106,12 @@ if simd_baseline != ''
         )
     endif
 endif
-dl_dep = cpp_compiler.find_library('dl', required: false)
-if dl_dep.found()
-    gpr_optim_deps += dl_dep
+# Name-only host DSOs. find_library() against a pixi/conda gcc returns
+# an absolute /usr/lib/libfoo.so because that compiler's default search
+# path is the conda sysroot, not the host. Meson then records /usr/lib
+# in DT_RPATH.
+if cpp_compiler.has_link_argument('-ldl')
+    gpr_optim_deps += declare_dependency(link_args: ['-ldl'])
 endif
 
 # rgpot ships its water and vesin potentials as Fortran static archives.
@@ -98,9 +120,12 @@ endif
 # 'cpp', so an executable that instantiates one of those potentials fails on
 # _gfortran_os_error_at and friends. Name the runtime rather than relax the
 # link language, which would change how every other target is linked.
-fortran_rt_dep = cpp_compiler.find_library('gfortran', required: false)
-if fortran_rt_dep.found()
-    gpr_optim_deps += fortran_rt_dep
+_gfortran_link = ['-lgfortran']
+if env_libdir != ''
+    _gfortran_link = ['-L' + env_libdir] + _gfortran_link
+endif
+if cpp_compiler.has_multi_link_arguments(_gfortran_link)
+    gpr_optim_deps += declare_dependency(link_args: _gfortran_link)
 endif
 
 # Handle Eigen dependencies gracefully
@@ -159,7 +184,15 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
+        # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
+        _scalapack_link = ['-lscalapack']
+        if env_libdir != ''
+            _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+        endif
+        if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+            error('scalapack library not found')
+        endif
+        scalapack_dep = declare_dependency(link_args: _scalapack_link)
     endif
     gpr_optim_deps += scalapack_dep
 elif linalg_backend == 'slate'
@@ -171,7 +204,14 @@ elif linalg_backend == 'slate'
     slate_kernel_deps += [mpi_dep, slate_dep]
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        scalapack_dep = cpp_compiler.find_library('scalapack', required: true)
+        _scalapack_link = ['-lscalapack']
+        if env_libdir != ''
+            _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+        endif
+        if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+            error('scalapack library not found')
+        endif
+        scalapack_dep = declare_dependency(link_args: _scalapack_link)
     endif
     gpr_optim_deps += scalapack_dep
     slate_kernel_deps += [
@@ -472,10 +512,10 @@ if get_option('use_hdf5')
     # HighFive: its CMake config hardcoded the HDF5::HDF5 target it was built
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
     # in that feedstock -- defeating EESSI-module HDF5 at link time.
-    # pkg-config first: it honours the active environment's
-    # PKG_CONFIG_PATH (pixi/conda), so headers and the linked library
-    # come from the same HDF5. The generic detector probes h5cc and
-    # system CMake configs, which can resolve to the distribution's
+    # Prefer $CONDA_PREFIX/lib over pkg-config. A system hdf5.pc (HDF5 2.x
+    # on terra) otherwise wins, meson RPATHs /usr/lib, and libmpi.so.40
+    # resolves to the distro Open MPI. The generic detector probes h5cc
+    # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
     # H5check_version then aborts at runtime on the version mismatch.
     hdf5_dep = dependency(
@@ -484,6 +524,32 @@ if get_option('use_hdf5')
         method: 'pkg-config',
         required: false,
     )
+    if env_libdir != ''
+        hdf5_lib = cpp_compiler.find_library(
+            'hdf5',
+            dirs: [env_libdir],
+            required: false,
+        )
+        if hdf5_lib.found()
+            hdf5_hl_lib = cpp_compiler.find_library(
+                'hdf5_hl',
+                dirs: [env_libdir],
+                required: false,
+            )
+            hdf5_inc = []
+            if fs.is_dir(conda_prefix / 'include')
+                hdf5_inc = include_directories(conda_prefix / 'include')
+            endif
+            hdf5_libs = [hdf5_lib]
+            if hdf5_hl_lib.found()
+                hdf5_libs += hdf5_hl_lib
+            endif
+            hdf5_dep = declare_dependency(
+                dependencies: hdf5_libs,
+                include_directories: hdf5_inc,
+            )
+        endif
+    endif
     if not hdf5_dep.found()
         hdf5_dep = dependency('hdf5', language: 'c', required: true)
     endif
@@ -659,6 +725,8 @@ libgpr_optim = library(
     cpp_args: gpr_optim_args,
     link_with: gpr_optim_link_with,
     link_language: 'cpp',
+    build_rpath: env_libdir,
+    install_rpath: env_libdir,
     install: get_option('do_install'),
 )
 
@@ -688,6 +756,8 @@ libgpr_engine = shared_library(
     files('gpr/potentials/GprEngineAbi.cpp'),
     dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
+    build_rpath: env_libdir,
+    install_rpath: env_libdir,
     link_with: [libgpr_optim] + gpr_optim_link_with,
     link_language: 'cpp',
     gnu_symbol_visibility: 'hidden',
@@ -742,7 +812,6 @@ if get_option('with_tests')
     ira_enabled = false
     ira_libdir_used = ''
     if get_option('with_ira')
-        fs = import('fs')
         ira_dep = dependency('ira', required: false)
         if not ira_dep.found()
             ira_libdir = get_option('ira_libdir')
@@ -841,6 +910,9 @@ if get_option('with_tests')
     endif
 
     subdir('tests')
+    if conda_prefix != ''
+        test_env.set('CONDA_PREFIX', conda_prefix)
+    endif
 
     gprd_extra_deps = []
     gprd_link_with = []
@@ -851,14 +923,25 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprd_extra_deps += [readcon_dep]
     endif
-    executable(
+    gprd = executable(
         'gprd',
         'main.cpp',
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
         link_language: 'cpp',
+        build_rpath: env_libdir,
+        install_rpath: env_libdir,
         install: true,
+    )
+    test(
+        'gprd_rpath_pixi_mpi',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_gprd_rpath.py',
+            gprd,
+        ],
+        env: test_env,
     )
 
     gprd_cli_test = executable(
@@ -882,7 +965,12 @@ if get_option('with_tests')
     # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
     # (endpoint pre-assignment) links in always; libira itself only when
     # with_ira built it, with an rpath onto the cmake-built libira.so.
+    # env_libdir goes first so /usr/lib from a later automatic rpath
+    # cannot beat pixi OpenMPI on the installed binary either.
     gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
+    if env_libdir != ''
+        gprn_rpath = gprn_rpath != '' ? env_libdir + ':' + gprn_rpath : env_libdir
+    endif
     executable(
         'gprn',
         ['main_neb.cpp'] + ira_align_sources,
