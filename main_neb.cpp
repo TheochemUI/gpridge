@@ -44,6 +44,8 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
+#include "gpr/neb/DestMinMode.h"
+#include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
@@ -2347,6 +2349,47 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
 }
 #endif
 
+namespace {
+
+/// True-surface adapter for a lowest-mode session.
+///
+/// activeGpRgsaddleSurface answers from the surrogate, which is the
+/// wrong reference for an index test: the question is whether the
+/// geometry is a first-order saddle of the potential, not of the model
+/// fitted to it. This one answers from the oracle.
+struct OracleSurfaceUser {
+    const gpr::neb::NEBOracle* oracle = nullptr;
+    long calls = 0;
+};
+
+int oracleRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+{
+    if (user == nullptr || req == nullptr || req->positions == nullptr ||
+        req->energies == nullptr || req->gradients == nullptr ||
+        req->n_images <= 0 || req->n_atoms <= 0) {
+        return -1;
+    }
+    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return -1;
+    auto* ctx = static_cast<OracleSurfaceUser*>(user);
+    if (ctx->oracle == nullptr || !*ctx->oracle) return -1;
+    const long n_atoms = static_cast<long>(req->n_atoms);
+    const long dof = 3 * n_atoms;
+    for (long im = 0; im < static_cast<long>(req->n_images); ++im) {
+        Eigen::VectorXd x(dof);
+        std::memcpy(x.data(), req->positions + im * dof,
+                    static_cast<std::size_t>(dof) * sizeof(double));
+        const auto [energy, gradient] = (*ctx->oracle)(x);
+        if (gradient.size() != dof) return -1;
+        req->energies[im] = energy;
+        std::memcpy(req->gradients + im * dof, gradient.data(),
+                    static_cast<std::size_t>(dof) * sizeof(double));
+        ++ctx->calls;
+    }
+    return 0;
+}
+
+}  // namespace
+
 int main(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
@@ -3205,6 +3248,62 @@ int main(int argc, char** argv)
         // cells whose saddle IS evaluated.
         std::cout << "Saddle oracled: " << (saddle_oracled ? "yes" : "no")
                   << "  (final TS estimate evaluated on the true PES)\n";
+
+        // Index test. A converged search reports a stationary point;
+        // whether that point is a first-order saddle is a separate
+        // question, and the answer is the sign of the lowest
+        // curvature. The session runs on the oracle, and its cost is
+        // reported apart from the search: rolling it into the oracle
+        // count would charge the search for a measurement made after
+        // it finished.
+        if (!config.rgsaddle_library.empty()) {
+            gpr::neb::DestRgsaddleClient rgsaddle;
+            if (!rgsaddle.load(config.rgsaddle_library)) {
+                std::cout << "Index test: rgsaddle not loaded ("
+                          << rgsaddle.message() << ")\n";
+            } else if (result.path == nullptr ||
+                       result.max_energy_image <= 0 ||
+                       result.max_energy_image >=
+                           result.path->numImages() - 1) {
+                std::cout << "Index test: no interior maximum to test\n";
+            } else {
+                const int k = result.max_energy_image;
+                const Eigen::VectorXd& x = result.path->image(k).positions;
+                // The discrete tangent seeds the mode: at a saddle of
+                // the path it is the direction the barrier runs along.
+                Eigen::VectorXd mode = result.path->image(k + 1).positions -
+                                       result.path->image(k - 1).positions;
+                const double mode_norm = mode.norm();
+                const int64_t n_atoms =
+                    static_cast<int64_t>(x.size() / 3);
+                gpr::neb::DestMinMode minmode;
+                OracleSurfaceUser surface_user;
+                surface_user.oracle = &oracle;
+                gpr_rgsaddle_report_t report{};
+                if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) {
+                    std::cout << "Index test: tangent undefined\n";
+                } else if ((mode /= mode_norm).size() == 0 ||
+                           !minmode.bind(rgsaddle, n_atoms, x.data(),
+                                         mode.data(), cli.converged_force)) {
+                    std::cout << "Index test: lowest-mode session refused\n";
+                } else if (!minmode.step(&oracleRgsaddleSurface,
+                                         &surface_user, report)) {
+                    std::cout << "Index test: lowest-mode step failed\n";
+                } else {
+                    std::cout << "Saddle curvature (eV/AA^2): "
+                              << report.curvature << "\n";
+                    std::cout << "Index-1: "
+                              << (report.curvature < 0.0 ? "yes" : "no")
+                              << "  (lowest mode "
+                              << (report.curvature < 0.0 ? "negative"
+                                                         : "non-negative")
+                              << " on the true surface)\n";
+                    std::cout << "Index test oracle calls: "
+                              << surface_user.calls
+                              << "  (not counted in the search)\n";
+                }
+            }
+        }
         std::cout << "Converged: "
                   << (overall_converged ? (neb_model_noise_converged
                                                ? "yes (model-noise floor)"
