@@ -1,0 +1,59 @@
+#+TITLE: Birkholz--Schlegel transition-state benchmark
+#+OPTIONS: toc:nil
+
+Twenty organic reactions curated to benchmark transition-state
+/optimisation algorithms/, as opposed to the reaction datasets built for
+training potentials. The set spans insertions, additions, eliminations,
+hydrolysis, ring-opening, substitutions, cycloadditions and
+rearrangements, at 3 to 37 atoms with a median near 13.
+
+* Origin
+
+The set is from Birkholz and Schlegel, "Using bonding to guide
+transition state optimization", J. Comput. Chem. *36*, 1157 (2015),
+=doi:10.1002/jcc.23910=, where it was introduced to test the
+Connectivity Transition State algorithm.
+
+The geometries vendored here are not the 2015 ones. They were recomputed
+at *wB97X-V/def2-TZVP* and released by Marks and Gomes with
+"Incorporation of Internal Coordinates Interpolation into the Freezing
+String Method", J. Chem. Theory Comput. *21*, 12110 (2025),
+=doi:10.1021/acs.jctc.5c01492=. Data deposit: Marks, Jonah and Gomes,
+Joseph, v1.0.0, =doi:10.5281/zenodo.12735424=, *MIT licensed*.
+
+Copied verbatim from =data/birkholz/= of that deposit. Nothing has been
+regenerated, reordered or reformatted here.
+
+* Layout
+
+Each system directory carries:
+
+| file          | contents                                            |
+|---------------+-----------------------------------------------------|
+| =initial.xyz=   | two frames: reactant then product                   |
+| =ts.xyz=        | the reference transition state                      |
+| =chg=           | total charge                                        |
+| =mult=          | spin multiplicity                                   |
+
+The two frames in one file matter: staging reactant and product as
+separate files hangs the string (=gpr_optim-8rno=).
+
+* Why this set
+
+It is the set the FSM-RIC comparison in the manuscript is drawn from, so
+it permits a like-for-like comparison rather than the mismatched one
+currently in the paper. Marks and Gomes report *gradient calls to locate
+the final TS structure*, that is including the transition-state
+optimisation and not only the string: 102 for FSM-RIC and 142 for
+FSM-LST over the 18 cases unique to this set. Those are the numbers a
+converged saddle should be priced against.
+
+At twenty systems every cell can carry the full treatment the manuscript
+argues for, absolute saddle energy, IRA alignment against =ts.xyz=, and
+an index test at the accepted point, instead of a bulk convergence
+percentage.
+
+The reference =ts.xyz= also makes single-ended runs possible on the same
+set: displace from the reference and measure recovery, which is the
+protocol behind the Sella 500 set without repeating a benchmark already
+published on.
