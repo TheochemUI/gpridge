@@ -119,6 +119,19 @@ if(GPR_OPTIM_USE_READCON)
     endif()
 endif()
 
+# CMake compiles gpr/<module> only. A second tree at the repo root is an
+# unbuilt leftover whose headers can win via the source-dir include path.
+execute_process(
+    COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_single_source_tree.py"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    RESULT_VARIABLE _gpr_single_tree
+    ERROR_VARIABLE _gpr_single_tree_err
+    OUTPUT_QUIET
+)
+if(NOT _gpr_single_tree EQUAL 0)
+    message(FATAL_ERROR "${_gpr_single_tree_err}")
+endif()
+
 # --- Library ---
 add_library(gpr_optim
     backend/DistributionFunctions.cpp
