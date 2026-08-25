@@ -406,6 +406,11 @@ struct CliArgs {
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    // Two-sided log-Gaussian length-scale prior. The band path enables this
+    // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
+    // itself defaults it off, so a dimer that never set it fitted without a
+    // prior and the length scales were free to collapse.
+    bool ls_prior = true;              // --ls-prior
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
@@ -834,6 +839,16 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_zbl_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--ls-prior")
+                   .argName("[BOOL]")
+                   .help("ls-prior [true|false] (bare=true, default true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.ls_prior = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.ls_prior = false;
+                       }
+                   }));
     parser.add(Option("--gp-model-profile")
                    .argName("NAME")
                    .help("gp-model-profile {chemgp|gprd_zbl|extended}")
@@ -1032,6 +1047,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gp->setUseLsPrior(cli.ls_prior);
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
