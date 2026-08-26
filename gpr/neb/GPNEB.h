@@ -649,8 +649,9 @@ struct GPNEBConfig {
 
     /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
     /// (dest search_direction + host stepPositions). InternalLbfgs
-    /// stays the parity harness. DestFire is dest rgmin FIRE2, eOn's
-    /// band default, opt-in on the same seam.
+    /// stays the parity harness. DestFire is dest rgmin FIRE2 (dest
+    /// FIRE search + host stepPositions), eOn's band default, opt-in
+    /// on the same seam.
     enum class BandEngineKind {
         InternalLbfgs,
         DestLbfgs,
