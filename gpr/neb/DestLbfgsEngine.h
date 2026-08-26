@@ -74,6 +74,8 @@ private:
 /// admissible pair updates host H0 via
 /// barzilaiBorweinInverseScale for hostProposed and resets.
 /// step() emits the shared one-shot max_move > 0.2 A warning.
+/// Dest reject after a planted retract restores through
+/// stepPositions, not a raw setPositions of the pre-step snapshot.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20)
@@ -215,7 +217,7 @@ public:
         }
         objective.setPositions(next);
         if (!objective.refresh(false)) {
-            objective.setPositions(pos);
+            restoreThroughStepPositions(objective, pos);
             (void)objective.refresh(false);
             rejectPushedDestPair(pushed_pair);
             return false;
@@ -382,6 +384,27 @@ private:
         have_previous_ = false;
         previous_x_.resize(0);
         previous_g_.resize(0);
+    }
+
+    /// Retract from the planted dest trial back toward origin through
+    /// host stepPositions (geodesic / inactive-image / min-distance).
+    /// A non-finite or size-mismatched retract leaves the last
+    /// successful host plant.
+    static void restoreThroughStepPositions(GlobalLBFGSObjective& objective,
+                                            const Eigen::VectorXd& origin)
+    {
+        const Eigen::VectorXd current = objective.positions();
+        if (current.size() != origin.size() || !current.allFinite() ||
+            !origin.allFinite()) {
+            return;
+        }
+        const Eigen::VectorXd back = objective.difference(origin, current);
+        const Eigen::VectorXd restored =
+            objective.stepPositions(current, back);
+        if (!restored.allFinite() || restored.size() != origin.size()) {
+            return;
+        }
+        objective.setPositions(restored);
     }
 
     /// dest already recorded the pair and this step will not apply
