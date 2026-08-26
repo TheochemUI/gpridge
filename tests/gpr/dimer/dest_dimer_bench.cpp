@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "../../../gpr/dimer/Dimer.h"
-#include "../../../gpr/optimization/LBFGS.h"
 #include "../../../structures/Structures.h"
 
 namespace {
@@ -92,32 +91,12 @@ Row runOnce(const char* name, bool dest, int n, int evals_out[])
     };
 
     gpr::Coord orient_new;
-    gpr::Coord f_rot;
     double curv = 0.0;
     gpr::Observation image1;
     gpr::LBFGSInfo rot = emptyRot();
     const auto t0 = std::chrono::steady_clock::now();
-#ifdef USE_RGMIN
-    if (!dest) {
-        dimer.setUseRgminRotation(false);
-        dimer.rotateForce(G01, orient, f_rot);
-        gpr::optim::LBFGS lbfgs;
-        Eigen::VectorXd r;
-        lbfgs.execute(f_rot, rot, r);
-        (void)dimer.optimizeRotationAngle(R, orient, G01, 1e-8, true, r, f_rot,
-                                          eval, orient_new, curv, image1);
-    } else {
-        (void)dimer.rotateWithImage1Evaluator(R, orient, G01, 1e-8, true, eval,
-                                              rot, orient_new, curv, image1);
-    }
-#else
-    dimer.rotateForce(G01, orient, f_rot);
-    gpr::optim::LBFGS lbfgs;
-    Eigen::VectorXd r;
-    lbfgs.execute(f_rot, rot, r);
-    (void)dimer.optimizeRotationAngle(R, orient, G01, 1e-8, true, r, f_rot,
-                                      eval, orient_new, curv, image1);
-#endif
+    (void)dimer.rotateWithImage1Evaluator(R, orient, G01, 1e-8, true, eval, rot,
+                                          orient_new, curv, image1);
     const auto t1 = std::chrono::steady_clock::now();
     const double ns = std::chrono::duration<double, std::nano>(t1 - t0).count();
     Eigen::VectorXd nvec = orient_new.row(0).transpose();
