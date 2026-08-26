@@ -2,6 +2,7 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <cmath>
 #include <deque>
 #include <functional>
 #include <gtest/gtest.h>
@@ -755,6 +756,10 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
         << "dest reject restore must retract through host stepPositions";
     EXPECT_EQ(dest_src.find("objective.setPositions(pos);"), std::string::npos)
         << "dest reject restore must not slam setPositions of the snapshot";
+    EXPECT_NE(dest_src.find("destRhoDefined"), std::string::npos)
+        << "dest must skip push_pair when host s.y makes dest rho undefined";
+    EXPECT_NE(dest_src.find("std::abs(sy) >= 1e-30"), std::string::npos)
+        << "dest rho backstop must match GlobalLBFGSOptimizer::update 1e-30";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -1411,6 +1416,132 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
         << obj.last_step.transpose() << " forgotten " << forgotten.transpose();
     EXPECT_FALSE(obj.last_step.isApprox(stale, 1e-8))
         << "dest two-loop reused dest history dest refused";
+}
+
+TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
+{
+    // Host |s.y| < 1e-30 is not a representable force secant on an
+    // O(1) band. Script the first dest-admissible pair, then a second
+    // pair whose s comes from difference() so dest would still accept
+    // it (sy > 1e-8 ||s|| ||y||) while host rho is undefined.
+    class ScriptedDegenerateSy : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        ScriptedDegenerateSy() : positions_(Eigen::VectorXd::Zero(2))
+        {
+            force_ = Eigen::VectorXd::Zero(2);
+            force_ << 1.0, 0.0;
+        }
+        Eigen::VectorXd positions() const override { return positions_; }
+        Eigen::VectorXd force() const override { return force_; }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (!positions.isApprox(positions_, 1e-15)) {
+                ++moves_;
+                if (moves_ == 1) {
+                    // Non-zero so dest step 2 plants. y0 = (1,-0.5)
+                    // stays dest-admissible on s0 ≈ (1,0).
+                    force_ << 0.0, 0.5;
+                } else if (moves_ >= 2) {
+                    force_ << -5e-8, -1.0;
+                    use_tiny_s_ = true;
+                }
+            }
+            positions_ = positions;
+        }
+        Eigen::VectorXd difference(const Eigen::VectorXd& a,
+                                   const Eigen::VectorXd& b) const override
+        {
+            if (use_tiny_s_) {
+                Eigen::VectorXd s(2);
+                s << 1e-23, 0.0;
+                return s;
+            }
+            return a - b;
+        }
+        bool refresh(bool) override { return true; }
+        Eigen::Index imageDof() const override { return positions_.size(); }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            last_step = step;
+            return positions + step;
+        }
+        mutable Eigen::VectorXd last_step;
+
+    private:
+        Eigen::VectorXd positions_;
+        Eigen::VectorXd force_;
+        bool use_tiny_s_ = false;
+        int moves_ = 0;
+    };
+
+    auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
+                      const std::deque<Eigen::VectorXd>& y_hist,
+                      const Eigen::VectorXd& force) {
+        std::deque<double> rho;
+        for (std::size_t i = 0; i < s_hist.size(); ++i) {
+            rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
+        }
+        const Eigen::VectorXd& s_last = s_hist.back();
+        const Eigen::VectorXd& y_last = y_hist.back();
+        const double H0 = s_last.dot(y_last) / y_last.squaredNorm();
+        return -gpr::optim::twoLoopRecursion(s_hist, y_hist, rho, force, H0);
+    };
+
+    ScriptedDegenerateSy obj;
+    const Eigen::VectorXd x0 = obj.positions();
+    const Eigen::VectorXd f0 = obj.force();
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    const Eigen::VectorXd x1 = obj.positions();
+    const Eigen::VectorXd f1 = obj.force();
+    const Eigen::VectorXd s0 = obj.difference(x1, x0);
+    const Eigen::VectorXd y0 = f0 - f1;
+    ASSERT_GT(s0.dot(y0), 1e-30) << "first dest pair must define dest rho";
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    const Eigen::VectorXd x2 = obj.positions();
+    const Eigen::VectorXd f2 = obj.force();
+    const Eigen::VectorXd s1 = obj.difference(x2, x1);
+    const Eigen::VectorXd y1 = f1 - f2;
+    const double sy1 = s1.dot(y1);
+    ASSERT_TRUE(std::isfinite(sy1));
+    ASSERT_GT(sy1, 0.0);
+    ASSERT_LT(std::abs(sy1), 1e-30)
+        << "fixture must be the host degenerate-rho skip, sy=" << sy1;
+    const double dest_curv = 1e-8 * s1.norm() * y1.norm();
+    ASSERT_GT(sy1, dest_curv)
+        << "dest must accept the pair so ingest vs skip is observable";
+    const Eigen::VectorXd leftover = destDir({s0}, {y0}, f2);
+    const Eigen::VectorXd poisoned = destDir({s0, s1}, {y0, y1}, f2);
+    const Eigen::VectorXd force_step =
+        obj.limitMotion(1000.0 * f2, kUnclippedMove);
+    ASSERT_GT((leftover - poisoned).norm(), 1e-6)
+        << "fixture must separate dest-skip from dest-ingested rho";
+    ASSERT_GT((leftover - force_step).norm(), 1e-6)
+        << "fixture must not collapse onto the non-positive force-step";
+    {
+        rgmin_control_t ctrl{};
+        ctrl.maxiter = 1;
+        ctrl.gtol = 0.0;
+        ctrl.istep = 1.0;
+        ctrl.memory = 20;
+        ctrl.maxmove = 0.0;
+        rgmin_solver_t* probe = rgmin_solver_create(RGMIN_LBFGS, &ctrl, 2);
+        ASSERT_NE(probe, nullptr);
+        const int accepted =
+            rgmin_solver_push_pair(probe, s1.data(), y1.data(), 2);
+        rgmin_solver_free(probe);
+        ASSERT_EQ(accepted, 0)
+            << "dest must accept the tiny pair so ingest vs skip is observable";
+    }
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    EXPECT_TRUE(obj.last_step.isApprox(leftover, 1e-12))
+        << "dest ingested degenerate s.y; dest " << obj.last_step.transpose()
+        << " leftover " << leftover.transpose();
+    EXPECT_FALSE(obj.last_step.isApprox(poisoned, 1e-8))
+        << "dest two-loop used dest rho from |s.y| < 1e-30";
+    EXPECT_FALSE(obj.last_step.isApprox(force_step, 1e-8))
+        << "tiny positive s.y must skip dest push, not the force-step reject";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
