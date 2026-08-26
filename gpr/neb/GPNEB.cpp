@@ -1971,16 +1971,51 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
     return true;
 }
 
-/// Energy margin a rival image must clear to take the climbing marker
-/// from the incumbent. Set once per run from the convergence tolerance:
-/// two maxima closer than the tolerance are not distinguishable as the
-/// higher saddle, and swapping between them prevents the band from
-/// converging at all. Zero restores the strict comparison.
-double g_ci_reassign_margin = 0.0;
+/// Confidence a rival image must reach, in posterior standard
+/// deviations of the energy difference, before it takes the climbing
+/// marker from the incumbent.
+///
+/// The question the marker asks is which image is the higher saddle,
+/// and both energies carry uncertainty: the GP posterior variance at
+/// that geometry, plus the oracle's own energy noise where the energy
+/// is an observation. Comparing the two means alone answers a question
+/// the data cannot settle, and the marker then swaps on noise.
+///
+/// Writing the difference as a posterior variable,
+/// \f$\Delta \sim \mathcal{N}(\mu, \sigma^2)\f$ with
+/// \f$\mu = E_{\mathrm{rival}} - E_{\mathrm{incumbent}}\f$ and
+/// \f$\sigma^2\f$ the sum of the two variances, the marker moves when
+/// \f$\mu > k\sigma\f$, which is
+/// \f$P(\Delta > 0) > \Phi(k)\f$: one standard deviation is about
+/// 0.84, two about 0.98. The threshold is a probability rather than an
+/// energy, so it does not need rescaling per system or per potential.
+///
+/// Zero restores the strict comparison.
+double g_ci_reassign_confidence = 0.0;
+double g_ci_energy_noise_variance = 0.0;
 
-void setClimbingImageReassignMargin(double margin) noexcept
+void setClimbingImageReassignConfidence(double confidence,
+                                        double energy_noise_sigma) noexcept
 {
-    g_ci_reassign_margin = margin > 0.0 ? margin : 0.0;
+    g_ci_reassign_confidence = confidence > 0.0 ? confidence : 0.0;
+    const double s = energy_noise_sigma > 0.0 ? energy_noise_sigma : 0.0;
+    g_ci_energy_noise_variance = s * s;
+}
+
+/// Posterior variance of one image's energy: the GP variance at its
+/// geometry, plus observation noise when the energy is measured. An
+/// image the loop has not scored yet reports an infinite posterior
+/// variance, which is treated as no information rather than as
+/// certainty.
+double climbingEnergyVariance(const NEBPath::Image& image) noexcept
+{
+    double v = 0.0;
+    if (std::isfinite(image.posterior_variance) &&
+        image.posterior_variance > 0.0) {
+        v += image.posterior_variance;
+    }
+    if (image.evaluated) v += g_ci_energy_noise_variance;
+    return v;
 }
 
 int activeClimbingMarkerIndex(const NEBPath& path)
@@ -2420,7 +2455,7 @@ bool bandBracketsSaddle(const NEBPath& path)
 }
 
 int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
-                                         double reassign_margin)
+                                         double reassign_confidence)
 {
     // Activation follows the GP mean maximum. Active reassignment follows the
     // highest current exact energy and retains the marker when no exact
@@ -2443,13 +2478,21 @@ int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
         // and picking either one and staying is what lets the search
         // finish. Above it the rival is genuinely higher and takes over.
         if (active_marker > 0 && active_marker != evaluated &&
-            reassign_margin > 0.0) {
+            reassign_confidence > 0.0) {
             const auto& incumbent = path.image(active_marker);
             const auto& rival = path.image(evaluated);
             if (incumbent.evaluated && std::isfinite(incumbent.energy) &&
-                std::isfinite(rival.energy) &&
-                rival.energy - incumbent.energy <= reassign_margin) {
-                return active_marker;
+                std::isfinite(rival.energy)) {
+                const double mean = rival.energy - incumbent.energy;
+                const double var = climbingEnergyVariance(incumbent) +
+                                   climbingEnergyVariance(rival);
+                // No uncertainty on either side leaves the strict
+                // comparison, which is the right answer when the two
+                // energies are exact and distinct.
+                const double sigma = var > 0.0 ? std::sqrt(var) : 0.0;
+                if (mean <= reassign_confidence * sigma) {
+                    return active_marker;
+                }
             }
         }
         return evaluated;
@@ -2460,7 +2503,7 @@ int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
 int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path)
 {
     return selectOieClimbingImageCandidateIndex(ci_active, path,
-                                                g_ci_reassign_margin);
+                                                g_ci_reassign_confidence);
 }
 
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
@@ -7409,19 +7452,22 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     band_options.sketch_history = config.lbfgs_sketch_history;
     band_options.sketch_seed = config.lbfgs_sketch_seed;
     band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
-    // Two maxima closer in energy than the oracle's own energy noise
-    // are not distinguishable as the higher saddle. Without a margin the
-    // marker swaps between them on every acquisition and the band climbs
-    // a different barrier each outer, which is why a two-maximum cell
-    // runs to its budget instead of converging.
+    // Which image is the higher saddle is a question about a posterior,
+    // not about two numbers. The marker moves when the rival is higher
+    // by more than kappa standard deviations of the difference, which is
+    // the same confidence the acquisition already uses; a strict
+    // comparison answers a question the data cannot settle and lets the
+    // marker swap on noise, so the band climbs a different barrier each
+    // outer and never converges.
     {
-        double ci_margin = 0.0;
+        double energy_noise = 0.0;
         if (config.oracle_energy_noise_rms != nullptr &&
             std::isfinite(*config.oracle_energy_noise_rms) &&
             *config.oracle_energy_noise_rms > 0.0) {
-            ci_margin = *config.oracle_energy_noise_rms;
+            energy_noise = *config.oracle_energy_noise_rms;
         }
-        detail::setClimbingImageReassignMargin(ci_margin);
+        detail::setClimbingImageReassignConfidence(config.ucb_kappa,
+                                                   energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
 #ifdef USE_RGMIN
