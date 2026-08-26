@@ -1,9 +1,9 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
-# 02ecf2f: dimer lowest-mode is in-plane Rayleigh-Ritz (two Hessian
-# actions per plane). 20832fd fused step_fg / set_box stay.
-revision = 02ecf2f70fb3c279151c9ff43ed080a4e33da234
+# 796c0d6: constrained HiGHS QP defaults to IPM, crossover off.
+# Closed rgmin_highs_solver_t / rgmin_highs_crossover_t.
+revision = 796c0d609afa09f3528322e3465e3ea1650801c6
 patch_directory = rgmin
 
 [provide]
