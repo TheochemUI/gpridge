@@ -131,10 +131,11 @@ public:
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
 #ifdef USE_RGMIN
-    /// Jónsson dimer + Heyden plane via rgmin_lowest_eigenpair
-    /// (RGMIN_EIGEN_DIMER). The Hessian action is the finite-difference
-    /// at dimer_sep. Returns EvaluationFailed so the caller can fall
-    /// back when dest is unavailable.
+    /// Jónsson dimer + Heyden in-plane Rayleigh-Ritz. H n is the
+    /// existing dimer pair; H θ is one finite-difference trial at
+    /// dimer_sep. Same 2x2 as dest RGMIN_EIGEN_DIMER, in process.
+    /// Returns EvaluationFailed so the caller can fall back to
+    /// Fourier when the trial fails.
     RotationStepResult rotateWithDestDimer(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,
@@ -221,10 +222,9 @@ public:
         return use_rgmin_translation_;
     }
 
-    /// Take the rotation from rgmin_lowest_eigenpair(RGMIN_EIGEN_DIMER)
-    /// instead of the in-tree Fourier angle. On by default when dest
-    /// is compiled: that is the Jónsson/Heyden rotator. Tests that
-    /// lock the Fourier golden set this false.
+    /// Take the dest Jónsson/Heyden in-plane Rayleigh-Ritz instead of
+    /// the in-tree Fourier angle. On by default when dest is compiled.
+    /// Tests that lock the Fourier golden set this false.
     void setUseRgminRotation(bool on) noexcept { use_rgmin_rotation_ = on; }
 
     [[nodiscard]] bool usesRgminRotation() const noexcept
