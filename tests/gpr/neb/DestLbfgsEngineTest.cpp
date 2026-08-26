@@ -203,6 +203,113 @@ TEST(DestLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
         << expect.transpose();
 }
 
+TEST(DestLbfgsEngineTest, FirstStepUsesHostMeasuredInverseCurvature)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    constexpr double kH0 = 0.25;
+    BowlBand dest_band(x);
+    BowlBand internal_band(x);
+    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
+    gpr::neb::detail::InternalLbfgsEngine internal(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest.step(dest_band, kUnclippedMove, kH0));
+    ASSERT_TRUE(internal.step(internal_band, kUnclippedMove, kH0));
+    const Eigen::VectorXd force = -2.0 * x;
+    const Eigen::VectorXd z =
+        gpr::optim::twoLoopRecursion({}, {}, {}, force, kH0);
+    const Eigen::VectorXd expect = x - z;
+    EXPECT_TRUE(dest_band.positions().isApprox(expect, 1e-12))
+        << "dest first step must apply host measured H0; dest "
+        << dest_band.positions().transpose() << " expect "
+        << expect.transpose();
+    EXPECT_TRUE(dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        << "dest first step must match InternalLbfgsEngine measured H0; dest "
+        << dest_band.positions().transpose() << " internal "
+        << internal_band.positions().transpose();
+    EXPECT_FALSE(dest_band.positions().isApprox(x - force, 1e-8))
+        << "dest first step still used dest istep=1.0";
+}
+
+TEST(DestLbfgsEngineTest, FirstStepIgnoresNonPositiveMeasuredInverseCurvature)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    const Eigen::VectorXd force = -2.0 * x;
+    const Eigen::VectorXd dest_first = x + force;
+    BowlBand none(x);
+    BowlBand zero(x);
+    BowlBand neg(x);
+    BowlBand nan_h0(x);
+    BowlBand inf_h0(x);
+    gpr::neb::detail::DestLbfgsEngine dest_none(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_zero(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_neg(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_nan(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_inf(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest_none.step(none, kUnclippedMove));
+    ASSERT_TRUE(dest_zero.step(zero, kUnclippedMove, 0.0));
+    ASSERT_TRUE(dest_neg.step(neg, kUnclippedMove, -0.25));
+    ASSERT_TRUE(dest_nan.step(nan_h0, kUnclippedMove,
+                              std::numeric_limits<double>::quiet_NaN()));
+    ASSERT_TRUE(dest_inf.step(inf_h0, kUnclippedMove,
+                              std::numeric_limits<double>::infinity()));
+    EXPECT_TRUE(none.positions().isApprox(dest_first, 1e-12));
+    EXPECT_TRUE(zero.positions().isApprox(dest_first, 1e-12))
+        << "non-positive measured H0 must keep dest istep=1.0";
+    EXPECT_TRUE(neg.positions().isApprox(dest_first, 1e-12))
+        << "negative measured H0 must keep dest istep=1.0";
+    EXPECT_TRUE(nan_h0.positions().isApprox(dest_first, 1e-12))
+        << "non-finite measured H0 must keep dest istep=1.0";
+    EXPECT_TRUE(inf_h0.positions().isApprox(dest_first, 1e-12))
+        << "non-finite measured H0 must keep dest istep=1.0";
+}
+
+TEST(DestLbfgsEngineTest, LaterStepIgnoresHostMeasuredInverseCurvature)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    BowlBand measured(x);
+    BowlBand dest_first(x);
+    gpr::neb::detail::DestLbfgsEngine dest_m(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_c(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest_m.step(measured, kUnclippedMove));
+    ASSERT_TRUE(dest_c.step(dest_first, kUnclippedMove));
+    ASSERT_TRUE(measured.positions().isApprox(dest_first.positions(), 1e-12));
+    ASSERT_TRUE(dest_m.step(measured, kUnclippedMove, 0.25));
+    ASSERT_TRUE(dest_c.step(dest_first, kUnclippedMove));
+    EXPECT_TRUE(measured.positions().isApprox(dest_first.positions(), 1e-12))
+        << "measured H0 applies only on dest iteration 0";
+}
+
+TEST(DestLbfgsEngineTest, DistanceResetUsesHostMeasuredInverseCurvature)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, 0.0;
+    constexpr double kH0 = 0.25;
+    constexpr double kMove = 0.2;
+    BowlBand dest_band(x);
+    BowlBand internal_band(x);
+    gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
+    options.distance_reset = true;
+    options.inverse_curvature = 0.01;
+    gpr::neb::detail::DestLbfgsEngine dest(options);
+    gpr::neb::detail::InternalLbfgsEngine internal(options);
+    ASSERT_TRUE(dest.step(dest_band, kMove, kH0));
+    ASSERT_TRUE(internal.step(internal_band, kMove, kH0));
+    const Eigen::VectorXd force = -2.0 * x;
+    ASSERT_GE((kH0 * force).norm(), kMove);
+    const Eigen::VectorXd reset_step =
+        dest_band.limitMotion(kH0 * force, kMove);
+    EXPECT_TRUE(dest_band.positions().isApprox(x + reset_step, 1e-12))
+        << "distance reset must take measured H0 * force; dest "
+        << dest_band.positions().transpose();
+    EXPECT_TRUE(dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        << "dest distance-reset first step must match InternalLbfgsEngine";
+    const Eigen::VectorXd options_step = 0.01 * force;
+    EXPECT_GT((dest_band.positions() - (x + options_step)).norm(), 1e-6)
+        << "distance reset still used options inverse_curvature, not measured H0";
+}
+
 TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
 {
     Eigen::VectorXd start(2);

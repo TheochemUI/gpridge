@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <deque>
+#include <optional>
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
 #include <limits>
 #endif
@@ -62,6 +63,11 @@ private:
 /// history the same way InternalLbfgsEngine does. A
 /// non-positive host s.y forgets dest pairs and takes the
 /// same limitMotion(1000.0 * force, max_move) force step.
+/// A finite positive third argument to step() is the host
+/// measured first-step inverse curvature
+/// (adjacent_mep_recovery.takeMeasuredInverseCurvature). dest
+/// search_direction stays dest istep=1.0; the host applies that
+/// H0 on iteration 0 the same way InternalLbfgsEngine does.
 /// step() emits the shared one-shot max_move > 0.2 A warning.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
@@ -90,7 +96,8 @@ public:
     }
 
     bool step(GlobalLBFGSObjective& objective, double max_move,
-              std::optional<double> = std::nullopt) override
+              std::optional<double> initial_inverse_curvature =
+                  std::nullopt) override
     {
         emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
         if (!objective.refresh(false)) return false;
@@ -103,6 +110,14 @@ public:
         }
         ensure(static_cast<std::size_t>(pos.size()));
         if (solver_ == nullptr) return false;
+
+        const bool use_measured_curvature =
+            iteration_ == 0 && initial_inverse_curvature.has_value() &&
+            std::isfinite(*initial_inverse_curvature) &&
+            *initial_inverse_curvature > 0.0;
+        const double host_h0 = use_measured_curvature
+                                   ? *initial_inverse_curvature
+                                   : fallbackInverseCurvature();
 
         const Eigen::VectorXd grad = -force;
         const std::size_t n = static_cast<std::size_t>(pos.size());
@@ -151,9 +166,15 @@ public:
                 rejectPushedDestPair(pushed_pair);
                 return false;
             }
-            const Eigen::VectorXd host_proposed = hostProposed(force);
+            // dest empty-history search_direction is d = -g = force
+            // (ctrl.istep=1.0). InternalLbfgsEngine first step is
+            // H0 * force. Scale dest dir by the host measured H0 so
+            // dest production takes the OIE first-step scale the host
+            // already supplies. dest istep stays 1.0.
+            if (use_measured_curvature) dir *= host_h0;
+            const Eigen::VectorXd host_proposed = hostProposed(force, host_h0);
             if (!applyHostResets(objective, max_move, force, dir,
-                                 host_proposed)) {
+                                 host_proposed, host_h0)) {
                 dir = clipAtomMaxmove(dir, max_move);
             }
         }
@@ -261,10 +282,11 @@ private:
         }
     }
 
-    [[nodiscard]] Eigen::VectorXd hostProposed(const Eigen::VectorXd& force) const
+    [[nodiscard]] Eigen::VectorXd hostProposed(const Eigen::VectorXd& force,
+                                               double H0) const
     {
         const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-            s_hist_, y_hist_, rho_hist_, force, fallbackInverseCurvature());
+            s_hist_, y_hist_, rho_hist_, force, H0);
         return -z;
     }
 
@@ -274,7 +296,7 @@ private:
     /// Returns true when a reset replaced dir.
     bool applyHostResets(GlobalLBFGSObjective& objective, double max_move,
                          const Eigen::VectorXd& force, Eigen::VectorXd& dir,
-                         const Eigen::VectorXd& host_proposed)
+                         const Eigen::VectorXd& host_proposed, double H0)
     {
         const double proposed_motion = objective.maxMotion(dir);
         bool reset = false;
@@ -290,8 +312,7 @@ private:
         if (!reset) return false;
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
         clearHostHistory();
-        dir = objective.limitMotion(fallbackInverseCurvature() * force,
-                                    max_move);
+        dir = objective.limitMotion(H0 * force, max_move);
         return true;
     }
 
