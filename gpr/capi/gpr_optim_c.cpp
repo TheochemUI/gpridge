@@ -471,7 +471,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.trust_delta_explore = 0.35;
     c.trust_half_life = 50;
     c.trust_ratio_at_limit = 0.4;
-    c.lbfgs_max_move = 0.2;
+    c.lbfgs_max_move = 0.1;
     c.lbfgs_memory = 20;
     c.lbfgs_inverse_curvature = 0.01;
     c.lbfgs_finite_difference = 1e-6;
