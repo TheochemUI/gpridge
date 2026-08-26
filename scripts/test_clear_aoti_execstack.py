@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Lock the Elja AOTI wrapper.so GNU_STACK clearer.
+
+Elja inductor emits PT_GNU_STACK PF_X. Terra glibc refuses
+mprotect(PROT_EXEC) on the stack. scripts/clear_aoti_execstack.py must
+drop PF_X on a stored wrapper.so inside a .pt2.
+"""
+
+from __future__ import annotations
+
+import struct
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+from clear_aoti_execstack import (  # noqa: E402
+    clear_elf_gnu_stack,
+    clear_pt2_execstack,
+    elf_needs_gnu_stack_clear,
+)
+
+
+def _elf64_with_gnu_stack(flags: int) -> bytes:
+    data = bytearray(120)
+    data[0:4] = b"\x7fELF"
+    data[4] = 2
+    data[5] = 1
+    data[6] = 1
+    struct.pack_into("<HHI", data, 16, 3, 62, 1)
+    struct.pack_into("<Q", data, 32, 64)
+    struct.pack_into("<H", data, 52, 64)
+    struct.pack_into("<HH", data, 54, 56, 1)
+    struct.pack_into("<II", data, 64, 0x6474E551, flags)
+    return bytes(data)
+
+
+def main() -> int:
+    raw = _elf64_with_gnu_stack(7)
+    if not elf_needs_gnu_stack_clear(raw):
+        print("fixture ELF does not report PF_X", file=sys.stderr)
+        return 1
+    out = clear_elf_gnu_stack(raw)
+    if elf_needs_gnu_stack_clear(out) or struct.unpack_from("<I", out, 68)[0] != 6:
+        print("clear_elf_gnu_stack did not drop PF_X", file=sys.stderr)
+        return 1
+    rw = _elf64_with_gnu_stack(6)
+    if clear_elf_gnu_stack(rw) != rw or elf_needs_gnu_stack_clear(rw):
+        print("RW GNU_STACK was rewritten", file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory() as td:
+        pt2 = Path(td) / "elja.pt2"
+        with zipfile.ZipFile(pt2, "w") as z:
+            info = zipfile.ZipInfo("model/foo.wrapper.so")
+            info.compress_type = zipfile.ZIP_STORED
+            z.writestr(info, raw)
+            z.writestr("model/data.pkl", b"meta")
+        if clear_pt2_execstack(pt2) is not True:
+            print("first clear_pt2_execstack returned False", file=sys.stderr)
+            return 1
+        if clear_pt2_execstack(pt2) is not False:
+            print("second clear_pt2_execstack was not idempotent", file=sys.stderr)
+            return 1
+        with zipfile.ZipFile(pt2) as z:
+            blob = z.read("model/foo.wrapper.so")
+        if elf_needs_gnu_stack_clear(blob) or struct.unpack_from("<I", blob, 68)[0] != 6:
+            print("rewritten wrapper.so still has PF_X", file=sys.stderr)
+            return 1
+    wrap = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot.wrap"
+    text = wrap.read_text()
+    if "fee28f4b93df8eb67f9ba569a9c89ac5176756eb" not in text:
+        print("rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr)
+        return 1
+    print("test_clear_aoti_execstack: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
