@@ -9,6 +9,7 @@
 #include <vector>
 
 #ifdef USE_RGMIN
+#define GPR_DEST_LBFGS_ENGINE_TEST
 #include "../../../gpr/neb/DestLbfgsEngine.h"
 #endif
 #include "../../../gpr/neb/GPNEB.h"
@@ -375,9 +376,6 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
 TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
 {
     // dest search_direction is fail-closed on a non-finite gradient.
-    // DestLbfgsEngine cannot feed dest a NaN (force is checked first),
-    // so the live forget is NanClipAfterPairForgetsDest. This locks
-    // the search_direction return onto rejectPushedDestPair.
     {
         rgmin_control_t ctrl{};
         ctrl.maxiter = 1;
@@ -398,22 +396,50 @@ TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
         ASSERT_NE(st, RGMIN_SUCCESS)
             << "dest search_direction must fail-closed on a non-finite g";
     }
-    std::ifstream in("gpr/neb/DestLbfgsEngine.h");
-    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/DestLbfgsEngine.h from "
-                              "meson project_source_root workdir";
-    const std::string src((std::istreambuf_iterator<char>(in)),
-                          std::istreambuf_iterator<char>());
-    const auto search = src.find("rgmin_solver_search_direction");
-    ASSERT_NE(search, std::string::npos);
-    const auto fail = src.find("st != RGMIN_SUCCESS || !dir.allFinite()",
-                               search);
-    ASSERT_NE(fail, std::string::npos);
-    const auto reject = src.find("rejectPushedDestPair(pushed_pair)", fail);
-    ASSERT_NE(reject, std::string::npos);
-    const auto next_return = src.find("return false", fail);
-    ASSERT_NE(next_return, std::string::npos);
-    EXPECT_LT(reject, next_return)
-        << "search_direction fail returns without rejectPushedDestPair";
+    class CountedAniso : public AnisoBowl {
+    public:
+        using AnisoBowl::AnisoBowl;
+        mutable int step_calls = 0;
+        mutable Eigen::VectorXd last_step;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            last_step = step;
+            return positions + step;
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    CountedAniso bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
+    const Eigen::VectorXd after_first = bowl.positions();
+    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    ASSERT_EQ(kept_dir.size(), x.size());
+    EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
+        << "aniso fixture must separate dest-kept-pair from dest-empty";
+    const int steps_before_fail = bowl.step_calls;
+    gpr::neb::detail::DestLbfgsEngineTestAccess::poisonNextSearchGrad();
+    EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
+    EXPECT_EQ(bowl.step_calls, steps_before_fail)
+        << "failed dest search_direction reached stepPositions";
+    EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
+        << "failed dest search_direction moved the band";
+    AnisoBowl cold_band(after_first);
+    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
+    ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
+    EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
+        << "dest kept the rejected pair; dest "
+        << bowl.positions().transpose() << " cold "
+        << cold_band.positions().transpose();
+    EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
+        << "forgotten dest dir should be empty-history -g; dest "
+        << bowl.last_step.transpose();
+    EXPECT_FALSE(bowl.last_step.isApprox(kept_dir, 1e-8))
+        << "next dest dir reused the rejected pair "
+        << bowl.last_step.transpose();
 }
 
 TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
