@@ -7475,8 +7475,7 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
     detail::InternalLbfgsEngine band_optimizer(band_options);
 #ifdef USE_RGMIN
     detail::DestFireEngine dest_fire_engine;
-    detail::DestLbfgsEngine dest_lbfgs_engine(static_cast<std::size_t>(
-        config.lbfgs_memory > 0 ? config.lbfgs_memory : 20));
+    detail::DestLbfgsEngine dest_lbfgs_engine(band_options);
     detail::BandRelaxationEngine& band_stepper =
         (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
             ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
