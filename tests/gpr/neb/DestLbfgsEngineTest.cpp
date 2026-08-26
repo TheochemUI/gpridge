@@ -892,7 +892,7 @@ TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
         << "reset and clip steps must differ on this bowl";
 }
 
-TEST(DestLbfgsEngineTest, AngleResetTakesHostH0ForceStep)
+TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
 {
     // dest refresh()s at the start of the step and again after
     // setPositions, so a refresh-indexed script would skip entries.
@@ -947,14 +947,185 @@ TEST(DestLbfgsEngineTest, AngleResetTakesHostH0ForceStep)
     ASSERT_TRUE(dest_off.step(off_obj, 10.0));
     const Eigen::VectorXd before = on_obj.positions();
     ASSERT_TRUE(before.isApprox(off_obj.positions(), 1e-12));
+    const Eigen::VectorXd x1 = forces[0];
+    const Eigen::VectorXd s12 = before - x1;
+    const Eigen::VectorXd y12 = forces[1] - forces[2];
+    // This script's third pair is a non-positive force secant
+    // (f2 = 2 f1). Host Internal L-BFGS drops that pair and takes
+    // 1000*force; dest matches that fallback instead of a dest
+    // leftover two-loop / angle-reset H0 step.
+    ASSERT_LE(s12.dot(y12), 0.0);
+    const Eigen::VectorXd expected =
+        on_obj.limitMotion(1000.0 * forces[2], 10.0);
     ASSERT_TRUE(dest_on.step(on_obj, 10.0));
     ASSERT_TRUE(dest_off.step(off_obj, 10.0));
-    const Eigen::VectorXd force2 = forces[2];
-    EXPECT_TRUE(on_obj.positions().isApprox(before + 0.01 * force2, 1e-12))
-        << "angle reset must take host H0 * force, dest "
+    EXPECT_TRUE(on_obj.positions().isApprox(before + expected, 1e-12))
+        << "non-positive s.y must take host 1000*force, dest "
         << on_obj.positions().transpose();
-    EXPECT_GT((off_obj.positions() - on_obj.positions()).norm(), 1e-6)
-        << "angle_reset=false must keep the dest two-loop direction";
+    EXPECT_TRUE(off_obj.positions().isApprox(on_obj.positions(), 1e-12))
+        << "curvature reject is independent of angle_reset";
+}
+
+TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
+{
+    class MoveScripted : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        MoveScripted(Eigen::VectorXd positions,
+                     std::vector<Eigen::VectorXd> forces)
+            : positions_(std::move(positions)), forces_(std::move(forces))
+        {
+            force_ = forces_.front();
+        }
+        Eigen::VectorXd positions() const override { return positions_; }
+        Eigen::VectorXd force() const override { return force_; }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (!positions.isApprox(positions_, 1e-15) &&
+                idx_ + 1 < forces_.size()) {
+                ++idx_;
+            }
+            positions_ = positions;
+            force_ = forces_[idx_];
+        }
+        bool refresh(bool) override { return true; }
+        Eigen::Index imageDof() const override { return positions_.size(); }
+        mutable Eigen::VectorXd last_step;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            last_step = step;
+            return positions + step;
+        }
+
+    private:
+        Eigen::VectorXd positions_;
+        Eigen::VectorXd force_;
+        std::vector<Eigen::VectorXd> forces_;
+        std::size_t idx_ = 0;
+    };
+    Eigen::VectorXd r0 = Eigen::VectorXd::Zero(2);
+    std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Zero(2));
+    forces[0] << 1.0, 0.0;
+    forces[1] << 2.0, 0.0;
+    MoveScripted dest_obj(r0, forces);
+    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest.step(dest_obj, kUnclippedMove));
+    const Eigen::VectorXd before = dest_obj.positions();
+    const Eigen::VectorXd s = before - r0;
+    const Eigen::VectorXd y = forces[0] - forces[1];
+    ASSERT_LE(s.dot(y), 0.0);
+    const Eigen::VectorXd expected =
+        dest_obj.limitMotion(1000.0 * forces[1], kUnclippedMove);
+    ASSERT_GT(expected.norm(), 1.0)
+        << "max_move must leave the 1000*force fallback unclipped vs dest -g";
+    ASSERT_TRUE(dest.step(dest_obj, kUnclippedMove));
+    EXPECT_TRUE(dest_obj.last_step.isApprox(expected, 1e-12))
+        << "non-positive s.y must take host limitMotion(1000*force); dest "
+        << dest_obj.last_step.transpose() << " expect "
+        << expected.transpose();
+    EXPECT_TRUE(dest_obj.positions().isApprox(before + expected, 1e-12));
+}
+
+TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
+{
+    class AnisoThenFlip : public AnisoBowl {
+    public:
+        explicit AnisoThenFlip(Eigen::VectorXd x) : AnisoBowl(std::move(x)) {}
+        Eigen::VectorXd force() const override
+        {
+            return override_ ? force_override_ : AnisoBowl::force();
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            const Eigen::VectorXd prev = AnisoBowl::positions();
+            if (!positions.isApprox(prev, 1e-15)) {
+                ++moves_;
+                const Eigen::VectorXd s = positions - prev;
+                if (moves_ == 2) {
+                    // Next host secant y = f1 - f2 = -s. dest already
+                    // holds the anisotropic first pair.
+                    force_override_ = force() + s;
+                    override_ = true;
+                } else if (moves_ == 3) {
+                    // After the force-step: positive secant with a
+                    // transverse piece so dest-forgotten (new pair)
+                    // and dest-stale (old + new) two-loops differ.
+                    Eigen::VectorXd t(2);
+                    t << -s[1], s[0];
+                    if (!(t.squaredNorm() > 0.0)) t << 0.0, 1.0;
+                    force_override_ = force() - s + 0.5 * t.normalized();
+                    override_ = true;
+                }
+            }
+            AnisoBowl::setPositions(positions);
+        }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            last_step = step;
+            return positions + step;
+        }
+        mutable Eigen::VectorXd last_step;
+
+    private:
+        Eigen::VectorXd force_override_;
+        bool override_ = false;
+        int moves_ = 0;
+    };
+
+    auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
+                      const std::deque<Eigen::VectorXd>& y_hist,
+                      const Eigen::VectorXd& force) {
+        std::deque<double> rho;
+        for (std::size_t i = 0; i < s_hist.size(); ++i) {
+            rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
+        }
+        const Eigen::VectorXd& s_last = s_hist.back();
+        const Eigen::VectorXd& y_last = y_hist.back();
+        const double H0 = s_last.dot(y_last) / y_last.squaredNorm();
+        return -gpr::optim::twoLoopRecursion(s_hist, y_hist, rho, force, H0);
+    };
+
+    Eigen::VectorXd x0(2);
+    x0 << 3.0, -4.0;
+    AnisoThenFlip obj(x0);
+    const Eigen::VectorXd f0 = obj.force();
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    const Eigen::VectorXd x1 = obj.positions();
+    const Eigen::VectorXd f1 = obj.force();
+    const Eigen::VectorXd s0 = x1 - x0;
+    const Eigen::VectorXd y0 = f0 - f1;
+    ASSERT_GT(s0.dot(y0), 0.0) << "first dest pair must be dest-admissible";
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    const Eigen::VectorXd x2 = obj.positions();
+    const Eigen::VectorXd f2 = obj.force();
+    const Eigen::VectorXd s1 = x2 - x1;
+    const Eigen::VectorXd y1 = f1 - f2;
+    ASSERT_LE(s1.dot(y1), 0.0) << "reject pair must be a non-positive secant";
+    const Eigen::VectorXd expect_force =
+        obj.limitMotion(1000.0 * f2, kUnclippedMove);
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    EXPECT_TRUE(obj.last_step.isApprox(expect_force, 1e-12))
+        << "non-positive s.y must take host 1000*force, dest "
+        << obj.last_step.transpose() << " host " << expect_force.transpose();
+    EXPECT_TRUE(obj.positions().isApprox(x2 + expect_force, 1e-12));
+
+    const Eigen::VectorXd x3 = obj.positions();
+    const Eigen::VectorXd f3 = obj.force();
+    const Eigen::VectorXd s2 = x3 - x2;
+    const Eigen::VectorXd y2 = f2 - f3;
+    ASSERT_GT(s2.dot(y2), 0.0) << "post-forget pair must be dest-admissible";
+    const Eigen::VectorXd forgotten = destDir({s2}, {y2}, f3);
+    const Eigen::VectorXd stale = destDir({s0, s2}, {y0, y2}, f3);
+    ASSERT_GT((forgotten - stale).norm(), 1e-6)
+        << "fixture must separate dest-forgotten from dest-stale two-loop";
+    ASSERT_TRUE(engine.step(obj, kUnclippedMove));
+    EXPECT_TRUE(obj.last_step.isApprox(forgotten, 1e-12))
+        << "dest kept stale pairs after the force-step; dest "
+        << obj.last_step.transpose() << " forgotten " << forgotten.transpose();
+    EXPECT_FALSE(obj.last_step.isApprox(stale, 1e-8))
+        << "dest two-loop reused dest history dest refused";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
