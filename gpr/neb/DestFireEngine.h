@@ -67,15 +67,24 @@ public:
         ensure(static_cast<std::size_t>(pos.size()));
 
         const FireSnap snap = snapshot();
-        Eigen::VectorXd dir = fireDisplacement(force);
-        if (!dir.allFinite()) {
-            restore(snap);
-            return false;
-        }
-        dir = clipAtomMaxmove(dir, max_move);
-        if (!dir.allFinite()) {
-            restore(snap);
-            return false;
+        Eigen::VectorXd dir;
+        if (!(max_move > 0.0) || !std::isfinite(max_move)) {
+            // Host Internal L-BFGS limitBandMotion returns Zero
+            // (GPNEB.cpp). dest FIRE has no dest-maxmove no-clip
+            // sentinel: a non-positive or non-finite cap must not
+            // take the unclipped dest FIRE2 displacement.
+            dir = Eigen::VectorXd::Zero(pos.size());
+        } else {
+            dir = fireDisplacement(force);
+            if (!dir.allFinite()) {
+                restore(snap);
+                return false;
+            }
+            dir = clipAtomMaxmove(dir, max_move);
+            if (!dir.allFinite()) {
+                restore(snap);
+                return false;
+            }
         }
 
         const Eigen::VectorXd next = objective.stepPositions(pos, dir);
@@ -133,10 +142,14 @@ private:
 
     /// dest scale_step_atom: scale the whole step so the largest
     /// per-atom (or leftover) displacement is at most cap.
+    /// Non-positive or non-finite cap is host-zero, matching
+    /// limitBandMotion.
     static Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& step,
                                            double cap)
     {
-        if (!(cap > 0.0) || !std::isfinite(cap)) return step;
+        if (!(cap > 0.0) || !std::isfinite(cap)) {
+            return Eigen::VectorXd::Zero(step.size());
+        }
         const Eigen::Index n = step.size();
         double max_atom = 0.0;
         Eigen::Index i = 0;
