@@ -254,6 +254,18 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     EXPECT_GT((obj.positions() - p0).norm(), 1e-12)
         << "dest-fire applyX/step left NEBBandObjective positions unchanged";
 }
+
+TEST(DestFireEngineTest, NebBandRefreshFalseFailsClosed)
+{
+    gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
+    const Eigen::VectorXd p0 = path.image(1).positions;
+    auto refresh = []() { return false; };
+    gpr::neb::detail::NEBBandObjective obj(path, refresh);
+    gpr::neb::detail::DestFireEngine engine;
+    EXPECT_FALSE(engine.step(obj, 0.2));
+    EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
+        << "failed dest refresh adopted the dest trial";
+}
 #endif
 
 TEST(DestFireEngineTest, ProductionGpnebConstructsDestLbfgsAndParityInternal)
