@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include <algorithm>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
@@ -77,7 +78,7 @@ TEST(DestFireEngineTest, IsBandRelaxationEngine)
     EXPECT_EQ(base->iteration(), 0);
 }
 
-TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
+TEST(DestFireEngineTest, HostRetractsDestTrial)
 {
     class Retract : public BowlBand {
     public:
@@ -120,8 +121,8 @@ TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
     gpr::neb::detail::DestFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.wrote_raw_dest_trial)
-        << "dest applyX planted unretracted dest trial x";
-    EXPECT_GE(bowl.step_calls, 2);
+        << "dest planted unretracted dest trial x";
+    EXPECT_GE(bowl.step_calls, 1);
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
@@ -143,12 +144,12 @@ TEST(DestFireEngineTest, AppliesThroughStepPositions)
     CountedStep bowl(x);
     gpr::neb::detail::DestFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
-    EXPECT_GE(bowl.step_calls, 2)
-        << "dest-fire applyX planted raw dest Cartesian";
+    EXPECT_GE(bowl.step_calls, 1)
+        << "dest FIRE search applies through host stepPositions";
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestFireEngineTest, ApplyXRejectsNonFiniteStepPositions)
+TEST(DestFireEngineTest, StepPositionsRejectsNonFinite)
 {
     class NanStep : public BowlBand {
     public:
@@ -174,12 +175,12 @@ TEST(DestFireEngineTest, ApplyXRejectsNonFiniteStepPositions)
     gpr::neb::detail::DestFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.planted_nonfinite)
-        << "applyX planted non-finite stepPositions";
+        << "dest FIRE planted non-finite stepPositions";
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "non-finite stepPositions moved the band";
 }
 
-TEST(DestFireEngineTest, ApplyXRejectsSizeMismatchedStepPositions)
+TEST(DestFireEngineTest, StepPositionsRejectsSizeMismatched)
 {
     class ResizeStep : public BowlBand {
     public:
@@ -204,12 +205,12 @@ TEST(DestFireEngineTest, ApplyXRejectsSizeMismatchedStepPositions)
     gpr::neb::detail::DestFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.planted_resized)
-        << "applyX planted size-mismatched stepPositions";
+        << "dest FIRE planted size-mismatched stepPositions";
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "size-mismatched stepPositions moved the band";
 }
 
-TEST(DestFireEngineTest, ApplyXRefreshFalseRestoresSnapshot)
+TEST(DestFireEngineTest, RefreshFalseRestoresSnapshot)
 {
     class FailAfterPlant : public BowlBand {
     public:
@@ -251,6 +252,83 @@ TEST(DestFireEngineTest, ApplyXRefreshFalseRestoresSnapshot)
         << "failed refresh adopted the dest trial";
 }
 
+TEST(DestFireEngineTest, VelocityLivesAtHostRetractedGeometry)
+{
+    // dest FIRE 2.0 (dest src/fire.rs FireKind::V2, dest istep=1.0).
+    struct DestFire2 {
+        Eigen::VectorXd vel;
+        double dt = 1.0;
+        double dt_max = 2.5;
+        double alpha = 0.1;
+        double alpha_start = 0.1;
+        int n_pos = 0;
+        Eigen::VectorXd displacement(const Eigen::VectorXd& force)
+        {
+            const double power = force.dot(vel);
+            if (power > 0.0) {
+                const double fnorm = force.norm();
+                const double vnorm = vel.norm();
+                if (fnorm > 0.0) {
+                    const double scale = alpha * vnorm / fnorm;
+                    vel = (1.0 - alpha) * vel + scale * force;
+                }
+            }
+            if (power > 0.0) {
+                ++n_pos;
+                if (n_pos > 5) {
+                    dt = std::min(dt * 1.1, dt_max);
+                    alpha *= 0.99;
+                }
+            } else {
+                dt *= 0.5;
+                if (dt < 1e-12) dt = 1e-12;
+                vel.setZero();
+                alpha = alpha_start;
+                n_pos = 0;
+            }
+            vel += force * dt;
+            return vel * dt;
+        }
+    };
+    class Retract : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable std::vector<Eigen::VectorXd> steps;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            steps.push_back(step);
+            return positions + 0.25 * step;
+        }
+    };
+    Eigen::VectorXd x0(2);
+    x0 << 3.0, -4.0;
+    Retract bowl(x0);
+    gpr::neb::detail::DestFireEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 100.0));
+    const Eigen::VectorXd x1 = bowl.positions();
+    ASSERT_TRUE(engine.step(bowl, 100.0));
+    ASSERT_EQ(bowl.steps.size(), 2u);
+    DestFire2 host;
+    host.vel = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd dest_dx0 = host.displacement(-2.0 * x0);
+    const Eigen::VectorXd host_dx0 = 0.25 * dest_dx0;
+    host.vel = host_dx0 / host.dt;
+    const Eigen::VectorXd host_dir = host.displacement(-2.0 * x1);
+    DestFire2 trial;
+    trial.vel = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd trial_dx0 = trial.displacement(-2.0 * x0);
+    const Eigen::VectorXd trial_dir = trial.displacement(-2.0 * x1);
+    EXPECT_TRUE(bowl.steps[0].isApprox(dest_dx0, 1e-12));
+    EXPECT_TRUE(bowl.steps[0].isApprox(trial_dx0, 1e-12));
+    EXPECT_TRUE(bowl.steps[1].isApprox(host_dir, 1e-12))
+        << "dest FIRE second dir " << bowl.steps[1].transpose()
+        << " host-vel dir " << host_dir.transpose();
+    EXPECT_FALSE(bowl.steps[1].isApprox(trial_dir, 1e-8))
+        << "dest FIRE second dir still matches dest-trial velocity";
+    EXPECT_TRUE(x1.isApprox(x0 + host_dx0, 1e-12));
+}
+
 TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
 {
     gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
@@ -275,7 +353,7 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     ASSERT_TRUE(engine.step(obj, 0.2));
     ASSERT_TRUE(obj.refresh(false));
     EXPECT_GT((obj.positions() - p0).norm(), 1e-12)
-        << "dest-fire applyX/step left NEBBandObjective positions unchanged";
+        << "dest FIRE search/step left NEBBandObjective positions unchanged";
 }
 
 TEST(DestFireEngineTest, NebBandRefreshFalseFailsClosed)
