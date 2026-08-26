@@ -2,14 +2,32 @@
 // Copyright (c) 2026 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
+#include <cmath>
+#include <limits>
 #include <gtest/gtest.h>
 
 #include "../../../gpr/dimer/Dimer.h"
 #include "../../../structures/Structures.h"
 
-#ifdef USE_RGMIN
-
 namespace {
+
+constexpr double kSep = 0.01;
+// In-tree Fourier one-step on E = -1/2 x^2 + 1/2 y^2, seed (0.2, 0.7)
+// unit, empty L-BFGS (H0 = 0.01). Independent replica of
+// rotateForce / estimateRotationalAngle / calculateRotationAngle.
+constexpr double kInTreeFRotX = 1.0159498314695494;
+constexpr double kInTreeFRotY = -0.29027138041987055;
+constexpr double kInTreeOrientX = 0.0;
+constexpr double kInTreeOrientY = 1.0;
+constexpr double kInTreeCurv = 0.6981132075471702;
+constexpr double kInTreeTol = 1e-12;
+
+// Matlab rotateForce table from the original DimerTest fixture
+// (sep = 0.01, 6-D G01/orient).
+constexpr double kMatlabFRot[6] = {
+    -1.0732676278061717, 0.5286706052417522,  -0.5347551668163790,
+    -1.4747003484244667, -0.0266229840558352, 0.8465087539411261,
+};
 
 gpr::LBFGSInfo emptyRotInfo()
 {
@@ -20,8 +38,6 @@ gpr::LBFGSInfo emptyRotInfo()
     return info;
 }
 
-// Quadratic index-1 surface: E = -1/2 x^2 + 1/2 y^2. Gradient is
-// (-x, y). The downhill axis is e_x and C_N = -1.
 void fillQuadraticG(gpr::Observation& cand)
 {
     const double x = cand.R(0, 0);
@@ -33,49 +49,43 @@ void fillQuadraticG(gpr::Observation& cand)
     cand.E(0, 0) = -0.5 * x * x + 0.5 * y * y;
 }
 
-}  // namespace
-
-TEST(DestDimerRotationTest, QuadraticDoubleWellRecoversDownhillAxis)
+void fillGapped3dG(gpr::Observation& cand)
 {
-    dimer::Dimer dimer(0.01, true);
-    gpr::Coord R(1, 2);
-    R << 0.0, 0.0;
-    gpr::Coord orient(1, 2);
-    orient << 0.2, 0.7;
-    orient /= orient.norm();
-    gpr::Coord G01(2, 2);
-    G01.row(0) << 0.0, 0.0;
-    G01.row(1) << -0.01 * orient(0, 0), 0.01 * orient(0, 1);
-    gpr::LBFGSInfo rot = emptyRotInfo();
-    gpr::Coord orient_new;
-    double curv = 0.0;
-    gpr::Observation image1;
-    auto eval = [](gpr::Observation& cand) {
-        if (cand.R.rows() != 1 || cand.R.cols() != 2) return false;
-        fillQuadraticG(cand);
-        return true;
-    };
-    const auto rc = dimer.rotateWithImage1Evaluator(
-        R, orient, G01, 1e-8, true, eval, rot, orient_new, curv, image1);
-    ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
-    ASSERT_EQ(orient_new.cols(), 2);
-    EXPECT_GT(std::abs(orient_new(0, 0)), 0.9);
-    EXPECT_LT(curv, 0.0);
+    const double x = cand.R(0, 0);
+    const double y = cand.R(0, 1);
+    const double z = cand.R(0, 2);
+    cand.G.resize(1, 3);
+    cand.G(0, 0) = -2.0 * x;
+    cand.G(0, 1) = 0.5 * y;
+    cand.G(0, 2) = 3.0 * z;
+    cand.E.resize(1, 1);
+    cand.E(0, 0) = -x * x + 0.25 * y * y + 1.5 * z * z;
 }
 
-TEST(DestDimerRotationTest, Index1SaddleKeepsNegativeCurvature)
+gpr::Coord mixedSeed2()
 {
-    dimer::Dimer dimer(0.01, true);
+    gpr::Coord o(1, 2);
+    o << 0.2, 0.7;
+    o /= o.norm();
+    return o;
+}
+
+void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
+                        double& curv, gpr::Coord& f_rot)
+{
     gpr::Coord R(1, 2);
     R << 0.0, 0.0;
-    gpr::Coord orient(1, 2);
-    orient << 1.0, 0.0;
+    const gpr::Coord orient = mixedSeed2();
     gpr::Coord G01(2, 2);
     G01.row(0) << 0.0, 0.0;
-    G01.row(1) << -0.01, 0.0;
+    G01.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
+    dimer.rotateForce(G01, orient, f_rot);
+#ifdef USE_RGMIN
+    dimer.setUseRgminRotation(dest);
+#else
+    (void)dest;
+#endif
     gpr::LBFGSInfo rot = emptyRotInfo();
-    gpr::Coord orient_new;
-    double curv = 0.0;
     gpr::Observation image1;
     auto eval = [](gpr::Observation& cand) {
         if (cand.R.rows() != 1 || cand.R.cols() != 2) return false;
@@ -85,12 +95,113 @@ TEST(DestDimerRotationTest, Index1SaddleKeepsNegativeCurvature)
     const auto rc = dimer.rotateWithImage1Evaluator(
         R, orient, G01, 1e-8, true, eval, rot, orient_new, curv, image1);
     ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
-    EXPECT_LT(curv, 0.0);
-    EXPECT_GT(std::abs(orient_new(0, 0)), 0.9);
+}
+
+}  // namespace
+
+TEST(DestDimerRotationTest, InTreeGoldenRotateForceMatlab)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord G01(2, 6);
+    G01 << 0.0222174753484639, -0.0222402530044595, 0.0185353722102027,
+        -0.0173837548235882, 0.0219137885404279, -0.0258161071576406,
+        0.0214452456338877, -0.0331231900862804, 0.0283157675762483,
+        -0.0158030003032378, 0.0208628464314946, -0.0383251019392285;
+    gpr::Coord orient(1, 6);
+    orient << -0.3810391799989235, -0.5114555099749947, 0.4411290293765586,
+        -0.3595730639399913, -0.0734979445112717, -0.5137439516964519;
+    gpr::Coord F_rot;
+    dimer.rotateForce(G01, orient, F_rot);
+    ASSERT_EQ(F_rot.cols(), 6);
+    const double tol = 1e3 * std::numeric_limits<double>::epsilon();
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_NEAR(F_rot(0, i), kMatlabFRot[i], tol) << "component " << i;
+    }
+}
+
+TEST(DestDimerRotationTest, InTreeGoldenQuadraticOneStep)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord orient_new;
+    gpr::Coord f_rot;
+    double curv = 0.0;
+    runQuadraticRotate(dimer, false, orient_new, curv, f_rot);
+    ASSERT_EQ(f_rot.cols(), 2);
+    EXPECT_NEAR(f_rot(0, 0), kInTreeFRotX, kInTreeTol);
+    EXPECT_NEAR(f_rot(0, 1), kInTreeFRotY, kInTreeTol);
+    ASSERT_EQ(orient_new.cols(), 2);
+    EXPECT_NEAR(orient_new(0, 0), kInTreeOrientX, kInTreeTol);
+    EXPECT_NEAR(orient_new(0, 1), kInTreeOrientY, kInTreeTol);
+    EXPECT_NEAR(curv, kInTreeCurv, kInTreeTol);
+}
+
+#ifdef USE_RGMIN
+
+TEST(DestDimerRotationTest, DestGoldenQuadraticEigenpair)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord orient_new;
+    gpr::Coord f_rot;
+    double curv = 0.0;
+    runQuadraticRotate(dimer, true, orient_new, curv, f_rot);
+    ASSERT_EQ(orient_new.cols(), 2);
+    EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-12);
+    EXPECT_NEAR(curv, -1.0, 1e-10);
+}
+
+TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
+{
+    dimer::Dimer dimer(kSep, true);
+    dimer.setUseRgminRotation(true);
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+    gpr::Coord orient(1, 3);
+    orient << 0.3, 0.7, 0.2;
+    orient /= orient.norm();
+    gpr::Coord G01(2, 3);
+    G01.row(0) << 0.0, 0.0, 0.0;
+    G01.row(1) << -2.0 * kSep * orient(0, 0), 0.5 * kSep * orient(0, 1),
+        3.0 * kSep * orient(0, 2);
+    gpr::LBFGSInfo rot = emptyRotInfo();
+    gpr::Coord orient_new;
+    double curv = 0.0;
+    gpr::Observation image1;
+    auto eval = [](gpr::Observation& cand) {
+        if (cand.R.rows() != 1 || cand.R.cols() != 3) return false;
+        fillGapped3dG(cand);
+        return true;
+    };
+    const auto rc = dimer.rotateWithImage1Evaluator(
+        R, orient, G01, 1e-8, true, eval, rot, orient_new, curv, image1);
+    ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-12);
+    EXPECT_NEAR(orient_new(0, 2), 0.0, 1e-12);
+    EXPECT_NEAR(curv, -2.0, 1e-10);
+}
+
+TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord in_tree;
+    gpr::Coord dest;
+    gpr::Coord f_rot;
+    double curv_in = 0.0;
+    double curv_dest = 0.0;
+    runQuadraticRotate(dimer, false, in_tree, curv_in, f_rot);
+    runQuadraticRotate(dimer, true, dest, curv_dest, f_rot);
+    EXPECT_NEAR(in_tree(0, 0), kInTreeOrientX, kInTreeTol);
+    EXPECT_NEAR(in_tree(0, 1), kInTreeOrientY, kInTreeTol);
+    EXPECT_NEAR(curv_in, kInTreeCurv, kInTreeTol);
+    EXPECT_NEAR(std::abs(dest(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(curv_dest, -1.0, 1e-10);
+    EXPECT_GT(std::abs(in_tree(0, 1) - dest(0, 1)), 0.5)
+        << "Fourier golden and dest eigenpair collapsed onto one axis";
 }
 
 #else
 
-TEST(DestDimerRotationTest, SkipsWithoutRgmin) { GTEST_SKIP(); }
+TEST(DestDimerRotationTest, DestRequiresRgmin) { GTEST_SKIP(); }
 
 #endif

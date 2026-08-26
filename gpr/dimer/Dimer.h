@@ -221,8 +221,20 @@ public:
         return use_rgmin_translation_;
     }
 
+    /// Take the rotation from rgmin_lowest_eigenpair(RGMIN_EIGEN_DIMER)
+    /// instead of the in-tree Fourier angle. On by default when dest
+    /// is compiled: that is the Jónsson/Heyden rotator. Tests that
+    /// lock the Fourier golden set this false.
+    void setUseRgminRotation(bool on) noexcept { use_rgmin_rotation_ = on; }
+
+    [[nodiscard]] bool usesRgminRotation() const noexcept
+    {
+        return use_rgmin_rotation_;
+    }
+
 private:
     bool use_rgmin_translation_ = false;
+    bool use_rgmin_rotation_ = true;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;
 #endif
