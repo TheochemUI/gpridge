@@ -243,12 +243,12 @@ TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
     CountedStep bowl(x);
     gpr::neb::detail::DestLbfgsEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
-    EXPECT_GE(bowl.step_calls, 2)
-        << "dest applyX and dest apply both retract through stepPositions";
+    EXPECT_GE(bowl.step_calls, 1)
+        << "dest search_direction applies through host stepPositions";
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestLbfgsEngineTest, ApplyXRetractsDestTrial)
+TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
 {
     class Retract : public BowlBand {
     public:
@@ -291,9 +291,58 @@ TEST(DestLbfgsEngineTest, ApplyXRetractsDestTrial)
     gpr::neb::detail::DestLbfgsEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.wrote_raw_dest_trial)
-        << "dest applyX planted unretracted dest trial x";
-    EXPECT_GE(bowl.step_calls, 2);
+        << "dest planted unretracted dest trial x";
+    EXPECT_GE(bowl.step_calls, 1);
     EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
+TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
+{
+    class Retract : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable std::vector<Eigen::VectorXd> steps;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            steps.push_back(step);
+            return positions + 0.25 * step;
+        }
+    };
+    Eigen::VectorXd x0(2);
+    x0 << 3.0, -4.0;
+    Retract bowl(x0);
+    gpr::neb::detail::DestLbfgsEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 100.0));
+    const Eigen::VectorXd x1 = bowl.positions();
+    ASSERT_TRUE(engine.step(bowl, 100.0));
+    ASSERT_EQ(bowl.steps.size(), 2u);
+    const Eigen::VectorXd g0 = 2.0 * x0;
+    const Eigen::VectorXd g1 = 2.0 * x1;
+    const Eigen::VectorXd s_host = x1 - x0;
+    const Eigen::VectorXd y = g1 - g0;
+    const Eigen::VectorXd s_trial = bowl.steps[0];
+    const double sy_host = s_host.dot(y);
+    const double sy_trial = s_trial.dot(y);
+    const double yy = y.squaredNorm();
+    ASSERT_GT(sy_host, 0.0);
+    ASSERT_GT(sy_trial, 0.0);
+    ASSERT_GT(yy, 0.0);
+    const Eigen::VectorXd force1 = -2.0 * x1;
+    const std::deque<Eigen::VectorXd> s_host_h{s_host};
+    const std::deque<Eigen::VectorXd> y_h{y};
+    const std::deque<double> rho_host{1.0 / sy_host};
+    const std::deque<Eigen::VectorXd> s_trial_h{s_trial};
+    const std::deque<double> rho_trial{1.0 / sy_trial};
+    const Eigen::VectorXd host_dir = -gpr::optim::twoLoopRecursion(
+        s_host_h, y_h, rho_host, force1, sy_host / yy);
+    const Eigen::VectorXd trial_dir = -gpr::optim::twoLoopRecursion(
+        s_trial_h, y_h, rho_trial, force1, sy_trial / yy);
+    EXPECT_TRUE(bowl.steps[1].isApprox(host_dir, 1e-12))
+        << "dest second dir " << bowl.steps[1].transpose()
+        << " host-pair dir " << host_dir.transpose();
+    EXPECT_FALSE(bowl.steps[1].isApprox(trial_dir, 1e-8))
+        << "dest second dir still matches dest-trial s against retracted y";
 }
 
 TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
