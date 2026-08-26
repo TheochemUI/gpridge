@@ -130,6 +130,17 @@ public:
         const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
+#ifdef USE_RGMIN
+    /// Jónsson dimer + Heyden plane via rgmin_lowest_eigenpair
+    /// (RGMIN_EIGEN_DIMER). The Hessian action is the finite-difference
+    /// at dimer_sep. Returns EvaluationFailed so the caller can fall
+    /// back when dest is unavailable.
+    RotationStepResult rotateWithDestDimer(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
+#endif
+
     /**
      * @brief Calculate rotational force acting on image 1 of the dimer.
      *
