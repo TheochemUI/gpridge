@@ -55,6 +55,10 @@ meson compile -C "$BUILD_DIR" -j 8 \
   || exit 3
 SP_LIBS=$(find "$WT/$BUILD_DIR/subprojects" -name "lib*.so*" -printf "%h\n" 2>/dev/null | sort -u | tr "\n" ":")
 [ -n "$SP_LIBS" ] && export LD_LIBRARY_PATH="${SP_LIBS}${LD_LIBRARY_PATH}"
+IRA_STRIP="$WT/$BUILD_DIR/subprojects/ira_stripped"
+if [ -f "$IRA_STRIP/libira.so" ]; then
+  export LD_LIBRARY_PATH="$IRA_STRIP:${LD_LIBRARY_PATH:-}"
+fi
 "$BUILD_DIR/tests/test_gpr" \
   --gtest_filter='*tryGateEnergy*:*calculatePotentialBatch*:*calculateVarianceBatch*:*factorEpoch*'
 gpr_rc=$?

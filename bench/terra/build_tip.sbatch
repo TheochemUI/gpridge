@@ -58,5 +58,9 @@ meson setup "$BUILD_DIR" \
 meson compile -C "$BUILD_DIR" -j 8 || exit 3
 SP_LIBS=$(find $WT/"$BUILD_DIR"/subprojects -name "lib*.so*" -printf "%h\n" 2>/dev/null | sort -u | tr "\n" ":")
 [ -n "$SP_LIBS" ] && export LD_LIBRARY_PATH="${SP_LIBS}${LD_LIBRARY_PATH}"
+IRA_STRIP="$WT/$BUILD_DIR/subprojects/ira_stripped"
+if [ -f "$IRA_STRIP/libira.so" ]; then
+  export LD_LIBRARY_PATH="$IRA_STRIP:${LD_LIBRARY_PATH:-}"
+fi
 meson test -C "$BUILD_DIR" test_atomic_dimer test_gpneb --print-errorlogs || exit 4
 echo BUILD_TIP_OK

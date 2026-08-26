@@ -1110,11 +1110,17 @@ if get_option('with_tests')
     # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
     # (endpoint pre-assignment) links in always; libira itself only when
     # with_ira built it, with an rpath onto the cmake-built libira.so.
-    # env_libdir goes first so /usr/lib from a later automatic rpath
-    # cannot beat pixi OpenMPI on the installed binary either.
+    # ira_stripped (when present) before env_libdir so a later
+    # automatic /usr or source-tree libira cannot beat the copy
+    # that dropped DT_NEEDED libopenblas. env_libdir still precedes
+    # host /usr/lib for pixi OpenMPI.
     gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
     if env_libdir != ''
-        gprn_rpath = gprn_rpath != '' ? env_libdir + ':' + gprn_rpath : env_libdir
+        if gprn_rpath != ''
+            gprn_rpath = gprn_rpath + ':' + env_libdir
+        else
+            gprn_rpath = env_libdir
+        endif
     endif
     gprn = executable(
         'gprn',
@@ -1130,15 +1136,19 @@ if get_option('with_tests')
         install: true,
     )
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+        _hidden_cblas_args = [
+            meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
+            gprn,
+            gprd,
+            libgpr_optim,
+        ]
+        if ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
+            _hidden_cblas_args += [ira_libdir_used / 'libira.so']
+        endif
         test(
             'gprn_openblas_cblas_hidden',
             find_program('python3'),
-            args: [
-                meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
-                gprn,
-                gprd,
-                libgpr_optim,
-            ],
+            args: _hidden_cblas_args,
         )
     endif
 
