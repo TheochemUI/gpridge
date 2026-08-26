@@ -14,11 +14,10 @@
 #endif
 #include <rgmin.h>
 
-#include <cstdint>
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <vector>
 
 #include "GPNEB.h"
 
@@ -26,12 +25,14 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-/// BandRelaxationEngine over dest rgmin_solver_step_fg (RGMIN_LBFGS).
-/// Accept is NONE: the band force has no energy, so dest takes the
-/// clipped step. Dest trial x and the dest displacement both go
-/// through GlobalLBFGSObjective::stepPositions so geodesic /
+/// BandRelaxationEngine over dest RGMIN_LBFGS two-loop.
+/// dest search_direction produces d = -H g. Host stepPositions
+/// applies the dest-atom-clipped displacement so geodesic /
 /// inactive-image / min-distance retraction stay on the host.
-/// Production gpNEB constructs this engine when USE_RGMIN.
+/// The next outer pushes s = x+ - x and y = g+ - g at that
+/// host-retracted geometry; dest never records a dest-trial s
+/// against a retracted y. Production gpNEB constructs this
+/// engine when USE_RGMIN.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
@@ -43,44 +44,59 @@ public:
     void reset() override
     {
         iteration_ = 0;
+        clearHostPair();
         if (solver_ != nullptr) rgmin_solver_forget(solver_);
     }
 
     bool step(GlobalLBFGSObjective& objective, double max_move,
               std::optional<double> = std::nullopt) override
     {
-        Eigen::VectorXd pos = objective.positions();
+        if (!objective.refresh(false)) return false;
+        const Eigen::VectorXd pos = objective.positions();
         if (pos.size() <= 0) return false;
+        const Eigen::VectorXd force = objective.force();
+        if (force.size() != pos.size() || !pos.allFinite() ||
+            !force.allFinite()) {
+            return false;
+        }
         ensure(static_cast<std::size_t>(pos.size()));
         if (solver_ == nullptr) return false;
 
-        std::vector<double> buf(static_cast<std::size_t>(pos.size()));
-        Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size()) = pos;
-        DLManagedTensorVersioned* xt =
-            rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size());
-        if (xt == nullptr) return false;
+        const Eigen::VectorXd grad = -force;
+        const std::size_t n = static_cast<std::size_t>(pos.size());
+        if (have_previous_ && previous_x_.size() == pos.size() &&
+            previous_g_.size() == grad.size()) {
+            const Eigen::VectorXd s = objective.difference(pos, previous_x_);
+            const Eigen::VectorXd y = grad - previous_g_;
+            if (s.size() == pos.size() && y.size() == pos.size() &&
+                s.allFinite() && y.allFinite()) {
+                (void)rgmin_solver_push_pair(solver_, s.data(), y.data(), n);
+            }
+        }
 
-        rgmin_solver_set_maxmove(solver_, 0.0);
-        rgmin_solver_set_atom_maxmove(solver_,
-                                    max_move > 0.0 ? max_move : 0.0);
-        rgmin_solver_set_accept(solver_, RGMIN_ACCEPT_NONE);
+        Eigen::VectorXd dir(pos.size());
+        const rgmin_status_t st = rgmin_solver_search_direction(
+            solver_, grad.data(), dir.data(), n);
+        if (st != RGMIN_SUCCESS || !dir.allFinite()) return false;
+        dir = clipAtomMaxmove(dir, max_move);
+        if (!dir.allFinite()) return false;
 
-        StepCtx ctx{&objective};
-        rgmin_report_t report{};
-        const rgmin_status_t st = rgmin_solver_step_fg(
-            solver_, &stepEvalGrad, &ctx, xt, &report);
-        rgmin_tensor_free(xt);
-        if (st != RGMIN_SUCCESS || !std::isfinite(report.value)) {
-            objective.setPositions(pos);
+        previous_x_ = pos;
+        previous_g_ = grad;
+        have_previous_ = true;
+
+        const Eigen::VectorXd next = objective.stepPositions(pos, dir);
+        if (!next.allFinite() || next.size() != pos.size()) {
+            clearHostPair();
             return false;
         }
-        const Eigen::VectorXd dest_x =
-            Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size());
-        if (!dest_x.allFinite()) {
+        objective.setPositions(next);
+        if (!objective.refresh(false)) {
             objective.setPositions(pos);
+            (void)objective.refresh(false);
+            clearHostPair();
             return false;
         }
-        objective.setPositions(objective.stepPositions(pos, dest_x - pos));
         ++iteration_;
         return true;
     }
@@ -97,45 +113,29 @@ public:
     [[nodiscard]] double lastCurvatureScale() const override { return 0.0; }
 
 private:
-    struct StepCtx {
-        GlobalLBFGSObjective* objective = nullptr;
-    };
-
-    static bool applyX(GlobalLBFGSObjective* obj,
-                       const DLManagedTensorVersioned* x)
+    /// dest scale_step_atom: scale the whole step so the largest
+    /// per-atom (or leftover) displacement is at most cap.
+    static Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& step,
+                                           double cap)
     {
-        if (obj == nullptr || x == nullptr || x->dl_tensor.shape == nullptr) {
-            return false;
+        if (!(cap > 0.0) || !std::isfinite(cap)) return step;
+        const Eigen::Index n = step.size();
+        double max_atom = 0.0;
+        Eigen::Index i = 0;
+        while (i + 3 <= n) {
+            max_atom = std::max(max_atom, step.segment<3>(i).norm());
+            i += 3;
         }
-        const int64_t n = x->dl_tensor.shape[0];
-        if (n <= 0) return false;
-        const auto* p = reinterpret_cast<const double*>(
-            static_cast<const uint8_t*>(x->dl_tensor.data) +
-            static_cast<std::size_t>(x->dl_tensor.byte_offset));
-        const Eigen::Map<const Eigen::VectorXd> dest_x(
-            p, static_cast<Eigen::Index>(n));
-        if (!dest_x.allFinite()) return false;
-        const Eigen::VectorXd current = obj->positions();
-        if (dest_x.size() != current.size()) return false;
-        if (current.isApprox(dest_x)) return obj->refresh(false);
-        obj->setPositions(obj->stepPositions(current, dest_x - current));
-        return obj->refresh(false);
+        if (i < n) max_atom = std::max(max_atom, step.tail(n - i).norm());
+        if (max_atom > cap && max_atom > 0.0) return step * (cap / max_atom);
+        return step;
     }
 
-    static rgmin_status_t stepEvalGrad(void* user,
-                                     const DLManagedTensorVersioned* x,
-                                     double* value_out,
-                                     DLManagedTensorVersioned* grad_out)
+    void clearHostPair()
     {
-        auto* ctx = static_cast<StepCtx*>(user);
-        if (!applyX(ctx->objective, x)) return RGMIN_INTERNAL_ERROR;
-        *value_out = 0.0;
-        const Eigen::VectorXd g = -ctx->objective->force();
-        auto* gp = reinterpret_cast<double*>(
-            static_cast<uint8_t*>(grad_out->dl_tensor.data) +
-            static_cast<std::size_t>(grad_out->dl_tensor.byte_offset));
-        Eigen::Map<Eigen::VectorXd>(gp, g.size()) = g;
-        return RGMIN_SUCCESS;
+        have_previous_ = false;
+        previous_x_.resize(0);
+        previous_g_.resize(0);
     }
 
     void release()
@@ -145,6 +145,7 @@ private:
             solver_ = nullptr;
             dim_ = 0;
         }
+        clearHostPair();
     }
 
     void ensure(std::size_t dim)
@@ -165,6 +166,9 @@ private:
     std::size_t dim_ = 0;
     std::size_t memory_ = 20;
     int iteration_ = 0;
+    Eigen::VectorXd previous_x_;
+    Eigen::VectorXd previous_g_;
+    bool have_previous_ = false;
 };
 
 }  // namespace detail
