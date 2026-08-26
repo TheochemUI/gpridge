@@ -792,6 +792,48 @@ TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
+TEST(DestLbfgsEngineTest, StepPositionsRejectsSizeMismatched)
+{
+    class ResizeStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        bool planted_resized = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd&) const override
+        {
+            return Eigen::VectorXd::Zero(positions.size() + 1);
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (positions.size() != BowlBand::positions().size()) {
+                planted_resized = true;
+            }
+            BowlBand::setPositions(positions);
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    {
+        ResizeStep bowl(x);
+        gpr::neb::detail::DestLbfgsEngine engine;
+        EXPECT_FALSE(engine.step(bowl, 1.0));
+        EXPECT_FALSE(bowl.planted_resized)
+            << "dest L-BFGS planted size-mismatched stepPositions";
+        EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+            << "size-mismatched stepPositions moved the band";
+    }
+    {
+        ResizeStep bowl(x);
+        gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+        EXPECT_FALSE(engine.step(bowl, 1.0));
+        EXPECT_FALSE(bowl.planted_resized)
+            << "dest L-BFGS planted size-mismatched stepPositions "
+               "on apply-path two-loop-only";
+        EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+            << "size-mismatched stepPositions moved the band";
+    }
+}
+
 TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
 {
     class Retract : public BowlBand {

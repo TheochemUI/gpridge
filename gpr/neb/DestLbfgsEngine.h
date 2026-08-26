@@ -332,8 +332,13 @@ private:
         const double force_norm = force.norm();
         if (!(force_norm > 0.0) || !std::isfinite(force_norm)) return true;
         const Eigen::VectorXd unit = force / force_norm;
-        objective.setPositions(objective.stepPositions(
-            positions, options_.finite_difference * unit));
+        const Eigen::VectorXd probed = objective.stepPositions(
+            positions, options_.finite_difference * unit);
+        if (!probed.allFinite() || probed.size() != positions.size()) {
+            dir = objective.limitMotion(host_h0 * force, max_move);
+            return false;
+        }
+        objective.setPositions(probed);
         if (!objective.refresh(true)) {
             objective.setPositions(positions);
             (void)objective.refresh(false);
