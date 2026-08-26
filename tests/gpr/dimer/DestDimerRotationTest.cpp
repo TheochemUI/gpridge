@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/dimer/Dimer.h"
+#include "../../../gpr/optimization/LBFGS.h"
 #include "../../../structures/Structures.h"
 
 namespace {
@@ -70,18 +71,25 @@ gpr::Coord mixedSeed2()
     return o;
 }
 
+void quadraticFixture(gpr::Coord& R, gpr::Coord& orient, gpr::Coord& G01)
+{
+    R.resize(1, 2);
+    R << 0.0, 0.0;
+    orient = mixedSeed2();
+    G01.resize(2, 2);
+    G01.row(0) << 0.0, 0.0;
+    G01.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
+}
+
 void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
                         double& curv, gpr::Coord& f_rot)
 {
-    gpr::Coord R(1, 2);
-    R << 0.0, 0.0;
-    const gpr::Coord orient = mixedSeed2();
-    gpr::Coord G01(2, 2);
-    G01.row(0) << 0.0, 0.0;
-    G01.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
+    gpr::Coord R, orient, G01;
+    quadraticFixture(R, orient, G01);
     dimer.rotateForce(G01, orient, f_rot);
 #ifdef USE_RGMIN
     dimer.setUseRgminRotation(dest);
+    ASSERT_EQ(dimer.usesRgminRotation(), dest);
 #else
     (void)dest;
 #endif
@@ -122,13 +130,29 @@ TEST(DestDimerRotationTest, InTreeGoldenRotateForceMatlab)
 TEST(DestDimerRotationTest, InTreeGoldenQuadraticOneStep)
 {
     dimer::Dimer dimer(kSep, true);
-    gpr::Coord orient_new;
-    gpr::Coord f_rot;
-    double curv = 0.0;
-    runQuadraticRotate(dimer, false, orient_new, curv, f_rot);
-    ASSERT_EQ(f_rot.cols(), 2);
+#ifdef USE_RGMIN
+    dimer.setUseRgminRotation(false);
+    ASSERT_FALSE(dimer.usesRgminRotation());
+#endif
+    gpr::Coord R, orient, G01, f_rot, orient_new;
+    quadraticFixture(R, orient, G01);
+    dimer.rotateForce(G01, orient, f_rot);
     EXPECT_NEAR(f_rot(0, 0), kInTreeFRotX, kInTreeTol);
     EXPECT_NEAR(f_rot(0, 1), kInTreeFRotY, kInTreeTol);
+    gpr::optim::LBFGS lbfgs;
+    gpr::LBFGSInfo rot = emptyRotInfo();
+    Eigen::VectorXd r;
+    lbfgs.execute(f_rot, rot, r);
+    gpr::Observation image1;
+    auto eval = [](gpr::Observation& cand) {
+        if (cand.R.rows() != 1 || cand.R.cols() != 2) return false;
+        fillQuadraticG(cand);
+        return true;
+    };
+    double curv = 0.0;
+    const auto rc = dimer.optimizeRotationAngle(
+        R, orient, G01, 1e-8, true, r, f_rot, eval, orient_new, curv, image1);
+    ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
     ASSERT_EQ(orient_new.cols(), 2);
     EXPECT_NEAR(orient_new(0, 0), kInTreeOrientX, kInTreeTol);
     EXPECT_NEAR(orient_new(0, 1), kInTreeOrientY, kInTreeTol);
