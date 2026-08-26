@@ -345,6 +345,16 @@ if linalg_backend in ['scalapack', 'slate']
     )
 endif
 
+executable(
+    'dest_dimer_bench',
+    files('gpr/dimer/dest_dimer_bench.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+
 foreach test : test_array
     test(
         test.get(0),
