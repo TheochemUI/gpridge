@@ -124,7 +124,7 @@ TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
 }
 #endif
 
-TEST(DestFireEngineTest, ProductionGpnebStillConstructsInternalLbfgs)
+TEST(DestFireEngineTest, ProductionGpnebConstructsDestLbfgsAndParityInternal)
 {
     // Dest FIRE stays opt-in. InternalLbfgs remains the parity
     // construction; dest L-BFGS is the production default when

@@ -29,7 +29,9 @@ namespace detail {
 /// BandRelaxationEngine over dest rgmin FIRE2.
 ///
 /// The NEB force is not a gradient of a potential, so dest takes the
-/// clipped step (Accept::None). This is the first-order replacement
+/// clipped step (Accept::None). Dest trial x and the dest displacement
+/// both go through GlobalLBFGSObjective::stepPositions so host
+/// retraction stays on the host. This is the first-order replacement
 /// for InternalLbfgsEngine / DestLbfgsEngine: eOn's band default is
 /// FIRE. Production gpNEB constructs DestLbfgsEngine when USE_RGMIN;
 /// select this engine at the BandRelaxationEngine seam.
@@ -105,20 +107,21 @@ private:
     static bool applyX(GlobalLBFGSObjective* obj,
                        const DLManagedTensorVersioned* x)
     {
-        const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
+        if (obj == nullptr || x == nullptr || x->dl_tensor.shape == nullptr) {
+            return false;
+        }
+        const int64_t n = x->dl_tensor.shape[0];
+        if (n <= 0) return false;
         const auto* p = reinterpret_cast<const double*>(
             static_cast<const uint8_t*>(x->dl_tensor.data) +
             static_cast<std::size_t>(x->dl_tensor.byte_offset));
         const Eigen::Map<const Eigen::VectorXd> dest_x(
             p, static_cast<Eigen::Index>(n));
+        if (!dest_x.allFinite()) return false;
         const Eigen::VectorXd current = obj->positions();
-        if (current.size() == dest_x.size()) {
-            if (current.isApprox(dest_x)) return obj->refresh(false);
-            obj->setPositions(
-                obj->stepPositions(current, dest_x - current));
-            return obj->refresh(false);
-        }
-        obj->setPositions(dest_x);
+        if (dest_x.size() != current.size()) return false;
+        if (current.isApprox(dest_x)) return obj->refresh(false);
+        obj->setPositions(obj->stepPositions(current, dest_x - current));
         return obj->refresh(false);
     }
 

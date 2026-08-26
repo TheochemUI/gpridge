@@ -28,10 +28,10 @@ namespace detail {
 
 /// BandRelaxationEngine over dest rgmin_solver_step_fg (RGMIN_LBFGS).
 /// Accept is NONE: the band force has no energy, so dest takes the
-/// clipped step. The dest displacement is applied through
-/// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
-/// / min-distance retraction stay on the host. Production gpNEB
-/// constructs this engine when USE_RGMIN.
+/// clipped step. Dest trial x and the dest displacement both go
+/// through GlobalLBFGSObjective::stepPositions so geodesic /
+/// inactive-image / min-distance retraction stay on the host.
+/// Production gpNEB constructs this engine when USE_RGMIN.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
@@ -104,20 +104,21 @@ private:
     static bool applyX(GlobalLBFGSObjective* obj,
                        const DLManagedTensorVersioned* x)
     {
-        const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
+        if (obj == nullptr || x == nullptr || x->dl_tensor.shape == nullptr) {
+            return false;
+        }
+        const int64_t n = x->dl_tensor.shape[0];
+        if (n <= 0) return false;
         const auto* p = reinterpret_cast<const double*>(
             static_cast<const uint8_t*>(x->dl_tensor.data) +
             static_cast<std::size_t>(x->dl_tensor.byte_offset));
         const Eigen::Map<const Eigen::VectorXd> dest_x(
             p, static_cast<Eigen::Index>(n));
+        if (!dest_x.allFinite()) return false;
         const Eigen::VectorXd current = obj->positions();
-        if (current.size() == dest_x.size()) {
-            if (current.isApprox(dest_x)) return obj->refresh(false);
-            obj->setPositions(
-                obj->stepPositions(current, dest_x - current));
-            return obj->refresh(false);
-        }
-        obj->setPositions(dest_x);
+        if (dest_x.size() != current.size()) return false;
+        if (current.isApprox(dest_x)) return obj->refresh(false);
+        obj->setPositions(obj->stepPositions(current, dest_x - current));
         return obj->refresh(false);
     }
 
