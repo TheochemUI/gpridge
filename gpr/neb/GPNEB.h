@@ -641,10 +641,10 @@ struct GPNEBConfig {
                                   // small molecules and trigger
                                   // angle-reset cascades.
                                   // Values >0.2 trigger a one-shot
-                                  // construction-time warning at
-                                  // GlobalLBFGSOptimizer because the
-                                  // L-BFGS quadratic-model trust
-                                  // region rarely holds past that.
+                                  // warning on the first band step
+                                  // (DestLbfgs or InternalLbfgs)
+                                  // because the L-BFGS quadratic-model
+                                  // trust region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
     /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
@@ -2205,6 +2205,11 @@ struct GlobalLBFGSOptions {
     // gradient calls do not cancel to round-off.
     double sketch_h0_eps = 1e-3;
 };
+
+/// One-shot stderr warning when max_move exceeds the 0.2 A L-BFGS
+/// quadratic-model trust region (eOn default). Shared by
+/// InternalLbfgsEngine and DestLbfgsEngine.
+void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
                                    Eigen::Index image_dof);

@@ -372,6 +372,36 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
         << bowl.last_step.transpose();
 }
 
+TEST(DestLbfgsEngineTest, WarnsOnceWhenMaxMoveExceedsTrustRegion)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    BowlBand bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine;
+    testing::internal::CaptureStderr();
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    const std::string first = testing::internal::GetCapturedStderr();
+    EXPECT_NE(first.find("[gpneb] WARNING: max_move=1 exceeds 0.2 A"),
+              std::string::npos)
+        << "dest production must warn on first step when max_move > 0.2";
+
+    testing::internal::CaptureStderr();
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    const std::string second = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(second.find("[gpneb] WARNING: max_move="), std::string::npos)
+        << "dest max_move warning is one-shot";
+
+    Eigen::VectorXd y(2);
+    y << 3.0, -4.0;
+    BowlBand at_cap(y);
+    gpr::neb::detail::DestLbfgsEngine cold;
+    testing::internal::CaptureStderr();
+    ASSERT_TRUE(cold.step(at_cap, 0.2));
+    const std::string none = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(none.find("[gpneb] WARNING: max_move="), std::string::npos)
+        << "max_move == 0.2 is inside the trust region";
+}
+
 TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
 {
     Eigen::VectorXd x(6);

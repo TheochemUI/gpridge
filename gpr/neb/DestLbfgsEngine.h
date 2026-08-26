@@ -36,7 +36,8 @@ namespace detail {
 /// against a retracted y. Production gpNEB constructs this
 /// engine when USE_RGMIN and passes GlobalLBFGSOptions so
 /// lbfgs_angle_reset and lbfgs_distance_reset clear dest
-/// history the same way InternalLbfgsEngine does.
+/// history the same way InternalLbfgsEngine does. step()
+/// emits the shared one-shot max_move > 0.2 A warning.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20)
@@ -66,6 +67,7 @@ public:
     bool step(GlobalLBFGSObjective& objective, double max_move,
               std::optional<double> = std::nullopt) override
     {
+        emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
         if (!objective.refresh(false)) return false;
         const Eigen::VectorXd pos = objective.positions();
         if (pos.size() <= 0) return false;
@@ -285,6 +287,7 @@ private:
     Eigen::VectorXd previous_x_;
     Eigen::VectorXd previous_g_;
     bool have_previous_ = false;
+    bool max_move_warned_ = false;
     std::deque<Eigen::VectorXd> s_hist_;
     std::deque<Eigen::VectorXd> y_hist_;
     std::deque<double> rho_hist_;

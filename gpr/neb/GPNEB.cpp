@@ -5311,16 +5311,21 @@ GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
 {
 }
 
-void GlobalLBFGSOptimizer::warnIfMaxMoveExceedsTrustRegion(double max_move)
+void emitMaxMoveTrustRegionWarning(double max_move, bool& warned)
 {
     // 0.2 A is the eOn default and the practical upper bound where
     // the L-BFGS quadratic model still holds. One-shot per
     // (optimizer, max_move) pair.
-    if (max_move > 0.2 && !max_move_warned_) {
+    if (max_move > 0.2 && !warned) {
         std::cerr << "[gpneb] WARNING: max_move=" << max_move
                   << " exceeds 0.2 A" << std::endl;
-        max_move_warned_ = true;
+        warned = true;
     }
+}
+
+void GlobalLBFGSOptimizer::warnIfMaxMoveExceedsTrustRegion(double max_move)
+{
+    emitMaxMoveTrustRegionWarning(max_move, max_move_warned_);
 }
 
 void GlobalLBFGSOptimizer::clearHistory()
