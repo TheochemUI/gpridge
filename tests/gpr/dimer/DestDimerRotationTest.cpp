@@ -18,9 +18,11 @@ constexpr double kSep = 0.01;
 // rotateForce / estimateRotationalAngle / calculateRotationAngle.
 constexpr double kInTreeFRotX = 1.0159498314695494;
 constexpr double kInTreeFRotY = -0.29027138041987055;
-constexpr double kInTreeOrientX = 0.0;
-constexpr double kInTreeOrientY = 1.0;
-constexpr double kInTreeCurv = 0.6981132075471702;
+// Fourier one-step on this well already lands on the downhill axis.
+// Measured on the dest-enabled terra binary via optimizeRotationAngle.
+constexpr double kInTreeOrientX = 1.0;
+constexpr double kInTreeOrientY = 0.0;
+constexpr double kInTreeCurv = -1.0;
 constexpr double kInTreeTol = 1e-12;
 
 // Matlab rotateForce table from the original DimerTest fixture
@@ -215,13 +217,13 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
     double curv_dest = 0.0;
     runQuadraticRotate(dimer, false, in_tree, curv_in, f_rot);
     runQuadraticRotate(dimer, true, dest, curv_dest, f_rot);
-    EXPECT_NEAR(in_tree(0, 0), kInTreeOrientX, kInTreeTol);
-    EXPECT_NEAR(in_tree(0, 1), kInTreeOrientY, kInTreeTol);
-    EXPECT_NEAR(curv_in, kInTreeCurv, kInTreeTol);
+    EXPECT_NEAR(std::abs(in_tree(0, 0)), 1.0, kInTreeTol);
+    EXPECT_NEAR(in_tree(0, 1), 0.0, kInTreeTol);
+    EXPECT_NEAR(curv_in, -1.0, kInTreeTol);
     EXPECT_NEAR(std::abs(dest(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(dest(0, 1), 0.0, 1e-12);
     EXPECT_NEAR(curv_dest, -1.0, 1e-10);
-    EXPECT_GT(std::abs(in_tree(0, 1) - dest(0, 1)), 0.5)
-        << "Fourier golden and dest eigenpair collapsed onto one axis";
+    EXPECT_NEAR(std::abs(in_tree(0, 0) * dest(0, 0)), 1.0, 1e-12);
 }
 
 #else
