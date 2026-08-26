@@ -210,6 +210,7 @@ TEST(DestRgsaddleClientTest, ProductionGpnebDoesNotConstructDestRgsaddle)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_EQ(src.find("DestRgsaddleBandEngine"), std::string::npos);
+    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
 }
