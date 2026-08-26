@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #ifdef USE_RGMIN
 #include "../../../gpr/neb/DestFireEngine.h"
@@ -72,6 +73,54 @@ TEST(DestFireEngineTest, IsBandRelaxationEngine)
     gpr::neb::detail::BandRelaxationEngine* base = &engine;
     EXPECT_EQ(base->historySize(), 0);
     EXPECT_EQ(base->iteration(), 0);
+}
+
+TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
+{
+    class Retract : public BowlBand {
+    public:
+        explicit Retract(Eigen::VectorXd x)
+            : BowlBand(x), start_(std::move(x))
+        {
+        }
+        mutable int step_calls = 0;
+        mutable std::vector<Eigen::VectorXd> retracted;
+        bool wrote_raw_dest_trial = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            Eigen::VectorXd out = positions + 0.5 * step;
+            retracted.push_back(out);
+            return out;
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            bool from_step = false;
+            for (const auto& r : retracted) {
+                if (positions.isApprox(r, 1e-14)) {
+                    from_step = true;
+                    break;
+                }
+            }
+            if (!from_step && !positions.isApprox(start_, 1e-14)) {
+                wrote_raw_dest_trial = true;
+            }
+            BowlBand::setPositions(positions);
+        }
+
+    private:
+        Eigen::VectorXd start_;
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    Retract bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    EXPECT_FALSE(bowl.wrote_raw_dest_trial)
+        << "dest applyX planted unretracted dest trial x";
+    EXPECT_GE(bowl.step_calls, 2);
+    EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 #endif
 
