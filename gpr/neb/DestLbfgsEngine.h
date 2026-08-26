@@ -63,6 +63,9 @@ private:
 /// history the same way InternalLbfgsEngine does. A
 /// non-positive host s.y forgets dest pairs and takes the
 /// same limitMotion(1000.0 * force, max_move) force step.
+/// A host pair with non-finite or |s.y| < 1e-30 is not pushed
+/// to dest, matching GlobalLBFGSOptimizer::update so dest rho
+/// is never 1/0.
 /// A finite positive third argument to step() is the host
 /// measured first-step inverse curvature
 /// (adjacent_mep_recovery.takeMeasuredInverseCurvature). dest
@@ -145,13 +148,19 @@ public:
                     dir = objective.limitMotion(1000.0 * force, max_move);
                     curvature_rejected = true;
                 } else if (s.allFinite() && y.allFinite()) {
-                    (void)rgmin_solver_push_pair(solver_, s.data(), y.data(),
-                                                 n);
-                    recordHostPair(s, y);
-                    pushed_pair = true;
-                    if (options_.auto_scale) {
-                        host_h0 = gpr::optim::barzilaiBorweinInverseScale(
-                            s, y, host_h0);
+                    const double sy = s.dot(y);
+                    // Host GlobalLBFGSOptimizer::update skips a pair
+                    // when rho is undefined. dest two-loop must not
+                    // ingest that pair either.
+                    if (destRhoDefined(sy)) {
+                        (void)rgmin_solver_push_pair(solver_, s.data(), y.data(),
+                                                     n);
+                        recordHostPair(s, y);
+                        pushed_pair = true;
+                        if (options_.auto_scale) {
+                            host_h0 = gpr::optim::barzilaiBorweinInverseScale(
+                                s, y, host_h0);
+                        }
                     }
                 }
             }
@@ -324,6 +333,12 @@ private:
                !std::isfinite(y_norm2);
     }
 
+    /// Host update skips a pair when rho = 1/(s.y) is undefined.
+    static bool destRhoDefined(double sy)
+    {
+        return std::isfinite(sy) && std::abs(sy) >= 1e-30;
+    }
+
     void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y)
     {
         const double sy = s.dot(y);
@@ -331,7 +346,7 @@ private:
         // a climbing or non-conservative y can make the host two-loop
         // ascent; dest rgmin drops sy <= 0, so the host book is what
         // angle_reset inspects.
-        if (!std::isfinite(sy) || std::abs(sy) < 1e-30) return;
+        if (!destRhoDefined(sy)) return;
         s_hist_.push_back(s);
         y_hist_.push_back(y);
         rho_hist_.push_back(1.0 / sy);
