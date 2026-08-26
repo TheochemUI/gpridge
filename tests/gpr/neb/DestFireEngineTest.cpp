@@ -5,6 +5,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,109 @@ TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
         << "dest applyX planted unretracted dest trial x";
     EXPECT_GE(bowl.step_calls, 2);
     EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
+TEST(DestFireEngineTest, ApplyXRejectsNonFiniteStepPositions)
+{
+    class NanStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        bool planted_nonfinite = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd&) const override
+        {
+            return Eigen::VectorXd::Constant(
+                positions.size(), std::numeric_limits<double>::quiet_NaN());
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (positions.size() > 0 && !positions.allFinite()) {
+                planted_nonfinite = true;
+            }
+            BowlBand::setPositions(positions);
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    NanStep bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_FALSE(bowl.planted_nonfinite)
+        << "applyX planted non-finite stepPositions";
+    EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+        << "non-finite stepPositions moved the band";
+}
+
+TEST(DestFireEngineTest, ApplyXRejectsSizeMismatchedStepPositions)
+{
+    class ResizeStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        bool planted_resized = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd&) const override
+        {
+            return Eigen::VectorXd::Zero(positions.size() + 1);
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (positions.size() != BowlBand::positions().size()) {
+                planted_resized = true;
+            }
+            BowlBand::setPositions(positions);
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    ResizeStep bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_FALSE(bowl.planted_resized)
+        << "applyX planted size-mismatched stepPositions";
+    EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+        << "size-mismatched stepPositions moved the band";
+}
+
+TEST(DestFireEngineTest, ApplyXRefreshFalseRestoresSnapshot)
+{
+    class FailAfterPlant : public BowlBand {
+    public:
+        explicit FailAfterPlant(Eigen::VectorXd x)
+            : BowlBand(x), start_(std::move(x))
+        {
+        }
+        int plants = 0;
+        int restore_refresh = 0;
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (positions.size() == start_.size() &&
+                positions.allFinite() &&
+                !positions.isApprox(start_, 1e-14)) {
+                ++plants;
+            }
+            BowlBand::setPositions(positions);
+        }
+        bool refresh(bool) override
+        {
+            if (plants > 0 && positions().isApprox(start_, 1e-14)) {
+                ++restore_refresh;
+            }
+            return positions().isApprox(start_, 1e-14);
+        }
+
+    private:
+        Eigen::VectorXd start_;
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    FailAfterPlant bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_GT(bowl.plants, 0) << "dest-fire never planted a dest trial";
+    EXPECT_GT(bowl.restore_refresh, 0)
+        << "failed refresh left dest FIRE on the planted trial";
+    EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+        << "failed refresh adopted the dest trial";
 }
 
 TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
