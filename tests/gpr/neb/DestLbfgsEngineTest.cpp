@@ -751,6 +751,10 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
         << "dest must apply GlobalLBFGSOptions::auto_scale";
     EXPECT_NE(dest_src.find("options_.finite_difference"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::finite_difference";
+    EXPECT_NE(dest_src.find("restoreThroughStepPositions"), std::string::npos)
+        << "dest reject restore must retract through host stepPositions";
+    EXPECT_EQ(dest_src.find("objective.setPositions(pos);"), std::string::npos)
+        << "dest reject restore must not slam setPositions of the snapshot";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -975,12 +979,68 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     EXPECT_GT((obj.positions() - p0).norm(), 1e-12);
 }
 
+TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
+{
+    // Half-scale retract separates a raw setPositions(start) slam
+    // from restoreThroughStepPositions(current, start - current).
+    class HalfRetractFailAfterPlant : public BowlBand {
+    public:
+        explicit HalfRetractFailAfterPlant(Eigen::VectorXd x)
+            : BowlBand(x), start_(std::move(x))
+        {
+        }
+        mutable int step_calls = 0;
+        mutable std::vector<Eigen::VectorXd> retracted;
+        bool wrote_raw_snapshot = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            Eigen::VectorXd out = positions + 0.5 * step;
+            retracted.push_back(out);
+            return out;
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            bool from_step = false;
+            for (const auto& r : retracted) {
+                if (positions.isApprox(r, 1e-14)) {
+                    from_step = true;
+                    break;
+                }
+            }
+            if (!from_step) wrote_raw_snapshot = true;
+            BowlBand::setPositions(positions);
+        }
+        bool refresh(bool) override
+        {
+            return positions().isApprox(start_, 1e-14);
+        }
+
+    private:
+        Eigen::VectorXd start_;
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    HalfRetractFailAfterPlant bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_GE(bowl.step_calls, 2)
+        << "refresh-fail restore skipped host stepPositions";
+    EXPECT_FALSE(bowl.wrote_raw_snapshot)
+        << "refresh-fail planted raw Euclidean snapshot";
+    ASSERT_FALSE(bowl.retracted.empty());
+    EXPECT_TRUE(bowl.positions().isApprox(bowl.retracted.back(), 1e-12));
+    EXPECT_FALSE(bowl.positions().isApprox(x, 1e-8))
+        << "refresh-fail slam setPositions of the pre-step snapshot";
+}
+
 TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
 {
-    // Always-false refresh returns at DestLbfgsEngine.h:69 and never
-    // reaches dest search_direction or the post-apply restore at
-    // DestLbfgsEngine.h:115-119. Plant a dest trial first, then fail
-    // the planted refresh so a deleted restore fails this test.
+    // Prefatory always-false refresh never reaches dest
+    // search_direction or the post-apply restore. Plant a dest trial
+    // first, then fail the planted refresh so a deleted restore fails
+    // this test.
     class FailAfterPlant : public gpr::neb::detail::GlobalLBFGSObjective {
     public:
         FailAfterPlant(gpr::neb::NEBPath& path, std::function<bool()> refresh)
