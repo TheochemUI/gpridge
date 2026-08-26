@@ -12,6 +12,7 @@
 #include "../../../gpr/neb/DestFireEngine.h"
 #endif
 #include "../../../gpr/neb/GPNEB.h"
+#include "BandObjectiveHelpers.h"
 
 namespace {
 
@@ -121,6 +122,33 @@ TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
         << "dest applyX planted unretracted dest trial x";
     EXPECT_GE(bowl.step_calls, 2);
     EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
+TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
+{
+    gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).positions(1) += 0.4;
+    }
+    auto refresh = [&path]() {
+        for (int i = 0; i < path.numImages(); ++i) {
+            path.image(i).energy =
+                0.5 * path.image(i).positions.squaredNorm();
+            path.image(i).gradient = path.image(i).positions;
+            path.image(i).evaluated = true;
+        }
+        path.computeNEBForces();
+        return true;
+    };
+    ASSERT_TRUE(refresh());
+    gpr::neb::detail::NEBBandObjective obj(path, refresh);
+    const Eigen::VectorXd p0 = obj.positions();
+    ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
+    gpr::neb::detail::DestFireEngine engine;
+    ASSERT_TRUE(engine.step(obj, 0.2));
+    ASSERT_TRUE(obj.refresh(false));
+    EXPECT_GT((obj.positions() - p0).norm(), 1e-12)
+        << "dest-fire applyX/step left NEBBandObjective positions unchanged";
 }
 #endif
 
