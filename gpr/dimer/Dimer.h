@@ -307,6 +307,7 @@ private:
      */
     double calculateCurvature(const gpr::Coord& G01, const gpr::Coord& orient);
 
+public:
     /**
      * @brief Optimize rotation angle with modified Newton method.
      *
