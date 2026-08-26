@@ -2002,20 +2002,23 @@ void setClimbingImageReassignConfidence(double confidence,
     g_ci_energy_noise_variance = s * s;
 }
 
-/// Posterior variance of one image's energy: the GP variance at its
-/// geometry, plus observation noise when the energy is measured. An
-/// image the loop has not scored yet reports an infinite posterior
-/// variance, which is treated as no information rather than as
-/// certainty.
+/// Variance of one image's energy.
+///
+/// A measured energy carries the oracle's noise and nothing else:
+/// adding the model's uncertainty on top would count the same
+/// ignorance twice and inflate the difference's spread, which makes the
+/// marker refuse every handover rather than only the ones the data
+/// cannot support. A predicted energy carries the posterior variance,
+/// and an image the loop has not scored yet carries no information
+/// rather than certainty.
 double climbingEnergyVariance(const Image& image) noexcept
 {
-    double v = 0.0;
+    if (image.evaluated) return g_ci_energy_noise_variance;
     if (std::isfinite(image.posterior_variance) &&
         image.posterior_variance > 0.0) {
-        v += image.posterior_variance;
+        return image.posterior_variance;
     }
-    if (image.evaluated) v += g_ci_energy_noise_variance;
-    return v;
+    return 0.0;
 }
 
 int activeClimbingMarkerIndex(const NEBPath& path)
