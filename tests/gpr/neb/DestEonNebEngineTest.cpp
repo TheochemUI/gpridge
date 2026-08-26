@@ -164,13 +164,14 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 
 }  // namespace
 
-TEST(DestEonNebEngineTest, ProductionGpnebConstructsInternalLbfgs)
+TEST(DestEonNebEngineTest, ProductionGpnebKeepsInternalLbfgsParityHarness)
 {
     std::ifstream in("gpr/neb/GPNEB.cpp");
     ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
                               "project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"), std::string::npos);
     EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
 }
