@@ -4,6 +4,7 @@
 
 #include <deque>
 #include <gtest/gtest.h>
+#include <limits>
 #include <vector>
 
 #ifdef USE_RGMIN
@@ -210,6 +211,91 @@ TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "failed refresh adopted the trial";
+}
+
+TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
+{
+    class FailSecondPlant : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable int step_calls = 0;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            return positions + step;
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            BowlBand::setPositions(positions);
+            fail_refresh_ = (step_calls == 2);
+        }
+        bool refresh(bool) override
+        {
+            if (fail_refresh_) {
+                fail_refresh_ = false;
+                return false;
+            }
+            return true;
+        }
+
+    private:
+        bool fail_refresh_ = false;
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    FailSecondPlant bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    const Eigen::VectorXd after_first = bowl.positions();
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
+        << "failed refresh adopted the dest trial";
+    BowlBand cold_band(after_first);
+    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    ASSERT_TRUE(cold.step(cold_band, 1.0));
+    EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
+        << "dest kept the rejected pair; dest "
+        << bowl.positions().transpose() << " cold "
+        << cold_band.positions().transpose();
+}
+
+TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
+{
+    class NanSecondStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable int step_calls = 0;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            if (step_calls == 2) {
+                return Eigen::VectorXd::Constant(
+                    positions.size(),
+                    std::numeric_limits<double>::quiet_NaN());
+            }
+            return positions + step;
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    NanSecondStep bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    const Eigen::VectorXd after_first = bowl.positions();
+    EXPECT_FALSE(engine.step(bowl, 1.0));
+    EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
+        << "non-finite stepPositions moved the band";
+    BowlBand cold_band(after_first);
+    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    ASSERT_TRUE(cold.step(cold_band, 1.0));
+    EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
+        << "dest kept the rejected pair; dest "
+        << bowl.positions().transpose() << " cold "
+        << cold_band.positions().transpose();
 }
 
 TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
