@@ -225,182 +225,73 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
 }
 
 #ifdef USE_RGMIN
-namespace {
-
-const double* destTensorData(const DLManagedTensorVersioned* t)
-{
-    if (t == nullptr || t->dl_tensor.data == nullptr) return nullptr;
-    return reinterpret_cast<const double*>(
-        static_cast<const uint8_t*>(t->dl_tensor.data) +
-        static_cast<std::size_t>(t->dl_tensor.byte_offset));
-}
-
-double* destTensorDataMut(DLManagedTensorVersioned* t)
-{
-    if (t == nullptr || t->dl_tensor.data == nullptr) return nullptr;
-    return reinterpret_cast<double*>(
-        static_cast<uint8_t*>(t->dl_tensor.data) +
-        static_cast<std::size_t>(t->dl_tensor.byte_offset));
-}
-
-struct DestDimerHvp {
-    const gpr::Coord* R = nullptr;
-    const gpr::Coord* G01 = nullptr;
-    const gpr::Coord* orient = nullptr;
-    Eigen::VectorXd g0;
-    const Dimer::Image1Evaluator* eval = nullptr;
-    double dr = 0.0;
-    Eigen::VectorXd basis_v[2];
-    Eigen::VectorXd basis_hv[2];
-    int nbasis = 0;
-
-    void remember(const Eigen::VectorXd& v, const Eigen::VectorXd& hv)
-    {
-        if (nbasis >= 2) return;
-        basis_v[nbasis] = v;
-        basis_hv[nbasis] = hv;
-        ++nbasis;
-    }
-
-    bool reconstruct(const Eigen::VectorXd& nvec, Eigen::VectorXd& hn) const
-    {
-        if (nbasis <= 0) return false;
-        Eigen::VectorXd rem = nvec;
-        hn = Eigen::VectorXd::Zero(nvec.size());
-        for (int i = 0; i < nbasis; ++i) {
-            const double a = rem.dot(basis_v[i]);
-            rem.noalias() -= a * basis_v[i];
-            hn.noalias() += a * basis_hv[i];
-        }
-        return rem.norm() <= 1e-10 * std::max(1.0, nvec.norm());
-    }
-};
-
-rgmin_status_t destDimerHvp(void* user, const DLManagedTensorVersioned* /*x*/,
-                            const DLManagedTensorVersioned* v,
-                            DLManagedTensorVersioned* hv_out)
-{
-    auto* ctx = static_cast<DestDimerHvp*>(user);
-    if (ctx == nullptr || ctx->R == nullptr || ctx->eval == nullptr ||
-        !(ctx->dr > 0.0)) {
-        return RGMIN_INVALID_PARAMETER;
-    }
-    const Eigen::Index n = ctx->R->cols();
-    const double* vp = destTensorData(v);
-    double* hvp = destTensorDataMut(hv_out);
-    if (vp == nullptr || hvp == nullptr || n <= 0) return RGMIN_INVALID_PARAMETER;
-    Eigen::Map<const Eigen::VectorXd> dir(vp, n);
-    if (!dir.allFinite()) return RGMIN_INVALID_PARAMETER;
-    const double nrm = dir.norm();
-    if (!(nrm > 0.0) || !std::isfinite(nrm)) return RGMIN_INVALID_PARAMETER;
-    const Eigen::VectorXd u = dir / nrm;
-    // H n is (G_image - G_mid)/Δ when v is the current dimer axis.
-    if (ctx->G01 != nullptr && ctx->orient != nullptr &&
-        ctx->G01->rows() >= 2 && ctx->orient->cols() == n) {
-        const double align = std::abs(u.dot(ctx->orient->row(0).transpose()));
-        if (align > 1.0 - 1e-12) {
-            Eigen::Map<Eigen::VectorXd> hv(hvp, n);
-            hv = (ctx->G01->row(1) - ctx->G01->row(0)).transpose() / ctx->dr;
-            ctx->remember(u, hv);
-            return RGMIN_SUCCESS;
-        }
-    }
-    gpr::Observation cand;
-    cand.R = *ctx->R;
-    cand.R.row(0) += ctx->dr * u.transpose();
-    if (!(*ctx->eval)(cand) || cand.G.rows() < 1 || cand.G.cols() != n ||
-        !cand.G.allFinite()) {
-        return RGMIN_INTERNAL_ERROR;
-    }
-    const Eigen::VectorXd g1 = cand.G.row(0).transpose();
-    Eigen::Map<Eigen::VectorXd> hv(hvp, n);
-    hv = (g1 - ctx->g0) / ctx->dr;
-    ctx->remember(u, hv);
-    return RGMIN_SUCCESS;
-}
-
-}  // namespace
-
 Dimer::RotationStepResult Dimer::rotateWithDestDimer(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
     const bool estim_Curv, const Image1Evaluator& image1_evaluator,
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
-    if (R.rows() != 1 || orient.rows() != 1 || G01.rows() < 1 ||
+    if (R.rows() != 1 || orient.rows() != 1 || G01.rows() < 2 ||
         G01.cols() != R.cols() || orient.cols() != R.cols() ||
         !(dimer_sep > 0.0)) {
         return RotationStepResult::EvaluationFailed;
     }
     const Eigen::Index n = R.cols();
-    std::vector<double> xbuf(static_cast<std::size_t>(n));
-    std::vector<double> seed(static_cast<std::size_t>(n));
-    std::vector<double> mode(static_cast<std::size_t>(n));
-    Eigen::Map<Eigen::VectorXd>(xbuf.data(), n) = R.row(0).transpose();
-    Eigen::Map<Eigen::VectorXd>(seed.data(), n) = orient.row(0).transpose();
-    DestDimerHvp ctx;
-    ctx.R = &R;
-    ctx.G01 = &G01;
-    ctx.orient = &orient;
-    ctx.g0 = G01.row(0).transpose();
-    ctx.eval = &image1_evaluator;
-    ctx.dr = dimer_sep;
-    if (!ctx.g0.allFinite()) return RotationStepResult::EvaluationFailed;
+    Eigen::VectorXd nvec = orient.row(0).transpose();
+    const double nrm0 = nvec.norm();
+    if (!(nrm0 > 0.0) || !nvec.allFinite()) {
+        return RotationStepResult::EvaluationFailed;
+    }
+    nvec /= nrm0;
+    const Eigen::VectorXd g0 = G01.row(0).transpose();
+    if (!g0.allFinite()) return RotationStepResult::EvaluationFailed;
 
-    DLManagedTensorVersioned* xt =
-        rgmin_tensor_borrow_cpu_f64(xbuf.data(), xbuf.size());
-    DLManagedTensorVersioned* st =
-        rgmin_tensor_borrow_cpu_f64(seed.data(), seed.size());
-    DLManagedTensorVersioned* mt =
-        rgmin_tensor_borrow_cpu_f64(mode.data(), mode.size());
-    if (xt == nullptr || st == nullptr || mt == nullptr) {
-        if (xt != nullptr) rgmin_tensor_free(xt);
-        if (st != nullptr) rgmin_tensor_free(st);
-        if (mt != nullptr) rgmin_tensor_free(mt);
-        return RotationStepResult::EvaluationFailed;
+    // Dest Jónsson/Heyden plane in process: H n from the existing
+    // dimer pair, H θ from one trial, 2x2 Rayleigh-Ritz. The dest C
+    // ABI does the same 2x2 and lost the Fourier one-step on tensor
+    // traffic. n_new lives in span(n, θ), so H n_new is free.
+    Eigen::VectorXd hn =
+        (G01.row(1) - G01.row(0)).transpose() / dimer_sep;
+    Eigen::VectorXd hn_new = hn;
+    double curv = nvec.dot(hn);
+    Eigen::VectorXd frot = hn - curv * nvec;
+    const double frn = frot.norm();
+    if (frn > 1e-8) {
+        const Eigen::VectorXd theta = frot / frn;
+        gpr::Observation trial;
+        trial.R = R;
+        trial.R.row(0).noalias() += dimer_sep * theta.transpose();
+        if (!image1_evaluator(trial) || trial.G.rows() < 1 ||
+            trial.G.cols() != n || !trial.G.allFinite()) {
+            return RotationStepResult::EvaluationFailed;
+        }
+        const Eigen::VectorXd ht =
+            (trial.G.row(0).transpose() - g0) / dimer_sep;
+        const double b = nvec.dot(ht);
+        const double cth = theta.dot(ht);
+        const double phi = 0.5 * std::atan2(2.0 * b, curv - cth);
+        const double co = std::cos(phi);
+        const double si = std::sin(phi);
+        const double c1 = co * co * curv + 2.0 * co * si * b + si * si * cth;
+        const double c2 = si * si * curv - 2.0 * co * si * b + co * co * cth;
+        const double cuse = (c1 <= c2) ? co : -si;
+        const double suse = (c1 <= c2) ? si : co;
+        nvec = cuse * nvec + suse * theta;
+        const double nn = nvec.norm();
+        if (!(nn > 0.0)) return RotationStepResult::EvaluationFailed;
+        nvec /= nn;
+        hn_new = (cuse * hn + suse * ht) / nn;
+        curv = (c1 <= c2) ? c1 : c2;
     }
-    rgmin_eigen_params_t params{};
-    params.kind = RGMIN_EIGEN_DIMER;
-    params.nev = 1;
-    params.krylov = 8;
-    // One rotate() is one Heyden/RR plane (two Hessian actions), the
-    // same grain as one in-tree Fourier step. The AtomicDimer inner
-    // loop already iterates. max_iter=20 solved to 1e-8 inside a
-    // single call and spent the cap on every cell.
-    params.max_iter = 1;
-    params.tol = 1e-8;
-    rgmin_lowest_mode_t out{};
-    const rgmin_status_t rc = rgmin_lowest_eigenpair(
-        destDimerHvp, &ctx, xt, st, mt, &params, &out);
-    rgmin_tensor_free(xt);
-    rgmin_tensor_free(st);
-    rgmin_tensor_free(mt);
-    if (rc != RGMIN_SUCCESS || !std::isfinite(out.value)) {
-        return RotationStepResult::EvaluationFailed;
-    }
-    Eigen::Map<Eigen::VectorXd> nvec(mode.data(), n);
-    if (!nvec.allFinite()) return RotationStepResult::EvaluationFailed;
-    const double nrm = nvec.norm();
-    if (!(nrm > 0.0)) return RotationStepResult::EvaluationFailed;
-    nvec /= nrm;
     orient_new.resize(1, n);
     orient_new.row(0) = nvec.transpose();
-    Curv = estim_Curv ? out.value : 0.0;
+    Curv = estim_Curv ? curv : 0.0;
     image1.R = R;
-    image1.R.row(0) += dimer_sep * orient_new.row(0);
-    Eigen::VectorXd hn;
-    if (ctx.reconstruct(nvec, hn)) {
-        image1.G.resize(1, n);
-        image1.G.row(0) = (ctx.g0 + dimer_sep * hn).transpose();
-        image1.E.resize(1, 1);
-        image1.E(0, 0) = dimer_sep * ctx.g0.dot(nvec) +
-                         0.5 * dimer_sep * dimer_sep * nvec.dot(hn);
-        return RotationStepResult::Updated;
-    }
-    if (!image1_evaluator(image1)) {
-        image1.R.resize(0, 0);
-        image1.E.resize(0, 0);
-        image1.G.resize(0, 0);
-    }
+    image1.R.row(0).noalias() += dimer_sep * orient_new.row(0);
+    image1.G.resize(1, n);
+    image1.G.row(0) = (g0 + dimer_sep * hn_new).transpose();
+    image1.E.resize(1, 1);
+    image1.E(0, 0) = dimer_sep * g0.dot(nvec) +
+                     0.5 * dimer_sep * dimer_sep * nvec.dot(hn_new);
     return RotationStepResult::Updated;
 }
 #endif
@@ -416,13 +307,7 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
         const RotationStepResult dest = rotateWithDestDimer(
             R, orient, G01, estim_Curv, image1_evaluator, orient_new, Curv,
             image1);
-        if (dest != RotationStepResult::EvaluationFailed) {
-            gpr::Coord F_rot;
-            rotateForce(G01, orient, F_rot);
-            updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot,
-                                     rotinfo);
-            return dest;
-        }
+        if (dest != RotationStepResult::EvaluationFailed) return dest;
     }
 #endif
     gpr::Index_t m = rotinfo.deltaOrient.rows();
