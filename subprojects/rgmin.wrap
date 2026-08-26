@@ -1,9 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
-# 796c0d6: constrained HiGHS QP defaults to IPM, crossover off.
-# Closed rgmin_highs_solver_t / rgmin_highs_crossover_t.
-revision = 796c0d609afa09f3528322e3465e3ea1650801c6
+# 51b46f0: dest IPM owns box+equalities; SciPy gold; HiGHS callback.
+revision = 51b46f00dda63e4c476f19953f8afac178cef453
 patch_directory = rgmin
 
 [provide]
