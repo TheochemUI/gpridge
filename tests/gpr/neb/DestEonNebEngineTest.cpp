@@ -164,8 +164,10 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 
 }  // namespace
 
-TEST(DestEonNebEngineTest, ProductionGpnebKeepsInternalLbfgsParityHarness)
+TEST(DestEonNebEngineTest, ProductionGpnebIsDestLbfgsForbidsDestEon)
 {
+    // Dest eOn NEB stays opt-in. dest L-BFGS is the USE_RGMIN
+    // production default; InternalLbfgs remains the parity harness.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
                               "project_source_root workdir";
