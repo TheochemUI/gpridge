@@ -28,6 +28,16 @@ gpr::neb::detail::GlobalLBFGSOptions twoLoopOnlyOptions()
     gpr::neb::detail::GlobalLBFGSOptions options;
     options.angle_reset = false;
     options.distance_reset = false;
+    options.auto_scale = false;
+    options.finite_difference = 0.0;
+    return options;
+}
+
+gpr::neb::detail::GlobalLBFGSOptions autoScaleOptions()
+{
+    gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
+    options.auto_scale = true;
+    options.finite_difference = 1e-6;
     return options;
 }
 
@@ -192,7 +202,7 @@ TEST(DestLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand dest_band(x);
-    gpr::neb::detail::DestLbfgsEngine dest;
+    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
     ASSERT_TRUE(dest.step(dest_band, 100.0));
     const Eigen::VectorXd force = -2.0 * x;
     const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
@@ -262,6 +272,66 @@ TEST(DestLbfgsEngineTest, FirstStepIgnoresNonPositiveMeasuredInverseCurvature)
         << "non-finite measured H0 must keep dest istep=1.0";
     EXPECT_TRUE(inf_h0.positions().isApprox(dest_first, 1e-12))
         << "non-finite measured H0 must keep dest istep=1.0";
+}
+
+TEST(DestLbfgsEngineTest, FirstStepAutoScaleUsesFiniteDifferenceCurvature)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 2.0;
+    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective internal_band(r, k, 1);
+    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
+    ASSERT_TRUE(dest.step(dest_band, 10.0));
+    ASSERT_TRUE(internal.step(internal_band, 10.0));
+    EXPECT_NEAR(dest_band.positions()(0), 0.0, 1e-9)
+        << "dest auto-scale FD first step must use 1/C H0";
+    EXPECT_TRUE(
+        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        << "dest FD first step must match InternalLbfgsEngine; dest "
+        << dest_band.positions().transpose() << " internal "
+        << internal_band.positions().transpose();
+    EXPECT_EQ(dest_band.fd_refresh_count, 1);
+    EXPECT_EQ(internal_band.fd_refresh_count, 1);
+}
+
+TEST(DestLbfgsEngineTest, FirstStepMeasuredSeedReplacesFiniteDifferenceScale)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 2.0;
+    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective internal_band(r, k, 1);
+    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
+    ASSERT_TRUE(dest.step(dest_band, 10.0, /*initial_inverse_curvature=*/0.25));
+    ASSERT_TRUE(
+        internal.step(internal_band, 10.0, /*initial_inverse_curvature=*/0.25));
+    EXPECT_NEAR(dest_band.positions()(0), 0.5, 1e-12);
+    EXPECT_TRUE(
+        dest_band.positions().isApprox(internal_band.positions(), 1e-12));
+    EXPECT_EQ(dest_band.fd_refresh_count, 0)
+        << "measured H0 must skip dest FD probe";
+    EXPECT_EQ(internal_band.fd_refresh_count, 0);
+}
+
+TEST(DestLbfgsEngineTest, FirstStepAutoScaleNegativeCurvatureTakesForceStep)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << -1.0;
+    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective internal_band(r, k, 1);
+    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
+    ASSERT_TRUE(dest.step(dest_band, 0.2));
+    ASSERT_TRUE(internal.step(internal_band, 0.2));
+    EXPECT_NEAR((dest_band.positions() - r).norm(), 0.2, 1e-12);
+    EXPECT_TRUE(
+        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        << "dest FD non-positive C must take host 1000*force";
+    EXPECT_EQ(dest_band.fd_refresh_count, 1);
 }
 
 TEST(DestLbfgsEngineTest, LaterStepIgnoresHostMeasuredInverseCurvature)
@@ -673,6 +743,14 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine(band_options)"),
               std::string::npos)
         << "production dest must receive GlobalLBFGSOptions";
+    std::ifstream dest_in("gpr/neb/DestLbfgsEngine.h");
+    ASSERT_TRUE(dest_in.good()) << "cannot read gpr/neb/DestLbfgsEngine.h";
+    const std::string dest_src((std::istreambuf_iterator<char>(dest_in)),
+                               std::istreambuf_iterator<char>());
+    EXPECT_NE(dest_src.find("options_.auto_scale"), std::string::npos)
+        << "dest must apply GlobalLBFGSOptions::auto_scale";
+    EXPECT_NE(dest_src.find("options_.finite_difference"), std::string::npos)
+        << "dest must apply GlobalLBFGSOptions::finite_difference";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -762,7 +840,7 @@ TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
     Eigen::VectorXd x0(2);
     x0 << 3.0, -4.0;
     Retract bowl(x0);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, 100.0));
     const Eigen::VectorXd x1 = bowl.positions();
     ASSERT_TRUE(engine.step(bowl, 100.0));
@@ -997,6 +1075,46 @@ TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
         << off_band.positions().transpose();
     EXPECT_GT((on_band.positions() - off_band.positions()).norm(), 1e-6)
         << "reset and clip steps must differ on this bowl";
+}
+
+TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, 0.0;
+    BowlBand on_band(x);
+    BowlBand off_band(x);
+    gpr::neb::detail::GlobalLBFGSOptions on = twoLoopOnlyOptions();
+    on.auto_scale = true;
+    on.finite_difference = 0.0;
+    on.distance_reset = true;
+    on.inverse_curvature = 0.01;
+    gpr::neb::detail::GlobalLBFGSOptions off = on;
+    off.auto_scale = false;
+    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    gpr::neb::detail::DestLbfgsEngine dest_off(off);
+    ASSERT_TRUE(dest_on.step(on_band, kUnclippedMove));
+    ASSERT_TRUE(dest_off.step(off_band, kUnclippedMove));
+    ASSERT_TRUE(on_band.positions().isApprox(off_band.positions(), 1e-12));
+    const Eigen::VectorXd x1 = on_band.positions();
+    const Eigen::VectorXd s = x1 - x;
+    // dest y = g1 - g0 = force0 - force1, same as Internal df.
+    const Eigen::VectorXd y = (-2.0 * x) - (-2.0 * x1);
+    const double bb = gpr::optim::barzilaiBorweinInverseScale(s, y, 0.01);
+    ASSERT_NEAR(bb, 0.5, 1e-12);
+    const Eigen::VectorXd force1 = -2.0 * x1;
+    ASSERT_TRUE(dest_on.step(on_band, 0.2));
+    ASSERT_TRUE(dest_off.step(off_band, 0.2));
+    const Eigen::VectorXd on_expect = on_band.limitMotion(bb * force1, 0.2);
+    const Eigen::VectorXd off_expect =
+        off_band.limitMotion(0.01 * force1, 0.2);
+    EXPECT_TRUE(on_band.positions().isApprox(x1 + on_expect, 1e-12))
+        << "dest pair-scale auto_scale must reset with BB H0; dest "
+        << on_band.positions().transpose();
+    EXPECT_TRUE(off_band.positions().isApprox(x1 + off_expect, 1e-12))
+        << "dest pair-scale auto_scale=false must reset with options H0; dest "
+        << off_band.positions().transpose();
+    EXPECT_GT((on_band.positions() - off_band.positions()).norm(), 1e-6)
+        << "BB H0 reset and options H0 reset must differ";
 }
 
 TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)

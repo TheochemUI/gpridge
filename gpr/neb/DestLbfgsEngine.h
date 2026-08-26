@@ -68,6 +68,11 @@ private:
 /// (adjacent_mep_recovery.takeMeasuredInverseCurvature). dest
 /// search_direction stays dest istep=1.0; the host applies that
 /// H0 on iteration 0 the same way InternalLbfgsEngine does.
+/// options_.auto_scale and options_.finite_difference are the
+/// same knobs InternalLbfgsEngine reads: iteration 0 without a
+/// measured H0 probes a host H0 along the force, and a dest-
+/// admissible pair updates host H0 via
+/// barzilaiBorweinInverseScale for hostProposed and resets.
 /// step() emits the shared one-shot max_move > 0.2 A warning.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
@@ -115,9 +120,8 @@ public:
             iteration_ == 0 && initial_inverse_curvature.has_value() &&
             std::isfinite(*initial_inverse_curvature) &&
             *initial_inverse_curvature > 0.0;
-        const double host_h0 = use_measured_curvature
-                                   ? *initial_inverse_curvature
-                                   : fallbackInverseCurvature();
+        double host_h0 = use_measured_curvature ? *initial_inverse_curvature
+                                               : fallbackInverseCurvature();
 
         const Eigen::VectorXd grad = -force;
         const std::size_t n = static_cast<std::size_t>(pos.size());
@@ -143,39 +147,56 @@ public:
                                                  n);
                     recordHostPair(s, y);
                     pushed_pair = true;
+                    if (options_.auto_scale) {
+                        host_h0 = gpr::optim::barzilaiBorweinInverseScale(
+                            s, y, host_h0);
+                    }
                 }
             }
         }
 
         if (!curvature_rejected) {
+            bool host_fallback = false;
+            if (iteration_ == 0 && !use_measured_curvature &&
+                options_.auto_scale && options_.finite_difference > 0.0) {
+                host_fallback = !probeFiniteDifferenceH0(
+                    objective, max_move, pos, force, dir, host_h0);
+            }
+            if (!host_fallback) {
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
-            const double* dest_grad = grad.data();
-            Eigen::VectorXd poisoned_grad;
-            if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
-                poisoned_grad = Eigen::VectorXd::Constant(
-                    pos.size(), std::numeric_limits<double>::quiet_NaN());
-                dest_grad = poisoned_grad.data();
-            }
-            const rgmin_status_t st = rgmin_solver_search_direction(
-                solver_, dest_grad, dir.data(), n);
+                const double* dest_grad = grad.data();
+                Eigen::VectorXd poisoned_grad;
+                if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
+                    poisoned_grad = Eigen::VectorXd::Constant(
+                        pos.size(), std::numeric_limits<double>::quiet_NaN());
+                    dest_grad = poisoned_grad.data();
+                }
+                const rgmin_status_t st = rgmin_solver_search_direction(
+                    solver_, dest_grad, dir.data(), n);
 #else
-            const rgmin_status_t st = rgmin_solver_search_direction(
-                solver_, grad.data(), dir.data(), n);
+                const rgmin_status_t st = rgmin_solver_search_direction(
+                    solver_, grad.data(), dir.data(), n);
 #endif
-            if (st != RGMIN_SUCCESS || !dir.allFinite()) {
-                rejectPushedDestPair(pushed_pair);
-                return false;
-            }
-            // dest empty-history search_direction is d = -g = force
-            // (ctrl.istep=1.0). InternalLbfgsEngine first step is
-            // H0 * force. Scale dest dir by the host measured H0 so
-            // dest production takes the OIE first-step scale the host
-            // already supplies. dest istep stays 1.0.
-            if (use_measured_curvature) dir *= host_h0;
-            const Eigen::VectorXd host_proposed = hostProposed(force, host_h0);
-            if (!applyHostResets(objective, max_move, force, dir,
-                                 host_proposed, host_h0)) {
-                dir = clipAtomMaxmove(dir, max_move);
+                if (st != RGMIN_SUCCESS || !dir.allFinite()) {
+                    rejectPushedDestPair(pushed_pair);
+                    return false;
+                }
+                // dest empty-history search_direction is d = -g = force
+                // (ctrl.istep=1.0). InternalLbfgsEngine first step is
+                // H0 * force. Scale dest dir by the host measured H0 or
+                // the auto-scale FD probe so dest production takes the
+                // same first-step scale. dest istep stays 1.0.
+                if (use_measured_curvature ||
+                    (iteration_ == 0 && options_.auto_scale &&
+                     options_.finite_difference > 0.0)) {
+                    dir *= host_h0;
+                }
+                const Eigen::VectorXd host_proposed =
+                    hostProposed(force, host_h0);
+                if (!applyHostResets(objective, max_move, force, dir,
+                                     host_proposed, host_h0)) {
+                    dir = clipAtomMaxmove(dir, max_move);
+                }
             }
         }
         if (!dir.allFinite()) {
@@ -237,6 +258,46 @@ private:
     {
         const double H0 = options_.inverse_curvature;
         return (H0 > 0.0 && std::isfinite(H0)) ? H0 : 0.01;
+    }
+
+    /// Iteration-0 auto-scale FD probe. Matches
+    /// GlobalLBFGSOptimizer::getStep: restore the host geometry after
+    /// the probe, set host_h0 = 1/C, and return true so dest empty
+    /// search_direction is scaled by that H0. A failed or non-positive
+    /// probe writes the host fallback into dir and returns false.
+    bool probeFiniteDifferenceH0(GlobalLBFGSObjective& objective,
+                                 double max_move,
+                                 const Eigen::VectorXd& positions,
+                                 const Eigen::VectorXd& force,
+                                 Eigen::VectorXd& dir, double& host_h0)
+    {
+        const double force_norm = force.norm();
+        if (!(force_norm > 0.0) || !std::isfinite(force_norm)) return true;
+        const Eigen::VectorXd unit = force / force_norm;
+        objective.setPositions(objective.stepPositions(
+            positions, options_.finite_difference * unit));
+        if (!objective.refresh(true)) {
+            objective.setPositions(positions);
+            (void)objective.refresh(false);
+            dir = objective.limitMotion(host_h0 * force, max_move);
+            return false;
+        }
+        const Eigen::VectorXd gradient_delta = -objective.force() + force;
+        const double C =
+            gradient_delta.dot(unit) / options_.finite_difference;
+        objective.setPositions(positions);
+        if (!objective.refresh(false)) {
+            dir = objective.limitMotion(host_h0 * force, max_move);
+            return false;
+        }
+        host_h0 = (std::abs(C) < 1e-300) ? -1.0 : 1.0 / C;
+        if (!(host_h0 > 0.0) || !std::isfinite(host_h0)) {
+            if (solver_ != nullptr) rgmin_solver_forget(solver_);
+            clearHostHistory();
+            dir = objective.limitMotion(1000.0 * force, max_move);
+            return false;
+        }
+        return true;
     }
 
     static bool obtuseToForce(const Eigen::VectorXd& proposed,
