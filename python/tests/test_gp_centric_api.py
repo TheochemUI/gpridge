@@ -985,6 +985,24 @@ def test_gpneb_run_defaults_to_condition_driven_inner_relaxation():
     assert parameter.default == 0
 
 
+def test_gpneb_and_session_default_lbfgs_max_move_matches_gpnebconfig():
+    import inspect
+
+    from gpr_optim._core import GPNEBConfig
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.session import GPNEBSession
+
+    native = GPNEBConfig().lbfgs_max_move
+    assert native == pytest.approx(0.1)
+    assert inspect.signature(GPNEBSession.prepare).parameters[
+        "lbfgs_max_move"
+    ].default == pytest.approx(native)
+    for method in (GPNEB.prepare, GPNEB.compute, GPNEB.run):
+        assert inspect.signature(method).parameters[
+            "lbfgs_max_move"
+        ].default == pytest.approx(native)
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
     from ase import Atoms

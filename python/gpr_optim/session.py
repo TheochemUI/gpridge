@@ -296,7 +296,7 @@ class GPNEBSession:
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
-        lbfgs_max_move: float = 0.2,
+        lbfgs_max_move: float = 0.1,
         lbfgs_memory: int = 20,
         band_engine=None,
         lbfgs_inverse_curvature: float = 0.01,
