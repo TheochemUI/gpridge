@@ -149,6 +149,53 @@ TEST(DestFireEngineTest, AppliesThroughStepPositions)
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
+TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
+{
+    class CountedStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable Eigen::VectorXd last_step;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            last_step = step;
+            return positions + step;
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    const double caps[] = {0.0, -1.0,
+                           std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity(),
+                           -std::numeric_limits<double>::infinity()};
+    for (const double cap : caps) {
+        CountedStep bowl(x);
+        gpr::neb::detail::DestFireEngine engine;
+        ASSERT_TRUE(engine.step(bowl, cap)) << "cap=" << cap;
+        ASSERT_EQ(bowl.last_step.size(), 2) << "cap=" << cap;
+        EXPECT_TRUE(bowl.last_step.isZero(0.0))
+            << "non-positive/non-finite max_move took unclipped dest FIRE; "
+               "cap="
+            << cap << " step=" << bowl.last_step.transpose();
+        EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
+            << "non-positive/non-finite max_move moved the band, cap="
+            << cap;
+        EXPECT_EQ(engine.iteration(), 1);
+    }
+}
+
+TEST(DestFireEngineTest, NonPositiveMaxMoveThenPositiveStillSteps)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    BowlBand bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 0.0));
+    EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15));
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
 TEST(DestFireEngineTest, StepPositionsRejectsNonFinite)
 {
     class NanStep : public BowlBand {
