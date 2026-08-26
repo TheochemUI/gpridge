@@ -203,6 +203,7 @@ def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]
         "rgpot/LennardJones/liblennard_jones.so": build
         / "subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
         "subprojects/ira/lib/libira.so": root / "subprojects/ira/lib/libira.so",
+        "subprojects/ira_stripped/libira.so": build / "subprojects/ira_stripped/libira.so",
     }
     artifacts: dict[str, dict[str, int | str]] = {}
     for name, path in candidates.items():
@@ -505,7 +506,11 @@ class GprnBakerNebTask(FiretaskBase):
             str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/MetatomicPot"),
             str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/CuH2"),
             str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/LennardJones"),
-            str(root / "subprojects/ira/lib"),
+            str(
+                gprn.parent / "subprojects/ira_stripped"
+                if (gprn.parent / "subprojects/ira_stripped/libira.so").is_file()
+                else root / "subprojects/ira/lib"
+            ),
             str(pixi_lib),
             str(gpu_lib),
         ]
