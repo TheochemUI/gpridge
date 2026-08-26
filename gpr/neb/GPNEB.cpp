@@ -2007,7 +2007,7 @@ void setClimbingImageReassignConfidence(double confidence,
 /// image the loop has not scored yet reports an infinite posterior
 /// variance, which is treated as no information rather than as
 /// certainty.
-double climbingEnergyVariance(const NEBPath::Image& image) noexcept
+double climbingEnergyVariance(const Image& image) noexcept
 {
     double v = 0.0;
     if (std::isfinite(image.posterior_variance) &&
