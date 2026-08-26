@@ -19,6 +19,9 @@
 #include <cmath>
 #include <cstddef>
 #include <deque>
+#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+#include <limits>
+#endif
 
 #include "../optimization/LBFGS.h"
 #include "GPNEB.h"
@@ -26,6 +29,26 @@
 namespace gpr {
 namespace neb {
 namespace detail {
+
+#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+/// Test injects dest search_direction fail after push_pair.
+struct DestLbfgsEngineTestAccess {
+    static void poisonNextSearchGrad() { poison() = true; }
+    static bool takePoisonSearchGrad()
+    {
+        const bool set = poison();
+        poison() = false;
+        return set;
+    }
+
+private:
+    static bool& poison()
+    {
+        static bool flag = false;
+        return flag;
+    }
+};
+#endif
 
 /// BandRelaxationEngine over dest RGMIN_LBFGS two-loop.
 /// dest search_direction produces d = -H g. Host stepPositions
@@ -95,8 +118,20 @@ public:
         }
 
         Eigen::VectorXd dir(pos.size());
+#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+        const double* dest_grad = grad.data();
+        Eigen::VectorXd poisoned_grad;
+        if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
+            poisoned_grad = Eigen::VectorXd::Constant(
+                pos.size(), std::numeric_limits<double>::quiet_NaN());
+            dest_grad = poisoned_grad.data();
+        }
+        const rgmin_status_t st = rgmin_solver_search_direction(
+            solver_, dest_grad, dir.data(), n);
+#else
         const rgmin_status_t st = rgmin_solver_search_direction(
             solver_, grad.data(), dir.data(), n);
+#endif
         if (st != RGMIN_SUCCESS || !dir.allFinite()) {
             rejectPushedDestPair(pushed_pair);
             return false;
@@ -241,9 +276,10 @@ private:
         previous_g_.resize(0);
     }
 
-    /// dest recorded the pair, then dest search_direction, clip, or
-    /// host apply failed. Drop dest L-BFGS memory so a retry cannot
-    /// push the same (s, y) twice.
+    /// dest already recorded the pair and this step will not apply
+    /// (dest search_direction / clip fail, or host rejected the
+    /// apply). Drop dest L-BFGS memory so a retry cannot push the
+    /// same (s, y) and cannot reuse that curvature.
     void rejectPushedDestPair(bool pushed_pair)
     {
         if (pushed_pair) {
