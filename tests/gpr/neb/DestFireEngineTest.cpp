@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <gtest/gtest.h>
 #include <iterator>
 #include <limits>
@@ -378,10 +379,72 @@ TEST(DestFireEngineTest, VelocityLivesAtHostRetractedGeometry)
 
 TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
 {
-    gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        path.image(i).positions(1) += 0.4;
-    }
+    // Two atoms stay ~1 A apart so NEBBandObjective::stepPositions
+    // (GPNEB.cpp:5181) min-distance-caps dest-fire's 0.2 A clip. A raw
+    // setPositions of the dest trial would plant the unretracted
+    // Cartesian; this fixture is inert unless dest apply goes through
+    // that host retract.
+    class CountedNebBand : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        CountedNebBand(gpr::neb::NEBPath& path, std::function<bool()> refresh)
+            : inner_(path, std::move(refresh), geodesicTwoAtomCap()),
+              start_(inner_.positions())
+        {
+        }
+        Eigen::VectorXd positions() const override { return inner_.positions(); }
+        Eigen::VectorXd force() const override { return inner_.force(); }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            bool from_step = false;
+            for (const auto& r : retracted) {
+                if (positions.isApprox(r, 1e-14)) {
+                    from_step = true;
+                    break;
+                }
+            }
+            if (!from_step && !positions.isApprox(start_, 1e-14)) {
+                wrote_raw_dest_trial = true;
+            }
+            inner_.setPositions(positions);
+        }
+        bool refresh(bool finite_difference_step) override
+        {
+            return inner_.refresh(finite_difference_step);
+        }
+        Eigen::Index imageDof() const override { return inner_.imageDof(); }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            last_step = step;
+            Eigen::VectorXd out = inner_.stepPositions(positions, step);
+            retracted.push_back(out);
+            return out;
+        }
+
+        mutable int step_calls = 0;
+        mutable Eigen::VectorXd last_step;
+        mutable std::vector<Eigen::VectorXd> retracted;
+        bool wrote_raw_dest_trial = false;
+
+    private:
+        static gpr::neb::detail::NEBBandObjectiveGeodesicOptions
+        geodesicTwoAtomCap()
+        {
+            gpr::neb::detail::NEBBandObjectiveGeodesicOptions opts;
+            opts.n_atoms = 2;
+            opts.min_distance_ratio_limit = 0.9;
+            return opts;
+        }
+
+        gpr::neb::detail::NEBBandObjective inner_;
+        Eigen::VectorXd start_;
+    };
+
+    Eigen::VectorXd init(6), fin(6);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    fin << 0.0, 0.4, 0.0, 1.0, 0.4, 0.0;
+    gpr::neb::NEBPath path(init, fin, 3, 0.1);
     auto refresh = [&path]() {
         for (int i = 0; i < path.numImages(); ++i) {
             path.image(i).energy =
@@ -393,14 +456,27 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
         return true;
     };
     ASSERT_TRUE(refresh());
-    gpr::neb::detail::NEBBandObjective obj(path, refresh);
+    CountedNebBand obj(path, refresh);
     const Eigen::VectorXd p0 = obj.positions();
     ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
     gpr::neb::detail::DestFireEngine engine;
     ASSERT_TRUE(engine.step(obj, 0.2));
     ASSERT_TRUE(obj.refresh(false));
-    EXPECT_GT((obj.positions() - p0).norm(), 1e-12)
-        << "dest FIRE search/step left NEBBandObjective positions unchanged";
+    ASSERT_GE(obj.step_calls, 1)
+        << "dest FIRE search applied without NEBBandObjective::"
+           "stepPositions";
+    ASSERT_FALSE(obj.retracted.empty());
+    ASSERT_EQ(obj.last_step.size(), p0.size());
+    const Eigen::VectorXd raw_trial = p0 + obj.last_step;
+    EXPECT_GT((obj.retracted.back() - raw_trial).norm(), 1e-8)
+        << "fixture must separate NEBBandObjective::stepPositions from "
+           "the dest trial";
+    EXPECT_FALSE(obj.wrote_raw_dest_trial)
+        << "dest planted unretracted dest trial on NEBBandObjective";
+    EXPECT_TRUE(obj.positions().isApprox(obj.retracted.back(), 1e-12));
+    EXPECT_FALSE(obj.positions().isApprox(raw_trial, 1e-8))
+        << "dest setPositions wrote dest trial without host retract";
+    EXPECT_GT((obj.positions() - p0).norm(), 1e-12);
 }
 
 TEST(DestFireEngineTest, NebBandRefreshFalseFailsClosed)
