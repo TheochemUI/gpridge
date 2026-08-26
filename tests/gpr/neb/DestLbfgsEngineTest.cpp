@@ -3,10 +3,7 @@
 // See LICENSE for details.
 
 #include <deque>
-#include <fstream>
 #include <gtest/gtest.h>
-#include <iterator>
-#include <string>
 #include <vector>
 
 #ifdef USE_RGMIN
@@ -16,9 +13,21 @@
 #include "../../../gpr/optimization/LBFGS.h"
 #include "BandObjectiveHelpers.h"
 
+#include <fstream>
+#include <iterator>
+#include <string>
+
 namespace {
 
 #ifdef USE_RGMIN
+gpr::neb::detail::GlobalLBFGSOptions twoLoopOnlyOptions()
+{
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.angle_reset = false;
+    options.distance_reset = false;
+    return options;
+}
+
 class BowlBand : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
     explicit BowlBand(Eigen::VectorXd x) : x_(std::move(x)) {}
@@ -89,7 +98,7 @@ TEST(DestLbfgsEngineTest, ReachesOriginWithinBudget)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestLbfgsEngine dest;
+    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
     double prev = bowl.positions().norm();
     for (int i = 0; i < 20; ++i) {
         ASSERT_TRUE(dest.step(bowl, 1.0));
@@ -109,7 +118,7 @@ TEST(DestLbfgsEngineTest, MatchesOrBeatsInternalResidualAndCalls)
     BowlBand tree(start);
     BowlBand dest_band(start);
     gpr::neb::detail::InternalLbfgsEngine tree_eng;
-    gpr::neb::detail::DestLbfgsEngine dest_eng;
+    gpr::neb::detail::DestLbfgsEngine dest_eng(twoLoopOnlyOptions());
     constexpr int kBudget = 20;
     constexpr double kMove = 1.0;
     for (int i = 0; i < kBudget; ++i) {
@@ -148,7 +157,7 @@ TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
     start << 3.0, -4.0;
     BowlBand dest_band(start);
     BowlBand eon_band(start);
-    gpr::neb::detail::DestLbfgsEngine dest;
+    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
     std::deque<Eigen::VectorXd> s_hist, y_hist;
     std::deque<double> rho_hist;
     Eigen::VectorXd r_prev = start;
@@ -208,7 +217,7 @@ TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
     Eigen::VectorXd x(6);
     x << 10.0, 0.0, 0.0, 10.0, 0.0, 0.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, 0.2));
     const Eigen::VectorXd d = x - bowl.positions();
     EXPECT_LE(d.head(3).norm(), 0.2 + 1e-9);
@@ -226,116 +235,14 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
         gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs;
     ASSERT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
     EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
-}
-
-TEST(DestLbfgsEngineTest, ProductionConstructsDestLbfgsWithBandOptions)
-{
     std::ifstream in("gpr/neb/GPNEB.cpp");
-    if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
+                              "project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine(band_options)"),
               std::string::npos)
-        << "production dest L-BFGS must receive GlobalLBFGSOptions";
-    EXPECT_EQ(src.find("DestLbfgsEngine dest_lbfgs_engine(static_cast"),
-              std::string::npos)
-        << "production dest L-BFGS still constructed with memory alone";
-}
-
-TEST(DestLbfgsEngineTest, DistanceResetFallsBackToHostForceStep)
-{
-    Eigen::VectorXd r(2), k(2);
-    r << 1.0, -2.0;
-    k << 1.0, 0.5;
-    QuadraticBandObjective objective(r, k, 2);
-    gpr::neb::detail::GlobalLBFGSOptions options;
-    options.auto_scale = false;
-    options.angle_reset = false;
-    options.distance_reset = true;
-    options.inverse_curvature = 0.01;
-    gpr::neb::detail::DestLbfgsEngine engine(options);
-    ASSERT_TRUE(engine.step(objective, 10.0));
-    const Eigen::VectorXd r1 = objective.positions();
-    const Eigen::VectorXd f1 = objective.force();
-    ASSERT_TRUE(engine.step(objective, 0.05));
-    const Eigen::VectorXd expect = r1 + options.inverse_curvature * f1;
-    EXPECT_TRUE(objective.positions().isApprox(expect, 1e-12))
-        << "dest " << objective.positions().transpose() << " host force step "
-        << expect.transpose();
-}
-
-TEST(DestLbfgsEngineTest, DisabledDistanceResetKeepsClippedDestStep)
-{
-    Eigen::VectorXd r(2), k(2);
-    r << 1.0, -2.0;
-    k << 1.0, 0.5;
-    QuadraticBandObjective objective(r, k, 2);
-    gpr::neb::detail::GlobalLBFGSOptions options;
-    options.auto_scale = false;
-    options.angle_reset = false;
-    options.distance_reset = false;
-    options.inverse_curvature = 0.01;
-    gpr::neb::detail::DestLbfgsEngine engine(options);
-    ASSERT_TRUE(engine.step(objective, 10.0));
-    const Eigen::VectorXd r1 = objective.positions();
-    const Eigen::VectorXd f1 = objective.force();
-    ASSERT_TRUE(engine.step(objective, 0.05));
-    const Eigen::VectorXd force_step = options.inverse_curvature * f1;
-    EXPECT_FALSE(objective.positions().isApprox(r1 + force_step, 1e-8))
-        << "disabled distance_reset still took the host force fallback";
-    EXPECT_NEAR(objective.maxMotion(objective.positions() - r1), 0.05, 1e-12);
-}
-
-TEST(DestLbfgsEngineTest, AngleResetFallsBackToHostForceStep)
-{
-    Eigen::VectorXd r0 = Eigen::VectorXd::Zero(2);
-    std::vector<Eigen::VectorXd> forces(6, Eigen::VectorXd::Zero(2));
-    // dest refresh()s at the start and after apply, so each host
-    // force is repeated to keep dest search_direction on the same
-    // script InternalLbfgsEngine sees once per step.
-    forces[0] << 1.0, 0.0;
-    forces[1] << 1.0, 0.0;
-    forces[2] << 0.5, 0.5;
-    forces[3] << 0.5, 0.5;
-    forces[4] << 1.0, 1.0;
-    forces[5] << 1.0, 1.0;
-    ScriptedBandObjective with_reset(r0, forces, 2);
-    ScriptedBandObjective no_reset(r0, forces, 2);
-    gpr::neb::detail::GlobalLBFGSOptions on;
-    on.auto_scale = false;
-    on.distance_reset = false;
-    on.angle_reset = true;
-    on.inverse_curvature = 0.01;
-    gpr::neb::detail::GlobalLBFGSOptions off = on;
-    off.angle_reset = false;
-    gpr::neb::detail::DestLbfgsEngine reset_eng(on);
-    gpr::neb::detail::DestLbfgsEngine keep_eng(off);
-    ASSERT_TRUE(reset_eng.step(with_reset, 10.0));
-    ASSERT_TRUE(keep_eng.step(no_reset, 10.0));
-    ASSERT_TRUE(reset_eng.step(with_reset, 10.0));
-    ASSERT_TRUE(keep_eng.step(no_reset, 10.0));
-    const Eigen::VectorXd r2 = with_reset.positions();
-    ASSERT_TRUE(r2.isApprox(no_reset.positions(), 1e-12));
-    ASSERT_TRUE(reset_eng.step(with_reset, 10.0));
-    ASSERT_TRUE(keep_eng.step(no_reset, 10.0));
-    const Eigen::VectorXd keep_dir = no_reset.positions() - r2;
-    const Eigen::VectorXd f2 = with_reset.force();
-    const double kn = keep_dir.norm();
-    const double fn = f2.norm();
-    ASSERT_GT(kn, 0.0);
-    ASSERT_GT(fn, 0.0);
-    const double cos_angle = keep_dir.dot(f2) / (kn * fn);
-    if (cos_angle < 0.0) {
-        const Eigen::VectorXd expect = r2 + on.inverse_curvature * f2;
-        EXPECT_TRUE(with_reset.positions().isApprox(expect, 1e-12))
-            << "dest angle-reset " << with_reset.positions().transpose()
-            << " host force step " << expect.transpose();
-        EXPECT_FALSE(with_reset.positions().isApprox(no_reset.positions(), 1e-8))
-            << "angle reset left dest on the ascent two-loop step";
-    } else {
-        EXPECT_TRUE(with_reset.positions().isApprox(no_reset.positions(), 1e-12))
-            << "angle reset fired on a dest proposal still aligned with force";
-    }
+        << "production dest must receive GlobalLBFGSOptions";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -494,6 +401,98 @@ TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
     EXPECT_FALSE(engine.step(obj, 0.2));
     EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
         << "failed dest refresh adopted the dest trial";
+}
+
+TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, 0.0;
+    BowlBand on_band(x);
+    BowlBand off_band(x);
+    gpr::neb::detail::GlobalLBFGSOptions on = twoLoopOnlyOptions();
+    on.distance_reset = true;
+    on.inverse_curvature = 0.01;
+    gpr::neb::detail::GlobalLBFGSOptions off = twoLoopOnlyOptions();
+    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    gpr::neb::detail::DestLbfgsEngine dest_off(off);
+    ASSERT_TRUE(dest_on.step(on_band, 0.2));
+    ASSERT_TRUE(dest_off.step(off_band, 0.2));
+    const Eigen::VectorXd force = -2.0 * x;
+    const Eigen::VectorXd reset_step = 0.01 * force;
+    EXPECT_TRUE(on_band.positions().isApprox(x + reset_step, 1e-12))
+        << "distance reset must take host H0 * force, dest "
+        << on_band.positions().transpose();
+    const Eigen::VectorXd clip = force * (0.2 / force.norm());
+    EXPECT_TRUE(off_band.positions().isApprox(x + clip, 1e-12))
+        << "distance_reset=false keeps dest clip, dest "
+        << off_band.positions().transpose();
+    EXPECT_GT((on_band.positions() - off_band.positions()).norm(), 1e-6)
+        << "reset and clip steps must differ on this bowl";
+}
+
+TEST(DestLbfgsEngineTest, AngleResetTakesHostH0ForceStep)
+{
+    // dest refresh()s at the start of the step and again after
+    // setPositions, so a refresh-indexed script would skip entries.
+    // Advance the force only when the band actually moves.
+    class MoveScripted : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        MoveScripted(Eigen::VectorXd positions,
+                     std::vector<Eigen::VectorXd> forces)
+            : positions_(std::move(positions)), forces_(std::move(forces))
+        {
+            force_ = forces_.front();
+        }
+        Eigen::VectorXd positions() const override { return positions_; }
+        Eigen::VectorXd force() const override { return force_; }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (!positions.isApprox(positions_, 1e-15) &&
+                idx_ + 1 < forces_.size()) {
+                ++idx_;
+            }
+            positions_ = positions;
+            force_ = forces_[idx_];
+        }
+        bool refresh(bool) override { return true; }
+        Eigen::Index imageDof() const override { return positions_.size(); }
+
+    private:
+        Eigen::VectorXd positions_;
+        Eigen::VectorXd force_;
+        std::vector<Eigen::VectorXd> forces_;
+        std::size_t idx_ = 0;
+    };
+    Eigen::VectorXd r0 = Eigen::VectorXd::Zero(2);
+    std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
+    forces[0] << 1.0, 0.0;
+    forces[1] << 0.5, 0.5;
+    forces[2] << 1.0, 1.0;
+    MoveScripted on_obj(r0, forces);
+    MoveScripted off_obj(r0, forces);
+    gpr::neb::detail::GlobalLBFGSOptions on;
+    on.auto_scale = false;
+    on.angle_reset = true;
+    on.distance_reset = false;
+    on.inverse_curvature = 0.01;
+    gpr::neb::detail::GlobalLBFGSOptions off = on;
+    off.angle_reset = false;
+    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    gpr::neb::detail::DestLbfgsEngine dest_off(off);
+    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
+    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
+    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
+    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
+    const Eigen::VectorXd before = on_obj.positions();
+    ASSERT_TRUE(before.isApprox(off_obj.positions(), 1e-12));
+    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
+    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
+    const Eigen::VectorXd force2 = forces[2];
+    EXPECT_TRUE(on_obj.positions().isApprox(before + 0.01 * force2, 1e-12))
+        << "angle reset must take host H0 * force, dest "
+        << on_obj.positions().transpose();
+    EXPECT_GT((off_obj.positions() - on_obj.positions()).norm(), 1e-6)
+        << "angle_reset=false must keep the dest two-loop direction";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
