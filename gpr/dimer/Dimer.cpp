@@ -250,6 +250,30 @@ struct DestDimerHvp {
     Eigen::VectorXd g0;
     const Dimer::Image1Evaluator* eval = nullptr;
     double dr = 0.0;
+    Eigen::VectorXd basis_v[2];
+    Eigen::VectorXd basis_hv[2];
+    int nbasis = 0;
+
+    void remember(const Eigen::VectorXd& v, const Eigen::VectorXd& hv)
+    {
+        if (nbasis >= 2) return;
+        basis_v[nbasis] = v;
+        basis_hv[nbasis] = hv;
+        ++nbasis;
+    }
+
+    bool reconstruct(const Eigen::VectorXd& nvec, Eigen::VectorXd& hn) const
+    {
+        if (nbasis <= 0) return false;
+        Eigen::VectorXd rem = nvec;
+        hn = Eigen::VectorXd::Zero(nvec.size());
+        for (int i = 0; i < nbasis; ++i) {
+            const double a = rem.dot(basis_v[i]);
+            rem.noalias() -= a * basis_v[i];
+            hn.noalias() += a * basis_hv[i];
+        }
+        return rem.norm() <= 1e-10 * std::max(1.0, nvec.norm());
+    }
 };
 
 rgmin_status_t destDimerHvp(void* user, const DLManagedTensorVersioned* /*x*/,
@@ -269,26 +293,29 @@ rgmin_status_t destDimerHvp(void* user, const DLManagedTensorVersioned* /*x*/,
     if (!dir.allFinite()) return RGMIN_INVALID_PARAMETER;
     const double nrm = dir.norm();
     if (!(nrm > 0.0) || !std::isfinite(nrm)) return RGMIN_INVALID_PARAMETER;
+    const Eigen::VectorXd u = dir / nrm;
     // H n is (G_image - G_mid)/Δ when v is the current dimer axis.
     if (ctx->G01 != nullptr && ctx->orient != nullptr &&
         ctx->G01->rows() >= 2 && ctx->orient->cols() == n) {
-        const double align =
-            std::abs(dir.dot(ctx->orient->row(0).transpose()) / nrm);
+        const double align = std::abs(u.dot(ctx->orient->row(0).transpose()));
         if (align > 1.0 - 1e-12) {
-            Eigen::Map<Eigen::VectorXd>(hvp, n) =
-                (ctx->G01->row(1) - ctx->G01->row(0)).transpose() / ctx->dr;
+            Eigen::Map<Eigen::VectorXd> hv(hvp, n);
+            hv = (ctx->G01->row(1) - ctx->G01->row(0)).transpose() / ctx->dr;
+            ctx->remember(u, hv);
             return RGMIN_SUCCESS;
         }
     }
     gpr::Observation cand;
     cand.R = *ctx->R;
-    cand.R.row(0) += (ctx->dr / nrm) * dir.transpose();
+    cand.R.row(0) += ctx->dr * u.transpose();
     if (!(*ctx->eval)(cand) || cand.G.rows() < 1 || cand.G.cols() != n ||
         !cand.G.allFinite()) {
         return RGMIN_INTERNAL_ERROR;
     }
     const Eigen::VectorXd g1 = cand.G.row(0).transpose();
-    Eigen::Map<Eigen::VectorXd>(hvp, n) = (g1 - ctx->g0) / ctx->dr;
+    Eigen::Map<Eigen::VectorXd> hv(hvp, n);
+    hv = (g1 - ctx->g0) / ctx->dr;
+    ctx->remember(u, hv);
     return RGMIN_SUCCESS;
 }
 
@@ -360,6 +387,15 @@ Dimer::RotationStepResult Dimer::rotateWithDestDimer(
     Curv = estim_Curv ? out.value : 0.0;
     image1.R = R;
     image1.R.row(0) += dimer_sep * orient_new.row(0);
+    Eigen::VectorXd hn;
+    if (ctx.reconstruct(nvec, hn)) {
+        image1.G.resize(1, n);
+        image1.G.row(0) = (ctx.g0 + dimer_sep * hn).transpose();
+        image1.E.resize(1, 1);
+        image1.E(0, 0) = dimer_sep * ctx.g0.dot(nvec) +
+                         0.5 * dimer_sep * dimer_sep * nvec.dot(hn);
+        return RotationStepResult::Updated;
+    }
     if (!image1_evaluator(image1)) {
         image1.R.resize(0, 0);
         image1.E.resize(0, 0);
