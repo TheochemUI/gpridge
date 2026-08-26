@@ -52,10 +52,28 @@ def test_usage() -> None:
     assert proc.returncode == 2, proc
 
 
+def test_ldd_parses_absolute_needed() -> None:
+    sys.path.insert(0, str(SCRIPT.parent))
+    import check_openblas_hidden as chk
+
+    abs_path = Path("/build/subprojects/ira_stripped/libira.so")
+    ldd = f"\tlinux-vdso.so.1 (0x0000)\n{abs_path} (0x00007fbe5deb1000)\n"
+    assert chk.mapped_ira_from_ldd(ldd) == abs_path
+    arrow = (
+        "\tlibira.so => /opt/ira/lib/libira.so.0 (0x00007f00)\n"
+        "\tlibopenblas.so.0 => /opt/lib/libopenblas.so.0 (0x1)\n"
+    )
+    assert chk.mapped_ira_from_ldd(arrow) == Path("/opt/ira/lib/libira.so.0")
+    assert chk.mapped_ira_from_ldd("\tlibfoo.so => /opt/libfoo.so\n") is None
+    assert chk._ira_from_needed([str(abs_path), "libc.so.6"]) == abs_path
+    assert chk._ira_from_needed(["libira.so", "libc.so.6"]) is None
+
+
 def main() -> int:
     test_usage()
     test_missing_file()
     test_nm_failure_is_not_clean()
+    test_ldd_parses_absolute_needed()
     print("test_check_openblas_hidden: ok")
     return 0
 
