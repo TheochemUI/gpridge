@@ -134,8 +134,8 @@ public:
     /// Jónsson dimer + Heyden in-plane Rayleigh-Ritz. H n is the
     /// existing dimer pair; H θ is one finite-difference trial at
     /// dimer_sep. Same 2x2 as dest RGMIN_EIGEN_DIMER, in process.
-    /// Returns EvaluationFailed so the caller can fall back to
-    /// Fourier when the trial fails.
+    /// dest-first: rotateWithImage1Evaluator returns this result
+    /// with no Fourier fallback.
     RotationStepResult rotateWithDestDimer(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,

@@ -304,10 +304,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 {
 #ifdef USE_RGMIN
     if (use_rgmin_rotation_) {
-        const RotationStepResult dest = rotateWithDestDimer(
-            R, orient, G01, estim_Curv, image1_evaluator, orient_new, Curv,
-            image1);
-        if (dest != RotationStepResult::EvaluationFailed) return dest;
+        return rotateWithDestDimer(R, orient, G01, estim_Curv, image1_evaluator,
+                                   orient_new, Curv, image1);
     }
 #endif
     gpr::Index_t m = rotinfo.deltaOrient.rows();
