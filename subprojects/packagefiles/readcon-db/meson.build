@@ -79,6 +79,5 @@ readcon_db_dep = declare_dependency(
     include_directories: _incdir,
     link_with: readcon_db_cargo[1],
     dependencies: _rust_sys_deps,
-    compile_args: ['-DUSE_RGMIN'],
 )
 meson.override_dependency('readcon-db', readcon_db_dep)
