@@ -648,9 +648,9 @@ struct GPNEBConfig {
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
     /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
-    /// (dest rgmin_solver_step_fg, Accept::None). InternalLbfgs stays
-    /// the parity harness. DestFire is dest rgmin FIRE2, eOn's band
-    /// default, opt-in on the same seam.
+    /// (dest search_direction + host stepPositions). InternalLbfgs
+    /// stays the parity harness. DestFire is dest rgmin FIRE2, eOn's
+    /// band default, opt-in on the same seam.
     enum class BandEngineKind {
         InternalLbfgs,
         DestLbfgs,
