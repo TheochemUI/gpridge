@@ -269,7 +269,11 @@ struct CliArgs {
     bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
     double lbfgs_max_move = 0.1;  // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;        // --neb-lbfgs-memory
+#ifdef USE_RGMIN
+    std::string band_engine = "dest-lbfgs";  // --neb-band-engine
+#else
     std::string band_engine = "internal-lbfgs";  // --neb-band-engine
+#endif
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
     double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
     bool lbfgs_auto_scale = true;           // --neb-lbfgs-auto-scale
@@ -678,8 +682,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
-     "Inner-band stepper: internal-lbfgs (production default), dest-lbfgs, "
-     "or dest-fire (dest rgmin FIRE2; the NEB force is non-conservative)."},
+     "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
+     "is linked), dest-fire (dest rgmin FIRE2), or internal-lbfgs "
+     "(parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Maximum per-step displacement (eOn nebmmf parity). Default 0.1."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-memory N",

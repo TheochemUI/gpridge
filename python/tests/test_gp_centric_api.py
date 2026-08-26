@@ -861,7 +861,6 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
 def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     from ase import Atoms
     import gpr_optim._core as core
-    from gpr_optim._core import BandEngineKind
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
 
@@ -953,7 +952,7 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     assert captured["cfg"].inner_conv_tol == pytest.approx(0.01)
     assert captured["cfg"].lbfgs_max_move == pytest.approx(0.15)
     assert captured["cfg"].lbfgs_memory == 7
-    assert captured["cfg"].band_engine == BandEngineKind.InternalLbfgs
+    assert captured["cfg"].band_engine == core.GPNEBConfig().band_engine
     assert captured["cfg"].lbfgs_inverse_curvature == pytest.approx(0.02)
     assert captured["cfg"].lbfgs_finite_difference == pytest.approx(1e-5)
     assert captured["cfg"].lbfgs_auto_scale is False

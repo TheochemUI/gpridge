@@ -18,8 +18,8 @@ namespace detail {
 /// BandRelaxationEngine over dest rgsaddle BandSession.
 /// Dest owns NEB force assembly and FIRE or L-BFGS. The host owns
 /// the band buffers and the surface (ActiveGP via
-/// activeGpRgsaddleSurface). Production gpNEB stays
-/// InternalLbfgsEngine.
+/// activeGpRgsaddleSurface). Production gpNEB is DestLbfgsEngine
+/// when USE_RGMIN; this engine is opt-in.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
     enum class Method { Fire = 0, Lbfgs = 1 };

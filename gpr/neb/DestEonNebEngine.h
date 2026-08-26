@@ -17,8 +17,8 @@ namespace detail {
 
 /// BandRelaxationEngine over dest eon_relax_step. The dest plugin
 /// owns NEB force assembly and one LBFGS step; the host owns the
-/// band buffers and the surface. Production gpNEB stays
-/// InternalLbfgsEngine.
+/// band buffers and the surface. Production gpNEB is
+/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in.
 class DestEonNebEngine final : public BandRelaxationEngine {
 public:
     DestEonNebEngine() = default;

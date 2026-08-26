@@ -28,7 +28,10 @@ namespace detail {
 
 /// BandRelaxationEngine over dest rgmin_solver_step_fg (RGMIN_LBFGS).
 /// Accept is NONE: the band force has no energy, so dest takes the
-/// clipped step. Production gpNEB stays InternalLbfgsEngine.
+/// clipped step. The dest displacement is applied through
+/// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
+/// / min-distance retraction stay on the host. Production gpNEB
+/// constructs this engine when USE_RGMIN.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
@@ -71,8 +74,13 @@ public:
             objective.setPositions(pos);
             return false;
         }
-        objective.setPositions(
-            Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size()));
+        const Eigen::VectorXd dest_x =
+            Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size());
+        if (!dest_x.allFinite()) {
+            objective.setPositions(pos);
+            return false;
+        }
+        objective.setPositions(objective.stepPositions(pos, dest_x - pos));
         ++iteration_;
         return true;
     }
