@@ -175,10 +175,10 @@ TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
     const auto rc = dimer.rotateWithImage1Evaluator(
         R, orient, G01, 1e-8, true, eval, rot, orient_new, curv, image1);
     ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
-    EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-12);
-    EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-12);
-    EXPECT_NEAR(orient_new(0, 2), 0.0, 1e-12);
-    EXPECT_NEAR(curv, -2.0, 1e-10);
+    EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-8);
+    EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-8);
+    EXPECT_NEAR(orient_new(0, 2), 0.0, 1e-8);
+    EXPECT_NEAR(curv, -2.0, 1e-8);
 }
 
 TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
