@@ -1323,8 +1323,10 @@ struct OieClimbingImageMarkerRefreshState {
     bool changed = false;
 };
 
-/// Energy margin a rival must clear to take the climbing marker.
-void setClimbingImageReassignMargin(double margin) noexcept;
+/// Confidence, in posterior standard deviations of the energy
+/// difference, that a rival must reach to take the climbing marker.
+void setClimbingImageReassignConfidence(double confidence,
+                                        double energy_noise_sigma) noexcept;
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
