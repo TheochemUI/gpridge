@@ -39,9 +39,8 @@ _cargo_shared = 'librgmin' + _so
 _cargo_static = 'librgmin.a'
 _profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 
-# Every dest src/**/*.rs the cargo target compiles. A hand list omitted
-# lowest_mode.rs and the newer manifold factories, so a Dimer=14 change
-# left librgmin.so stale inside a gpr_optim meson tree.
+# Cargo compiles every dest src/**/*.rs. depend_files lists that glob plus
+# Cargo.lock so Meson rebuilds librgmin when dest Rust sources change.
 _rgmin_rs_raw = run_command(
     _py,
     '-c',
