@@ -2374,7 +2374,9 @@ namespace {
 /// Rotation budget for the index test, and the tolerance that ends it.
 /// The library default of 16 rotations did not converge the lowest mode
 /// at a known index-1 saddle, and an unconverged rotation reports the
-/// seed's curvature rather than the geometry's.
+/// seed's curvature rather than the geometry's. The session rotates with
+/// Lanczos: dimer rotation exhausts this budget on the larger Baker
+/// cells, where the Krylov mode converges in tens of rotations.
 constexpr int kIndexTestRotations = 400;
 /// P-RFO refinement budget after the band has converged.
 constexpr int kRefineMaxSteps = 200;
@@ -3327,7 +3329,7 @@ int main(int argc, char** argv)
                 } else if ((mode /= mode_norm).size() == 0 ||
                            !minmode.bind(rgsaddle, n_atoms, x.data(),
                                          mode.data(), cli.converged_force,
-                                         gpr::neb::DestMinMode::Kind::Dimer,
+                                         gpr::neb::DestMinMode::Kind::Lanczos,
                                          2, kIndexTestRotations,
                                          kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
