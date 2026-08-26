@@ -97,12 +97,18 @@ public:
         Eigen::VectorXd dir(pos.size());
         const rgmin_status_t st = rgmin_solver_search_direction(
             solver_, grad.data(), dir.data(), n);
-        if (st != RGMIN_SUCCESS || !dir.allFinite()) return false;
+        if (st != RGMIN_SUCCESS || !dir.allFinite()) {
+            rejectPushedDestPair(pushed_pair);
+            return false;
+        }
         const Eigen::VectorXd host_proposed = hostProposed(force);
         if (!applyHostResets(objective, max_move, force, dir, host_proposed)) {
             dir = clipAtomMaxmove(dir, max_move);
         }
-        if (!dir.allFinite()) return false;
+        if (!dir.allFinite()) {
+            rejectPushedDestPair(pushed_pair);
+            return false;
+        }
 
         previous_x_ = pos;
         previous_g_ = grad;
@@ -235,9 +241,9 @@ private:
         previous_g_.resize(0);
     }
 
-    /// Host rejected the dest apply after dest already recorded the
-    /// pair. Drop dest L-BFGS memory so the next search_direction
-    /// does not reuse that curvature.
+    /// dest recorded the pair, then dest search_direction, clip, or
+    /// host apply failed. Drop dest L-BFGS memory so a retry cannot
+    /// push the same (s, y) twice.
     void rejectPushedDestPair(bool pushed_pair)
     {
         if (pushed_pair) {
