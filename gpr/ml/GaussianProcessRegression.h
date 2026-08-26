@@ -1904,6 +1904,14 @@ public:
         return failedOptimizer;
     }
 
+    /// True after the most recent covariance factorization succeeded.
+    /// Dest INLA lives in a free helper, so it cannot read the
+    /// protected flag.
+    [[nodiscard]] bool isDecomposedSuccessfully() const noexcept
+    {
+        return is_decomposed_succesfully;
+    }
+
     /**
      * @brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
