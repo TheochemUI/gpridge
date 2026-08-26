@@ -245,6 +245,8 @@ double* destTensorDataMut(DLManagedTensorVersioned* t)
 
 struct DestDimerHvp {
     const gpr::Coord* R = nullptr;
+    const gpr::Coord* G01 = nullptr;
+    const gpr::Coord* orient = nullptr;
     Eigen::VectorXd g0;
     const Dimer::Image1Evaluator* eval = nullptr;
     double dr = 0.0;
@@ -267,6 +269,17 @@ rgmin_status_t destDimerHvp(void* user, const DLManagedTensorVersioned* /*x*/,
     if (!dir.allFinite()) return RGMIN_INVALID_PARAMETER;
     const double nrm = dir.norm();
     if (!(nrm > 0.0) || !std::isfinite(nrm)) return RGMIN_INVALID_PARAMETER;
+    // H n is (G_image - G_mid)/Δ when v is the current dimer axis.
+    if (ctx->G01 != nullptr && ctx->orient != nullptr &&
+        ctx->G01->rows() >= 2 && ctx->orient->cols() == n) {
+        const double align =
+            std::abs(dir.dot(ctx->orient->row(0).transpose()) / nrm);
+        if (align > 1.0 - 1e-12) {
+            Eigen::Map<Eigen::VectorXd>(hvp, n) =
+                (ctx->G01->row(1) - ctx->G01->row(0)).transpose() / ctx->dr;
+            return RGMIN_SUCCESS;
+        }
+    }
     gpr::Observation cand;
     cand.R = *ctx->R;
     cand.R.row(0) += (ctx->dr / nrm) * dir.transpose();
@@ -299,6 +312,8 @@ Dimer::RotationStepResult Dimer::rotateWithDestDimer(
     Eigen::Map<Eigen::VectorXd>(seed.data(), n) = orient.row(0).transpose();
     DestDimerHvp ctx;
     ctx.R = &R;
+    ctx.G01 = &G01;
+    ctx.orient = &orient;
     ctx.g0 = G01.row(0).transpose();
     ctx.eval = &image1_evaluator;
     ctx.dr = dimer_sep;
