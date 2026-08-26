@@ -198,9 +198,17 @@ TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
         fillGapped3dG(cand);
         return true;
     };
-    const auto rc = dimer.rotateWithImage1Evaluator(
-        R, orient, G01, 1e-8, true, eval, rot, orient_new, curv, image1);
-    ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
+    gpr::Coord o = orient;
+    gpr::Coord g01 = G01;
+    for (int k = 0; k < 8; ++k) {
+        const auto rc = dimer.rotateWithImage1Evaluator(
+            R, o, g01, 1e-8, true, eval, rot, orient_new, curv, image1);
+        ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
+        o = orient_new;
+        g01.row(0) << 0.0, 0.0, 0.0;
+        g01.row(1) << -2.0 * kSep * o(0, 0), 0.5 * kSep * o(0, 1),
+            3.0 * kSep * o(0, 2);
+    }
     EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-8);
     EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-8);
     EXPECT_NEAR(orient_new(0, 2), 0.0, 1e-8);

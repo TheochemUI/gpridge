@@ -320,7 +320,11 @@ Dimer::RotationStepResult Dimer::rotateWithDestDimer(
     params.kind = RGMIN_EIGEN_DIMER;
     params.nev = 1;
     params.krylov = 8;
-    params.max_iter = 20;
+    // One rotate() is one Heyden/RR plane (two Hessian actions), the
+    // same grain as one in-tree Fourier step. The AtomicDimer inner
+    // loop already iterates. max_iter=20 solved to 1e-8 inside a
+    // single call and spent the cap on every cell.
+    params.max_iter = 1;
     params.tol = 1e-8;
     rgmin_lowest_mode_t out{};
     const rgmin_status_t rc = rgmin_lowest_eigenpair(
