@@ -18,8 +18,10 @@ namespace detail {
 /// BandRelaxationEngine over dest rgsaddle BandSession.
 /// Dest owns NEB force assembly and FIRE or L-BFGS. The host owns
 /// the band buffers and the surface (ActiveGP via
-/// activeGpRgsaddleSurface). Production gpNEB is DestLbfgsEngine
-/// when USE_RGMIN; this engine is opt-in.
+/// activeGpRgsaddleSurface). Dest trial interiors go through
+/// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
+/// / min-distance retraction stay on the host. Production gpNEB is
+/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
     enum class Method { Fire = 0, Lbfgs = 1 };
@@ -93,18 +95,43 @@ public:
         if (rc != 0) return false;
         if (client_->bandPositions(band_, full_.data()) != 0) return false;
         Eigen::VectorXd after = unpackInteriors();
+        if (!after.allFinite() || after.size() != before.size()) {
+            packInteriors(before);
+            client_->bandReset(band_);
+            return false;
+        }
+        bool clipped = false;
         if (max_move > 0.0) {
             for (Eigen::Index a = 0; a < after.size(); a += 3) {
                 const Eigen::Index n = std::min<Eigen::Index>(3, after.size() - a);
                 Eigen::VectorXd d = after.segment(a, n) - before.segment(a, n);
                 const double nn = d.norm();
-                if (nn > max_move)
+                if (nn > max_move) {
                     after.segment(a, n) =
                         before.segment(a, n) + d * (max_move / nn);
+                    clipped = true;
+                }
             }
         }
-        objective.setPositions(after);
+        const Eigen::VectorXd next =
+            objective.stepPositions(before, after - before);
+        if (!next.allFinite() || next.size() != before.size()) {
+            packInteriors(before);
+            client_->bandReset(band_);
+            return false;
+        }
+        packInteriors(next);
+        if (clipped || (next - after).cwiseAbs().maxCoeff() > 0.0) {
+            client_->bandReset(band_);
+        }
+        if (client_->bandSetPositions(band_, full_.data()) != 0) {
+            packInteriors(before);
+            client_->bandReset(band_);
+            return false;
+        }
+        objective.setPositions(next);
         if (!objective.refresh(false)) {
+            packInteriors(before);
             objective.setPositions(before);
             client_->bandReset(band_);
             return false;
