@@ -23,7 +23,12 @@ from pathlib import Path
 NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 OPENBLAS_NEEDED_RE = re.compile(r"^libopenblas", re.IGNORECASE)
 CBLAS_BATCH_RE = re.compile(r"\bcblas_sgemm_batch\b")
-LDD_IRA_RE = re.compile(r"libira\.so\S*\s+=>\s+(\S+)")
+LDD_IRA_ARROW_RE = re.compile(r"libira\.so\S*\s+=>\s+(\S+)")
+# Absolute DT_NEEDED libira.so has no soname arrow:
+#   /build/subprojects/ira_stripped/libira.so (0x...)
+LDD_IRA_ABS_RE = re.compile(
+    r"(?:^|\s)(/[^\s]*libira\.so\S*)(?:\s+\(0x|\s*$)", re.MULTILINE
+)
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -46,15 +51,44 @@ def _dynsym(binary: Path) -> tuple[str, str | None]:
     return proc.stdout, None
 
 
-def _mapped_ira(binary: Path) -> tuple[Path | None, str | None]:
+def _ira_from_needed(needed: list[str]) -> Path | None:
+    """Return an absolute DT_NEEDED libira.so path, if the link recorded one."""
+    for name in needed:
+        if "libira.so" not in Path(name).name:
+            continue
+        path = Path(name)
+        if path.is_absolute():
+            return path
+    return None
+
+
+def mapped_ira_from_ldd(ldd_text: str) -> Path | None:
+    """Parse ldd output for the libira.so the loader maps.
+
+    Meson find_library often writes an absolute DT_NEEDED, so ldd prints
+    the path with no '=>' arrow. Campaign IRA still uses the soname form.
+    """
+    match = LDD_IRA_ARROW_RE.search(ldd_text)
+    if match is not None and match.group(1) not in {"not", "not-found"}:
+        return Path(match.group(1))
+    match = LDD_IRA_ABS_RE.search(ldd_text)
+    if match is not None:
+        return Path(match.group(1))
+    return None
+
+
+def _mapped_ira(
+    binary: Path, needed: list[str] | None = None
+) -> tuple[Path | None, str | None]:
+    if needed:
+        abs_needed = _ira_from_needed(needed)
+        if abs_needed is not None:
+            return abs_needed, None
     proc = _run(["ldd", str(binary)])
     if proc.returncode != 0:
         err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
         return None, f"{binary}: ldd failed: {err}"
-    match = LDD_IRA_RE.search(proc.stdout)
-    if match is None or match.group(1) in {"not", "not-found"}:
-        return None, None
-    return Path(match.group(1)), None
+    return mapped_ira_from_ldd(proc.stdout), None
 
 
 def _check(binary: Path) -> list[str]:
@@ -74,7 +108,7 @@ def _check(binary: Path) -> list[str]:
     elif CBLAS_BATCH_RE.search(dyn):
         errors.append(f"{binary}: dynsym still exports cblas_sgemm_batch")
     if binary.name.startswith("gprn"):
-        ira, ira_err = _mapped_ira(binary)
+        ira, ira_err = _mapped_ira(binary, needed if not needed_err else None)
         if ira_err:
             errors.append(ira_err)
         elif ira is not None:
