@@ -32,7 +32,8 @@ namespace neb {
 namespace detail {
 
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
-/// Test injects dest search_direction fail after push_pair.
+/// Test injects dest search_direction fail after push_pair and
+/// observes the last dest-admitted (s, y).
 struct DestLbfgsEngineTestAccess {
     static void poisonNextSearchGrad() { poison() = true; }
     static bool takePoisonSearchGrad()
@@ -41,12 +42,43 @@ struct DestLbfgsEngineTestAccess {
         poison() = false;
         return set;
     }
+    static void recordPushedPair(const Eigen::VectorXd& s,
+                                 const Eigen::VectorXd& y)
+    {
+        lastS() = s;
+        lastY() = y;
+        havePair() = true;
+    }
+    static void clearPushedPair()
+    {
+        lastS().resize(0);
+        lastY().resize(0);
+        havePair() = false;
+    }
+    static bool havePushedPair() { return havePair(); }
+    static const Eigen::VectorXd& lastPushedS() { return lastS(); }
+    static const Eigen::VectorXd& lastPushedY() { return lastY(); }
 
 private:
     static bool& poison()
     {
         static bool flag = false;
         return flag;
+    }
+    static bool& havePair()
+    {
+        static bool flag = false;
+        return flag;
+    }
+    static Eigen::VectorXd& lastS()
+    {
+        static Eigen::VectorXd v;
+        return v;
+    }
+    static Eigen::VectorXd& lastY()
+    {
+        static Eigen::VectorXd v;
+        return v;
     }
 };
 #endif
@@ -66,6 +98,10 @@ private:
 /// A host pair with non-finite or |s.y| < 1e-30 is not pushed
 /// to dest, matching GlobalLBFGSOptimizer::update so dest rho
 /// is never 1/0.
+/// setCurvatureExclusion zeros that dof segment in dest (s, y)
+/// the same way GlobalLBFGSOptimizer::update does, so the
+/// climbing-image inverted tangent force cannot poison dest
+/// pairs or empty dest history. Negative offset disables.
 /// A finite positive third argument to step() is the host
 /// measured first-step inverse curvature
 /// (adjacent_mep_recovery.takeMeasuredInverseCurvature). dest
@@ -135,13 +171,16 @@ public:
         Eigen::VectorXd dir(pos.size());
         if (have_previous_ && previous_x_.size() == pos.size() &&
             previous_g_.size() == grad.size()) {
-            const Eigen::VectorXd s = objective.difference(pos, previous_x_);
-            const Eigen::VectorXd y = grad - previous_g_;
+            Eigen::VectorXd s = objective.difference(pos, previous_x_);
+            Eigen::VectorXd y = grad - previous_g_;
             if (s.size() == pos.size() && y.size() == pos.size()) {
+                applyCurvatureExclusion(s, y);
                 // Host Internal L-BFGS (GPNEB.cpp getStep) drops a
                 // non-positive force secant, clears history, and takes
                 // a bounded force step. dest rgmin refuses sy <= 0 and
                 // would otherwise two-loop on leftover dest pairs.
+                // CI exclusion is applied first so the inverted
+                // tangent force cannot empty dest history.
                 if (hostCurvatureRejected(s, y)) {
                     if (solver_ != nullptr) rgmin_solver_forget(solver_);
                     clearHostHistory();
@@ -156,6 +195,9 @@ public:
                         (void)rgmin_solver_push_pair(solver_, s.data(), y.data(),
                                                      n);
                         recordHostPair(s, y);
+#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+                        DestLbfgsEngineTestAccess::recordPushedPair(s, y);
+#endif
                         pushed_pair = true;
                         if (options_.auto_scale) {
                             host_h0 = gpr::optim::barzilaiBorweinInverseScale(
@@ -240,7 +282,12 @@ public:
         int) override
     {
     }
-    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override {}
+    void setCurvatureExclusion(Eigen::Index offset,
+                               Eigen::Index len) noexcept override
+    {
+        curvature_exclude_offset_ = offset;
+        curvature_exclude_len_ = len;
+    }
     [[nodiscard]] int iteration() const override { return iteration_; }
     [[nodiscard]] int historySize() const override { return 0; }
     [[nodiscard]] double lastCurvatureDot() const override { return 0.0; }
@@ -337,6 +384,21 @@ private:
     static bool destRhoDefined(double sy)
     {
         return std::isfinite(sy) && std::abs(sy) >= 1e-30;
+    }
+
+    /// Zero the climbing-image dof segment, matching
+    /// GlobalLBFGSOptimizer::update. Out-of-range or a negative
+    /// offset leaves the pair unchanged.
+    void applyCurvatureExclusion(Eigen::VectorXd& s, Eigen::VectorXd& y) const
+    {
+        if (curvature_exclude_offset_ >= 0 && curvature_exclude_len_ > 0 &&
+            curvature_exclude_offset_ + curvature_exclude_len_ <= s.size() &&
+            y.size() == s.size()) {
+            s.segment(curvature_exclude_offset_, curvature_exclude_len_)
+                .setZero();
+            y.segment(curvature_exclude_offset_, curvature_exclude_len_)
+                .setZero();
+        }
     }
 
     void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y)
@@ -479,6 +541,8 @@ private:
     std::deque<Eigen::VectorXd> s_hist_;
     std::deque<Eigen::VectorXd> y_hist_;
     std::deque<double> rho_hist_;
+    Eigen::Index curvature_exclude_offset_ = -1;
+    Eigen::Index curvature_exclude_len_ = 0;
 };
 
 }  // namespace detail

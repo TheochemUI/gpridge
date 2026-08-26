@@ -760,6 +760,13 @@ TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
         << "dest must skip push_pair when host s.y makes dest rho undefined";
     EXPECT_NE(dest_src.find("std::abs(sy) >= 1e-30"), std::string::npos)
         << "dest rho backstop must match GlobalLBFGSOptimizer::update 1e-30";
+    EXPECT_NE(dest_src.find("applyCurvatureExclusion"), std::string::npos)
+        << "dest setCurvatureExclusion must drop CI dof from dest (s, y)";
+    EXPECT_EQ(dest_src.find(
+                  "void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
+                  "noexcept override {}"),
+              std::string::npos)
+        << "dest setCurvatureExclusion must not stay an empty override";
 }
 
 TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
@@ -1542,6 +1549,120 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
         << "dest two-loop used dest rho from |s.y| < 1e-30";
     EXPECT_FALSE(obj.last_step.isApprox(force_step, 1e-8))
         << "tiny positive s.y must skip dest push, not the force-step reject";
+}
+
+TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
+{
+    // Interior band: dof 0-1 conservative bowl, dof 2-3 climbing
+    // (inverted tangent force). After the first dest empty step the
+    // unmasked s.y is negative; host setCurvatureExclusion zeros the
+    // CI segment so dest still records the conservative pair.
+    class ClimbingBowl : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        explicit ClimbingBowl(Eigen::VectorXd x) : x_(std::move(x)) {}
+        Eigen::VectorXd positions() const override { return x_; }
+        Eigen::VectorXd force() const override
+        {
+            Eigen::VectorXd f = Eigen::VectorXd::Zero(x_.size());
+            if (x_.size() > 0) f[0] = -2.0 * x_[0];
+            if (x_.size() > 1) f[1] = -2.0 * x_[1];
+            if (x_.size() > 2) f[2] = +2.0 * x_[2];
+            if (x_.size() > 3) f[3] = +2.0 * x_[3];
+            return f;
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            x_ = positions;
+        }
+        bool refresh(bool) override { return true; }
+        Eigen::Index imageDof() const override { return 2; }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            last_step = step;
+            return positions + step;
+        }
+        mutable Eigen::VectorXd last_step;
+
+    private:
+        Eigen::VectorXd x_;
+    };
+
+    auto destDir = [](const Eigen::VectorXd& s, const Eigen::VectorXd& y,
+                      const Eigen::VectorXd& force) {
+        const double sy = s.dot(y);
+        const double yy = y.squaredNorm();
+        return -gpr::optim::twoLoopRecursion(
+            std::deque<Eigen::VectorXd>{s}, std::deque<Eigen::VectorXd>{y},
+            std::deque<double>{1.0 / sy}, force, sy / yy);
+    };
+
+    Eigen::VectorXd x0(4);
+    x0 << 1.0, 1.0, 4.0, 0.0;
+    const Eigen::VectorXd f0 = [&] {
+        ClimbingBowl at0(x0);
+        return at0.force();
+    }();
+    ClimbingBowl excluded(x0);
+    ClimbingBowl included(x0);
+    gpr::neb::detail::DestLbfgsEngine dest_ex(twoLoopOnlyOptions());
+    gpr::neb::detail::DestLbfgsEngine dest_in(twoLoopOnlyOptions());
+    dest_ex.setCurvatureExclusion(2, 2);
+    dest_in.setCurvatureExclusion(-1, 0);
+
+    gpr::neb::detail::DestLbfgsEngineTestAccess::clearPushedPair();
+    ASSERT_TRUE(dest_ex.step(excluded, kUnclippedMove));
+    ASSERT_TRUE(dest_in.step(included, kUnclippedMove));
+    EXPECT_FALSE(gpr::neb::detail::DestLbfgsEngineTestAccess::havePushedPair())
+        << "first dest step must not push a pair";
+    const Eigen::VectorXd x1 = excluded.positions();
+    ASSERT_TRUE(x1.isApprox(included.positions(), 1e-15));
+    const Eigen::VectorXd f1 = excluded.force();
+    const Eigen::VectorXd s = x1 - x0;
+    const Eigen::VectorXd y = (-f1) - (-f0);
+    ASSERT_LT(s.dot(y), 0.0)
+        << "fixture unmasked s.y must be CI-poisoned, sy=" << s.dot(y);
+    Eigen::VectorXd s_masked = s;
+    Eigen::VectorXd y_masked = y;
+    s_masked.tail(2).setZero();
+    y_masked.tail(2).setZero();
+    ASSERT_GT(s_masked.dot(y_masked), 1e-30)
+        << "masked conservative pair must define dest rho";
+
+    const Eigen::VectorXd force_step =
+        included.limitMotion(1000.0 * f1, kUnclippedMove);
+    const Eigen::VectorXd masked_dir = destDir(s_masked, y_masked, f1);
+    ASSERT_GT((masked_dir - force_step).norm(), 1e-6)
+        << "fixture must separate dest-masked two-loop from force-step";
+
+    ASSERT_TRUE(dest_in.step(included, kUnclippedMove));
+    EXPECT_TRUE(included.last_step.isApprox(force_step, 1e-12))
+        << "unmasked dest must empty history on CI-poisoned s.y; dest "
+        << included.last_step.transpose() << " force "
+        << force_step.transpose();
+
+    gpr::neb::detail::DestLbfgsEngineTestAccess::clearPushedPair();
+    ASSERT_TRUE(dest_ex.step(excluded, kUnclippedMove));
+    ASSERT_TRUE(gpr::neb::detail::DestLbfgsEngineTestAccess::havePushedPair())
+        << "dest setCurvatureExclusion must still admit the conservative pair";
+    const Eigen::VectorXd& pushed_s =
+        gpr::neb::detail::DestLbfgsEngineTestAccess::lastPushedS();
+    const Eigen::VectorXd& pushed_y =
+        gpr::neb::detail::DestLbfgsEngineTestAccess::lastPushedY();
+    ASSERT_EQ(pushed_s.size(), 4);
+    ASSERT_EQ(pushed_y.size(), 4);
+    EXPECT_TRUE(pushed_s.tail(2).isZero(0.0))
+        << "dest pair kept CI s " << pushed_s.transpose();
+    EXPECT_TRUE(pushed_y.tail(2).isZero(0.0))
+        << "dest pair kept CI y " << pushed_y.transpose();
+    EXPECT_TRUE(pushed_s.head(2).isApprox(s_masked.head(2), 1e-15));
+    EXPECT_TRUE(pushed_y.head(2).isApprox(y_masked.head(2), 1e-15));
+    EXPECT_TRUE(excluded.last_step.isApprox(masked_dir, 1e-12))
+        << "dest two-loop must use the CI-masked pair; dest "
+        << excluded.last_step.transpose() << " masked "
+        << masked_dir.transpose();
+    EXPECT_FALSE(excluded.last_step.isApprox(force_step, 1e-8))
+        << "CI exclusion must not empty dest history";
 }
 
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
