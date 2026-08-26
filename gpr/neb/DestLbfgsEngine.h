@@ -108,8 +108,16 @@ private:
         const auto* p = reinterpret_cast<const double*>(
             static_cast<const uint8_t*>(x->dl_tensor.data) +
             static_cast<std::size_t>(x->dl_tensor.byte_offset));
-        obj->setPositions(
-            Eigen::Map<const Eigen::VectorXd>(p, static_cast<Eigen::Index>(n)));
+        const Eigen::Map<const Eigen::VectorXd> dest_x(
+            p, static_cast<Eigen::Index>(n));
+        const Eigen::VectorXd current = obj->positions();
+        if (current.size() == dest_x.size()) {
+            if (current.isApprox(dest_x)) return obj->refresh(false);
+            obj->setPositions(
+                obj->stepPositions(current, dest_x - current));
+            return obj->refresh(false);
+        }
+        obj->setPositions(dest_x);
         return obj->refresh(false);
     }
 
