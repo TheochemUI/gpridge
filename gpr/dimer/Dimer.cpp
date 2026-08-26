@@ -357,14 +357,17 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
 #ifdef USE_RGMIN
-    const RotationStepResult dest = rotateWithDestDimer(
-        R, orient, G01, estim_Curv, image1_evaluator, orient_new, Curv,
-        image1);
-    if (dest != RotationStepResult::EvaluationFailed) {
-        gpr::Coord F_rot;
-        rotateForce(G01, orient, F_rot);
-        updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
-        return dest;
+    if (use_rgmin_rotation_) {
+        const RotationStepResult dest = rotateWithDestDimer(
+            R, orient, G01, estim_Curv, image1_evaluator, orient_new, Curv,
+            image1);
+        if (dest != RotationStepResult::EvaluationFailed) {
+            gpr::Coord F_rot;
+            rotateForce(G01, orient, F_rot);
+            updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot,
+                                     rotinfo);
+            return dest;
+        }
     }
 #endif
     gpr::Index_t m = rotinfo.deltaOrient.rows();
