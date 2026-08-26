@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/neb/DestMinMode.h"
@@ -213,4 +215,98 @@ TEST(DestRgsaddleClientTest, ProductionGpnebDoesNotConstructDestRgsaddle)
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
+}
+
+TEST(DestRgsaddleClientTest, AppliesTrialThroughStepPositions)
+{
+    std::ifstream in("gpr/neb/DestRgsaddleBandEngine.h");
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/DestRgsaddleBandEngine.h "
+                              "from meson project_source_root workdir";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("objective.stepPositions(before"), std::string::npos)
+        << "dest rgsaddle trial x must go through host stepPositions";
+    EXPECT_EQ(src.find("setPositions(after)"), std::string::npos)
+        << "dest rgsaddle must not plant raw dest trial x";
+}
+
+TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
+{
+    class Retract : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        explicit Retract(Eigen::VectorXd x) : x_(std::move(x)), start_(x_) {}
+        [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
+        [[nodiscard]] Eigen::VectorXd force() const override { return -x_; }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            bool from_step = false;
+            for (const auto& r : retracted) {
+                if (positions.isApprox(r, 1e-14)) {
+                    from_step = true;
+                    break;
+                }
+            }
+            if (!from_step && !positions.isApprox(start_, 1e-14)) {
+                wrote_raw_dest_trial = true;
+            }
+            x_ = positions;
+        }
+        bool refresh(bool) override { return true; }
+        [[nodiscard]] Eigen::Index imageDof() const override { return 3; }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            Eigen::VectorXd out = positions + 0.5 * step;
+            retracted.push_back(out);
+            return out;
+        }
+        mutable int step_calls = 0;
+        mutable std::vector<Eigen::VectorXd> retracted;
+        bool wrote_raw_dest_trial = false;
+
+    private:
+        Eigen::VectorXd x_;
+        Eigen::VectorXd start_;
+    };
+
+    const char* dest = std::getenv("RGSADDLE_LIBRARY");
+    if (dest == nullptr) GTEST_SKIP() << "RGSADDLE_LIBRARY not set";
+    gpr::neb::DestRgsaddleClient client;
+    if (!client.load(dest)) GTEST_SKIP() << client.lastMessage();
+    const int64_t n_images = 3;
+    const int64_t n_atoms = 1;
+    double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
+    gpr::neb::detail::DestRgsaddleBandEngine engine;
+    ASSERT_TRUE(engine.bind(client, n_images, n_atoms, pos));
+    auto surface = [](void*, gpr_rgsaddle_surface_request_t* req) -> int {
+        if (req == nullptr || req->positions == nullptr ||
+            req->energies == nullptr || req->gradients == nullptr) {
+            return -1;
+        }
+        const long n_images = static_cast<long>(req->n_images);
+        const long n_atoms = static_cast<long>(req->n_atoms);
+        for (long s = 0; s < n_images; ++s) {
+            const double* p = req->positions + s * 3 * n_atoms;
+            double* g = req->gradients + s * 3 * n_atoms;
+            double e = 0.0;
+            for (long a = 0; a < n_atoms; ++a) {
+                const double x = p[3 * a];
+                const double y = p[3 * a + 1];
+                const double z = p[3 * a + 2];
+                e += 0.5 * (x * x + y * y + z * z);
+                g[3 * a] = x;
+                g[3 * a + 1] = y;
+                g[3 * a + 2] = z;
+            }
+            req->energies[s] = e;
+        }
+        return 0;
+    };
+    engine.setSurface(surface, nullptr);
+    Retract interiors(Eigen::Map<Eigen::VectorXd>(pos + 3, 3));
+    ASSERT_TRUE(engine.step(interiors, 0.2));
+    EXPECT_FALSE(interiors.wrote_raw_dest_trial)
+        << "dest rgsaddle planted unretracted dest trial x";
+    EXPECT_GE(interiors.step_calls, 1);
 }
