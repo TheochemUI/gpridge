@@ -31,7 +31,7 @@ namespace detail {
 /// The NEB force is not a gradient of a potential, so dest takes the
 /// clipped step (Accept::None). This is the first-order replacement
 /// for InternalLbfgsEngine / DestLbfgsEngine: eOn's band default is
-/// FIRE. Production gpNEB still constructs InternalLbfgsEngine;
+/// FIRE. Production gpNEB constructs DestLbfgsEngine when USE_RGMIN;
 /// select this engine at the BandRelaxationEngine seam.
 class DestFireEngine final : public BandRelaxationEngine {
 public:
@@ -75,8 +75,13 @@ public:
             objective.setPositions(pos);
             return false;
         }
-        objective.setPositions(
-            Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size()));
+        const Eigen::VectorXd dest_x =
+            Eigen::Map<Eigen::VectorXd>(buf.data(), pos.size());
+        if (!dest_x.allFinite()) {
+            objective.setPositions(pos);
+            return false;
+        }
+        objective.setPositions(objective.stepPositions(pos, dest_x - pos));
         ++iteration_;
         return true;
     }

@@ -1121,8 +1121,8 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
-      "Inner-band stepper. Production default is InternalLbfgs. DestFire is "
-      "dest rgmin FIRE2; the NEB force is non-conservative.")
+      "Inner-band stepper. Production default is DestLbfgs when dest rgmin "
+      "is linked, else InternalLbfgs. DestFire is dest rgmin FIRE2.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
       .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
@@ -1236,8 +1236,8 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
-              "Inner-band stepper. Default InternalLbfgs. DestFire is dest "
-              "rgmin FIRE2.")
+              "Inner-band stepper. Default DestLbfgs when dest rgmin is "
+              "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",

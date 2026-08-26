@@ -77,13 +77,16 @@ TEST(DestFireEngineTest, IsBandRelaxationEngine)
 
 TEST(DestFireEngineTest, ProductionGpnebStillConstructsInternalLbfgs)
 {
-    // Dest FIRE is an engine, not a silent swap of the default.
+    // Dest FIRE stays opt-in. InternalLbfgs remains the parity
+    // construction; dest L-BFGS is the production default when
+    // USE_RGMIN.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
+    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("DestFireEngine dest_fire_engine"), std::string::npos);
     EXPECT_NE(src.find("BandEngineKind::DestFire"), std::string::npos);
     EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
@@ -94,7 +97,11 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     using Kind = gpr::neb::GPNEBConfig::BandEngineKind;
     Kind kind = Kind::DestFire;
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
+#ifdef USE_RGMIN
+    EXPECT_EQ(kind, Kind::DestLbfgs);
+#else
     EXPECT_EQ(kind, Kind::InternalLbfgs);
+#endif
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("internal-lbfgs", kind));
     EXPECT_EQ(kind, Kind::InternalLbfgs);
@@ -106,9 +113,14 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_EQ(kind, Kind::DestFire);
 }
 
-TEST(DestFireEngineTest, DefaultConfigIsInternalLbfgs)
+TEST(DestFireEngineTest, DefaultConfigIsProductionDestWhenRgmin)
 {
     const gpr::neb::GPNEBConfig cfg;
+#ifdef USE_RGMIN
+    EXPECT_EQ(cfg.band_engine,
+              gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+#else
     EXPECT_EQ(cfg.band_engine,
               gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);
+#endif
 }
