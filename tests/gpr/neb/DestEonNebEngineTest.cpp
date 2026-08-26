@@ -178,6 +178,19 @@ TEST(DestEonNebEngineTest, ProductionGpnebIsDestLbfgsForbidsDestEon)
     EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
 }
 
+TEST(DestEonNebEngineTest, AppliesTrialThroughStepPositions)
+{
+    std::ifstream in("gpr/neb/DestEonNebEngine.h");
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/DestEonNebEngine.h from "
+                              "meson project_source_root workdir";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("objective.stepPositions(before"), std::string::npos)
+        << "dest eOn trial x must go through host stepPositions";
+    EXPECT_EQ(src.find("setPositions(after)"), std::string::npos)
+        << "dest eOn must not plant raw dest trial x";
+}
+
 TEST(DestEonNebEngineTest, IsBandRelaxationEngine)
 {
     gpr::neb::detail::DestEonNebEngine engine;
@@ -413,6 +426,70 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
         EXPECT_EQ(host_seq[i].image, dest_seq[i].image)
             << "step " << i << band_e[i];
     }
+}
+
+TEST(DestEonNebEngineTest, HostRetractsDestTrial)
+{
+    class Retract : public InteriorBand {
+    public:
+        explicit Retract(Eigen::VectorXd x)
+            : InteriorBand(x), start_(std::move(x))
+        {
+        }
+        mutable int step_calls = 0;
+        mutable std::vector<Eigen::VectorXd> retracted;
+        bool wrote_raw_dest_trial = false;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            Eigen::VectorXd out = positions + 0.5 * step;
+            retracted.push_back(out);
+            return out;
+        }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            bool from_step = false;
+            for (const auto& r : retracted) {
+                if (positions.isApprox(r, 1e-14)) {
+                    from_step = true;
+                    break;
+                }
+            }
+            if (!from_step && !positions.isApprox(start_, 1e-14)) {
+                wrote_raw_dest_trial = true;
+            }
+            InteriorBand::setPositions(positions);
+        }
+
+    private:
+        Eigen::VectorXd start_;
+    };
+
+    gpr::neb::EonRelaxClient* client = nullptr;
+    std::string why;
+    if (!tryLoadDest(client, why)) GTEST_SKIP() << why;
+    client->reset();
+    const long n_images = 7;
+    std::vector<double> pos;
+    std::vector<double> boxes;
+    std::vector<int32_t> z;
+    packTwoAtomSaddle(pos, boxes, z, n_images);
+    eon_relax_band_t band{};
+    band.version = eon_relax_version_t EON_RELAX_VERSION_INIT;
+    band.n_images = n_images;
+    band.n_atoms = 2;
+    band.positions = pos.data();
+    band.atomic_nrs = z.data();
+    band.boxes = boxes.data();
+    HarmonicCtx ctx;
+    gpr::neb::detail::DestEonNebEngine engine;
+    ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
+    Retract interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
+    ASSERT_TRUE(engine.step(interiors, 0.2));
+    EXPECT_FALSE(interiors.wrote_raw_dest_trial)
+        << "dest eOn planted unretracted dest trial x";
+    EXPECT_GE(interiors.step_calls, 1);
 }
 
 TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)

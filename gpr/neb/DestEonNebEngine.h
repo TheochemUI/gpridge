@@ -17,7 +17,9 @@ namespace detail {
 
 /// BandRelaxationEngine over dest eon_relax_step. The dest plugin
 /// owns NEB force assembly and one LBFGS step; the host owns the
-/// band buffers and the surface. Production gpNEB is
+/// band buffers and the surface. Dest trial interiors go through
+/// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
+/// / min-distance retraction stay on the host. Production gpNEB is
 /// DestLbfgsEngine when USE_RGMIN; this engine is opt-in.
 class DestEonNebEngine final : public BandRelaxationEngine {
 public:
@@ -65,6 +67,11 @@ public:
         const int rc = client_->step(band_, surface_, user_, out);
         if (rc != EON_RELAX_OK) return false;
         Eigen::VectorXd after = unpackInteriors();
+        if (!after.allFinite() || after.size() != before.size()) {
+            packInteriors(before);
+            client_->reset();
+            return false;
+        }
         if (max_move > 0.0) {
             const Eigen::VectorXd limited =
                 clipAtomMaxmove(before, after, max_move);
@@ -73,8 +80,18 @@ public:
                 client_->reset();
             }
         }
-        packInteriors(after);
-        objective.setPositions(after);
+        const Eigen::VectorXd next =
+            objective.stepPositions(before, after - before);
+        if (!next.allFinite() || next.size() != before.size()) {
+            packInteriors(before);
+            client_->reset();
+            return false;
+        }
+        packInteriors(next);
+        if ((next - after).cwiseAbs().maxCoeff() > 0.0) {
+            client_->reset();
+        }
+        objective.setPositions(next);
         if (!objective.refresh(false)) {
             packInteriors(before);
             objective.setPositions(before);
