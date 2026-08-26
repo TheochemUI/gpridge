@@ -91,6 +91,7 @@ def test_session_prepare_shapes():
     assert prep.n_intermediate == 2
     assert prep.R_initial.shape == (6,)
     assert prep.gpneb_config.n_atoms == 2
+    assert prep.gpneb_config.lbfgs_max_move == 0.1
     assert prep.use_ocineb is True
 
 
