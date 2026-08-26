@@ -31,11 +31,24 @@ namespace detail {
 /// inactive-image / min-distance retraction stay on the host.
 /// The next outer pushes s = x+ - x and y = g+ - g at that
 /// host-retracted geometry; dest never records a dest-trial s
-/// against a retracted y. Production gpNEB constructs this
+/// against a retracted y. Host GlobalLBFGSOptions angle_reset
+/// and distance_reset clear dest history and fall back to a
+/// host inverse-curvature force step, matching
+/// InternalLbfgsEngine. Production gpNEB constructs this
 /// engine when USE_RGMIN.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
-    explicit DestLbfgsEngine(std::size_t memory = 20) : memory_(memory) {}
+    explicit DestLbfgsEngine(std::size_t memory = 20)
+        : memory_(memory == 0 ? 20 : memory)
+    {
+        options_.memory = static_cast<int>(memory_);
+    }
+    explicit DestLbfgsEngine(GlobalLBFGSOptions options)
+        : options_(options),
+          memory_(options.memory > 0 ? static_cast<std::size_t>(options.memory)
+                                     : 20)
+    {
+    }
     ~DestLbfgsEngine() override { release(); }
 
     DestLbfgsEngine(const DestLbfgsEngine&) = delete;
@@ -78,6 +91,8 @@ public:
         const rgmin_status_t st = rgmin_solver_search_direction(
             solver_, grad.data(), dir.data(), n);
         if (st != RGMIN_SUCCESS || !dir.allFinite()) return false;
+        applyHostResets(objective, force, max_move, dir);
+        if (!dir.allFinite()) return false;
         dir = clipAtomMaxmove(dir, max_move);
         if (!dir.allFinite()) return false;
 
@@ -131,6 +146,40 @@ private:
         return step;
     }
 
+    /// Internal getStep distance-resets a proposal that hits
+    /// max_move and angle-resets a >90 deg force/proposal pair.
+    /// dest search_direction plus clipAtomMaxmove do not drop dest
+    /// pairs on those host conditions; apply the same host guards
+    /// here and forget dest history before the inverse-curvature
+    /// force fallback.
+    void applyHostResets(const GlobalLBFGSObjective& objective,
+                         const Eigen::VectorXd& force, double max_move,
+                         Eigen::VectorXd& dir)
+    {
+        const double proposed_motion = objective.maxMotion(dir);
+        bool reset = false;
+        if (options_.distance_reset && max_move > 0.0 &&
+            std::isfinite(max_move) && std::isfinite(proposed_motion) &&
+            proposed_motion >= max_move) {
+            reset = true;
+        }
+        const double proposed_norm = dir.norm();
+        const double force_norm = force.norm();
+        if (!reset && proposed_norm > 0.0 && force_norm > 0.0 &&
+            options_.angle_reset) {
+            double cos_angle = dir.dot(force) / (proposed_norm * force_norm);
+            cos_angle = std::clamp(cos_angle, -1.0, 1.0);
+            constexpr double pi = 3.14159265358979323846;
+            const double angle = std::acos(cos_angle) * 180.0 / pi;
+            if (angle > 90.0) reset = true;
+        }
+        if (!reset) return;
+        if (solver_ != nullptr) rgmin_solver_forget(solver_);
+        double H0 = options_.inverse_curvature;
+        if (!(H0 > 0.0) || !std::isfinite(H0)) H0 = 0.01;
+        dir = H0 * force;
+    }
+
     void clearHostPair()
     {
         have_previous_ = false;
@@ -163,6 +212,7 @@ private:
     }
 
     rgmin_solver_t* solver_ = nullptr;
+    GlobalLBFGSOptions options_{};
     std::size_t dim_ = 0;
     std::size_t memory_ = 20;
     int iteration_ = 0;
