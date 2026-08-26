@@ -50,6 +50,55 @@ public:
 private:
     Eigen::VectorXd x_;
 };
+
+// Hessian diag(2, 0.5): dest empty d = -g is not a scalar multiple of
+// dest two-loop with the first (s, y), so clipAtomMaxmove cannot map
+// dest-kept-pair and dest-forgotten-pair onto the same step.
+Eigen::VectorXd anisoForce(const Eigen::VectorXd& x)
+{
+    Eigen::VectorXd f = Eigen::VectorXd::Zero(x.size());
+    if (x.size() > 0) f[0] = -2.0 * x[0];
+    if (x.size() > 1) f[1] = -0.5 * x[1];
+    return f;
+}
+
+class AnisoBowl : public gpr::neb::detail::GlobalLBFGSObjective {
+public:
+    explicit AnisoBowl(Eigen::VectorXd x) : x_(std::move(x)) {}
+
+    [[nodiscard]] Eigen::VectorXd positions() const override { return x_; }
+    [[nodiscard]] Eigen::VectorXd force() const override
+    {
+        return anisoForce(x_);
+    }
+    void setPositions(const Eigen::VectorXd& positions) override
+    {
+        x_ = positions;
+    }
+    bool refresh(bool) override { return true; }
+    [[nodiscard]] Eigen::Index imageDof() const override { return x_.size(); }
+
+private:
+    Eigen::VectorXd x_;
+};
+
+// dest empty search_direction is d = -g = force. dest with the host
+// pair from x0 -> x1 uses the same two-loop PairLives checks.
+Eigen::VectorXd destKeptPairDir(const Eigen::VectorXd& x0,
+                                const Eigen::VectorXd& x1)
+{
+    const Eigen::VectorXd s = x1 - x0;
+    const Eigen::VectorXd y = anisoForce(x0) - anisoForce(x1);
+    const Eigen::VectorXd force1 = anisoForce(x1);
+    const double sy = s.dot(y);
+    const double yy = y.squaredNorm();
+    if (!(sy > 0.0) || !(yy > 0.0)) return Eigen::VectorXd();
+    return -gpr::optim::twoLoopRecursion(
+        std::deque<Eigen::VectorXd>{s}, std::deque<Eigen::VectorXd>{y},
+        std::deque<double>{1.0 / sy}, force1, sy / yy);
+}
+
+constexpr double kUnclippedMove = 100.0;
 #endif
 
 }  // namespace
@@ -215,19 +264,21 @@ TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
 
 TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
 {
-    class FailSecondPlant : public BowlBand {
+    class FailSecondPlant : public AnisoBowl {
     public:
-        using BowlBand::BowlBand;
+        using AnisoBowl::AnisoBowl;
         mutable int step_calls = 0;
+        mutable Eigen::VectorXd last_step;
         Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
                                       const Eigen::VectorXd& step) const override
         {
             ++step_calls;
+            last_step = step;
             return positions + step;
         }
         void setPositions(const Eigen::VectorXd& positions) override
         {
-            BowlBand::setPositions(positions);
+            AnisoBowl::setPositions(positions);
             fail_refresh_ = (step_calls == 2);
         }
         bool refresh(bool) override
@@ -246,31 +297,43 @@ TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
     x << 3.0, -4.0;
     FailSecondPlant bowl(x);
     gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
-    ASSERT_TRUE(engine.step(bowl, 1.0));
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    EXPECT_FALSE(engine.step(bowl, 1.0));
+    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    ASSERT_EQ(kept_dir.size(), x.size());
+    EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
+        << "aniso fixture must separate dest-kept-pair from dest-empty";
+    EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
         << "failed refresh adopted the dest trial";
-    BowlBand cold_band(after_first);
+    AnisoBowl cold_band(after_first);
     gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
-    ASSERT_TRUE(engine.step(bowl, 1.0));
-    ASSERT_TRUE(cold.step(cold_band, 1.0));
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
+    ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
         << "dest kept the rejected pair; dest "
         << bowl.positions().transpose() << " cold "
         << cold_band.positions().transpose();
+    EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
+        << "forgotten dest dir should be empty-history -g; dest "
+        << bowl.last_step.transpose();
+    EXPECT_FALSE(bowl.last_step.isApprox(kept_dir, 1e-8))
+        << "next dest dir reused the rejected pair "
+        << bowl.last_step.transpose();
 }
 
 TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
 {
-    class NanSecondStep : public BowlBand {
+    class NanSecondStep : public AnisoBowl {
     public:
-        using BowlBand::BowlBand;
+        using AnisoBowl::AnisoBowl;
         mutable int step_calls = 0;
+        mutable Eigen::VectorXd last_step;
         Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
                                       const Eigen::VectorXd& step) const override
         {
             ++step_calls;
+            last_step = step;
             if (step_calls == 2) {
                 return Eigen::VectorXd::Constant(
                     positions.size(),
@@ -283,19 +346,29 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
     x << 3.0, -4.0;
     NanSecondStep bowl(x);
     gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
-    ASSERT_TRUE(engine.step(bowl, 1.0));
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    EXPECT_FALSE(engine.step(bowl, 1.0));
+    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    ASSERT_EQ(kept_dir.size(), x.size());
+    EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
+        << "aniso fixture must separate dest-kept-pair from dest-empty";
+    EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
         << "non-finite stepPositions moved the band";
-    BowlBand cold_band(after_first);
+    AnisoBowl cold_band(after_first);
     gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
-    ASSERT_TRUE(engine.step(bowl, 1.0));
-    ASSERT_TRUE(cold.step(cold_band, 1.0));
+    ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
+    ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
         << "dest kept the rejected pair; dest "
         << bowl.positions().transpose() << " cold "
         << cold_band.positions().transpose();
+    EXPECT_TRUE(bowl.last_step.isApprox(anisoForce(after_first), 1e-12))
+        << "forgotten dest dir should be empty-history -g; dest "
+        << bowl.last_step.transpose();
+    EXPECT_FALSE(bowl.last_step.isApprox(kept_dir, 1e-8))
+        << "next dest dir reused the rejected pair "
+        << bowl.last_step.transpose();
 }
 
 TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
