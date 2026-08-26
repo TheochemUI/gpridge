@@ -1,9 +1,9 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/HaoZeke/rgmin.git
-# 20832fd: C++ Solver::set_box, step_hess, step_hess_fg on the HiGHS box
-# waist. INLA mode finder walks dest Newton/RFO under that box.
-revision = 20832fd169932a1cd0d47ac84dc77fa9b435f940
+# 02ecf2f: dimer lowest-mode is in-plane Rayleigh-Ritz (two Hessian
+# actions per plane). 20832fd fused step_fg / set_box stay.
+revision = 02ecf2f70fb3c279151c9ff43ed080a4e33da234
 patch_directory = rgmin
 
 [provide]
