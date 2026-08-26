@@ -629,12 +629,75 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
 
 TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
 {
+    // Always-false refresh returns at DestLbfgsEngine.h:69 and never
+    // reaches dest search_direction or the post-apply restore at
+    // DestLbfgsEngine.h:115-119. Plant a dest trial first, then fail
+    // the planted refresh so a deleted restore fails this test.
+    class FailAfterPlant : public gpr::neb::detail::GlobalLBFGSObjective {
+    public:
+        FailAfterPlant(gpr::neb::NEBPath& path, std::function<bool()> refresh)
+            : inner_(path, std::move(refresh)), start_(inner_.positions())
+        {
+        }
+        Eigen::VectorXd positions() const override { return inner_.positions(); }
+        Eigen::VectorXd force() const override { return inner_.force(); }
+        void setPositions(const Eigen::VectorXd& positions) override
+        {
+            if (positions.size() == start_.size() && positions.allFinite() &&
+                !positions.isApprox(start_, 1e-14)) {
+                ++plants;
+            }
+            inner_.setPositions(positions);
+        }
+        bool refresh(bool) override
+        {
+            if (plants > 0 && positions().isApprox(start_, 1e-14)) {
+                ++restore_refresh;
+            }
+            return positions().isApprox(start_, 1e-14);
+        }
+        Eigen::Index imageDof() const override { return inner_.imageDof(); }
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            return inner_.stepPositions(positions, step);
+        }
+
+        mutable int step_calls = 0;
+        int plants = 0;
+        int restore_refresh = 0;
+
+    private:
+        gpr::neb::detail::NEBBandObjective inner_;
+        Eigen::VectorXd start_;
+    };
+
     gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).positions(1) += 0.4;
+    }
+    auto refresh = [&path]() {
+        for (int i = 0; i < path.numImages(); ++i) {
+            path.image(i).energy =
+                0.5 * path.image(i).positions.squaredNorm();
+            path.image(i).gradient = path.image(i).positions;
+            path.image(i).evaluated = true;
+        }
+        path.computeNEBForces();
+        return true;
+    };
+    ASSERT_TRUE(refresh());
     const Eigen::VectorXd p0 = path.image(1).positions;
-    auto refresh = []() { return false; };
-    gpr::neb::detail::NEBBandObjective obj(path, refresh);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    FailAfterPlant obj(path, refresh);
+    ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
+    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
     EXPECT_FALSE(engine.step(obj, 0.2));
+    EXPECT_GE(obj.step_calls, 1)
+        << "dest never reached search_direction / stepPositions";
+    EXPECT_GT(obj.plants, 0) << "dest never planted a dest trial";
+    EXPECT_GT(obj.restore_refresh, 0)
+        << "failed refresh left dest L-BFGS on the planted trial";
     EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
         << "failed dest refresh adopted the dest trial";
 }
