@@ -90,7 +90,7 @@ struct InlaDestCtx {
         cached_grad = eg.gradient;
         cache_ok = true;
         factor_ok = std::isfinite(cached_energy) &&
-                    gp->is_decomposed_succesfully &&
+                    gp->isDecomposedSuccessfully() &&
                     cached_grad.size() == theta.size() &&
                     cached_grad.allFinite();
     }
