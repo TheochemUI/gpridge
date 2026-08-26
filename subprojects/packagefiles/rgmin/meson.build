@@ -39,8 +39,8 @@ _cargo_shared = 'librgmin' + _so
 _cargo_static = 'librgmin.a'
 _profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 
-# Cargo compiles every dest src/**/*.rs. depend_files lists that glob plus
-# Cargo.lock so Meson rebuilds librgmin when dest Rust sources change.
+# Cargo rustc compiles dest src/**/*.rs and reruns on dest build.rs,
+# cbindgen.toml, and include/. depend_files lists that set plus Cargo.lock.
 _rgmin_rs_raw = run_command(
     _py,
     '-c',
@@ -54,10 +54,31 @@ else
     _rgmin_rs = []
 endif
 
+_rgmin_meta = []
+foreach _f : ['build.rs', 'cbindgen.toml']
+    if not fs.is_file(_msproot / _f)
+        error('missing dest ' + _f)
+    endif
+    _rgmin_meta += _f
+endforeach
+
+_rgmin_inc_raw = run_command(
+    _py,
+    '-c',
+    'import pathlib, sys; r = pathlib.Path(sys.argv[1]); print("\\n".join(sorted(str(p.relative_to(r)) for p in list(r.glob("include/**/*.h")) + list(r.glob("include/**/*.hpp")))))',
+    _msproot,
+    check: true,
+).stdout().strip()
+if _rgmin_inc_raw != ''
+    _rgmin_inc = _rgmin_inc_raw.split('\n')
+else
+    error('missing dest include headers')
+endif
+
 rgmin_cargo = custom_target(
     'rgmin-cargo',
     input: files('Cargo.toml', 'src/lib.rs'),
-    depend_files: files('Cargo.lock') + files(_rgmin_rs),
+    depend_files: files('Cargo.lock') + files(_rgmin_meta) + files(_rgmin_rs) + files(_rgmin_inc),
     output: [_cargo_shared, _cargo_static],
     command: [
         _py,
