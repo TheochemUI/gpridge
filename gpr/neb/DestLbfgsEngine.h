@@ -79,6 +79,7 @@ public:
 
         const Eigen::VectorXd grad = -force;
         const std::size_t n = static_cast<std::size_t>(pos.size());
+        bool pushed_pair = false;
         if (have_previous_ && previous_x_.size() == pos.size() &&
             previous_g_.size() == grad.size()) {
             const Eigen::VectorXd s = objective.difference(pos, previous_x_);
@@ -87,6 +88,7 @@ public:
                 s.allFinite() && y.allFinite()) {
                 (void)rgmin_solver_push_pair(solver_, s.data(), y.data(), n);
                 recordHostPair(s, y);
+                pushed_pair = true;
             }
         }
 
@@ -106,14 +108,14 @@ public:
 
         const Eigen::VectorXd next = objective.stepPositions(pos, dir);
         if (!next.allFinite() || next.size() != pos.size()) {
-            clearHostPair();
+            rejectPushedDestPair(pushed_pair);
             return false;
         }
         objective.setPositions(next);
         if (!objective.refresh(false)) {
             objective.setPositions(pos);
             (void)objective.refresh(false);
-            clearHostPair();
+            rejectPushedDestPair(pushed_pair);
             return false;
         }
         ++iteration_;
@@ -229,6 +231,18 @@ private:
         have_previous_ = false;
         previous_x_.resize(0);
         previous_g_.resize(0);
+    }
+
+    /// Host rejected the dest apply after dest already recorded the
+    /// pair. Drop dest L-BFGS memory so the next search_direction
+    /// does not reuse that curvature.
+    void rejectPushedDestPair(bool pushed_pair)
+    {
+        if (pushed_pair) {
+            if (solver_ != nullptr) rgmin_solver_forget(solver_);
+            clearHostHistory();
+        }
+        clearHostPair();
     }
 
     void clearHostHistory()
