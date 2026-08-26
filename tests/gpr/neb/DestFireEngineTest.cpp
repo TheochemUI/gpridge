@@ -125,6 +125,29 @@ TEST(DestFireEngineTest, ApplyXRetractsDestTrial)
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
+TEST(DestFireEngineTest, AppliesThroughStepPositions)
+{
+    class CountedStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable int step_calls = 0;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            return positions + step;
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    CountedStep bowl(x);
+    gpr::neb::detail::DestFireEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    EXPECT_GE(bowl.step_calls, 2)
+        << "dest-fire applyX planted raw dest Cartesian";
+    EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
 TEST(DestFireEngineTest, ApplyXRejectsNonFiniteStepPositions)
 {
     class NanStep : public BowlBand {
