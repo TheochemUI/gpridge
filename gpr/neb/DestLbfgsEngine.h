@@ -59,8 +59,10 @@ private:
 /// against a retracted y. Production gpNEB constructs this
 /// engine when USE_RGMIN and passes GlobalLBFGSOptions so
 /// lbfgs_angle_reset and lbfgs_distance_reset clear dest
-/// history the same way InternalLbfgsEngine does. step()
-/// emits the shared one-shot max_move > 0.2 A warning.
+/// history the same way InternalLbfgsEngine does. A
+/// non-positive host s.y forgets dest pairs and takes the
+/// same limitMotion(1000.0 * force, max_move) force step.
+/// step() emits the shared one-shot max_move > 0.2 A warning.
 class DestLbfgsEngine final : public BandRelaxationEngine {
 public:
     explicit DestLbfgsEngine(std::size_t memory = 20)
@@ -105,40 +107,55 @@ public:
         const Eigen::VectorXd grad = -force;
         const std::size_t n = static_cast<std::size_t>(pos.size());
         bool pushed_pair = false;
+        bool curvature_rejected = false;
+        Eigen::VectorXd dir(pos.size());
         if (have_previous_ && previous_x_.size() == pos.size() &&
             previous_g_.size() == grad.size()) {
             const Eigen::VectorXd s = objective.difference(pos, previous_x_);
             const Eigen::VectorXd y = grad - previous_g_;
-            if (s.size() == pos.size() && y.size() == pos.size() &&
-                s.allFinite() && y.allFinite()) {
-                (void)rgmin_solver_push_pair(solver_, s.data(), y.data(), n);
-                recordHostPair(s, y);
-                pushed_pair = true;
+            if (s.size() == pos.size() && y.size() == pos.size()) {
+                // Host Internal L-BFGS (GPNEB.cpp getStep) drops a
+                // non-positive force secant, clears history, and takes
+                // a bounded force step. dest rgmin refuses sy <= 0 and
+                // would otherwise two-loop on leftover dest pairs.
+                if (hostCurvatureRejected(s, y)) {
+                    if (solver_ != nullptr) rgmin_solver_forget(solver_);
+                    clearHostHistory();
+                    dir = objective.limitMotion(1000.0 * force, max_move);
+                    curvature_rejected = true;
+                } else if (s.allFinite() && y.allFinite()) {
+                    (void)rgmin_solver_push_pair(solver_, s.data(), y.data(),
+                                                 n);
+                    recordHostPair(s, y);
+                    pushed_pair = true;
+                }
             }
         }
 
-        Eigen::VectorXd dir(pos.size());
+        if (!curvature_rejected) {
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
-        const double* dest_grad = grad.data();
-        Eigen::VectorXd poisoned_grad;
-        if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
-            poisoned_grad = Eigen::VectorXd::Constant(
-                pos.size(), std::numeric_limits<double>::quiet_NaN());
-            dest_grad = poisoned_grad.data();
-        }
-        const rgmin_status_t st = rgmin_solver_search_direction(
-            solver_, dest_grad, dir.data(), n);
+            const double* dest_grad = grad.data();
+            Eigen::VectorXd poisoned_grad;
+            if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
+                poisoned_grad = Eigen::VectorXd::Constant(
+                    pos.size(), std::numeric_limits<double>::quiet_NaN());
+                dest_grad = poisoned_grad.data();
+            }
+            const rgmin_status_t st = rgmin_solver_search_direction(
+                solver_, dest_grad, dir.data(), n);
 #else
-        const rgmin_status_t st = rgmin_solver_search_direction(
-            solver_, grad.data(), dir.data(), n);
+            const rgmin_status_t st = rgmin_solver_search_direction(
+                solver_, grad.data(), dir.data(), n);
 #endif
-        if (st != RGMIN_SUCCESS || !dir.allFinite()) {
-            rejectPushedDestPair(pushed_pair);
-            return false;
-        }
-        const Eigen::VectorXd host_proposed = hostProposed(force);
-        if (!applyHostResets(objective, max_move, force, dir, host_proposed)) {
-            dir = clipAtomMaxmove(dir, max_move);
+            if (st != RGMIN_SUCCESS || !dir.allFinite()) {
+                rejectPushedDestPair(pushed_pair);
+                return false;
+            }
+            const Eigen::VectorXd host_proposed = hostProposed(force);
+            if (!applyHostResets(objective, max_move, force, dir,
+                                 host_proposed)) {
+                dir = clipAtomMaxmove(dir, max_move);
+            }
         }
         if (!dir.allFinite()) {
             rejectPushedDestPair(pushed_pair);
@@ -212,6 +229,15 @@ private:
         cos_angle = std::clamp(cos_angle, -1.0, 1.0);
         constexpr double pi = 3.14159265358979323846;
         return std::acos(cos_angle) * 180.0 / pi > 90.0;
+    }
+
+    static bool hostCurvatureRejected(const Eigen::VectorXd& s,
+                                      const Eigen::VectorXd& y)
+    {
+        const double sy = s.dot(y);
+        const double y_norm2 = y.squaredNorm();
+        return !(sy > 0.0) || !std::isfinite(sy) || !(y_norm2 > 0.0) ||
+               !std::isfinite(y_norm2);
     }
 
     void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y)
