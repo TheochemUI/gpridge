@@ -1,0 +1,1 @@
+Elja-traced UMA AOTI ``.pt2`` packages load on terra: dest UmaPot clears ``wrapper.so`` PT_GNU_STACK PF_X before dlopen, and ``scripts/clear_aoti_execstack.py`` rewrites existing packages. Terra-traced packages already have RW GNU_STACK.

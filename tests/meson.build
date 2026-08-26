@@ -613,4 +613,12 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_clear_aoti_execstack',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_clear_aoti_execstack.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif

@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/HaoZeke/potlib.git
-# feat/uma-engine-abi: AOTI .pt2 UmaPot with the molecular-box sidecar
-# convention merged in, plus the generic engine plugin ABI
-# (libuma_engine.so, capnp UmaParams config) for dlopen hosts like eOn.
-revision = e823d04e94439b1b99bf678b65a5a2d589c9f048
+# feat/uma-elmc-execstack: UmaPot clears Elja wrapper.so PT_GNU_STACK
+# PF_X before AOTIModelPackageLoader dlopen (terra refuses execstack).
+# Engine-abi pin e823d04 stays the ancestor.
+revision = fee28f4b93df8eb67f9ba569a9c89ac5176756eb
