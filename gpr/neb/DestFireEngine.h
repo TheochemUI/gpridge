@@ -121,8 +121,18 @@ private:
         const Eigen::VectorXd current = obj->positions();
         if (dest_x.size() != current.size()) return false;
         if (current.isApprox(dest_x)) return obj->refresh(false);
-        obj->setPositions(obj->stepPositions(current, dest_x - current));
-        return obj->refresh(false);
+        const Eigen::VectorXd next =
+            obj->stepPositions(current, dest_x - current);
+        if (!next.allFinite() || next.size() != current.size()) {
+            return false;
+        }
+        obj->setPositions(next);
+        if (!obj->refresh(false)) {
+            obj->setPositions(current);
+            (void)obj->refresh(false);
+            return false;
+        }
+        return true;
     }
 
     static rgmin_status_t stepEvalGrad(void* user,
