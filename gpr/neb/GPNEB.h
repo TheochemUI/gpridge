@@ -647,30 +647,41 @@ struct GPNEBConfig {
                                   // region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
-    /// Inner-band stepper. Production constructs InternalLbfgsEngine.
-    /// DestLbfgs / DestFire sit on the same BandRelaxationEngine seam
-    /// (Accept::None: the NEB force is not a potential gradient).
-    /// DestFire is dest rgmin FIRE2, eOn's band default. The NEB
-    /// force is non-conservative, so FIRE is the first-order
-    /// replacement. Production default is InternalLbfgs.
+    /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
+    /// (dest rgmin_solver_step_fg, Accept::None). InternalLbfgs stays
+    /// the parity harness. DestFire is dest rgmin FIRE2, eOn's band
+    /// default, opt-in on the same seam.
     enum class BandEngineKind {
         InternalLbfgs,
         DestLbfgs,
         DestFire,
     };
+#ifdef USE_RGMIN
+    BandEngineKind band_engine = BandEngineKind::DestLbfgs;
+#else
     BandEngineKind band_engine = BandEngineKind::InternalLbfgs;
+#endif
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
     bool lbfgs_distance_reset = true;
 
-    /// Parse --neb-band-engine. Empty and "internal-lbfgs" are the
-    /// production default. Unknown names return false.
+    /// Parse --neb-band-engine. Empty selects the production default
+    /// (DestLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
+    /// return false.
     static bool parseBandEngineKind(const std::string& name,
                                     BandEngineKind& out) noexcept
     {
-        if (name.empty() || name == "internal-lbfgs") {
+        if (name.empty()) {
+#ifdef USE_RGMIN
+            out = BandEngineKind::DestLbfgs;
+#else
+            out = BandEngineKind::InternalLbfgs;
+#endif
+            return true;
+        }
+        if (name == "internal-lbfgs") {
             out = BandEngineKind::InternalLbfgs;
             return true;
         }

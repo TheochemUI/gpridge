@@ -89,7 +89,7 @@ training set is seeded, not how the path is initialized).
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `internal-lbfgs` | Inner-band stepper. `internal-lbfgs` is the production default. `dest-lbfgs` is dest rgmin L-BFGS. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). Unknown names exit 1. |
+| `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `internal-lbfgs` is the parity harness. Unknown names exit 1. |
 | `--neb-lbfgs-max-move <A>` | double | 0.1 | Maximum per-step displacement (eOn `nebmmf` parity). |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |

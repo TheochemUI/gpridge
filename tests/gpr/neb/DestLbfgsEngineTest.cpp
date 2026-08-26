@@ -212,6 +212,39 @@ TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
         << "Euclidean clip would keep ||d|| <= 0.2; dest per-atom clip does not";
 }
 
+TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
+{
+    const gpr::neb::GPNEBConfig cfg;
+    EXPECT_EQ(cfg.band_engine,
+              gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+    gpr::neb::GPNEBConfig::BandEngineKind kind =
+        gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs;
+    ASSERT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
+    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+}
+
+TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
+{
+    class CountedStep : public BowlBand {
+    public:
+        using BowlBand::BowlBand;
+        mutable int step_calls = 0;
+        Eigen::VectorXd stepPositions(const Eigen::VectorXd& positions,
+                                      const Eigen::VectorXd& step) const override
+        {
+            ++step_calls;
+            return positions + step;
+        }
+    };
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    CountedStep bowl(x);
+    gpr::neb::detail::DestLbfgsEngine engine;
+    ASSERT_TRUE(engine.step(bowl, 1.0));
+    EXPECT_GE(bowl.step_calls, 1);
+    EXPECT_LT(bowl.positions().norm(), x.norm());
+}
+
 TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
     GTEST_SKIP() << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
