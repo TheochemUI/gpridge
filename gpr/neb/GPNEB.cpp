@@ -11,9 +11,9 @@
 #ifdef USE_RGMIN
 #include "DestFireEngine.h"
 #include "DestLbfgsEngine.h"
+#endif
 #include "DestRgsaddleBandEngine.h"
 #include "DestRgsaddleClient.h"
-#endif
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -7480,9 +7480,10 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                                                    energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
-#ifdef USE_RGMIN
-    detail::DestFireEngine dest_fire_engine;
-    detail::DestLbfgsEngine dest_lbfgs_engine(band_options);
+    // dest-rgsaddle is librgsaddle (config.rgsaddle_library), not dest
+    // rgmin. Construct it on every build so a no-rgmin request loads
+    // the plugin instead of falling into the dest-lbfgs/dest-fire
+    // refusal.
     DestRgsaddleClient dest_rgsaddle_client;
     detail::DestRgsaddleBandEngine dest_rgsaddle_engine;
     GprRgsaddleUser dest_rgsaddle_user;
@@ -7521,6 +7522,9 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
         dest_rgsaddle_engine.setSurface(&gprRgsaddleSurface,
                                         &dest_rgsaddle_user);
     }
+#ifdef USE_RGMIN
+    detail::DestFireEngine dest_fire_engine;
+    detail::DestLbfgsEngine dest_lbfgs_engine(band_options);
     detail::BandRelaxationEngine& band_stepper =
         (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle)
             ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
@@ -7533,14 +7537,18 @@ GPNEBResult runGpOieNeb(NEBOracle& oracle, const GPNEBConfig& config,
                         : static_cast<detail::BandRelaxationEngine&>(
                               band_optimizer);
 #else
-    if (config.band_engine != GPNEBConfig::BandEngineKind::InternalLbfgs) {
+    if (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs ||
+        config.band_engine == GPNEBConfig::BandEngineKind::DestFire) {
         neb_log() << "dest band engine requested without dest rgmin\n";
         // GPNEBResult owns a unique_ptr<NEBPath>, so it moves rather than
-        // copies. Only a build without rgmin reaches this line, which is
-        // why it has stood.
+        // copies. Only dest-lbfgs / dest-fire without rgmin reach this
+        // line. dest-rgsaddle is selected below.
         return std::move(result);
     }
-    detail::BandRelaxationEngine& band_stepper = band_optimizer;
+    detail::BandRelaxationEngine& band_stepper =
+        (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle)
+            ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
+            : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #endif
     int active_oie_fixed_image = -1;
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;

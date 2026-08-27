@@ -240,6 +240,37 @@ TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)
               std::string::npos);
 }
 
+TEST(DestRgsaddleClientTest, DestRgsaddleConstructsWithoutUseRgmin)
+{
+    // dest-rgsaddle needs librgsaddle, not dest rgmin. The no-rgmin
+    // refusal is dest-lbfgs / dest-fire only.
+    std::ifstream in("gpr/neb/GPNEB.cpp");
+    if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    const auto dest_rgs =
+        src.find("DestRgsaddleBandEngine dest_rgsaddle_engine");
+    const auto dest_fire =
+        src.find("DestFireEngine dest_fire_engine");
+    ASSERT_NE(dest_rgs, std::string::npos);
+    ASSERT_NE(dest_fire, std::string::npos);
+    EXPECT_LT(dest_rgs, dest_fire)
+        << "dest-rgsaddle must be constructed outside the dest-rgmin "
+           "USE_RGMIN block";
+    EXPECT_EQ(src.find("band_engine != GPNEBConfig::BandEngineKind::"
+                       "InternalLbfgs"),
+              std::string::npos)
+        << "no-rgmin refusal must not treat dest-rgsaddle as dest rgmin";
+    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::DestLbfgs"),
+              std::string::npos);
+    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::DestFire"),
+              std::string::npos);
+    EXPECT_EQ(src.find("#include \"DestRgsaddleBandEngine.h\"\n"
+                       "#include \"DestRgsaddleClient.h\"\n#endif"),
+              std::string::npos)
+        << "DestRgsaddle headers must not sit inside #ifdef USE_RGMIN";
+}
+
 TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
 {
     std::ifstream in("main_neb.cpp");
