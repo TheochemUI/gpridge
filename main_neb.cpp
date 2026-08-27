@@ -717,6 +717,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"OCINEB / MMF burst", "--use-mmf <bool>",
      "Enable the OCINEB dimer-burst controller on the CI image. Default "
      "false."},
+    {"OCINEB / MMF burst", "--dest-minmode-dimer <bool>",
+     "Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
+     "Default false keeps AtomicDimer."},
     {"OCINEB / MMF burst", "--mmf-trigger-force <eV/A>",
      "Force threshold that triggers a burst; 0 disables the trigger. "
      "Default 0."},
@@ -1488,6 +1491,7 @@ void dumpCliArgs(const CliArgs& a)
     add("reparam_tol", dstr(a.reparam_tol));
     add("eon_inner_mode", bstr(a.eon_inner_mode));
     add("use_mmf", bstr(a.use_mmf));
+    add("dest_minmode_dimer", bstr(a.dest_minmode_dimer));
     add("mmf_trigger_force", dstr(a.mmf_trigger_force));
     add("mmf_trigger_factor", dstr(a.mmf_trigger_factor));
     add("mmf_max_steps", std::to_string(a.mmf_max_steps));

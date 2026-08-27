@@ -27,9 +27,10 @@ The capnp message covers, when present:
   rank/H0 eps.
 - **NebTrust**: trust metric, adaptive-trust toggle, trust radius, adaptive
   A, adaptive floor, t-min, delta-explore, half-life, ratio-at-limit.
-- **NebMmf**: use-mmf, trigger force/factor, max steps, angle tolerance, max
-  phases, max inner iterations, max rotation iterations, eval-image1,
-  perturb distance, keep-improving, IMSPE soft threshold.
+- **NebMmf**: use-mmf, dest-minmode-dimer, trigger force/factor, max steps,
+  angle tolerance, max phases, max inner iterations, max rotation
+  iterations, eval-image1, perturb distance, keep-improving, IMSPE soft
+  threshold.
 - **HsSvd** (shared GP-conditioning block): use-solver, principled nugget,
   kappa max.
 - **Optimizer.LengthScalePriors**: the length-scale prior toggle
