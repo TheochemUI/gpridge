@@ -81,6 +81,7 @@ class BandEngineKind(IntEnum):
     InternalLbfgs: BandEngineKind
     DestLbfgs: BandEngineKind
     DestFire: BandEngineKind
+    DestRgsaddle: BandEngineKind
 
 # ---------- NEB path steps (nanobind; pyeonclient-style) ------------
 

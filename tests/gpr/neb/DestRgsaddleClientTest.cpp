@@ -230,7 +230,8 @@ TEST(DestRgsaddleClientTest, ProductionGpnebDoesNotConstructDestRgsaddle)
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_EQ(src.find("DestRgsaddleBandEngine"), std::string::npos);
+    EXPECT_NE(src.find("DestRgsaddleBandEngine"), std::string::npos);
+    EXPECT_NE(src.find("BandEngineKind::DestRgsaddle"), std::string::npos);
     EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);

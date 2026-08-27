@@ -1126,7 +1126,9 @@ NB_MODULE(_core, m) {
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
       .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
-      .value("DestFire", gpr::neb::GPNEBConfig::BandEngineKind::DestFire);
+      .value("DestFire", gpr::neb::GPNEBConfig::BandEngineKind::DestFire)
+      .value("DestRgsaddle",
+             gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddle);
 
   nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
                                        nb::is_arithmetic(),
