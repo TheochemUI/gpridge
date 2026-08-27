@@ -246,6 +246,7 @@ void loadOciMmfConfigFromCapnp(const std::string& binary_filename,
 
     auto mmf = method.getNeb().getMmf();
     oci_config.use_mmf = mmf.getUseMmf();
+    oci_config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
     oci_config.trigger_force = mmf.getTriggerForce();
     oci_config.trigger_factor = mmf.getTriggerFactor();
     oci_config.max_steps = mmf.getMaxSteps();
