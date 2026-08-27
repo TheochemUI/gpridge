@@ -282,6 +282,26 @@ TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
               std::string::npos);
 }
 
+TEST(DestRgsaddleClientTest, CliReferenceNamesDestRgsaddle)
+{
+    std::ifstream in("docs/cli_reference.md");
+    if (!in.good())
+        GTEST_SKIP() << "docs/cli_reference.md not at project_source_root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("`--neb-band-engine <kind>`"), std::string::npos);
+    EXPECT_NE(src.find("`dest-rgsaddle` is dest rgsaddle BandSession"),
+              std::string::npos);
+    EXPECT_NE(src.find("`--rgsaddle-refine <bool>`"), std::string::npos);
+    EXPECT_NE(src.find("`--sella-min <bool>`"), std::string::npos);
+    EXPECT_NE(src.find("settle with dest SellaMin"), std::string::npos);
+    EXPECT_EQ(src.find("`dest-fire` is dest rgmin FIRE2 (eOn's band default; "
+                       "the NEB force is non-conservative). `internal-lbfgs` "
+                       "is the parity harness."),
+              std::string::npos)
+        << "--neb-band-engine row must name dest-rgsaddle";
+}
+
 TEST(DestRgsaddleClientTest, BandEngineKindDocstringNamesDestRgsaddle)
 {
     std::ifstream in("python/gpr_optim/_core.cpp");
