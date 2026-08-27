@@ -146,6 +146,16 @@ TEST(DestMinMode, OciBurstKindIsDimerNotLanczos)
     EXPECT_EQ(static_cast<int>(Kind::Lanczos), 1);
 }
 
+TEST(DestMinMode, IndexTestKindDefaultIsLanczosAndDimerIsSelectable)
+{
+    using Kind = gpr::neb::DestMinMode::Kind;
+    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind(nullptr), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind(""), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("lanczos"), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("dimer"), Kind::Dimer);
+    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("DIMER"), Kind::Lanczos);
+}
+
 TEST(DestRgsaddleClientTest, MinModeBindRefusesUnloadedClient)
 {
     gpr::neb::DestRgsaddleClient client;
