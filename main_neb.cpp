@@ -394,6 +394,7 @@ struct CliArgs {
     const char* uncertainty_mode = nullptr;     // --uncertainty-mode
     const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;     // --rgsaddle-library
+    const char* index_test = nullptr;           // --index-test dimer|lanczos
     bool rgsaddle_refine = false;              // --rgsaddle-refine
     const char* hyperparameter_objective =
         nullptr;                         // --hyperparameter-objective
@@ -776,6 +777,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Path to librgsaddle.so. When set, the converged saddle is tested "
      "for index 1 by a lowest-mode session on the true surface and the "
      "curvature is reported. Unset leaves the test off."},
+    {"GP model", "--index-test <kind>",
+     "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
+     "dimer is DestMinMode Jónsson/Heyden plane rotation. Default "
+     "lanczos."},
     {"GP model", "--rgsaddle-refine <bool>",
      "After the band converges, refine its maximum with a partitioned "
      "rational function optimisation on the true surface (dest rgsaddle "
@@ -1270,6 +1275,7 @@ CliArgs parseCli(int argc, char** argv)
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
+    cstrOpt("--index-test", a.index_test);
     boolOpt("--rgsaddle-refine", a.rgsaddle_refine);
     cstrOpt("--hyperparameter-objective", a.hyperparameter_objective);
     strOpt("--trust-metric", a.trust_metric);
@@ -1523,6 +1529,7 @@ void dumpCliArgs(const CliArgs& a)
     add("uncertainty_mode", cstr(a.uncertainty_mode));
     add("hyperparameter_mode", cstr(a.hyperparameter_mode));
     add("rgsaddle_library", cstr(a.rgsaddle_library));
+    add("index_test", cstr(a.index_test));
     add("hyperparameter_objective", cstr(a.hyperparameter_objective));
     add("use_psis_laplace", bstr(a.use_psis_laplace));
     add("use_psis_deterministic", bstr(a.use_psis_deterministic));
@@ -2376,10 +2383,10 @@ namespace {
 /// Rotation budget for the index test, and the tolerance that ends it.
 /// The library default of 16 rotations did not converge the lowest mode
 /// at a known index-1 saddle, and an unconverged rotation reports the
-/// seed's curvature rather than the geometry's. The session rotates with
-/// Lanczos: dimer rotation exhausts this budget on the larger Baker
-/// cells, where the Krylov mode converges in tens of rotations.
+/// seed's curvature rather than the geometry's. Lanczos uses this
+/// budget. Dest Dimer (Jónsson/Heyden) uses dest's default 16.
 constexpr int kIndexTestRotations = 400;
+constexpr int kIndexTestDimerRotations = 16;
 /// P-RFO refinement budget after the band has converged.
 constexpr int kRefineMaxSteps = 200;
 constexpr double kIndexTestRotationTol = 1e-5;
@@ -3327,13 +3334,18 @@ int main(int argc, char** argv)
                 OracleSurfaceUser surface_user;
                 surface_user.oracle = &oracle;
                 gpr_rgsaddle_report_t report{};
+                const auto index_kind =
+                    gpr::neb::DestMinMode::indexTestKind(cli.index_test);
+                const int index_rotations =
+                    index_kind == gpr::neb::DestMinMode::Kind::Dimer
+                        ? kIndexTestDimerRotations
+                        : kIndexTestRotations;
                 if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) {
                     std::cout << "Index test: tangent undefined\n";
                 } else if ((mode /= mode_norm).size() == 0 ||
                            !minmode.bind(rgsaddle, n_atoms, x.data(),
                                          mode.data(), cli.converged_force,
-                                         gpr::neb::DestMinMode::Kind::Lanczos,
-                                         2, kIndexTestRotations,
+                                         index_kind, 2, index_rotations,
                                          kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
                 } else if (!minmode.step(&oracleRgsaddleSurface,
@@ -3344,10 +3356,16 @@ int main(int argc, char** argv)
                     // at the current geometry and then translates, so a
                     // second step reports the curvature of a different
                     // point rather than a better estimate of this one.
+                    std::cout << "Index test kind: "
+                              << (index_kind ==
+                                          gpr::neb::DestMinMode::Kind::Dimer
+                                      ? "dimer"
+                                      : "lanczos")
+                              << "\n";
                     std::cout << "Saddle curvature (eV/AA^2): "
                               << report.curvature
                               << "  (rotations " << report.rotations
-                              << " of " << kIndexTestRotations
+                              << " of " << index_rotations
                               << ")\n";
                     // The verdict is withheld rather than guessed when
                     // the rotation used its whole budget: a curvature
