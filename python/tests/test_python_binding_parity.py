@@ -6,6 +6,8 @@ No PES evaluation. Skips only if the extension module is missing.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("gpr_optim._core")
@@ -56,6 +58,35 @@ def test_production_baker_config_pins():
     hl = production_baker_high_level_kwargs()
     assert hl["acquisition"] == "max_variance"
     assert hl["use_mmf"] is False
+
+
+def test_ocineb_config_binds_dest_minmode_dimer():
+    cfg = gpr_optim.OCINEBConfig()
+    assert cfg.dest_minmode_dimer is False
+    cfg.dest_minmode_dimer = True
+    assert cfg.dest_minmode_dimer is True
+
+
+def test_gpneb_config_binds_rgsaddle_library():
+    cfg = gpr_optim.GPNEBConfig()
+    assert cfg.rgsaddle_library == ""
+    cfg.rgsaddle_library = "librgsaddle.so"
+    assert cfg.rgsaddle_library == "librgsaddle.so"
+
+
+def test_dest_minmode_dimer_threaded_in_python_sources():
+    root = Path(__file__).resolve().parents[2]
+    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
+    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
+    session = (root / "python" / "gpr_optim" / "session.py").read_text()
+    driver = (root / "python" / "gpr_optim" / "neb" / "_driver.py").read_text()
+    assert "dest_minmode_dimer" in cpp
+    assert "&gpr::neb::OCINEBConfig::dest_minmode_dimer" in cpp
+    assert "DestMinMode::kOciBurstKind" in cpp
+    assert "dest_minmode_dimer: bool" in pyi
+    assert "dest_minmode_dimer" in session
+    assert "oci_cfg.dest_minmode_dimer" in session
+    assert "dest_minmode_dimer" in driver
 
 
 def test_gpneb_config_exposes_band_refinement_fields():

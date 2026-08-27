@@ -444,6 +444,7 @@ class GPNEBConfig:
     lbfgs_max_move: float
     lbfgs_memory: int
     band_engine: BandEngineKind
+    rgsaddle_library: str
     lbfgs_inverse_curvature: float
     lbfgs_finite_difference: float
     lbfgs_auto_scale: bool
@@ -476,6 +477,7 @@ class OCINEBConfig:
     """Configuration for the low-level OCINEB dimer-burst phase."""
 
     use_mmf: bool
+    dest_minmode_dimer: bool
     trigger_force: float
     trigger_factor: float
     max_steps: int
