@@ -110,6 +110,7 @@ eOn's `OCINEBController`.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--use-mmf <bool>` | bool | false | Enable the OCINEB dimer-burst controller on the CI image. |
+| `--dest-minmode-dimer <bool>` | bool | false | Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. Default false keeps AtomicDimer. |
 | `--mmf-trigger-force <eV/A>` | double | 0.0 | Force threshold that triggers a burst; 0 disables the trigger. |
 | `--mmf-trigger-factor <f>` | double | 0.31 | Relative trigger factor (`lambda_rel`). |
 | `--mmf-max-steps N` | long | 0 | Max dimer steps per burst; 0 uses condition-driven stopping. |

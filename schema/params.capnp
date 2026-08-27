@@ -448,7 +448,8 @@ struct NebTrust {
 }
 
 # OCINEB: interleaved NEB + min-mode-following (MMF) dimer bursts on the
-# climbing image. Maps to the --use-mmf + --mmf-* flags (main_neb.cpp).
+# climbing image. Maps to the --use-mmf + --mmf-* + --dest-minmode-dimer
+# flags (main_neb.cpp).
 struct NebMmf {
   useMmf @0 :Bool = false;               # --use-mmf
   triggerForce @1 :Float64 = 0.0;        # --mmf-trigger-force (0 = off)
@@ -463,6 +464,7 @@ struct NebMmf {
   perturb @10 :Float64 = 0.05;           # --mmf-perturb (A along mode)
   keepImproving @11 :Bool = true;        # --mmf-keep-improving
   imspeSoftThreshold @12 :Float64 = 0.0; # --mmf-imspe-soft-threshold
+  destMinmodeDimer @13 :Bool = false;    # --dest-minmode-dimer
 }
 
 # NEB chain driver parameters. Maps to the bulk of main_neb.cpp's
