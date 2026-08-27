@@ -156,6 +156,31 @@ TEST(DestMinMode, IndexTestKindDefaultIsLanczosAndDimerIsSelectable)
     EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("DIMER"), Kind::Lanczos);
 }
 
+TEST(DestMinMode, IndexTestUnresolvedUsesSelectedBudget)
+{
+    // --index-test dimer binds dest's 16-rotation budget;
+    // lanczos binds 400. The Index-1 withhold must compare
+    // report.rotations against that selected budget, not the
+    // Lanczos constant, or a spent dimer prints yes/no from
+    // an unconverged rotation.
+    std::ifstream in("main_neb.cpp");
+    if (!in.good()) GTEST_SKIP() << "main_neb.cpp not at project_source_root";
+    const std::string src((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    EXPECT_NE(src.find("constexpr int kIndexTestRotations = 400;"),
+              std::string::npos);
+    EXPECT_NE(src.find("constexpr int kIndexTestDimerRotations = 16;"),
+              std::string::npos);
+    EXPECT_NE(src.find("? kIndexTestDimerRotations"), std::string::npos);
+    EXPECT_NE(src.find(": kIndexTestRotations;"), std::string::npos);
+    EXPECT_NE(src.find("report.rotations >= index_rotations"),
+              std::string::npos)
+        << "unresolved check must use the selected index_rotations budget";
+    EXPECT_EQ(src.find("report.rotations >= kIndexTestRotations"),
+              std::string::npos)
+        << "unresolved check must not hard-code the Lanczos 400 budget";
+}
+
 TEST(DestRgsaddleClientTest, MinModeBindRefusesUnloadedClient)
 {
     gpr::neb::DestRgsaddleClient client;
